@@ -423,7 +423,7 @@ public final class XPathEvaluator {
             case ArgumentPlaceholder _ -> Sequence.empty();
             case ArrayConstructorExpr(var items, var isCurly, _, _) -> XPathCollectionAndFilterEvaluator.evalArrayConstructor(items, isCurly, ctx);
             case ArrowExpr(var target, var functionCall, _, _) -> XPathFunctionEvaluator.evalArrow(target, functionCall, ctx);
-            case BinaryExpr(var op, var left, var right, _, _) -> XPathOperatorEvaluator.evalBinary(op, left, right, ctx);
+            case BinaryExpr bin -> XPathOperatorEvaluator.evalBinary(bin, ctx);
             case CastExpr(var expr, var singleType, _, _) -> XPathOperatorEvaluator.evalCast(expr, singleType, ctx);
             case CastableExpr(var expr, var singleType, _, _) -> XPathOperatorEvaluator.evalCastable(expr, singleType, ctx);
             case ContextItemExpr _ -> evalContextItem(ctx);

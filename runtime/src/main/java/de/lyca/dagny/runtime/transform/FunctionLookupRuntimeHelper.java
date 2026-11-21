@@ -219,11 +219,8 @@ public final class FunctionLookupRuntimeHelper {
         if (isContextDependentFunction(uri, local, arity)) {
             String finalUri = (uri != null && !uri.isEmpty()) ? uri : FunctionRegistry.FN_URI;
             String finalLocal = local;
-            return namedItem(fPrefix, finalUri, finalLocal, arity, (args, cc) -> {
-                FocusSnapshot eff = (cc instanceof FocusSnapshot fs) ? fs
-                        : (cc != null ? focusFromCallContext(cc, focus) : focus.withoutFocus());
-                return evalContextDependent(finalLocal, args, eff, inScopeNs);
-            });
+            return namedItem(fPrefix, finalUri, finalLocal, arity,
+                    (args, cc) -> evalContextDependent(finalLocal, args, resolveEffectiveFocusForContextDependent(cc, focus), inScopeNs));
         }
 
         String effUri = isFnOrXpathNs ? FunctionRegistry.FN_URI : uri;
@@ -424,12 +421,15 @@ public final class FunctionLookupRuntimeHelper {
                     throw new XsltDynamicError("XTDE3340", "Accumulator name cannot be empty sequence");
                 }
                 String accName = arg0.head().stringValue();
-                if (ci instanceof StreamedNodeItem || (ctrl != null && ctrl.hasStreamContext())) {
+                if (ci instanceof StreamedNodeItem) {
                     return ctrl != null && ctrl.hasStreamContext()
                             ? ctrl.streamContext().getAccumulatorValue(accName, isAfter)
                             : Sequence.empty();
                 }
                 if (!(ci instanceof NodeItem ni)) {
+                    if (ctrl != null && ctrl.hasStreamContext()) {
+                        return ctrl.streamContext().getAccumulatorValue(accName, isAfter);
+                    }
                     throw new XsltDynamicError("XTTE3360", "Context item is not a node for " + local + "()");
                 }
                 if (isAfter && eff.contextNode() >= 0 && eff.currentNode() >= 0 && eff.contextNode() != eff.currentNode()) {
@@ -509,6 +509,37 @@ public final class FunctionLookupRuntimeHelper {
             return fallback != null ? fallback.withoutFocus() : null;
         }
         return FocusSnapshot.capture(ctrl, null, NodeStore.NULL_NODE);
+    }
+
+    private static FocusSnapshot resolveEffectiveFocusForContextDependent(DynamicCallContext cc, FocusSnapshot captured) {
+        if (captured != null && !captured.focusAbsent()) {
+            if (captured.store() != null && captured.contextNode() == captured.store().getDocumentNode()) {
+                FocusSnapshot callSite = null;
+                if (cc instanceof FocusSnapshot fs) {
+                    callSite = fs;
+                } else if (cc instanceof FocusContextAdapter adapter) {
+                    callSite = adapter.toFocusSnapshot();
+                }
+                if (callSite != null && !callSite.focusAbsent()
+                        && callSite.store() == captured.store()
+                        && callSite.contextNode() >= 0
+                        && callSite.contextNode() != captured.contextNode()) {
+                    int curNode = callSite.currentNode();
+                    if (curNode == callSite.contextNode()) {
+                        int parent = callSite.store().getParent(callSite.contextNode());
+                        if (parent >= 0 && parent != captured.contextNode()) {
+                            curNode = parent;
+                        }
+                    }
+                    return new FocusSnapshot(callSite.controller(), callSite.store(), callSite.contextNode(),
+                            callSite.contextItem(), callSite.position(), callSite.size(),
+                            callSite.explicitPosition(), false, callSite.dynamicEvaluation(),
+                            callSite.baseUri(), callSite.currentItem(), curNode);
+                }
+            }
+            return captured;
+        }
+        return focusFromCallContext(cc, captured);
     }
 
     private static NodeItem requireFocusNodeItem(Item ci, String fnName, String absentCode) {

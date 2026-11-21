@@ -23,6 +23,7 @@ final class GroupingAndMergeInstructionBuilder {
     }
 
     ForEachInstruction parsePerformSort(FlatNodeStore store, int elemId, ParseContext context) {
+        context = context.withInIterate(false);
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("select"), context.version(), context.attributeOverrides());
         String rawSelect = context.getAttribute(store, elemId, "select");
         String select = rawSelect != null ? rawSelect.trim() : "";
@@ -56,14 +57,12 @@ final class GroupingAndMergeInstructionBuilder {
                 instructionBuilder.getOutputBuilder().addTextNode(store, c, body, context);
             }
         }
-        if (body.isEmpty()) {
-            body.add(new SequenceInstruction(".", LoaderUtils.parseXPath(".", context.xpathDefaultNamespace(), context.namespaces()), List.of()));
-        }
         body = instructionBuilder.wrapConditionals(body);
-        return new ForEachInstruction(select, selectAst, sorts, body, context.xpathDefaultNamespace(), LoaderUtils.getInScopeDefaultCollation(store, elemId));
+        return new ForEachInstruction(select, selectAst, sorts, body, context.xpathDefaultNamespace(), LoaderUtils.getInScopeDefaultCollation(store, elemId), true);
     }
 
     ForEachInstruction parseForEach(FlatNodeStore store, int elemId, ParseContext context) {
+        context = context.withInIterate(false);
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("select"), context.version(), context.attributeOverrides());
         String select = context.getAttribute(store, elemId, "select").trim();
         XPathNode selectAst = LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces());
@@ -86,10 +85,11 @@ final class GroupingAndMergeInstructionBuilder {
             }
         }
         body = instructionBuilder.wrapConditionals(body);
-        return new ForEachInstruction(select, selectAst, sorts, body, context.xpathDefaultNamespace(), LoaderUtils.getInScopeDefaultCollation(store, elemId));
+        return new ForEachInstruction(select, selectAst, sorts, body, context.xpathDefaultNamespace(), LoaderUtils.getInScopeDefaultCollation(store, elemId), false);
     }
 
     ForEachGroupInstruction parseForEachGroup(FlatNodeStore store, int elemId, ParseContext context) {
+        context = context.withInIterate(false);
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("select", "group-by", "group-adjacent", "group-starting-with", "group-ending-with", "composite", "collation"), context.version(), context.attributeOverrides());
 
         String select = context.getAttribute(store, elemId, "select").trim();
@@ -188,7 +188,7 @@ final class GroupingAndMergeInstructionBuilder {
     }
 
     SortInstruction parseSort(FlatNodeStore store, int elemId, boolean isFirstSort, ParseContext context) {
-        ParseContext sortContext = context.withElementScope(store, elemId);
+        ParseContext sortContext = context.withElementScope(store, elemId).withInIterate(false);
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("select", "order", "collation", "data-type", "case-order", "lang", "stable"), sortContext.version(), sortContext.attributeOverrides());
         String stable = null;
         if (sortContext.hasAttribute(store, elemId, "stable")) {
@@ -220,6 +220,9 @@ final class GroupingAndMergeInstructionBuilder {
         String dataType = sortContext.hasAttribute(store, elemId, "data-type") ? sortContext.getAttribute(store, elemId, "data-type").trim() : null;
         String caseOrder = sortContext.hasAttribute(store, elemId, "case-order") ? sortContext.getAttribute(store, elemId, "case-order").trim() : null;
         String lang = sortContext.hasAttribute(store, elemId, "lang") ? sortContext.getAttribute(store, elemId, "lang").trim() : null;
+        if (lang != null && !lang.isEmpty() && !lang.contains("{") && !lang.contains("}") && !lang.matches("^[a-zA-Z]{1,8}(-[a-zA-Z0-9]{1,8})*$")) {
+            throw new XsltStaticError("XTSE0020", "Invalid lang attribute on xsl:sort: " + lang);
+        }
         String collation = sortContext.hasAttribute(store, elemId, "collation") ? sortContext.getAttribute(store, elemId, "collation").trim() : null;
         String defaultNs = sortContext.xpathDefaultNamespace();
         Map<String, String> sortNs = sortContext.namespaces();
@@ -233,6 +236,7 @@ final class GroupingAndMergeInstructionBuilder {
     }
 
     MergeInstruction parseMerge(FlatNodeStore store, int elemId, ParseContext context) {
+        context = context.withInIterate(false);
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of(), context.version(), context.attributeOverrides());
 
         List<MergeSourceDefinition> sources = new ArrayList<>();
@@ -330,6 +334,10 @@ final class GroupingAndMergeInstructionBuilder {
             throw new XsltStaticError("XTSE0020", "Invalid streamable attribute on xsl:merge-source: " + streamable);
         }
 
+        String useAccumulators = context.hasAttribute(store, elemId, "use-accumulators")
+                ? context.getAttribute(store, elemId, "use-accumulators").trim()
+                : null;
+
         String validation = context.hasAttribute(store, elemId, "validation") ? context.getAttribute(store, elemId, "validation").trim() : null;
         if (validation != null) {
             LoaderUtils.validateValidationAttribute(validation, "xsl:merge-source");
@@ -367,11 +375,11 @@ final class GroupingAndMergeInstructionBuilder {
         XPathNode forEachItemAst = (forEachItem != null && !forEachItem.isEmpty()) ? LoaderUtils.parseXPath(forEachItem, context.xpathDefaultNamespace(), context.namespaces()) : null;
         XPathNode forEachSourceAst = (forEachSource != null && !forEachSource.isEmpty()) ? LoaderUtils.parseXPath(forEachSource, context.xpathDefaultNamespace(), context.namespaces()) : null;
         XPathNode selectAst = (select != null && !select.isEmpty()) ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
-        return new MergeSourceDefinition(name, forEachItem, forEachItemAst, forEachSource, forEachSourceAst, select, selectAst, sortBeforeMerge, streamable, validation, mergeKeys, baseUri);
+        return new MergeSourceDefinition(name, forEachItem, forEachItemAst, forEachSource, forEachSourceAst, select, selectAst, sortBeforeMerge, streamable, validation, mergeKeys, baseUri, useAccumulators);
     }
 
     MergeKeyDefinition parseMergeKey(FlatNodeStore store, int elemId, ParseContext context) {
-        context = context.withElementScope(store, elemId);
+        context = context.withElementScope(store, elemId).withInIterate(false);
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("select", "lang", "order", "collation", "data-type", "case-order"), context.version(), context.attributeOverrides());
 
         String select = context.hasAttribute(store, elemId, "select") ? context.getAttribute(store, elemId, "select").trim() : null;

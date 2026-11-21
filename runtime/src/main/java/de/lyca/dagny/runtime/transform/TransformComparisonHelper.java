@@ -29,9 +29,11 @@ import de.lyca.dagny.runtime.xdm.StringValue;
 import de.lyca.dagny.runtime.xdm.TimeValue;
 import de.lyca.dagny.runtime.xdm.UntypedAtomic;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
+import de.lyca.dagny.runtime.xdm.XsCastHelper;
 
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Map;
 
 /**
  * General and value comparison helper for compiled and interpreted XPath expressions.
@@ -41,7 +43,7 @@ public final class TransformComparisonHelper {
     private TransformComparisonHelper() {}
 
     public static boolean valueEqualAtomic(AtomicItem left, AtomicItem right, Collation collation) {
-        return compareAtomicPair(left, right, CompareOp.EQ, true, false, null, collation);
+        return compareAtomicPair(left, right, CompareOp.EQ, true, false, null, collation, null);
     }
 
     public static int compareAtomicForSort(AtomicItem left, AtomicItem right, Collation collation) {
@@ -63,25 +65,35 @@ public final class TransformComparisonHelper {
             Collation col = collation != null ? collation : CollationRegistry.getCollation(CollationContext.getDefaultCollation());
             return col.compare(left.stringValue(), right.stringValue());
         }
-        if (compareAtomicPair(left, right, CompareOp.LT, true, false, null, collation)) {
+        if (compareAtomicPair(left, right, CompareOp.LT, true, false, null, collation, null)) {
             return -1;
         }
-        if (compareAtomicPair(left, right, CompareOp.GT, true, false, null, collation)) {
+        if (compareAtomicPair(left, right, CompareOp.GT, true, false, null, collation, null)) {
             return 1;
         }
         return 0;
     }
 
     public static Sequence compare(Controller ctrl, Sequence left, Sequence right, CompareOp op, boolean isValueComp) {
+        return compare(ctrl, left, right, op, isValueComp, null);
+    }
+
+    public static Sequence compare(Controller ctrl, Sequence left, Sequence right, CompareOp op, boolean isValueComp,
+                                   Map<String, String> inScopeNamespaces) {
         Controller effective = ctrl != null ? ctrl : Controller.current();
         boolean bc = !isValueComp && (effective != null && effective.isBackwardsCompatible());
         String defColl = (effective != null && effective.defaultCollation() != null)
                 ? effective.defaultCollation()
                 : CollationContext.getDefaultCollation();
-        return compare(left, right, op, isValueComp, bc, defColl);
+        return compare(left, right, op, isValueComp, bc, defColl, inScopeNamespaces);
     }
 
     public static Sequence compare(Sequence left, Sequence right, CompareOp op, boolean isValueComp, boolean bc, String defaultCollation) {
+        return compare(left, right, op, isValueComp, bc, defaultCollation, null);
+    }
+
+    public static Sequence compare(Sequence left, Sequence right, CompareOp op, boolean isValueComp, boolean bc,
+                                   String defaultCollation, Map<String, String> inScopeNamespaces) {
         if (left == null) left = Sequence.empty();
         if (right == null) right = Sequence.empty();
 
@@ -115,7 +127,7 @@ public final class TransformComparisonHelper {
             if (atomLeft.size() > 1 || atomRight.size() > 1) {
                 throw new XsltTypeError("XPTY0004", "Value comparison operand cannot be a sequence of length greater than one");
             }
-            return BooleanValue.of(compareAtomicPair(atomLeft.head(), atomRight.head(), op, true, false, defaultCollation));
+            return BooleanValue.of(compareAtomicPair(atomLeft.head(), atomRight.head(), op, true, false, defaultCollation, null, inScopeNamespaces));
         }
 
         // Fast-path: RangeSequence and CompositeSequence comparisons
@@ -124,7 +136,7 @@ public final class TransformComparisonHelper {
         } else if (atomRight instanceof RangeSequence rR) {
             if (atomLeft instanceof CompositeSequence compL) {
                 for (Sequence subL : compL.sequences()) {
-                    if (compare(subL, rR, op, false, effectiveBc, defaultCollation) == BooleanValue.TRUE) {
+                    if (compare(subL, rR, op, false, effectiveBc, defaultCollation, inScopeNamespaces) == BooleanValue.TRUE) {
                         return BooleanValue.TRUE;
                     }
                 }
@@ -139,7 +151,7 @@ public final class TransformComparisonHelper {
                 } else {
                     SequenceIterator itR = rR.iterate();
                     while (itR.hasNext()) {
-                        if (compareAtomicPair(l, itR.next(), op, false, effectiveBc, defaultCollation)) {
+                        if (compareAtomicPair(l, itR.next(), op, false, effectiveBc, defaultCollation, null, inScopeNamespaces)) {
                             return BooleanValue.TRUE;
                         }
                     }
@@ -149,7 +161,7 @@ public final class TransformComparisonHelper {
         } else if (atomLeft instanceof RangeSequence rL) {
             if (atomRight instanceof CompositeSequence compR) {
                 for (Sequence subR : compR.sequences()) {
-                    if (compare(rL, subR, op, false, effectiveBc, defaultCollation) == BooleanValue.TRUE) {
+                    if (compare(rL, subR, op, false, effectiveBc, defaultCollation, inScopeNamespaces) == BooleanValue.TRUE) {
                         return BooleanValue.TRUE;
                     }
                 }
@@ -164,7 +176,7 @@ public final class TransformComparisonHelper {
                 } else {
                     SequenceIterator itL = rL.iterate();
                     while (itL.hasNext()) {
-                        if (compareAtomicPair(itL.next(), r, op, false, effectiveBc, defaultCollation)) {
+                        if (compareAtomicPair(itL.next(), r, op, false, effectiveBc, defaultCollation, null, inScopeNamespaces)) {
                             return BooleanValue.TRUE;
                         }
                     }
@@ -173,14 +185,14 @@ public final class TransformComparisonHelper {
             return BooleanValue.FALSE;
         } else if (atomLeft instanceof CompositeSequence compL) {
             for (Sequence subL : compL.sequences()) {
-                if (compare(subL, atomRight, op, false, effectiveBc, defaultCollation) == BooleanValue.TRUE) {
+                if (compare(subL, atomRight, op, false, effectiveBc, defaultCollation, inScopeNamespaces) == BooleanValue.TRUE) {
                     return BooleanValue.TRUE;
                 }
             }
             return BooleanValue.FALSE;
         } else if (atomRight instanceof CompositeSequence compR) {
             for (Sequence subR : compR.sequences()) {
-                if (compare(atomLeft, subR, op, false, effectiveBc, defaultCollation) == BooleanValue.TRUE) {
+                if (compare(atomLeft, subR, op, false, effectiveBc, defaultCollation, inScopeNamespaces) == BooleanValue.TRUE) {
                     return BooleanValue.TRUE;
                 }
             }
@@ -193,7 +205,7 @@ public final class TransformComparisonHelper {
             SequenceIterator itR = atomRight.iterate();
             while (itR.hasNext()) {
                 Item r = itR.next();
-                if (compareAtomicPair(l, r, op, false, effectiveBc, defaultCollation)) {
+                if (compareAtomicPair(l, r, op, false, effectiveBc, defaultCollation, null, inScopeNamespaces)) {
                     return BooleanValue.TRUE;
                 }
             }
@@ -254,18 +266,24 @@ public final class TransformComparisonHelper {
         }
     }
 
-    private static boolean compareAtomicPair(Item l, Item r, CompareOp op, boolean isValueComp, boolean bc, String defaultCollation) {
-        return compareAtomicPair(l, r, op, isValueComp, bc, defaultCollation, null);
-    }
-
     private static boolean compareAtomicPair(Item l, Item r, CompareOp op, boolean isValueComp, boolean bc,
-                                             String defaultCollation, Collation resolvedCollation) {
+                                             String defaultCollation, Collation resolvedCollation,
+                                             Map<String, String> inScopeNamespaces) {
         if (isValueComp) {
             if (l instanceof UntypedAtomic ua) {
                 l = StringValue.of(ua.stringValue());
             }
             if (r instanceof UntypedAtomic ua) {
                 r = StringValue.of(ua.stringValue());
+            }
+        }
+
+        boolean effectiveBc = !isValueComp && bc;
+        if (!isValueComp && !effectiveBc) {
+            if (l instanceof UntypedAtomic ua && r instanceof QNameValue) {
+                l = XsCastHelper.castToQName(ua, inScopeNamespaces);
+            } else if (r instanceof UntypedAtomic ua && l instanceof QNameValue) {
+                r = XsCastHelper.castToQName(ua, inScopeNamespaces);
             }
         }
 
@@ -278,7 +296,6 @@ public final class TransformComparisonHelper {
             throw new XsltTypeError("XPTY0004", "xs:QName values cannot be compared using ordering operators");
         }
 
-        boolean effectiveBc = !isValueComp && bc;
         if (effectiveBc) {
             boolean isEq = (op == CompareOp.EQ || op == CompareOp.NE);
             if (isEq && (l instanceof BooleanValue || r instanceof BooleanValue)) {

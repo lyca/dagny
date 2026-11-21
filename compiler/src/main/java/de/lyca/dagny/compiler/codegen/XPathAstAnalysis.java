@@ -212,7 +212,7 @@ final class XPathAstAnalysis {
                 for (XPathNode it : s.items()) if (hasStreamingSensitiveAxis(it)) yield true;
                 yield false;
             }
-            case SimpleMapExpr m -> hasStreamingSensitiveAxis(m.left()) || hasStreamingSensitiveAxis(m.right());
+            case SimpleMapExpr _ -> true;
             case ArrowExpr a -> hasStreamingSensitiveAxis(a.target()) || hasStreamingSensitiveAxis(a.functionCall());
             case DynamicFunctionCallExpr dfc -> {
                 if (hasStreamingSensitiveAxis(dfc.functionExpr())) yield true;

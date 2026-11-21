@@ -283,7 +283,7 @@ public final class XsCastHelper {
         return StringValue.of(collapsed);
     }
 
-    private static QNameValue castToQName(AtomicItem item, Map<String, String> namespaces) {
+    public static QNameValue castToQName(AtomicItem item, Map<String, String> namespaces) {
         if (item instanceof QNameValue qv) {
             return qv;
         }

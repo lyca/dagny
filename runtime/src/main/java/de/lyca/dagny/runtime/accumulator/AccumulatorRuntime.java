@@ -14,7 +14,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Runtime execution and tree traversal logic for accumulators (xsl:accumulator, accumulator-before, accumulator-after).
@@ -59,30 +58,30 @@ public final class AccumulatorRuntime {
     }
 
     public static Sequence getAccumulatorValue(Controller controller, Item contextItem, String accName, boolean isAfter) {
-        if (contextItem instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem || (controller != null && controller.hasStreamContext())) {
-            return controller != null && controller.hasStreamContext() ? controller.streamContext().getAccumulatorValue(accName, isAfter) : Sequence.empty();
-        }
         if (contextItem instanceof NodeItem ni) {
             return getAccumulatorValue(controller, ni.nodeStore(), ni.nodeId(), accName, isAfter);
+        }
+        if (contextItem instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem || (controller != null && controller.hasStreamContext())) {
+            return controller != null && controller.hasStreamContext() ? controller.streamContext().getAccumulatorValue(accName, isAfter) : Sequence.empty();
         }
         throw new XsltDynamicError("XTTE3360", "Context item is not a node for accumulator lookup");
     }
 
     public static Sequence getAccumulatorValue(Controller controller, NodeStore store, int contextNode, String accName, boolean isAfter) {
-        if (controller != null && controller.hasStreamContext()) {
-            return controller.streamContext().getAccumulatorValue(accName, isAfter);
-        }
-        if (store == null) {
-            throw new XsltDynamicError("XPDY0002", "Context item is absent for accumulator lookup");
-        }
         if (controller != null && contextNode >= 1_000_000_000) {
             Item synth = controller.getSyntheticItem(contextNode);
+            if (synth instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem) {
+                return controller.hasStreamContext() ? controller.streamContext().getAccumulatorValue(accName, isAfter) : Sequence.empty();
+            }
             if (synth instanceof NodeItem ni) {
                 store = ni.nodeStore();
                 contextNode = ni.nodeId();
             }
         }
-        if (contextNode < 0) {
+        if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
+            return controller.streamContext().getAccumulatorValue(accName, isAfter);
+        }
+        if (store == null || contextNode < 0) {
             throw new XsltDynamicError("XPDY0002", "Context item is absent for accumulator lookup");
         }
         byte kind = store.getNodeKind(contextNode);
@@ -98,21 +97,7 @@ public final class AccumulatorRuntime {
         AccumulatorDefinition matchedDef = null;
         int maxPrec = -1;
         for (AccumulatorDefinition def : accList) {
-            boolean matches = def.name().equals(accName) || def.qnameKey().equals(accName);
-            if (!matches) {
-                if (accName.contains(":")) {
-                    String local = accName.substring(accName.indexOf(':') + 1);
-                    if (def.name().equals(local) || def.qnameKey().endsWith("}" + local)) {
-                        matches = true;
-                    }
-                } else if (def.name().contains(":")) {
-                    String local = def.name().substring(def.name().indexOf(':') + 1);
-                    if (local.equals(accName)) {
-                        matches = true;
-                    }
-                }
-            }
-            if (matches) {
+            if (matchesAccDef(def, accName)) {
                 if (matchedDef == null || def.importPrecedence() > maxPrec) {
                     matchedDef = def;
                     maxPrec = def.importPrecedence();
@@ -128,11 +113,7 @@ public final class AccumulatorRuntime {
             Set<String> applicable = controller.getApplicableAccumulators(store);
             boolean isApplicable = false;
             for (String app : applicable) {
-                if (app.equals(matchedDef.name()) || app.equals(matchedDef.qnameKey())) {
-                    isApplicable = true;
-                    break;
-                }
-                if (matchedDef.name().endsWith("}" + app) || app.endsWith("}" + matchedDef.name())) {
+                if ("#all".equals(app) || matchesAccDef(matchedDef, app)) {
                     isApplicable = true;
                     break;
                 }
@@ -192,6 +173,34 @@ public final class AccumulatorRuntime {
         }
     }
 
+    private static boolean matchesAccDef(AccumulatorDefinition def, String token) {
+        if (token == null) return false;
+        if (def.name().equals(token) || def.qnameKey().equals(token)) {
+            return true;
+        }
+        if (def.name().endsWith("}" + token) || token.endsWith("}" + def.name())) {
+            return true;
+        }
+        if (token.contains(":")) {
+            String local = token.substring(token.indexOf(':') + 1);
+            if (def.name().equals(local) || def.qnameKey().endsWith("}" + local)) {
+                return true;
+            }
+            if (def.name().contains(":")) {
+                String defLocal = def.name().substring(def.name().indexOf(':') + 1);
+                if (defLocal.equals(local)) {
+                    return true;
+                }
+            }
+        } else if (def.name().contains(":")) {
+            String local = def.name().substring(def.name().indexOf(':') + 1);
+            if (local.equals(token)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static void traverseAccumulator(Controller controller, NodeStore store, int node,
                                             AccumulatorDefinition def, Sequence[] currentHolder,
                                             Map<Integer, Sequence> before, Map<Integer, Sequence> after) {
@@ -233,17 +242,19 @@ public final class AccumulatorRuntime {
 
     public static void preEvaluateApplicableAccumulators(Controller controller, NodeStore store, int contextNode) {
         if (controller == null || store == null) return;
-        Set<String> applicable = controller.getApplicableAccumulators(store);
-        if (applicable == null || applicable.isEmpty()) return;
+        boolean hasFilter = controller.hasApplicableAccumulators(store);
+        Set<String> applicable = hasFilter ? controller.getApplicableAccumulators(store) : null;
+        if (hasFilter && (applicable == null || applicable.isEmpty())) return;
         List<AccumulatorDefinition> accList = controller.currentAccumulators();
         if (accList == null || accList.isEmpty()) return;
         for (AccumulatorDefinition def : accList) {
-            boolean isApplicable = false;
-            for (String app : applicable) {
-                if ("#all".equals(app) || app.equals(def.name()) || app.equals(def.qnameKey())
-                        || def.name().endsWith("}" + app) || app.endsWith("}" + def.name())) {
-                    isApplicable = true;
-                    break;
+            boolean isApplicable = !hasFilter;
+            if (hasFilter) {
+                for (String app : applicable) {
+                    if ("#all".equals(app) || matchesAccDef(def, app)) {
+                        isApplicable = true;
+                        break;
+                    }
                 }
             }
             if (isApplicable) {

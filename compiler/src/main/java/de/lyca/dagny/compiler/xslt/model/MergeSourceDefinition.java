@@ -15,8 +15,26 @@ public record MergeSourceDefinition(
         String streamable,
         String validation,
         List<MergeKeyDefinition> mergeKeys,
-        String baseUri
+        String baseUri,
+        String useAccumulators
 ) {
+    public MergeSourceDefinition(
+            String name,
+            String forEachItem,
+            XPathNode forEachItemAst,
+            String forEachSource,
+            XPathNode forEachSourceAst,
+            String select,
+            XPathNode selectAst,
+            String sortBeforeMerge,
+            String streamable,
+            String validation,
+            List<MergeKeyDefinition> mergeKeys,
+            String baseUri
+    ) {
+        this(name, forEachItem, forEachItemAst, forEachSource, forEachSourceAst, select, selectAst, sortBeforeMerge, streamable, validation, mergeKeys, baseUri, null);
+    }
+
     public MergeSourceDefinition(
             String name,
             String forEachItem,
@@ -28,7 +46,7 @@ public record MergeSourceDefinition(
             List<MergeKeyDefinition> mergeKeys,
             String baseUri
     ) {
-        this(name, forEachItem, null, forEachSource, null, select, null, sortBeforeMerge, streamable, validation, mergeKeys, baseUri);
+        this(name, forEachItem, null, forEachSource, null, select, null, sortBeforeMerge, streamable, validation, mergeKeys, baseUri, null);
     }
 
     public MergeSourceDefinition(
@@ -41,6 +59,6 @@ public record MergeSourceDefinition(
             String validation,
             List<MergeKeyDefinition> mergeKeys
     ) {
-        this(name, forEachItem, null, forEachSource, null, select, null, sortBeforeMerge, streamable, validation, mergeKeys, null);
+        this(name, forEachItem, null, forEachSource, null, select, null, sortBeforeMerge, streamable, validation, mergeKeys, null, null);
     }
 }

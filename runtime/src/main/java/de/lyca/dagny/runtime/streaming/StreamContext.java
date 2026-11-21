@@ -33,6 +33,10 @@ public final class StreamContext implements AutoCloseable {
         private final Deque<Sequence> beforeStack = new ArrayDeque<>();
         private Sequence lastEndTagValue;
         private Sequence finalAfterValue;
+        boolean evaluatingStart;
+        boolean evaluatingLeaf;
+        boolean evaluatingEnd;
+        boolean endEvaluatedForCurrentElement;
 
         public StreamAccumulatorInstance(AccumulatorDefinition def, Controller controller) {
             this.def = def;
@@ -45,26 +49,60 @@ public final class StreamContext implements AutoCloseable {
         }
 
         public void onStartElement(StreamedNodeItem elem, Controller controller) {
-            Sequence val = def.evaluateStartTag(elem, runningValue, controller);
-            this.runningValue = val != null ? val : Sequence.empty();
-            this.beforeStack.push(this.runningValue);
+            if (evaluatingStart) {
+                throw new XsltDynamicError("XTDE3400", "Circular dependency in streamable accumulator: " + def.name());
+            }
+            evaluatingStart = true;
+            try {
+                Sequence val = def.evaluateStartTag(elem, runningValue, controller);
+                this.runningValue = val != null ? val : Sequence.empty();
+                this.beforeStack.push(this.runningValue);
+            } finally {
+                evaluatingStart = false;
+            }
         }
 
         public void onLeaf(StreamedNodeItem leaf, Controller controller) {
-            Sequence val = def.evaluateLeaf(leaf, runningValue, controller);
-            this.runningValue = val != null ? val : Sequence.empty();
+            if (evaluatingLeaf) {
+                throw new XsltDynamicError("XTDE3400", "Circular dependency in streamable accumulator: " + def.name());
+            }
+            evaluatingLeaf = true;
+            try {
+                Sequence val = def.evaluateLeaf(leaf, runningValue, controller);
+                this.runningValue = val != null ? val : Sequence.empty();
+            } finally {
+                evaluatingLeaf = false;
+            }
         }
 
-        public void onEndElement(StreamedNodeItem elem, Controller controller) {
-            Sequence val = def.evaluateEndTag(elem, runningValue, controller);
-            this.runningValue = val != null ? val : Sequence.empty();
-            this.lastEndTagValue = this.runningValue;
+        public void evaluateEndPhase(StreamedNodeItem elem, Controller controller) {
+            if (endEvaluatedForCurrentElement) return;
+            if (evaluatingEnd) {
+                throw new XsltDynamicError("XTDE3400", "Circular dependency in streamable accumulator: " + def.name());
+            }
+            evaluatingEnd = true;
+            try {
+                Sequence val = def.evaluateEndTag(elem, runningValue, controller);
+                this.runningValue = val != null ? val : Sequence.empty();
+                this.lastEndTagValue = this.runningValue;
+                this.endEvaluatedForCurrentElement = true;
+            } finally {
+                evaluatingEnd = false;
+            }
+        }
+
+        public void finishEndElement() {
             if (!this.beforeStack.isEmpty()) {
                 this.beforeStack.pop();
             }
             if (this.beforeStack.size() <= 1) {
                 this.finalAfterValue = this.runningValue;
             }
+        }
+
+        public void onEndElement(StreamedNodeItem elem, Controller controller) {
+            evaluateEndPhase(elem, controller);
+            finishEndElement();
         }
 
         public Sequence getValue(boolean isAfter, StreamedNodeItem contextNode, int currentDepth) {
@@ -95,6 +133,7 @@ public final class StreamContext implements AutoCloseable {
     // Active synchronized stream accumulators
     private final List<StreamAccumulatorInstance> activeAccumulators = new ArrayList<>();
     private Controller boundController;
+    private boolean inEndElementHook = false;
 
     // Legacy stacks for manual overrides if needed
     private final Map<String, Deque<Sequence>> accumulatorBeforeStacks = new HashMap<>();
@@ -281,7 +320,18 @@ public final class StreamContext implements AutoCloseable {
             StreamedNodeItem node = StreamedNodeItem.forEndElement(this, curElem, depth);
             setCurrentNode(node);
             for (StreamAccumulatorInstance inst : activeAccumulators) {
-                inst.onEndElement(node, controller);
+                inst.endEvaluatedForCurrentElement = false;
+            }
+            inEndElementHook = true;
+            try {
+                for (StreamAccumulatorInstance inst : activeAccumulators) {
+                    inst.evaluateEndPhase(node, controller);
+                }
+            } finally {
+                inEndElementHook = false;
+                for (StreamAccumulatorInstance inst : activeAccumulators) {
+                    inst.finishEndElement();
+                }
             }
         });
     }
@@ -329,6 +379,12 @@ public final class StreamContext implements AutoCloseable {
             }
         }
         if (best != null) {
+            if (best.evaluatingStart || best.evaluatingLeaf || (isAfter && best.evaluatingEnd)) {
+                throw new XsltDynamicError("XTDE3400", "Circular dependency in streamable accumulator: " + accName);
+            }
+            if (isAfter && inEndElementHook && !best.endEvaluatedForCurrentElement) {
+                best.evaluateEndPhase(currentNode, boundController);
+            }
             return best.getValue(isAfter, currentNode, depth());
         }
 

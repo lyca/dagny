@@ -56,7 +56,7 @@ public final class ParamAndVariableHelper {
                 if (captured != null) {
                     val = captured;
                 } else {
-                    val = TransformInstructionHelper.createLiteralValue(ctrl, text, asTypeStr);
+                    val = TransformCaptureParamHelper.createLiteralValue(ctrl, text, asTypeStr);
                 }
                 if (asTypeStr != null) {
                     val = validateAndCoerce(name, val, asTypeStr, "XTTE0570");
@@ -163,7 +163,7 @@ public final class ParamAndVariableHelper {
     }
 
     public static void passParamLiteral(String name, String text, String asTypeStr) {
-        Sequence val = TransformInstructionHelper.createLiteralValue(getController(), text, asTypeStr);
+        Sequence val = TransformCaptureParamHelper.createLiteralValue(getController(), text, asTypeStr);
         if (asTypeStr != null) {
             val = validateAndCoerce(name, val, asTypeStr);
         }
@@ -207,7 +207,7 @@ public final class ParamAndVariableHelper {
     }
 
     public static void passTunnelParamLiteral(String name, String text, String asTypeStr) {
-        Sequence val = TransformInstructionHelper.createLiteralValue(getController(), text, asTypeStr);
+        Sequence val = TransformCaptureParamHelper.createLiteralValue(getController(), text, asTypeStr);
         if (asTypeStr != null) {
             val = validateAndCoerce(name, val, asTypeStr);
         }
@@ -250,7 +250,7 @@ public final class ParamAndVariableHelper {
         if (!supplied) {
             Sequence captured = ctrl.lastCapturedSequence();
             ctrl.setLastCapturedSequence(null);
-            val = captured != null ? captured : TransformInstructionHelper.createLiteralValue(ctrl, text, asTypeStr);
+            val = captured != null ? captured : TransformCaptureParamHelper.createLiteralValue(ctrl, text, asTypeStr);
         }
         if (asTypeStr != null) {
             String errCode = (!supplied && (text == null || text.isEmpty())) ? "XTDE0700" : "XTTE0590";

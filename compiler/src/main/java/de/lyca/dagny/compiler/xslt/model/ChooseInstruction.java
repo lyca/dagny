@@ -6,12 +6,22 @@ import java.util.List;
 
 public record ChooseInstruction(
         List<WhenClause> whenClauses,
-        List<XsltInstruction> otherwise
+        List<XsltInstruction> otherwise,
+        String otherwiseDefaultCollation
 ) implements XsltInstruction {
+
+    public ChooseInstruction(List<WhenClause> whenClauses, List<XsltInstruction> otherwise) {
+        this(whenClauses, otherwise, null);
+    }
 
     public record WhenClause(
             String test,
             XPathNode testAst,
-            List<XsltInstruction> body
-    ) {}
+            List<XsltInstruction> body,
+            String defaultCollation
+    ) {
+        public WhenClause(String test, XPathNode testAst, List<XsltInstruction> body) {
+            this(test, testAst, body, null);
+        }
+    }
 }

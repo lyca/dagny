@@ -2,6 +2,7 @@ package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
@@ -210,7 +211,7 @@ public final class IterateRuntime {
         if (value == null && asTypeStr != null) {
             val = Sequence.empty();
         } else {
-            val = TransformInstructionHelper.createLiteralValue(ctrl, value, asTypeStr);
+            val = TransformCaptureParamHelper.createLiteralValue(ctrl, value, asTypeStr);
         }
         if (asTypeStr != null) {
             val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
@@ -250,7 +251,7 @@ public final class IterateRuntime {
         if (value == null && asTypeStr != null) {
             val = Sequence.empty();
         } else {
-            val = TransformInstructionHelper.createLiteralValue(ctrl, value, asTypeStr);
+            val = TransformCaptureParamHelper.createLiteralValue(ctrl, value, asTypeStr);
         }
         if (asTypeStr != null) {
             val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
@@ -258,6 +259,25 @@ public final class IterateRuntime {
         IterateScope scope = (IterateScope) ctrl.iterateStack().peek();
         if (scope != null) {
             scope.put(slotIndex, name, val);
+        }
+    }
+
+    public static void setNextIterateParamCaptured(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {
+        setNextIterateParamCaptured(ctrl, -1, name, capturedSerializer, asTypeStr);
+    }
+
+    public static void setNextIterateParamCaptured(Controller ctrl, int slotIndex, String name, XmlSerializer capturedSerializer, String asTypeStr) {
+        try {
+            Sequence val = TransformCaptureParamHelper.extractCapturedSequence(capturedSerializer, asTypeStr, false);
+            if (asTypeStr != null) {
+                val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+            }
+            IterateScope scope = (IterateScope) ctrl.iterateStack().peek();
+            if (scope != null) {
+                scope.put(slotIndex, name, val);
+            }
+        } finally {
+            TransformRuntime.exitTemporaryOutputState();
         }
     }
 

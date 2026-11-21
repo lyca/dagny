@@ -228,7 +228,7 @@ public final class ConstantFolder {
             }
         }
 
-        return new BinaryExpr(bin.op(), left, right, bin.location(), bin.staticType());
+        return new BinaryExpr(bin.op(), left, right, bin.location(), bin.staticType(), bin.inScopeNamespaces());
     }
 
     private static boolean isComparisonOp(BinaryOp op) {

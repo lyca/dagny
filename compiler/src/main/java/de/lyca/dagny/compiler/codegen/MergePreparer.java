@@ -8,6 +8,7 @@ import de.lyca.dagny.runtime.collation.CollationRegistry;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
+import de.lyca.dagny.runtime.fn.NodeCopyAndSnapshotFunctions;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.CompiledBodyRef;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
@@ -132,6 +133,9 @@ public final class MergePreparer {
             boolean sortBeforeMerge = "yes".equalsIgnoreCase(src.sortBeforeMerge())
                     || "true".equalsIgnoreCase(src.sortBeforeMerge())
                     || "1".equals(src.sortBeforeMerge());
+            boolean isStreamable = "yes".equalsIgnoreCase(src.streamable())
+                    || "true".equalsIgnoreCase(src.streamable())
+                    || "1".equals(src.streamable());
 
             XPathNode srcForEachItemAst = src.forEachItemAst();
             XPathNode srcForEachSourceAst = src.forEachSourceAst();
@@ -143,6 +147,9 @@ public final class MergePreparer {
                 for (int a = 0; a < numAnchors; a++) {
                     Item anchor = anchors.itemAt(a);
                     Sequence rawItems = evalSequenceWithFocus(store, anchor, a + 1, numAnchors, srcSelectAst);
+                    if (isStreamable) {
+                        rawItems = NodeCopyAndSnapshotFunctions.snapshot(rawItems);
+                    }
                     List<MergeItem> mItems = buildMergeItems(store, rawItems, src, numKeys);
                     MergeInputSequence inSeq = new MergeInputSequence(s, srcName, a, mItems);
                     processInputSequence(inSeq, sortBeforeMerge, keyProps);
@@ -158,8 +165,28 @@ public final class MergePreparer {
                     }
                     String uriStr = itm.stringValue();
                     NodeStore docStore = DocumentRuntime.loadSourceDocumentResolved(store, contextNode, uriStr, src.baseUri());
+                    Controller ctrl = TransformRuntime.getController();
+                    if (ctrl != null && src.useAccumulators() != null) {
+                        String ua = src.useAccumulators().trim();
+                        if ("#all".equals(ua)) {
+                            Set<String> all = new HashSet<>();
+                            for (var ad : ctrl.currentAccumulators()) {
+                                all.add(ad.name());
+                                all.add(ad.qnameKey());
+                            }
+                            ctrl.setApplicableAccumulators(docStore, all);
+                        } else if (ua.isEmpty() || "#none".equals(ua)) {
+                            ctrl.setApplicableAccumulators(docStore, Set.of());
+                        } else {
+                            Set<String> accSet = new HashSet<>(Arrays.asList(ua.split("\\s+")));
+                            ctrl.setApplicableAccumulators(docStore, accSet);
+                        }
+                    }
                     NodeItem docNode = NodeItem.of(docStore, docStore.getDocumentNode());
                     Sequence rawItems = evalSequenceWithFocus(docStore, docNode, a + 1, numUris, srcSelectAst);
+                    if (isStreamable) {
+                        rawItems = NodeCopyAndSnapshotFunctions.snapshot(rawItems);
+                    }
                     List<MergeItem> mItems = buildMergeItems(docStore, rawItems, src, numKeys);
                     MergeInputSequence inSeq = new MergeInputSequence(s, srcName, a, mItems);
                     processInputSequence(inSeq, sortBeforeMerge, keyProps);
@@ -167,6 +194,9 @@ public final class MergePreparer {
                 }
             } else {
                 Sequence rawItems = TransformRuntime.getController().evalSequence(store, contextNode, srcSelectAst);
+                if (isStreamable) {
+                    rawItems = NodeCopyAndSnapshotFunctions.snapshot(rawItems);
+                }
                 List<MergeItem> mItems = buildMergeItems(store, rawItems, src, numKeys);
                 MergeInputSequence inSeq = new MergeInputSequence(s, srcName, 0, mItems);
                 processInputSequence(inSeq, sortBeforeMerge, keyProps);

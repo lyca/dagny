@@ -216,7 +216,7 @@ public final class StaticTypeInferencer {
             }
         };
 
-        return new BinaryExpr(bin.op(), left, right, bin.location(), resType);
+        return new BinaryExpr(bin.op(), left, right, bin.location(), resType, bin.inScopeNamespaces());
     }
 
     private void validateEqualityComparison(SequenceType lt, SequenceType rt, SourceLocation loc) {

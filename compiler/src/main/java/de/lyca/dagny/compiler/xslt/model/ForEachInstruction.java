@@ -10,18 +10,23 @@ public record ForEachInstruction(
         List<SortInstruction> sorts,
         List<XsltInstruction> body,
         String xpathDefaultNamespace,
-        String defaultCollation
+        String defaultCollation,
+        boolean isPerformSort
 ) implements XsltInstruction {
 
+    public ForEachInstruction(String select, XPathNode selectAst, List<SortInstruction> sorts, List<XsltInstruction> body, String xpathDefaultNamespace, String defaultCollation) {
+        this(select, selectAst, sorts, body, xpathDefaultNamespace, defaultCollation, false);
+    }
+
     public ForEachInstruction(String select, XPathNode selectAst, List<SortInstruction> sorts, List<XsltInstruction> body, String xpathDefaultNamespace) {
-        this(select, selectAst, sorts, body, xpathDefaultNamespace, null);
+        this(select, selectAst, sorts, body, xpathDefaultNamespace, null, false);
     }
 
     public ForEachInstruction(String select, XPathNode selectAst, List<SortInstruction> sorts, List<XsltInstruction> body) {
-        this(select, selectAst, sorts, body, null, null);
+        this(select, selectAst, sorts, body, null, null, false);
     }
 
     public ForEachInstruction(String select, XPathNode selectAst, List<XsltInstruction> body) {
-        this(select, selectAst, List.of(), body, null, null);
+        this(select, selectAst, List.of(), body, null, null, false);
     }
 }

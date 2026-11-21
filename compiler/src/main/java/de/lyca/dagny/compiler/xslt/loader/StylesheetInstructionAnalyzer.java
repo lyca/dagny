@@ -315,11 +315,17 @@ final class StylesheetInstructionAnalyzer {
     private ChooseInstruction analyzeChoose(ChooseInstruction ci, StaticVariableScope scope, StaticContext ctx, AnalysisState state) {
         List<ChooseInstruction.WhenClause> whens = new ArrayList<>(ci.whenClauses().size());
         for (ChooseInstruction.WhenClause wc : ci.whenClauses()) {
+            StaticContext wcCtx = wc.defaultCollation() != null
+                    ? new StaticContext(ctx.baseUri(), wc.defaultCollation(), ctx.defaultElementNamespace(), ctx.defaultFunctionNamespace(), ctx.namespaces(), ctx.backwardsCompatible())
+                    : ctx;
             whens.add(new ChooseInstruction.WhenClause(
-                    wc.test(), analyzeExpr(wc.testAst(), scope, ctx, state),
-                    analyzeInstructions(wc.body(), scope.createChildScope(), ctx, state)));
+                    wc.test(), analyzeExpr(wc.testAst(), scope, wcCtx, state),
+                    analyzeInstructions(wc.body(), scope.createChildScope(), wcCtx, state), wc.defaultCollation()));
         }
-        return new ChooseInstruction(whens, analyzeInstructions(ci.otherwise(), scope.createChildScope(), ctx, state));
+        StaticContext owCtx = ci.otherwiseDefaultCollation() != null
+                ? new StaticContext(ctx.baseUri(), ci.otherwiseDefaultCollation(), ctx.defaultElementNamespace(), ctx.defaultFunctionNamespace(), ctx.namespaces(), ctx.backwardsCompatible())
+                : ctx;
+        return new ChooseInstruction(whens, analyzeInstructions(ci.otherwise(), scope.createChildScope(), owCtx, state), ci.otherwiseDefaultCollation());
     }
 
     private ForEachInstruction analyzeForEach(ForEachInstruction fe, StaticVariableScope scope, StaticContext ctx, AnalysisState state) {
@@ -330,7 +336,7 @@ final class StylesheetInstructionAnalyzer {
                 fe.select(), analyzeExpr(fe.selectAst(), scope, selCtx, state),
                 analyzeSorts(fe.sorts(), scope.createChildScope(), bodyCtx, state),
                 analyzeInstructions(fe.body(), scope.createChildScope(), bodyCtx, state),
-                fe.xpathDefaultNamespace(), fe.defaultCollation());
+                fe.xpathDefaultNamespace(), fe.defaultCollation(), fe.isPerformSort());
     }
 
     private ForEachGroupInstruction analyzeForEachGroup(ForEachGroupInstruction feg, StaticVariableScope scope, StaticContext ctx, AnalysisState state) {
@@ -421,7 +427,7 @@ final class StylesheetInstructionAnalyzer {
                     src.name(), src.forEachItem(), analyzeExpr(src.forEachItemAst(), scope, srcCtx, state),
                     src.forEachSource(), analyzeExpr(src.forEachSourceAst(), scope, srcCtx, state),
                     src.select(), analyzeExpr(src.selectAst(), scope, srcCtx, state),
-                    src.sortBeforeMerge(), src.streamable(), src.validation(), keys, src.baseUri()));
+                    src.sortBeforeMerge(), src.streamable(), src.validation(), keys, src.baseUri(), src.useAccumulators()));
         }
         return new MergeInstruction(sources, analyzeInstructions(mi.actionChildren(), scope.createChildScope(), ctx, state),
                 analyzeInstructions(mi.fallbacks(), scope.createChildScope(), ctx, state));

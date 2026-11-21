@@ -157,14 +157,13 @@ class InlineFunctionFocusIsolationTest {
     }
 
     @Test
-    @DisplayName("Test 7: NamedFunctionRef name#0 with focus vs called inside inline function without focus")
+    @DisplayName("Test 7: NamedFunctionRef name#0 captures focus at creation time")
     void test7_namedFunctionRefCallSiteFocusVsInlineFunction() throws Exception {
         String xml = "<root><a/><b/><c/></root>";
         String xsltSuccess = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
                     <xsl:template match="/root">
-                        <xsl:variable name="fnRef" select="name#0"/>
-                        <out><xsl:value-of select="* ! $fnRef()"/></out>
+                        <out><xsl:value-of select="* ! (let $fnRef := name#0 return $fnRef())"/></out>
                     </xsl:template>
                 </xsl:stylesheet>
                 """;
@@ -175,8 +174,7 @@ class InlineFunctionFocusIsolationTest {
         String xsltFailure = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
                     <xsl:template match="/root">
-                        <xsl:variable name="fnRef" select="name#0"/>
-                        <xsl:variable name="inline" select="function() { $fnRef() }"/>
+                        <xsl:variable name="inline" select="function() { let $fnRef := name#0 return $fnRef() }"/>
                         <out><xsl:value-of select="$inline()"/></out>
                     </xsl:template>
                 </xsl:stylesheet>

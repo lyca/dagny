@@ -38,6 +38,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -500,7 +501,10 @@ public final class TransformExpressionHelper {
     public static Sequence valueGreaterThan(Controller ctrl, Sequence left, Sequence right) { return TransformComparisonHelper.compare(ctrl, left, right, CompareOp.GT, true); }
     public static Sequence valueGreaterOrEqual(Controller ctrl, Sequence left, Sequence right) { return TransformComparisonHelper.compare(ctrl, left, right, CompareOp.GE, true); }
     public static Sequence compare(Controller ctrl, Sequence left, Sequence right, CompareOp op, boolean isValueComp) { return TransformComparisonHelper.compare(ctrl, left, right, op, isValueComp); }
+    public static Sequence compare(Controller ctrl, Sequence left, Sequence right, CompareOp op, boolean isValueComp, Map<String, String> inScopeNamespaces) { return TransformComparisonHelper.compare(ctrl, left, right, op, isValueComp, inScopeNamespaces); }
     public static Sequence compare(Sequence left, Sequence right, CompareOp op, boolean isValueComp, boolean bc, String defaultCollation) { return TransformComparisonHelper.compare(left, right, op, isValueComp, bc, defaultCollation); }
+    public static Sequence compare(Sequence left, Sequence right, CompareOp op, boolean isValueComp, boolean bc, String defaultCollation, Map<String, String> inScopeNamespaces) { return TransformComparisonHelper.compare(left, right, op, isValueComp, bc, defaultCollation, inScopeNamespaces); }
+    public static Sequence generalCompareWithNamespaces(Controller ctrl, Sequence left, Sequence right, String opName, Map<String, String> inScopeNamespaces) { return TransformComparisonHelper.compare(ctrl, left, right, CompareOp.valueOf(opName), false, inScopeNamespaces); }
 
     // --- Concat (||), Range (to), Set (|, intersect, except) & Node Comparisons (is, <<, >>) ---
 

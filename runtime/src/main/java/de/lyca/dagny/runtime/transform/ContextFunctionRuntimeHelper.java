@@ -445,12 +445,14 @@ public final class ContextFunctionRuntimeHelper {
             throw new XsltDynamicError("XTDE3340", "Accumulator name cannot be empty sequence");
         }
         String accName = nameSeq.head().stringValue();
-        if (eff != null && eff.hasStreamContext()) {
-            return eff.streamContext().getAccumulatorValue(accName, isAfter);
-        }
         Item ci = resolveFocusItemOrNull(eff, store, contextNode);
         if (ci instanceof StreamedNodeItem) {
-            return Sequence.empty();
+            return (eff != null && eff.hasStreamContext())
+                    ? eff.streamContext().getAccumulatorValue(accName, isAfter)
+                    : Sequence.empty();
+        }
+        if (ci == null && eff != null && eff.hasStreamContext()) {
+            return eff.streamContext().getAccumulatorValue(accName, isAfter);
         }
         if (!(ci instanceof NodeItem ni)) {
             throw new XsltDynamicError("XTTE3360", "Context item is not a node for " + fnName);

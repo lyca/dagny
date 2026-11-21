@@ -75,6 +75,7 @@ public final class TransformFunctionHelper {
         ctrl.tunnelStack().push(new HashMap<>());
         ctrl.pushMode("#default");
         ctrl.pushMergeContext(Controller.MergeGroup.ABSENT);
+        ctrl.pushGroupingContext(Controller.GroupingContext.ABSENT);
         ctrl.pushRegexGroups(new String[0]);
         if (hasPackage) {
             Object pkg = ctrl.getExecutable() != null ? ctrl.getExecutable().getFunctionPackage(fnIdx) : null;
@@ -95,6 +96,7 @@ public final class TransformFunctionHelper {
         }
         ctrl.popRegexGroups();
         ctrl.popMergeContext();
+        ctrl.popGroupingContext();
         if (ctrl.temporaryOutputDepth() > 0) {
             ctrl.setTemporaryOutputDepth(ctrl.temporaryOutputDepth() - 1);
         }

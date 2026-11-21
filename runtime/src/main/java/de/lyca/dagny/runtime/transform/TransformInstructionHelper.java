@@ -1,38 +1,34 @@
 package de.lyca.dagny.runtime.transform;
-import de.lyca.dagny.runtime.error.XsltTypeError;
-import de.lyca.dagny.runtime.xdm.AtomicItem;
-import de.lyca.dagny.runtime.xdm.FunctionItem;
-import de.lyca.dagny.runtime.xdm.MapItem;
-import de.lyca.dagny.runtime.xdm.XdmCoercion;
-import de.lyca.dagny.runtime.type.SequenceType;
-import de.lyca.dagny.runtime.type.SequenceTypeParser;
-import de.lyca.dagny.runtime.serializer.OutputProperties;
-import de.lyca.dagny.runtime.serializer.XmlSerializer;
-import java.io.StringWriter;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NamePool;
-import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.CaptureSerializer;
+import de.lyca.dagny.runtime.serializer.OutputProperties;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
-import de.lyca.dagny.runtime.xdm.NodeItem;
-
-import java.util.Map;
-import de.lyca.dagny.runtime.nodestore.NodeKind;
+import de.lyca.dagny.runtime.type.SequenceType;
+import de.lyca.dagny.runtime.type.SequenceTypeParser;
+import de.lyca.dagny.runtime.xdm.AtomicItem;
+import de.lyca.dagny.runtime.xdm.FunctionItem;
 import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.MapItem;
+import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
-import de.lyca.dagny.runtime.xdm.StringValue;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Comparator;
+import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
+import java.io.StringWriter;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Helper class handling dynamic XSLT instructions (dynamic attributes, comments,
- * processing instructions, assertions) to keep TransformRuntime modular and concise.
+ * processing instructions, assertions, maps) to keep TransformRuntime modular and concise.
  */
 public final class TransformInstructionHelper {
 
@@ -236,64 +232,6 @@ public final class TransformInstructionHelper {
         }
     }
 
-    static Sequence createLiteralValue(Controller ctrl, String text, String asTypeStr) {
-        if (text == null && asTypeStr != null && (asTypeStr.endsWith("*") || asTypeStr.endsWith("?"))) {
-            return Sequence.empty();
-        }
-        NamePool pool = (ctrl != null && ctrl.initialDocument() != null && ctrl.initialDocument().getNamePool() != null)
-                ? ctrl.initialDocument().getNamePool()
-                : NamePool.getDefault();
-        if (asTypeStr != null && asTypeStr.contains("text()")) {
-            FlatNodeStoreBuilder b = new FlatNodeStoreBuilder(pool);
-            int tid = b.addRootText(text != null ? text : "");
-            return Sequence.of(NodeItem.of(b.build(), tid));
-        }
-        if (asTypeStr != null && asTypeStr.contains("comment()")) {
-            FlatNodeStoreBuilder b = new FlatNodeStoreBuilder(pool);
-            int cid = b.addRootComment(text != null ? text : "");
-            return Sequence.of(NodeItem.of(b.build(), cid));
-        }
-        if (asTypeStr != null && asTypeStr.contains("attribute()")) {
-            FlatNodeStoreBuilder b = new FlatNodeStoreBuilder(pool);
-            int aid = b.addRootAttribute("", "", "attr", text != null ? text : "");
-            return Sequence.of(NodeItem.of(b.build(), aid));
-        }
-        if (asTypeStr == null && text != null) {
-            FlatNodeStoreBuilder b = new FlatNodeStoreBuilder(pool);
-            String bu = DocumentRuntime.currentBaseUri(ctrl);
-            if (bu != null) {
-                b.setBaseUri(bu);
-            }
-            b.startDocument();
-            if (!text.isEmpty()) {
-                b.addText(text);
-            }
-            b.endDocument();
-            return Sequence.of(NodeItem.of(b.build(), 0));
-        }
-        return (text == null || text.isEmpty()) && asTypeStr != null && (asTypeStr.endsWith("*") || asTypeStr.endsWith("?"))
-                ? Sequence.empty()
-                : de.lyca.dagny.runtime.xdm.StringValue.of(text != null ? text : "");
-    }
-    public static void captureTemplateSequence(Controller controller, XmlSerializer captureSerializer) {
-        Controller ctrl = controller != null ? controller : TransformRuntime.getController();
-        if (ctrl != null && !ctrl.templateFrameStack().isEmpty()) {
-            TemplateFrame frame = ctrl.templateFrameStack().peek();
-            if (frame != null && captureSerializer instanceof de.lyca.dagny.runtime.serializer.CaptureSerializer cs) {
-                Sequence seq = cs.getCapturedSequence();
-                if (seq != null && !seq.isEmpty()) {
-                    if (frame.outputItems() != null) {
-                        frame.outputItems().clear();
-                        SequenceIterator it = seq.iterate();
-                        while (it.hasNext()) {
-                            frame.outputItems().add(it.next());
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     public static void validateRequiredGlobalParam(Controller ctrl, String name) {
         validateRequiredGlobalParam(ctrl, name, "3.0");
     }
@@ -348,117 +286,9 @@ public final class TransformInstructionHelper {
             def.apply(store, contextNode, serializer, ctrl);
         }
     }
-    static String bindErrorVariables(Throwable t, Controller ctrl) {
-        String msg = t != null ? t.getMessage() : "";
-        if (msg == null) msg = "";
-        String desc = msg;
-        Sequence errVal = Sequence.empty();
-        Sequence errMod = Sequence.empty();
-        Sequence errLine = Sequence.empty();
-        Sequence errCol = Sequence.empty();
 
-        de.lyca.dagny.runtime.error.StructuredQName sqn;
-        if (t instanceof de.lyca.dagny.runtime.error.XsltException xe) {
-            sqn = xe.code() != null ? xe.code() : de.lyca.dagny.runtime.error.StructuredQName.fromErrorCode(xe.errorCode());
-            if (xe.errorObject() != null && !xe.errorObject().isEmpty()) errVal = xe.errorObject();
-            if (xe.location() != null && xe.location().isKnown()) {
-                if (xe.location().moduleUri() != null && !xe.location().moduleUri().isEmpty()) {
-                    errMod = Sequence.of(de.lyca.dagny.runtime.xdm.StringValue.of(xe.location().moduleUri()));
-                }
-                if (xe.location().line() >= 0) errLine = Sequence.of(de.lyca.dagny.runtime.xdm.IntegerValue.of(xe.location().line()));
-                if (xe.location().column() >= 0) errCol = Sequence.of(de.lyca.dagny.runtime.xdm.IntegerValue.of(xe.location().column()));
-            }
-            desc = t.getMessage();
-            String rawCode = sqn != null ? sqn.localName() : null;
-            if (desc != null && rawCode != null) {
-                if (desc.startsWith("[" + rawCode + "] ")) {
-                    desc = desc.substring(rawCode.length() + 3).trim();
-                } else if (desc.startsWith(rawCode + ": ")) {
-                    desc = desc.substring(rawCode.length() + 2).trim();
-                } else if (desc.contains("[" + rawCode + "] ")) {
-                    int idx = desc.indexOf("[" + rawCode + "] ");
-                    desc = desc.substring(idx + rawCode.length() + 3).trim();
-                }
-            }
-        } else if (t instanceof de.lyca.dagny.runtime.error.XPathException xpe) {
-            sqn = de.lyca.dagny.runtime.error.StructuredQName.fromErrorCode(xpe.errorCode());
-            desc = t.getMessage();
-            String rawCode = sqn != null ? sqn.localName() : null;
-            if (desc != null && rawCode != null) {
-                if (desc.startsWith("[" + rawCode + "] ")) {
-                    desc = desc.substring(rawCode.length() + 3).trim();
-                } else if (desc.startsWith(rawCode + ": ")) {
-                    desc = desc.substring(rawCode.length() + 2).trim();
-                } else if (desc.contains("[" + rawCode + "] ")) {
-                    int idx = desc.indexOf("[" + rawCode + "] ");
-                    desc = desc.substring(idx + rawCode.length() + 3).trim();
-                }
-            }
-        } else {
-            String candidateCode = null;
-            int colonIdx = msg.indexOf(":");
-            if (colonIdx > 0) {
-                String c = msg.substring(0, colonIdx).trim();
-                if (!c.contains(" ") && c.length() < 50) {
-                    candidateCode = c;
-                    desc = msg.substring(colonIdx + 1).trim();
-                }
-            }
-            sqn = candidateCode != null ? de.lyca.dagny.runtime.error.StructuredQName.fromErrorCode(candidateCode) : de.lyca.dagny.runtime.error.StructuredQName.fromErrorCode("FOER0000");
-        }
-
-        if (errMod.isEmpty() || errLine.isEmpty()) {
-            Throwable cur = t;
-            while (cur != null) {
-                for (StackTraceElement ste : cur.getStackTrace()) {
-                                        String fn = ste.getFileName();
-                    int ln = ste.getLineNumber();
-                    if (fn != null && (fn.endsWith(".xsl") || fn.endsWith(".xslt") || fn.endsWith(".xml"))) {
-                        if (errMod.isEmpty()) {
-                            errMod = Sequence.of(de.lyca.dagny.runtime.xdm.StringValue.of(fn));
-                        }
-                        if (errLine.isEmpty() && ln > 0) {
-                            errLine = Sequence.of(de.lyca.dagny.runtime.xdm.IntegerValue.of(ln));
-                        }
-                        if (!errLine.isEmpty()) break;
-                    }
-                }
-                if (!errMod.isEmpty() && !errLine.isEmpty()) break;
-                cur = cur.getCause();
-            }
-        }
-        if (errLine.isEmpty() && ctrl != null && ctrl.currentLocation() != null && ctrl.currentLocation().line() > 0) {
-            errLine = Sequence.of(de.lyca.dagny.runtime.xdm.IntegerValue.of(ctrl.currentLocation().line()));
-            if (errCol.isEmpty() && ctrl.currentLocation().column() >= 0) {
-                errCol = Sequence.of(de.lyca.dagny.runtime.xdm.IntegerValue.of(ctrl.currentLocation().column()));
-            }
-            if (errMod.isEmpty() && ctrl.currentLocation().moduleUri() != null && !ctrl.currentLocation().moduleUri().isEmpty()) {
-                errMod = Sequence.of(de.lyca.dagny.runtime.xdm.StringValue.of(ctrl.currentLocation().moduleUri()));
-            }
-        }
-        if (errMod.isEmpty() && ctrl != null && ctrl.activeCompiledStylesheet() != null) {
-            String base = ctrl.activeCompiledStylesheet().baseUri();
-            if (base != null && !base.isEmpty()) {
-                errMod = Sequence.of(de.lyca.dagny.runtime.xdm.StringValue.of(base));
-            }
-        }
-
-        de.lyca.dagny.runtime.xdm.QNameValue qname = sqn.toQNameValue();
-        Sequence qnameSeq = Sequence.of(qname);
-        Sequence descSeq = Sequence.of(de.lyca.dagny.runtime.xdm.StringValue.of(desc != null ? desc : ""));
-        for (String pfx : new String[]{"err:", "Q{http://www.w3.org/2005/xqt-errors}", ""}) {
-            ctrl.bindVariable(pfx + "code", qnameSeq);
-            ctrl.bindVariable(pfx + "description", descSeq);
-            ctrl.bindVariable(pfx + "value", errVal);
-            ctrl.bindVariable(pfx + "module", errMod);
-            ctrl.bindVariable(pfx + "line-number", errLine);
-            ctrl.bindVariable(pfx + "column-number", errCol);
-            ctrl.bindVariable(pfx + "additional", Sequence.empty());
-        }
-        return qname.toEQName();
-    }
     static void startElementDynamic(XmlSerializer serializer, NodeStore store, int contextNode,
-                                   String className, int elementId, Object nameAvt, Object namespaceAvt) {
+                                    String className, int elementId, Object nameAvt, Object namespaceAvt) {
         String name = TransformRuntime.evaluateAvt(store, contextNode, nameAvt).trim();
         if (!TransformRuntime.isValidQName(name)) {
             throw new XsltDynamicError("XTDE0820", "The evaluated name of xsl:element is not a valid QName: '" + name + "'");
@@ -512,7 +342,7 @@ public final class TransformInstructionHelper {
         }
     }
 
-        static CharSequence getTextRawValue(NodeStore store, int contextNode) {
+    static CharSequence getTextRawValue(NodeStore store, int contextNode) {
         if (store != null && contextNode >= 0) {
             return store.getRawValue(contextNode);
         }
@@ -598,6 +428,59 @@ public final class TransformInstructionHelper {
         }
     }
 
+    public static NodeStore resolveStreamedMapStore(Controller ctrl, NodeStore store, int contextNode) {
+        if (de.lyca.dagny.runtime.streaming.StreamingTemplateDispatcher.isStreaming(ctrl, store, contextNode)) {
+            de.lyca.dagny.runtime.streaming.StreamContext sc = ctrl.streamContext();
+            de.lyca.dagny.runtime.streaming.StreamedNodeItem sni = sc != null ? sc.currentNode() : null;
+            if (sni != null && sni.nodeKind() == NodeKind.ELEMENT
+                    && sc.cursor() != null
+                    && sc.cursor().getEventType() == javax.xml.stream.XMLStreamConstants.START_ELEMENT) {
+                try {
+                    NodeItem mat = sc.cursor().materializeSubtree();
+                    sc.updateCurrentNode();
+                    return mat != null ? mat.nodeStore() : store;
+                } catch (Exception e) {
+                    throw new RuntimeException("Failed to materialize streamed element for xsl:map", e);
+                }
+            }
+        }
+        return store;
+    }
+
+    public static int resolveStreamedMapContextNode(NodeStore newStore, NodeStore oldStore, int oldContextNode) {
+        if (newStore != null && newStore != oldStore) {
+            int docNode = newStore.getDocumentNode();
+            if (docNode >= 0) {
+                int firstChild = newStore.getFirstChild(docNode);
+                if (firstChild >= 0) {
+                    return firstChild;
+                }
+            }
+            return 0;
+        }
+        return oldContextNode;
+    }
+
+    public static NodeItem resolveStreamedForkItem(Controller ctrl, NodeStore store, int contextNode) {
+        if (de.lyca.dagny.runtime.streaming.StreamingTemplateDispatcher.isStreaming(ctrl, store, contextNode)) {
+            de.lyca.dagny.runtime.streaming.StreamContext sc = ctrl.streamContext();
+            de.lyca.dagny.runtime.streaming.StreamedNodeItem sni = sc != null ? sc.currentNode() : null;
+            if (sni != null && sni.nodeKind() == NodeKind.ELEMENT
+                    && sc.depth() > 1
+                    && sc.cursor() != null
+                    && sc.cursor().getEventType() == javax.xml.stream.XMLStreamConstants.START_ELEMENT) {
+                try {
+                    NodeItem mat = sc.cursor().materializeSnapshotSubtree();
+                    sc.updateCurrentNode();
+                    return mat;
+                } catch (Exception e) {
+                    throw new RuntimeException("Failed to materialize streamed element for xsl:fork", e);
+                }
+            }
+        }
+        return null;
+    }
+
     static XmlSerializer createBufferingSerializer(StringWriter sw, Controller ctrl) {
         XmlSerializer primary = ctrl != null ? ctrl.serializer() : null;
         OutputProperties p = primary != null && primary.getProperties() != null
@@ -612,51 +495,6 @@ public final class TransformInstructionHelper {
             target.characters(sw.toString(), true);
         }
     }
-
-    static boolean matchesErrorCode(String errorCode, String errorsPattern) {
-        if (errorsPattern == null || errorsPattern.isEmpty() || "*".equals(errorsPattern.trim())) return true;
-        String errUri = "";
-        String errLocal = errorCode != null ? errorCode : "";
-        if (errorCode != null) {
-            if (errorCode.startsWith("Q{") && errorCode.contains("}")) {
-                int closeIdx = errorCode.indexOf('}');
-                errUri = errorCode.substring(2, closeIdx);
-                errLocal = errorCode.substring(closeIdx + 1);
-            } else if (errorCode.contains(":")) {
-                int colonIdx = errorCode.indexOf(':');
-                String pfx = errorCode.substring(0, colonIdx);
-                errLocal = errorCode.substring(colonIdx + 1);
-                errUri = "err".equals(pfx) ? "http://www.w3.org/2005/xqt-errors" : "";
-            }
-        }
-
-        for (String pat : errorsPattern.split("\s+")) {
-            if ("*".equals(pat)) return true;
-            if (pat.startsWith("*:") && pat.substring(2).equals(errLocal)) return true;
-            if (pat.startsWith("Q{") && pat.contains("}")) {
-                int closeIdx = pat.indexOf('}');
-                String patUri = pat.substring(2, closeIdx);
-                String patLocal = pat.substring(closeIdx + 1);
-                if (patUri.equals(errUri) && ("*".equals(patLocal) || patLocal.equals(errLocal))) {
-                    return true;
-                }
-            } else if (pat.contains(":")) {
-                int colonIdx = pat.indexOf(':');
-                String patPfx = pat.substring(0, colonIdx);
-                String patLocal = pat.substring(colonIdx + 1);
-                String patUri = "err".equals(patPfx) ? "http://www.w3.org/2005/xqt-errors" : "";
-                if (patUri.equals(errUri) && ("*".equals(patLocal) || patLocal.equals(errLocal))) {
-                    return true;
-                }
-            } else {
-                if (errUri.isEmpty() && pat.equals(errLocal)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
 
     static void throwAbstractFunctionError(String name) {
         throw new XsltDynamicError("XTDE3052", "Cannot invoke abstract function: " + name);
@@ -730,149 +568,6 @@ public final class TransformInstructionHelper {
         throw new XsltDynamicError("XTDE1450", "Unsupported XSLT instruction: " + name);
     }
 
-    static void passCapturedParam(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {
-        try {
-            Sequence val = Sequence.empty();
-            if (capturedSerializer instanceof CaptureSerializer cs) {
-                if (cs.hasCapturedSequence()) {
-                    val = cs.getCapturedSequence();
-                } else if (asTypeStr != null && !asTypeStr.isBlank()) {
-                    val = cs.toMergedSequence();
-                } else {
-                    val = Sequence.of(cs.constructComplexContentDocument());
-                }
-            } else if (capturedSerializer != null) {
-                val = StringValue.of(capturedSerializer.toString());
-            }
-            if (asTypeStr != null) {
-                val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
-            }
-            ctrl.pendingParamsStack().peek().put(name, val);
-        } finally {
-            TransformRuntime.exitTemporaryOutputState();
-        }
-    }
-
-    static void passCapturedTunnelParam(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {
-        try {
-            Sequence val = Sequence.empty();
-            if (capturedSerializer instanceof CaptureSerializer cs) {
-                if (cs.hasCapturedSequence()) {
-                    val = cs.getCapturedSequence();
-                } else if (asTypeStr != null && !asTypeStr.isBlank()) {
-                    val = cs.toMergedSequence();
-                } else {
-                    val = Sequence.of(cs.constructComplexContentDocument());
-                }
-            } else if (capturedSerializer != null) {
-                val = StringValue.of(capturedSerializer.toString());
-            }
-            if (asTypeStr != null) {
-                val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
-            }
-            ctrl.tunnelStack().peek().put(name, val);
-        } finally {
-            TransformRuntime.exitTemporaryOutputState();
-        }
-    }
-
-    static void bindCapturedParam(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {
-        bindCapturedParam(ctrl, -1, name, capturedSerializer, asTypeStr);
-    }
-
-    static void bindCapturedParam(Controller ctrl, int slotIndex, String name, XmlSerializer capturedSerializer, String asTypeStr) {
-        Sequence val = ctrl.currentFrame().getParam(name);
-        boolean supplied = val != null;
-        if (!supplied) {
-            if (capturedSerializer instanceof CaptureSerializer cs) {
-                if (cs.getCapturedSequence() != null) {
-                    val = cs.getCapturedSequence();
-                } else if (asTypeStr != null && !asTypeStr.isBlank()) {
-                    val = cs.toMergedSequence();
-                } else {
-                    val = Sequence.of(cs.constructComplexContentDocument());
-                }
-            } else if (capturedSerializer != null) {
-                val = createLiteralValue(ctrl, capturedSerializer.toString(), asTypeStr);
-            } else {
-                val = Sequence.empty();
-            }
-        }
-        if (asTypeStr != null) {
-            String errCode = (!supplied && (capturedSerializer == null || (capturedSerializer instanceof CaptureSerializer cs && cs.getCapturedItems().isEmpty()))) ? "XTDE0700" : "XTTE0590";
-            val = TypeValidator.validateAndCoerce(name, val, asTypeStr, errCode);
-        }
-        if (slotIndex >= 0) {
-            ctrl.currentFrame().setSlot(slotIndex, val);
-        } else {
-            ctrl.currentFrame().setVariable(name, val);
-        }
-    }
-
-    static void bindCapturedTunnelParam(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {
-        Sequence val = ctrl.tunnelStack().peek().get(name);
-        boolean supplied = val != null;
-        if (!supplied) {
-            if (capturedSerializer instanceof CaptureSerializer cs) {
-                if (cs.getCapturedSequence() != null) {
-                    val = cs.getCapturedSequence();
-                } else if (asTypeStr != null && !asTypeStr.isBlank()) {
-                    val = cs.toMergedSequence();
-                } else {
-                    val = Sequence.of(cs.constructComplexContentDocument());
-                }
-            } else if (capturedSerializer != null) {
-                val = createLiteralValue(ctrl, capturedSerializer.toString(), asTypeStr);
-            } else {
-                val = Sequence.empty();
-            }
-        }
-        if (asTypeStr != null) {
-            String errCode = (!supplied && (capturedSerializer == null || (capturedSerializer instanceof CaptureSerializer cs && cs.getCapturedItems().isEmpty()))) ? "XTDE0700" : "XTTE0590";
-            val = TypeValidator.validateAndCoerce(name, val, asTypeStr, errCode);
-        }
-        ctrl.currentFrame().setVariable(name, val);
-    }
-
-    static void bindCapturedVariable(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {
-        bindCapturedVariable(ctrl, -1, name, capturedSerializer, asTypeStr);
-    }
-
-    static void bindCapturedVariable(Controller ctrl, int slotIndex, String name, XmlSerializer capturedSerializer, String asTypeStr) {
-        try {
-            if (slotIndex < 0 && ctrl != null && ctrl.currentFrame() == ctrl.globalFrame() && ctrl.globalFrame().getVariable(name) != null) {
-                return;
-            }
-            Sequence val = Sequence.empty();
-            if (capturedSerializer instanceof CaptureSerializer cs) {
-                if (cs.getCapturedSequence() != null) {
-                    val = cs.getCapturedSequence();
-                } else if (asTypeStr != null && !asTypeStr.isBlank()) {
-                    val = cs.toMergedSequence();
-                } else {
-                    val = Sequence.of(cs.constructComplexContentDocument());
-                }
-            } else if (capturedSerializer != null) {
-                String text = capturedSerializer.toString();
-                val = TransformInstructionHelper.createLiteralValue(ctrl, text, asTypeStr);
-            }
-            if (asTypeStr != null) {
-                val = TypeValidator.validateAndCoerce(name, val, asTypeStr);
-            }
-            if (slotIndex >= 0) {
-                ctrl.bindVariable(slotIndex, val);
-            } else {
-                ctrl.bindVariable(name, val);
-                ctrl.globalFrame().setVariable(name, val);
-            }
-        } finally {
-            TransformRuntime.exitTemporaryOutputState();
-            if (slotIndex < 0) {
-                TransformRuntime.finishEvaluatingVariable(name);
-            }
-        }
-    }
-
     static Sequence executeFunction(Controller ctrl, NodeStore store, int contextNode, String name, List<Sequence> args) {
         int arity = args != null ? args.size() : 0;
         FunctionDefinition func = TransformRuntime.getFunction(name, arity);
@@ -895,11 +590,9 @@ public final class TransformInstructionHelper {
     }
 
     static void initStylesheetModes(String className, String[] modeNames, String[] onNoMatches, String[] onMultipleMatches, boolean backwardsCompatible, String[] typeds, String[] useAccumulators) {
-        // No-op: modes are encapsulated in Executable
     }
 
     static void initStylesheetModes(String className, String[] modeNames, String[] onNoMatches, String[] onMultipleMatches, boolean backwardsCompatible) {
-        // No-op: modes are encapsulated in Executable
     }
 
     static void checkModeTyped(String className, String mode) {
@@ -907,7 +600,7 @@ public final class TransformInstructionHelper {
         Controller ctrl = TransformRuntime.getController();
         TransformRuntime.ModeConfig cfg = (ctrl != null && ctrl.getExecutable() != null) ? ctrl.getExecutable().modeConfig() : null;
         if (cfg != null && cfg.typedModes() != null && cfg.typedModes().contains(mode)) {
-            throw new de.lyca.dagny.runtime.error.XsltTypeError("XTTE3100", "Mode '" + mode + "' requires typed nodes (typed='yes|strict|lax'), but untyped nodes were found");
+            throw new XsltTypeError("XTTE3100", "Mode '" + mode + "' requires typed nodes (typed='yes|strict|lax'), but untyped nodes were found");
         }
     }
 
@@ -943,11 +636,9 @@ public final class TransformInstructionHelper {
     }
 
     public static void registerTemplatePackages(String className, java.util.Map<Integer, Object> templatePackages) {
-        // No-op: template packages are encapsulated in Executable
     }
 
     public static void registerFunctionPackages(String className, java.util.Map<Integer, Object> functionPackages) {
-        // No-op: function packages are encapsulated in Executable
     }
 
     public static void pushTemplatePackage(String className, int templateIndex, Controller ctrl) {
@@ -970,52 +661,6 @@ public final class TransformInstructionHelper {
         Controller c = ctrl != null ? ctrl : TransformRuntime.getController();
         if (c != null) {
             c.popPackageStylesheet();
-        }
-    }
-
-    public static void bindParam(NodeStore store, int contextNode, String name, Object defaultSelectAst, String asTypeStr) {
-        bindParam(store, contextNode, -1, name, defaultSelectAst, asTypeStr);
-    }
-
-    public static void bindParam(NodeStore store, int contextNode, int slotIndex, String name, Object defaultSelectAst, String asTypeStr) {
-        Controller ctrl = TransformRuntime.getController();
-        Sequence val = ctrl.currentFrame().getParam(name);
-        boolean supplied = val != null;
-        if (!supplied) {
-            val = defaultSelectAst != null ? ctrl.evalSequence(store, contextNode, defaultSelectAst) : Sequence.empty();
-        }
-        if (asTypeStr != null) {
-            String errCode = (!supplied && defaultSelectAst == null) ? "XTDE0700" : "XTTE0590";
-            val = TransformRuntime.validateAndCoerce(name, val, asTypeStr, errCode);
-        }
-        if (slotIndex >= 0) {
-            ctrl.currentFrame().setSlot(slotIndex, val);
-        } else {
-            ctrl.currentFrame().setVariable(name, val);
-        }
-    }
-
-    public static void bindParamLiteral(String name, String text, String asTypeStr) {
-        bindParamLiteral(-1, name, text, asTypeStr);
-    }
-
-    public static void bindParamLiteral(int slotIndex, String name, String text, String asTypeStr) {
-        Controller ctrl = TransformRuntime.getController();
-        Sequence val = ctrl.currentFrame().getParam(name);
-        boolean supplied = val != null;
-        if (!supplied) {
-            Sequence captured = ctrl.lastCapturedSequence();
-            ctrl.setLastCapturedSequence(null);
-            val = captured != null ? captured : createLiteralValue(ctrl, text, asTypeStr);
-        }
-        if (asTypeStr != null) {
-            String errCode = (!supplied && (text == null || text.isEmpty())) ? "XTDE0700" : "XTTE0590";
-            val = TransformRuntime.validateAndCoerce(name, val, asTypeStr, errCode);
-        }
-        if (slotIndex >= 0) {
-            ctrl.currentFrame().setSlot(slotIndex, val);
-        } else {
-            ctrl.currentFrame().setVariable(name, val);
         }
     }
 
@@ -1108,5 +753,4 @@ public final class TransformInstructionHelper {
             }
         }
     }
-
 }

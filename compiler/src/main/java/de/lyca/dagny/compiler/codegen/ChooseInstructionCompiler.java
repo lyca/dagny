@@ -93,7 +93,9 @@ final class ChooseInstructionCompiler {
     static void compileChoose(CodeBuilder cob, ChooseInstruction chooseInst, ChooseContext ctx) {
         if (chooseInst.whenClauses() == null || chooseInst.whenClauses().isEmpty()) {
             if (chooseInst.otherwise() != null && !chooseInst.otherwise().isEmpty()) {
+                emitPushCollation(cob, chooseInst.otherwiseDefaultCollation(), ctx);
                 ctx.emitInstructions(cob, chooseInst.otherwise());
+                emitPopCollation(cob, chooseInst.otherwiseDefaultCollation(), ctx);
             }
             return;
         }
@@ -116,9 +118,12 @@ final class ChooseInstructionCompiler {
 
         for (ChooseInstruction.WhenClause whenClause : chooseInst.whenClauses()) {
             XPathNode testAst = BytecodeCompiler.resolveAst(whenClause.testAst(), whenClause.test(), ctx.stylesheet());
+            String coll = whenClause.defaultCollation();
             if (testAst instanceof LiteralExpr lit) {
                 if (XdmCoercion.effectiveBooleanValue(lit.value())) {
+                    emitPushCollation(cob, coll, ctx);
                     ctx.emitInstructions(cob, whenClause.body());
+                    emitPopCollation(cob, coll, ctx);
                     allHandled = true;
                     break;
                 } else {
@@ -126,17 +131,29 @@ final class ChooseInstructionCompiler {
                 }
             }
             Label nextClause = cob.newLabel();
+            emitPushCollation(cob, coll, ctx);
             XPathBytecodeCompiler.emitTest(cob, testAst, ctx.constantPool(), 1, 2, 3);
-            cob.ifeq(nextClause);
-
-            ctx.emitInstructions(cob, whenClause.body());
+            if (coll != null) {
+                Label bodyStart = cob.newLabel();
+                cob.ifne(bodyStart);
+                emitPopCollation(cob, coll, ctx);
+                cob.goto_(nextClause);
+                cob.labelBinding(bodyStart);
+                ctx.emitInstructions(cob, whenClause.body());
+                emitPopCollation(cob, coll, ctx);
+            } else {
+                cob.ifeq(nextClause);
+                ctx.emitInstructions(cob, whenClause.body());
+            }
             cob.goto_(endChoose);
 
             cob.labelBinding(nextClause);
         }
 
         if (!allHandled && chooseInst.otherwise() != null && !chooseInst.otherwise().isEmpty()) {
+            emitPushCollation(cob, chooseInst.otherwiseDefaultCollation(), ctx);
             ctx.emitInstructions(cob, chooseInst.otherwise());
+            emitPopCollation(cob, chooseInst.otherwiseDefaultCollation(), ctx);
         }
 
         cob.labelBinding(endChoose);
@@ -153,7 +170,10 @@ final class ChooseInstructionCompiler {
             final boolean isLastBlock = (i == blocks.size() - 1);
 
             ChunkManager.ChunkEmitter emitter = chunkCob -> {
-                emitWhenBlock(chunkCob, block, isLastBlock ? chooseInst.otherwise() : null, chainNextChunkName, ctx);
+                emitWhenBlock(chunkCob, block,
+                        isLastBlock ? chooseInst.otherwise() : null,
+                        isLastBlock ? chooseInst.otherwiseDefaultCollation() : null,
+                        chainNextChunkName, ctx);
             };
 
             nextChunkName = ctx.chunkManager().registerChunk(emitter);
@@ -178,15 +198,19 @@ final class ChooseInstructionCompiler {
     private static void emitWhenBlock(CodeBuilder cob,
                                       List<ChooseInstruction.WhenClause> block,
                                       List<XsltInstruction> otherwise,
+                                      String otherwiseDefaultCollation,
                                       String nextChunkName,
                                       ChooseContext ctx) {
         Label endBlock = cob.newLabel();
 
         for (ChooseInstruction.WhenClause whenClause : block) {
             XPathNode testAst = BytecodeCompiler.resolveAst(whenClause.testAst(), whenClause.test(), ctx.stylesheet());
+            String coll = whenClause.defaultCollation();
             if (testAst instanceof LiteralExpr lit) {
                 if (XdmCoercion.effectiveBooleanValue(lit.value())) {
+                    emitPushCollation(cob, coll, ctx);
                     ctx.emitInstructions(cob, whenClause.body());
+                    emitPopCollation(cob, coll, ctx);
                     cob.goto_(endBlock);
                     break;
                 } else {
@@ -195,10 +219,20 @@ final class ChooseInstructionCompiler {
             }
 
             Label nextClause = cob.newLabel();
+            emitPushCollation(cob, coll, ctx);
             XPathBytecodeCompiler.emitTest(cob, testAst, ctx.constantPool(), 1, 2, 3);
-            cob.ifeq(nextClause);
-
-            ctx.emitInstructions(cob, whenClause.body());
+            if (coll != null) {
+                Label bodyStart = cob.newLabel();
+                cob.ifne(bodyStart);
+                emitPopCollation(cob, coll, ctx);
+                cob.goto_(nextClause);
+                cob.labelBinding(bodyStart);
+                ctx.emitInstructions(cob, whenClause.body());
+                emitPopCollation(cob, coll, ctx);
+            } else {
+                cob.ifeq(nextClause);
+                ctx.emitInstructions(cob, whenClause.body());
+            }
             cob.goto_(endBlock);
 
             cob.labelBinding(nextClause);
@@ -212,9 +246,24 @@ final class ChooseInstructionCompiler {
             cob.aload(4); // serializer
             cob.invokevirtual(ctx.thisClass(), nextChunkName, ctx.templateType());
         } else if (otherwise != null && !otherwise.isEmpty()) {
+            emitPushCollation(cob, otherwiseDefaultCollation, ctx);
             ctx.emitInstructions(cob, otherwise);
+            emitPopCollation(cob, otherwiseDefaultCollation, ctx);
         }
 
         cob.labelBinding(endBlock);
+    }
+
+    private static void emitPushCollation(CodeBuilder cob, String collation, ChooseContext ctx) {
+        if (collation != null) {
+            cob.loadConstant(collation);
+            cob.invokestatic(ctx.cdHelper(), "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+        }
+    }
+
+    private static void emitPopCollation(CodeBuilder cob, String collation, ChooseContext ctx) {
+        if (collation != null) {
+            cob.invokestatic(ctx.cdHelper(), "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
+        }
     }
 }

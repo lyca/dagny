@@ -110,6 +110,13 @@ public final class XPathBytecodeCompiler {
         };
     }
 
+    private static boolean isGeneralComparison(BinaryOp op) {
+        return switch (op) {
+            case EQ, NE, LT, LE, GT, GE -> true;
+            default -> false;
+        };
+    }
+
     /**
      * Attempts to emit direct JVM bytecode for supported XPath expressions.
      * Leaves the resulting {@link Sequence} on top of the operand stack.
@@ -368,8 +375,15 @@ public final class XPathBytecodeCompiler {
             cob.aload(controllerSlot);
             cob.aload(leftSlot);
             cob.aload(rightSlot);
-            cob.invokestatic(CD_TRANSFORM_RUNTIME, MethodDescriptors.binaryOpMethodName(bin.op()),
-                    MethodTypeDesc.of(CD_SEQUENCE, CD_CONTROLLER, CD_SEQUENCE, CD_SEQUENCE));
+            if (isGeneralComparison(bin.op()) && pool != null && bin.inScopeNamespaces() != null && !bin.inScopeNamespaces().isEmpty()) {
+                cob.loadConstant(bin.op().name());
+                AstConstantBytecodeHelper.emitLoadConstant(cob, pool.registerObject(bin.inScopeNamespaces()), ConstantDescs.CD_Object);
+                cob.invokestatic(CD_TRANSFORM_RUNTIME, "generalCompareWithNamespaces",
+                        MethodTypeDesc.of(CD_SEQUENCE, CD_CONTROLLER, CD_SEQUENCE, CD_SEQUENCE, ConstantDescs.CD_String, ConstantDescs.CD_Object));
+            } else {
+                cob.invokestatic(CD_TRANSFORM_RUNTIME, MethodDescriptors.binaryOpMethodName(bin.op()),
+                        MethodTypeDesc.of(CD_SEQUENCE, CD_CONTROLLER, CD_SEQUENCE, CD_SEQUENCE));
+            }
             return;
         }
         if (pool == null) {

@@ -235,7 +235,7 @@ public final class StaticNameResolver {
     private BinaryExpr resolveBinaryExpr(BinaryExpr bin, StaticVariableScope scope) {
         XPathNode left = resolve(bin.left(), scope);
         XPathNode right = resolve(bin.right(), scope);
-        return new BinaryExpr(bin.op(), left, right, bin.location(), bin.staticType());
+        return new BinaryExpr(bin.op(), left, right, bin.location(), bin.staticType(), bin.inScopeNamespaces());
     }
 
     private UnaryExpr resolveUnaryExpr(UnaryExpr un, StaticVariableScope scope) {

@@ -62,11 +62,16 @@ public class InstructionBuilder {
             listActiveNamespaces.putAll(listInScopeNs);
         }
 
+        boolean preserveIterate = context.inIterate() && parent >= 0
+                && LoaderUtils.XSLT_NS.equals(store.getUri(parent))
+                && Set.of("if", "when", "otherwise", "try", "catch", "where-populated",
+                        "on-empty", "on-non-empty", "sequence", "fallback").contains(store.getLocalName(parent));
         ParseContext childContext = context
                 .withNamespaces(listActiveNamespaces)
                 .withExpandText(currentExpand)
                 .withXpathDefaultNamespace(activeNs)
-                .withDefaultMode(activeMode);
+                .withDefaultMode(activeMode)
+                .withInIterate(preserveIterate);
 
         List<XsltInstruction> instructions = new ArrayList<>();
 
@@ -229,7 +234,7 @@ public class InstructionBuilder {
                 case "iterate" -> parseIterate(store, elemId, context);
                 case "next-iteration" -> parseNextIteration(store, elemId, context);
                 case "break" -> parseBreak(store, elemId, context);
-                case "on-completion" -> parseOnCompletion(store, elemId, context);
+                case "on-completion" -> throw new XsltStaticError("XTSE0010", "xsl:on-completion is only allowed as a child of xsl:iterate");
                 case "evaluate" -> parseEvaluate(store, elemId, context);
                 case "result-document" -> outputBuilder.parseResultDocument(store, elemId, context);
                 case "document" -> outputBuilder.parseDocument(store, elemId, context);
@@ -424,7 +429,8 @@ public class InstructionBuilder {
         ParseContext paramContext = context
                 .withNamespaces(paramNamespaces)
                 .withXpathDefaultNamespace(activeNs)
-                .withExpandText(currentExpand);
+                .withExpandText(currentExpand)
+                .withInIterate(false);
 
         if (!paramContext.hasAttribute(store, elemId, "name") || paramContext.getAttribute(store, elemId, "name").trim().isEmpty()) {
             throw new XsltStaticError("XTSE0010", "xsl:param must have a name attribute");
@@ -487,7 +493,8 @@ public class InstructionBuilder {
         ParseContext withParamContext = context
                 .withNamespaces(wpNamespaces)
                 .withXpathDefaultNamespace(activeNs)
-                .withExpandText(currentExpand);
+                .withExpandText(currentExpand)
+                .withInIterate(false);
 
         if (!withParamContext.hasAttribute(store, elemId, "name") || withParamContext.getAttribute(store, elemId, "name").trim().isEmpty()) {
             throw new XsltStaticError("XTSE0010", "xsl:with-param must have a name attribute");
@@ -579,9 +586,10 @@ public class InstructionBuilder {
                 .withNamespaces(varNamespaces)
                 .withBaseUri(activeBase)
                 .withXpathDefaultNamespace(activeNs)
-                .withExpandText(currentExpand);
+                .withExpandText(currentExpand)
+                .withInIterate(false);
         Set<String> allowed = "param".equals(store.getLocalName(elemId))
-                ? Set.of("name", "select", "as", "visibility", "static", "required", "tunnel")
+                ? Set.of("name", "select", "as", "static", "required", "tunnel")
                 : Set.of("name", "select", "as", "visibility", "static");
         LoaderUtils.validateAllowedAttributes(store, elemId, allowed, varContext.version(), varContext.attributeOverrides());
         if (!varContext.hasAttribute(store, elemId, "name") || varContext.getAttribute(store, elemId, "name").trim().isEmpty()) {

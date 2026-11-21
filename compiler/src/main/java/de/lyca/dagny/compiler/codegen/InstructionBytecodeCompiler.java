@@ -194,7 +194,7 @@ final class InstructionBytecodeCompiler {
                 case IterateInstruction iter -> emitIterate(cob, iter, ctx);
                 case NextIterationInstruction nextIter -> emitNextIteration(cob, nextIter, ctx);
                 case BreakInstruction brk -> emitBreak(cob, brk, ctx);
-                case ForkInstruction fork -> emitFork(cob, fork, ctx);
+                case ForkInstruction fork -> FlowInstructionCompiler.compileFork(cob, fork, ctx);
                 case FallbackInstruction fb -> emitInstructions(cob, fb.instructions(), ctx);
                 case SourceDocumentInstruction sdi -> emitSourceDocument(cob, sdi, ctx);
                 case MergeInstruction mi -> emitMerge(cob, mi, ctx);
@@ -673,8 +673,36 @@ final class InstructionBytecodeCompiler {
 
     private static void emitNextIteration(CodeBuilder cob, NextIterationInstruction nextIter, InstructionContext ctx) {
         for (WithParamInstruction wp : nextIter.withParams()) {
-            List<ClassDesc> params = new ArrayList<>(6);
             boolean hasSelect = wp.select() != null || wp.selectAst() != null;
+            boolean hasBody = wp.body() != null && !wp.body().isEmpty();
+            if (!hasSelect && hasBody && (wp.asType() != null || !wp.body().stream().allMatch(BytecodeCompiler::isTrulyStatic))) {
+                int oldSer = cob.allocateLocal(TypeKind.REFERENCE);
+                int capSer = cob.allocateLocal(TypeKind.REFERENCE);
+                cob.aload(4);
+                cob.astore(oldSer);
+                cob.loadConstant(wp.asType() != null ? 1 : 0);
+                cob.invokestatic(ctx.cdHelper(), "createCaptureSerializer",
+                        MethodTypeDesc.of(ctx.cdXmlSerializer(), ConstantDescs.CD_boolean));
+                cob.dup();
+                cob.astore(capSer);
+                cob.astore(4);
+                ctx.emitInstructions(cob, wp.body());
+                cob.aload(oldSer);
+                cob.astore(4);
+                List<ClassDesc> capParams = new ArrayList<>(5);
+                cob.aload(1);
+                capParams.add(ctx.cdController());
+                if (wp.slotIndex() >= 0) { cob.loadConstant(wp.slotIndex()); capParams.add(ConstantDescs.CD_int); }
+                cob.loadConstant(wp.name());
+                capParams.add(ConstantDescs.CD_String);
+                cob.aload(capSer);
+                capParams.add(ctx.cdXmlSerializer());
+                if (wp.asType() != null) cob.loadConstant(wp.asType().toString()); else cob.aconst_null();
+                capParams.add(ConstantDescs.CD_String);
+                cob.invokestatic(ctx.cdHelper(), "setNextIterateParamCaptured", MethodTypeDesc.of(ConstantDescs.CD_void, capParams));
+                continue;
+            }
+            List<ClassDesc> params = new ArrayList<>(6);
             if (hasSelect) {
                 cob.aload(2).iload(3);
                 params.add(ctx.cdNodeStore());
@@ -722,18 +750,6 @@ final class InstructionBytecodeCompiler {
         }
         cob.invokestatic(ctx.cdHelper(), "triggerIterateBreak", MethodTypeDesc.of(ConstantDescs.CD_void));
         cob.return_();
-    }
-
-    private static void emitFork(CodeBuilder cob, ForkInstruction fork, InstructionContext ctx) {
-        if (fork.children() != null && !fork.children().isEmpty()) {
-            List<XsltInstruction> children = fork.children();
-            for (int i = 0; i < children.size(); i++) {
-                if (i > 0) {
-                    cob.invokestatic(ctx.cdHelper(), "resetStreamCursorIfStreaming", MethodTypeDesc.of(ConstantDescs.CD_void));
-                }
-                emitInstructions(cob, List.of(children.get(i)), ctx);
-            }
-        }
     }
 
     private static void emitSourceDocument(CodeBuilder cob, SourceDocumentInstruction sdi, InstructionContext ctx) {

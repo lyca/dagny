@@ -15,6 +15,8 @@ public record StreamabilityType(StreamingPosture posture, StreamingSweep sweep) 
             new StreamabilityType(StreamingPosture.STRIDING, StreamingSweep.MOTIONLESS);
     public static final StreamabilityType CRAWLING =
             new StreamabilityType(StreamingPosture.CRAWLING, StreamingSweep.FREE_RANGING);
+    public static final StreamabilityType CRAWLING_MOTIONLESS =
+            new StreamabilityType(StreamingPosture.CRAWLING, StreamingSweep.MOTIONLESS);
     public static final StreamabilityType CLIMBING_MOTIONLESS =
             new StreamabilityType(StreamingPosture.CLIMBING, StreamingSweep.MOTIONLESS);
     public static final StreamabilityType CLIMBING_CONSUMING =

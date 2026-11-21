@@ -435,9 +435,18 @@ public final class MapArrayFunctions {
             } else {
                 cp = Long.parseLong(item.stringValue());
             }
+            if (!isValidXmlCodePoint(cp)) {
+                throw new XsltDynamicError("FOCH0001", "Invalid XML code point in codepoints-to-string: " + cp);
+            }
             sb.appendCodePoint((int) cp);
         }
         return StringValue.of(sb.toString());
+    }
+
+    private static boolean isValidXmlCodePoint(long cp) {
+        return (cp >= 0x1 && cp <= 0xD7FF)
+                || (cp >= 0xE000 && cp <= 0xFFFD)
+                || (cp >= 0x10000 && cp <= 0x10FFFF);
     }
 
     public static Sequence stringJoin(Sequence seq, Sequence sepSeq) {

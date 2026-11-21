@@ -25,6 +25,9 @@ public final class ControllerGroupingHelper {
             throw new XsltDynamicError("XTDE1061", "current-group() called when no grouping context is active");
         }
         Controller.GroupingContext gc = ctrl.groupingStack().peek();
+        if (gc == Controller.GroupingContext.ABSENT || gc.group() == null) {
+            throw new XsltDynamicError("XTDE1061", "current-group() called when no grouping context is active");
+        }
         NodeStore s = store != null ? store : gc.store();
         int[] g = gc.group();
         if (g == null || g.length == 0) return Sequence.empty();
@@ -49,7 +52,7 @@ public final class ControllerGroupingHelper {
         if (ctrl.currentGroupingKeySupplier() != null) {
             return ctrl.currentGroupingKeySupplier().get();
         }
-        if (ctrl.groupingStack().isEmpty()) {
+        if (ctrl.groupingStack().isEmpty() || ctrl.groupingStack().peek() == Controller.GroupingContext.ABSENT) {
             throw new XsltDynamicError("XTDE1071", "current-grouping-key() called when no grouping context is active");
         }
         Sequence key = ctrl.groupingStack().peek().key();

@@ -345,7 +345,9 @@ public final class BytecodeCompiler {
                     namedTemplatePrecedenceMap.put(rule.name(), prec);
                     String vis = rule.visibility();
                     if (vis == null && stylesheet.isPackage()) {
-                        vis = "private";
+                        boolean isUnnamedPkgMatchTemplate = (stylesheet.packageName() == null || stylesheet.packageName().isEmpty())
+                                && rule.matchPattern() != null && !rule.matchPattern().isEmpty();
+                        vis = isUnnamedPkgMatchTemplate ? "public" : "private";
                     }
                     namedTemplateVisibilityMap.put(rule.name(), vis);
                     if (rule.name().equals("Q{http://www.w3.org/1999/XSL/Transform}initial-template")) {
@@ -453,6 +455,10 @@ public final class BytecodeCompiler {
 
     static List<VariableInstruction> sortGlobalVariables(List<VariableInstruction> vars, Map<String, String> stylesheetNamespaces) {
         return GlobalVariableDependencySorter.sort(vars, stylesheetNamespaces);
+    }
+
+    static List<VariableInstruction> sortGlobalVariables(List<VariableInstruction> vars, List<FunctionDefinition> functions, Map<String, String> stylesheetNamespaces) {
+        return GlobalVariableDependencySorter.sort(vars, functions, stylesheetNamespaces);
     }
 
     public static Executable buildExecutable(Stylesheet stylesheet) {

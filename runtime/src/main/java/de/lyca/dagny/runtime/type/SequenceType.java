@@ -98,6 +98,9 @@ public record SequenceType(ItemType itemType, Occurrence occurrence) {
         if (this.occurrence == Occurrence.EMPTY) {
             return other.allowsEmpty();
         }
+        if (this.itemType == AtomicItemType.ERROR && this.allowsEmpty() && other.occurrence == Occurrence.EMPTY) {
+            return true;
+        }
         if (!this.occurrence.isSubtypeOf(other.occurrence)) {
             return false;
         }

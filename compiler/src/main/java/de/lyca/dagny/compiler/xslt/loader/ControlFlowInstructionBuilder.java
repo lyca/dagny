@@ -43,7 +43,7 @@ final class ControlFlowInstructionBuilder {
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of(), context.version(), context.attributeOverrides());
 
         List<XsltInstruction> fallbacks = instructionBuilder.extractFallbacks(store, elemId, context);
-        List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, context);
+        List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, context.withInIterate(false));
         return new ForkInstruction(children, fallbacks);
     }
 
@@ -152,6 +152,7 @@ final class ControlFlowInstructionBuilder {
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of(), context.version(), context.attributeOverrides());
         List<ChooseInstruction.WhenClause> whenClauses = new ArrayList<>();
         List<XsltInstruction> otherwise = List.of();
+        String otherwiseDefaultCollation = null;
         boolean seenOtherwise = false;
 
         for (int c = store.getFirstChild(elemId); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
@@ -173,7 +174,8 @@ final class ControlFlowInstructionBuilder {
                     }
                     String test = whenContext.getAttribute(store, c, "test").trim();
                     XPathNode testAst = LoaderUtils.parseXPath(test, whenContext.xpathDefaultNamespace(), whenContext.namespaces());
-                    whenClauses.add(new ChooseInstruction.WhenClause(test, testAst, instructionBuilder.parseInstructionList(store, c, whenContext)));
+                    whenClauses.add(new ChooseInstruction.WhenClause(test, testAst,
+                            instructionBuilder.parseInstructionList(store, c, whenContext), LoaderUtils.getInScopeDefaultCollation(store, c)));
                 } else if ("otherwise".equals(local)) {
                     if (seenOtherwise) {
                         throw new XsltStaticError("XTSE0010", "xsl:choose can have at most one xsl:otherwise");
@@ -181,6 +183,7 @@ final class ControlFlowInstructionBuilder {
                     ParseContext otherwiseContext = context.withElementScope(store, c);
                     LoaderUtils.validateAllowedAttributes(store, c, Set.of(), otherwiseContext.version(), otherwiseContext.attributeOverrides());
                     seenOtherwise = true;
+                    otherwiseDefaultCollation = LoaderUtils.getInScopeDefaultCollation(store, c);
                     otherwise = instructionBuilder.parseInstructionList(store, c, otherwiseContext);
                 } else {
                     throw new XsltStaticError("XTSE0010", "Element <xsl:" + local + "> is not permitted inside xsl:choose");
@@ -194,7 +197,7 @@ final class ControlFlowInstructionBuilder {
         if (whenClauses.isEmpty()) {
             throw new XsltStaticError("XTSE0010", "xsl:choose must contain at least one xsl:when clause");
         }
-        return new ChooseInstruction(whenClauses, otherwise);
+        return new ChooseInstruction(whenClauses, otherwise, otherwiseDefaultCollation);
     }
 
     MessageInstruction parseMessage(FlatNodeStore store, int elemId, ParseContext context) {
@@ -269,6 +272,14 @@ final class ControlFlowInstructionBuilder {
             throw new XsltStaticError("XTSE3140", "xsl:try must contain at least one xsl:catch clause");
         }
 
+        if (context.inIterate()) {
+            for (int i = 0; i < tryBody.size(); i++) {
+                XsltInstruction inst = tryBody.get(i);
+                if ((inst instanceof BreakInstruction || inst instanceof NextIterationInstruction) && i < tryBody.size() - 1) {
+                    throw new XsltStaticError("XTSE3120", "xsl:break or xsl:next-iteration must be the last instruction in the sequence constructor");
+                }
+            }
+        }
         tryBody = instructionBuilder.wrapConditionals(tryBody);
         return new TryCatchInstruction(select, selectAst, rollback, tryBody, catchClauses, LoaderUtils.getSourceLocation(store, elemId));
     }
@@ -296,7 +307,7 @@ final class ControlFlowInstructionBuilder {
                     if (inBody) {
                         throw new XsltStaticError("XTSE0010", "xsl:param must appear before other instructions in xsl:iterate");
                     }
-                    ParamInstruction p = instructionBuilder.parseParam(store, c, iterContext);
+                    ParamInstruction p = instructionBuilder.parseParam(store, c, iterContext.withInIterate(false));
                     if (!paramNames.add(p.name())) {
                         throw new XsltStaticError("XTSE0580", "Duplicate param name in xsl:iterate: " + p.name());
                     }
@@ -328,7 +339,7 @@ final class ControlFlowInstructionBuilder {
                     if (onCompletion != null) {
                         throw new XsltStaticError("XTSE0010", "xsl:iterate can contain at most one xsl:on-completion element");
                     }
-                    onCompletion = parseOnCompletion(store, c, bodyContext);
+                    onCompletion = parseOnCompletion(store, c, bodyContext.withInIterate(false));
                 } else {
                     body.add(instructionBuilder.parseInstruction(store, c, bodyContext));
                 }
@@ -353,8 +364,11 @@ final class ControlFlowInstructionBuilder {
     }
 
     NextIterationInstruction parseNextIteration(FlatNodeStore store, int elemId, ParseContext context) {
+        if (context.currentIterateParams() == null) {
+            throw new XsltStaticError("XTSE0010", "xsl:next-iteration must be inside xsl:iterate");
+        }
         if (!context.inIterate()) {
-            throw new XsltStaticError("XTSE3120", "xsl:next-iteration must be inside xsl:iterate");
+            throw new XsltStaticError("XTSE3120", "xsl:next-iteration must be in tail position within xsl:iterate");
         }
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of(), context.version(), context.attributeOverrides());
         List<WithParamInstruction> withParams = new ArrayList<>();
@@ -384,8 +398,11 @@ final class ControlFlowInstructionBuilder {
     }
 
     BreakInstruction parseBreak(FlatNodeStore store, int elemId, ParseContext context) {
+        if (context.currentIterateParams() == null) {
+            throw new XsltStaticError("XTSE0010", "xsl:break must be inside xsl:iterate");
+        }
         if (!context.inIterate()) {
-            throw new XsltStaticError("XTSE3120", "xsl:break must be inside xsl:iterate");
+            throw new XsltStaticError("XTSE3120", "xsl:break must be in tail position within xsl:iterate");
         }
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("select"), context.version(), context.attributeOverrides());
         String select = context.hasAttribute(store, elemId, "select") ? context.getAttribute(store, elemId, "select").trim() : null;

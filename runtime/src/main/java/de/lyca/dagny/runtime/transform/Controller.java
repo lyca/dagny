@@ -94,7 +94,9 @@ public final class Controller {
         }
     }
 
-    public record GroupingContext(NodeStore store, int[] group, Sequence key) {}
+    public record GroupingContext(NodeStore store, int[] group, Sequence key) {
+        public static final GroupingContext ABSENT = new GroupingContext(null, null, null);
+    }
 
     public record MergeGroup(List<Item> allItems, Map<String, List<Item>> sourceItems, Sequence compositeKey, Set<String> validSourceNames) {
         public static final MergeGroup ABSENT = new MergeGroup(null, null, null, Set.of());
@@ -501,6 +503,7 @@ public final class Controller {
     public void setCurrentGroupingKeySupplier(Supplier<Sequence> s) { stacks.setCurrentGroupingKeySupplier(s); }
     public void pushGroupingContext(NodeStore store, int[] group, Sequence key) { stacks.pushGroupingContext(store, group, key); }
     public void pushGroupingContext(int[] group, Sequence key) { stacks.pushGroupingContext(null, group, key); }
+    public void pushGroupingContext(GroupingContext gc) { stacks.pushGroupingContext(gc); }
     public void popGroupingContext() { stacks.popGroupingContext(); }
     public Sequence getCurrentGroup(NodeStore store) { return ControllerGroupingHelper.getCurrentGroup(this, store); }
     public Sequence getCurrentGroup() { return getCurrentGroup(null); }

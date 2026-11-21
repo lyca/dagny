@@ -237,6 +237,7 @@ public final class ControllerExecutionStacks {
     }
 
     public void pushGroupingContext(NodeStore store, int[] group, Sequence key) { groupingStack.push(new Controller.GroupingContext(store, group, key)); }
+    public void pushGroupingContext(Controller.GroupingContext gc) { groupingStack.push(gc != null ? gc : Controller.GroupingContext.ABSENT); }
     public void popGroupingContext() { if (!groupingStack.isEmpty()) groupingStack.pop(); }
     public void pushMergeContext(Controller.MergeGroup grp) { mergeStack.push(grp); }
     public void popMergeContext() { if (!mergeStack.isEmpty()) mergeStack.pop(); }

@@ -380,6 +380,7 @@ public final class SequenceTypeParser {
             case "QName" -> AtomicItemType.QNAME;
             case "untypedAtomic" -> AtomicItemType.UNTYPED_ATOMIC;
             case "anyAtomicType" -> AtomicItemType.ANY_ATOMIC_TYPE;
+            case "error" -> AtomicItemType.ERROR;
             default -> {
                 if (!s.matches("([a-zA-Z_][a-zA-Z0-9_.-]*:)?[a-zA-Z_][a-zA-Z0-9_.-]*") && !s.startsWith("Q{")) {
                     throw new XsltStaticError("XPST0003", "Invalid SequenceType syntax: " + s);

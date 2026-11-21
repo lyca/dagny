@@ -84,10 +84,36 @@ final class MapInstructionCompiler {
         int builderSlot = cob.allocateLocal(TypeKind.REFERENCE);
         cob.astore(builderSlot);
 
+        int savedStore = cob.allocateLocal(TypeKind.REFERENCE);
+        int savedNode = cob.allocateLocal(TypeKind.INT);
+        cob.aload(2);
+        cob.astore(savedStore);
+        cob.iload(3);
+        cob.istore(savedNode);
+
+        cob.aload(1);
+        cob.aload(2);
+        cob.iload(3);
+        cob.invokestatic(cdTransformInstructionHelper, "resolveStreamedMapStore",
+                MethodTypeDesc.of(ctx.cdNodeStore(), ctx.cdController(), ctx.cdNodeStore(), ConstantDescs.CD_int));
+        cob.astore(2);
+
+        cob.aload(2);
+        cob.aload(savedStore);
+        cob.iload(savedNode);
+        cob.invokestatic(cdTransformInstructionHelper, "resolveStreamedMapContextNode",
+                MethodTypeDesc.of(ConstantDescs.CD_int, ctx.cdNodeStore(), ctx.cdNodeStore(), ConstantDescs.CD_int));
+        cob.istore(3);
+
         // Process children into builder
         if (mapInst.children() != null && !mapInst.children().isEmpty()) {
             compileMapChildren(cob, mapInst.children(), builderSlot, ctx);
         }
+
+        cob.aload(savedStore);
+        cob.astore(2);
+        cob.iload(savedNode);
+        cob.istore(3);
 
         // Build result: builder.build()
         cob.aload(builderSlot);
@@ -127,7 +153,12 @@ final class MapInstructionCompiler {
     static void compileMapChildren(CodeBuilder cob, List<XsltInstruction> children, int builderSlot, MapContext ctx) {
         if (children == null || children.isEmpty()) return;
 
-        for (XsltInstruction child : children) {
+        for (int i = 0; i < children.size(); i++) {
+            XsltInstruction child = children.get(i);
+            if (i > 0) {
+                cob.invokestatic(ctx.cdHelper(), "resetStreamCursorIfStreaming",
+                        MethodTypeDesc.of(ConstantDescs.CD_void));
+            }
             if (child instanceof MapEntryInstruction entry) {
                 emitEvaluateKey(cob, entry, ctx);
                 int keySlot = cob.allocateLocal(TypeKind.REFERENCE);
@@ -217,7 +248,7 @@ final class MapInstructionCompiler {
                 cob.aload(2); // store
                 cob.iload(3); // contextNode
                 if (feSelectAst != null) {
-                    XPathBytecodeCompiler.emitXPathEvaluation(cob, feSelectAst, ctx.constantPool(), 1, 2, 3);
+                    BytecodeCompiler.emitXPathNode(cob, ctx.constantPool(), feSelectAst, ctx.cdXPathNode());
                 } else {
                     cob.aconst_null();
                 }

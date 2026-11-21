@@ -326,7 +326,7 @@ public final class XPathParser {
             if (ctx.stringConcatExpr().size() > 1) {
                 XPathNode right = visit(ctx.stringConcatExpr(1));
                 BinaryOp op = parseCompOp(ctx);
-                return new BinaryExpr(op, node, right, loc(ctx));
+                return new BinaryExpr(op, node, right, loc(ctx), null, namespaces);
             }
             return node;
         }

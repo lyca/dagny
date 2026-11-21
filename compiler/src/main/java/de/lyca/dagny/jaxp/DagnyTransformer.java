@@ -310,13 +310,6 @@ public final class DagnyTransformer extends Transformer {
             initMatchSel = parameters.get("xsl:initial-match-selection");
         }
 
-        if (initialTemplate != null && stylesheet != null && stylesheet.isPackage()) {
-            de.lyca.dagny.compiler.xslt.model.TemplateRule tmpl = stylesheet.findTemplateByName(initialTemplate);
-            if (tmpl == null || "private".equals(tmpl.visibility()) || "abstract".equals(tmpl.visibility())) {
-                throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0040", "Initial template in package cannot be private or abstract: " + initialTemplate);
-            }
-        }
-
         if (xmlSource == null && initialTemplate == null && initMatchSel == null) {
             if (stylesheet != null && (stylesheet.findTemplateByName("xsl:initial-template") != null ||
                                        stylesheet.findTemplateByName("Q{http://www.w3.org/1999/XSL/Transform}initial-template") != null ||

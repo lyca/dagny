@@ -47,24 +47,24 @@ final class NodeSorter {
                                            Object[] selectAsts, String[] orders, String[] dataTypes,
                                            String[] langs, String[] caseOrders, String[] collations,
                                            String defaultCollation, boolean evaluateAvts) {
-        if (nodes == null || nodes.length <= 1 || selectAsts == null || selectAsts.length == 0) {
+        if (selectAsts == null || selectAsts.length == 0) {
             return nodes != null ? nodes : new int[0];
         }
         TransformRuntime.enterTemporaryOutputState();
         try {
-            return doSortNodes(store, contextNode, nodes, selectAsts, orders, dataTypes, langs, caseOrders, collations, defaultCollation, evaluateAvts);
+            Collation[] collators = buildCollators(store, contextNode, selectAsts.length, langs, caseOrders, collations, defaultCollation, evaluateAvts);
+            if (nodes == null || nodes.length <= 1) {
+                return nodes != null ? nodes : new int[0];
+            }
+            return doSortNodes(store, contextNode, nodes, selectAsts, orders, dataTypes, collators, evaluateAvts);
         } finally {
             TransformRuntime.exitTemporaryOutputState();
         }
     }
 
-    private static int[] doSortNodes(NodeStore store, int contextNode, int[] nodes,
-                                     Object[] selectAsts, String[] orders, String[] dataTypes,
-                                     String[] langs, String[] caseOrders, String[] collations,
-                                     String defaultCollation, boolean evaluateAvts) {
-        int numKeys = selectAsts.length;
-        int n = nodes.length;
-
+    private static Collation[] buildCollators(NodeStore store, int contextNode, int numKeys,
+                                              String[] langs, String[] caseOrders, String[] collations,
+                                              String defaultCollation, boolean evaluateAvts) {
         Collation[] collators = new Collation[numKeys];
         for (int k = 0; k < numKeys; k++) {
             String lang = (langs != null && k < langs.length && langs[k] != null) ? langs[k] : null;
@@ -94,53 +94,76 @@ final class NodeSorter {
                 throw e;
             }
         }
+        return collators;
+    }
 
+    private static int[] doSortNodes(NodeStore store, int contextNode, int[] nodes,
+                                     Object[] selectAsts, String[] orders, String[] dataTypes,
+                                     Collation[] collators, boolean evaluateAvts) {
+        int numKeys = selectAsts.length;
+        int n = nodes.length;
         Object[][] keys = new Object[n][numKeys];
         Controller ctrl = TransformRuntime.getController();
 
-        TransformRuntime.enterTemporaryOutputState();
-        try {
-            for (int i = 0; i < n; i++) {
-                int nodeId = nodes[i];
-                for (int k = 0; k < numKeys; k++) {
-                    Object ast = selectAsts[k];
-                    Sequence seq = ast != null ? ctrl.evalSequenceWithFocus(TransformRuntime.resolveStore(store, nodeId), TransformRuntime.resolveNodeId(nodeId), i + 1, n, ast) : Sequence.empty();
-                    Item head = seq.head();
-                    String rawStr;
-                    if ((ast instanceof CompiledBodyRef || ast instanceof java.util.List<?>) && seq.size() > 1) {
-                        StringBuilder sb = new StringBuilder();
-                        SequenceIterator sit = seq.iterate();
-                        while (sit.hasNext()) {
-                            sb.append(sit.next().stringValue());
-                        }
-                        rawStr = sb.toString();
-                        head = StringValue.of(rawStr);
-                    } else {
-                        rawStr = head != null ? head.stringValue() : "";
-                    }
+        String[] resolvedDataTypes = new String[numKeys];
+        String[] resolvedOrders = new String[numKeys];
+        for (int k = 0; k < numKeys; k++) {
+            String dt = (dataTypes != null && k < dataTypes.length && dataTypes[k] != null && !dataTypes[k].isEmpty()) ? dataTypes[k] : null;
+            if (evaluateAvts && dt != null && dt.contains("{")) {
+                dt = TransformRuntime.evaluateAvt(store, contextNode, dt);
+            }
+            resolvedDataTypes[k] = dt;
 
-                    String dataType = (dataTypes != null && k < dataTypes.length && dataTypes[k] != null && !dataTypes[k].isEmpty()) ? dataTypes[k] : null;
-                    if (evaluateAvts && dataType != null && dataType.contains("{")) {
-                        dataType = TransformRuntime.evaluateAvt(store, contextNode, dataType);
-                    }
+            String ord = (orders != null && k < orders.length && orders[k] != null) ? orders[k] : "ascending";
+            if (evaluateAvts && ord.contains("{")) {
+                ord = TransformRuntime.evaluateAvt(store, contextNode, ord);
+            }
+            resolvedOrders[k] = ord;
+        }
 
-                    if ("number".equalsIgnoreCase(dataType)) {
-                        try {
-                            keys[i][k] = Double.parseDouble(rawStr.trim());
-                        } catch (Exception e) {
-                            keys[i][k] = Double.NaN;
-                        }
-                    } else if (head instanceof DateTimeValue || head instanceof DateValue || head instanceof TimeValue || head instanceof DurationValue) {
-                        keys[i][k] = head;
-                    } else if (dataType == null && (head instanceof IntegerItem || head instanceof DoubleValue || head instanceof FloatValue || head instanceof DecimalValue)) {
-                        keys[i][k] = ((AtomicItem) head).asDouble();
-                    } else {
-                        keys[i][k] = rawStr;
+        for (int i = 0; i < n; i++) {
+            int nodeId = nodes[i];
+            for (int k = 0; k < numKeys; k++) {
+                Object ast = selectAsts[k];
+                Sequence seq;
+                if (ast == null) {
+                    seq = Sequence.empty();
+                } else if (nodeId >= TransientNodeRegistry.SYNTHETIC_ID_START) {
+                    seq = ctrl.evalSequenceWithFocus(store, nodeId, i + 1, n, ast);
+                } else {
+                    seq = ctrl.evalSequenceWithFocus(TransformRuntime.resolveStore(store, nodeId), TransformRuntime.resolveNodeId(nodeId), i + 1, n, ast);
+                }
+                Item head = seq.head();
+                String rawStr;
+                if ((ast instanceof CompiledBodyRef || ast instanceof java.util.List<?>) && seq.size() > 1) {
+                    StringBuilder sb = new StringBuilder();
+                    SequenceIterator sit = seq.iterate();
+                    while (sit.hasNext()) {
+                        sb.append(sit.next().stringValue());
                     }
+                    rawStr = sb.toString();
+                    head = StringValue.of(rawStr);
+                } else {
+                    rawStr = head != null ? head.stringValue() : "";
+                }
+
+                String dataType = resolvedDataTypes[k];
+                if ("number".equalsIgnoreCase(dataType)) {
+                    try {
+                        keys[i][k] = Double.parseDouble(rawStr.trim());
+                    } catch (Exception e) {
+                        keys[i][k] = Double.NaN;
+                    }
+                } else if (dataType == null && (head instanceof DateTimeValue || head instanceof DateValue || head instanceof TimeValue || head instanceof DurationValue)) {
+                    keys[i][k] = head;
+                } else if (dataType == null && (head instanceof IntegerItem || head instanceof DoubleValue || head instanceof FloatValue || head instanceof DecimalValue)) {
+                    keys[i][k] = ((AtomicItem) head).asDouble();
+                } else if (head == null && dataType == null) {
+                    keys[i][k] = null;
+                } else {
+                    keys[i][k] = rawStr;
                 }
             }
-        } finally {
-            TransformRuntime.exitTemporaryOutputState();
         }
 
         Integer[] indices = new Integer[n];
@@ -148,42 +171,49 @@ final class NodeSorter {
 
         Arrays.sort(indices, (i1, i2) -> {
             for (int k = 0; k < numKeys; k++) {
-                String order = orders != null && k < orders.length ? orders[k] : "ascending";
-                if (evaluateAvts && order.contains("{")) {
-                    order = TransformRuntime.evaluateAvt(store, contextNode, order);
-                }
-                boolean descending = "descending".equalsIgnoreCase(order);
+                boolean descending = "descending".equalsIgnoreCase(resolvedOrders[k]);
 
                 Object v1 = keys[i1][k];
                 Object v2 = keys[i2][k];
 
-                int cmp = 0;
-                boolean v1Date = v1 instanceof DateTimeValue || v1 instanceof DateValue || v1 instanceof TimeValue || v1 instanceof DurationValue;
-                boolean v2Date = v2 instanceof DateTimeValue || v2 instanceof DateValue || v2 instanceof TimeValue || v2 instanceof DurationValue;
-                if ((v1 instanceof Double && v2Date) || (v2 instanceof Double && v1Date)) {
-                    throw new XsltDynamicError("XTDE1030", "Incomparable sort key types: number vs date/time");
-                }
-                if (v1Date && v2Date && v1.getClass() != v2.getClass()) {
-                    throw new XsltDynamicError("XTDE1030", "Incomparable sort key types: " + v1.getClass().getSimpleName() + " vs " + v2.getClass().getSimpleName());
-                }
-
-                if (v1 instanceof Double d1 && v2 instanceof Double d2) {
-                    if (Double.isNaN(d1) && Double.isNaN(d2)) cmp = 0;
-                    else if (Double.isNaN(d1)) cmp = -1;
-                    else if (Double.isNaN(d2)) cmp = 1;
-                    else cmp = Double.compare(d1, d2);
-                } else if (v1 instanceof DateTimeValue dt1 && v2 instanceof DateTimeValue dt2) {
-                    cmp = compareDateTimeValues(dt1, dt2);
-                } else if (v1 instanceof DateValue d1 && v2 instanceof DateValue d2) {
-                    cmp = compareDateValues(d1, d2);
-                } else if (v1 instanceof TimeValue t1 && v2 instanceof TimeValue t2) {
-                    cmp = compareTimeValues(t1, t2);
-                } else if (v1 instanceof DurationValue dur1 && v2 instanceof DurationValue dur2) {
-                    cmp = compareDurations(dur1, dur2, "XTDE1030");
+                int cmp;
+                if (v1 == null && v2 == null) {
+                    cmp = 0;
+                } else if (v1 == null) {
+                    cmp = -1;
+                } else if (v2 == null) {
+                    cmp = 1;
                 } else {
-                    String s1 = v1 != null ? v1.toString() : "";
-                    String s2 = v2 != null ? v2.toString() : "";
-                    cmp = collators[k].compare(s1, s2);
+                    boolean v1Date = v1 instanceof DateTimeValue || v1 instanceof DateValue || v1 instanceof TimeValue || v1 instanceof DurationValue;
+                    boolean v2Date = v2 instanceof DateTimeValue || v2 instanceof DateValue || v2 instanceof TimeValue || v2 instanceof DurationValue;
+                    if ((v1 instanceof Double && !(v2 instanceof Double)) || (v2 instanceof Double && !(v1 instanceof Double))) {
+                        throw new XsltDynamicError("XTDE1030", "Incomparable sort key types: number vs non-number");
+                    }
+                    if ((v1Date && !v2Date) || (!v1Date && v2Date)) {
+                        throw new XsltDynamicError("XTDE1030", "Incomparable sort key types: " + v1.getClass().getSimpleName() + " vs " + v2.getClass().getSimpleName());
+                    }
+                    if (v1Date && v2Date && v1.getClass() != v2.getClass()) {
+                        throw new XsltDynamicError("XTDE1030", "Incomparable sort key types: " + v1.getClass().getSimpleName() + " vs " + v2.getClass().getSimpleName());
+                    }
+
+                    if (v1 instanceof Double d1 && v2 instanceof Double d2) {
+                        if (Double.isNaN(d1) && Double.isNaN(d2)) cmp = 0;
+                        else if (Double.isNaN(d1)) cmp = -1;
+                        else if (Double.isNaN(d2)) cmp = 1;
+                        else cmp = Double.compare(d1, d2);
+                    } else if (v1 instanceof DateTimeValue dt1 && v2 instanceof DateTimeValue dt2) {
+                        cmp = compareDateTimeValues(dt1, dt2);
+                    } else if (v1 instanceof DateValue d1 && v2 instanceof DateValue d2) {
+                        cmp = compareDateValues(d1, d2);
+                    } else if (v1 instanceof TimeValue t1 && v2 instanceof TimeValue t2) {
+                        cmp = compareTimeValues(t1, t2);
+                    } else if (v1 instanceof DurationValue dur1 && v2 instanceof DurationValue dur2) {
+                        cmp = compareDurations(dur1, dur2, "XTDE1030");
+                    } else {
+                        String s1 = v1.toString();
+                        String s2 = v2.toString();
+                        cmp = collators[k].compare(s1, s2);
+                    }
                 }
 
                 if (cmp != 0) {

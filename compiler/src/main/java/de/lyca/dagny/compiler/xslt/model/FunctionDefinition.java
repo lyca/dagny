@@ -145,6 +145,7 @@ public record FunctionDefinition(
         TransformRuntime.pushMode("#default");
         ctrl.tunnelStack().peek().clear();
         ctrl.pushMergeContext(Controller.MergeGroup.ABSENT);
+        ctrl.pushGroupingContext(Controller.GroupingContext.ABSENT);
         if (declaringStylesheet != null) {
             ctrl.pushPackageStylesheet(declaringStylesheet);
         }
@@ -194,6 +195,7 @@ public record FunctionDefinition(
                 ctrl.popPackageStylesheet();
             }
             ctrl.popMergeContext();
+            ctrl.popGroupingContext();
             ctrl.setDynamicEvaluation(prevDynamicEvaluation);
             ctrl.popFrame();
             TransformRuntime.popTunnelParams();

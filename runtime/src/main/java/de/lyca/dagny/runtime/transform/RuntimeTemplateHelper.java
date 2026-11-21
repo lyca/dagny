@@ -52,6 +52,9 @@ public final class RuntimeTemplateHelper {
         ctrl.templateContextNodeStack().push(ruleRank >= 0 ? contextNode : effNode);
         ctrl.focusResetStack().push(ruleRank >= 0 ? false : (!ctrl.focusResetStack().isEmpty() ? ctrl.focusResetStack().peek() : false));
         ctrl.pushMergeContext(Controller.MergeGroup.ABSENT);
+        ctrl.pushGroupingContext(ruleRank >= 0
+                ? Controller.GroupingContext.ABSENT
+                : (!ctrl.groupingStack().isEmpty() ? ctrl.groupingStack().peek() : Controller.GroupingContext.ABSENT));
         ctrl.pushTemplateFrame(16);
         Deque<Map<String, Sequence>> pendingStack = ctrl.pendingParamsStack();
         if (!pendingStack.isEmpty()) {
@@ -107,6 +110,7 @@ public final class RuntimeTemplateHelper {
         if (!ctrl.declarationIdStack().isEmpty()) ctrl.declarationIdStack().pop();
         if (!ctrl.priorityStack().isEmpty()) ctrl.priorityStack().pop();
         ctrl.popMergeContext();
+        ctrl.popGroupingContext();
         ctrl.popFrame();
         if (!ctrl.pendingParamsStack().isEmpty()) {
             ctrl.pendingParamsStack().pop();
@@ -141,20 +145,13 @@ public final class RuntimeTemplateHelper {
                 if (serializer instanceof CaptureSerializer cs) {
                     cs.recordSequence(coerced);
                 } else {
-                    boolean first = true;
                     for (Item itm : itemsToPropagate) {
-                        if (itm instanceof NodeItem ni) {
-                            if (frame != null && frame.hasDoe() && ni.nodeKind() == NodeKind.TEXT) {
-                                serializer.characters(ni.stringValue(), true);
-                            } else {
-                                CopyRuntime.serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), serializer);
-                            }
-                            first = true;
+                        boolean doe = (itm instanceof DoeStringValue) || (frame != null && frame.hasDoe());
+                        if (doe && (!(itm instanceof NodeItem ni) || ni.nodeKind() == NodeKind.TEXT)) {
+                            serializer.characters(itm.stringValue(), true);
+                            serializer.resetAtomicState();
                         } else {
-                            if (!first) serializer.characters(" ", false);
-                            boolean doe = (itm instanceof DoeStringValue) || (frame != null && frame.hasDoe());
-                            serializer.characters(itm.stringValue(), doe);
-                            first = false;
+                            CopyRuntime.emitSequenceItem(itm, serializer);
                         }
                     }
                 }
@@ -173,6 +170,7 @@ public final class RuntimeTemplateHelper {
         if (!ctrl.declarationIdStack().isEmpty()) ctrl.declarationIdStack().pop();
         if (!ctrl.priorityStack().isEmpty()) ctrl.priorityStack().pop();
         ctrl.popMergeContext();
+        ctrl.popGroupingContext();
         ctrl.popFrame();
         if (!ctrl.pendingParamsStack().isEmpty()) ctrl.pendingParamsStack().pop();
     }

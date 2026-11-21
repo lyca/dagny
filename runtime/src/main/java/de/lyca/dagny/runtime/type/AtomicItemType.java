@@ -31,7 +31,8 @@ public enum AtomicItemType implements ItemType {
     HEX_BINARY("xs:hexBinary", AtomicType.HEX_BINARY),
     BASE64_BINARY("xs:base64Binary", AtomicType.BASE64_BINARY),
     ANY_URI("xs:anyURI", AtomicType.ANY_URI),
-    QNAME("xs:QName", AtomicType.QNAME);
+    QNAME("xs:QName", AtomicType.QNAME),
+    ERROR("xs:error", null);
 
     private final String typeName;
     private final AtomicType targetAtomicType;
@@ -47,6 +48,9 @@ public enum AtomicItemType implements ItemType {
 
     @Override
     public boolean matches(Item item) {
+        if (this == ERROR) {
+            return false;
+        }
         if (!(item instanceof AtomicItem atomic)) {
             return false;
         }

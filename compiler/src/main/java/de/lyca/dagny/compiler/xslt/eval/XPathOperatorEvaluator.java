@@ -33,6 +33,7 @@ import de.lyca.dagny.runtime.xdm.XdmNode;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * Package-private helper evaluator for XPath comparison, arithmetic, set, range,
@@ -92,10 +93,14 @@ final class XPathOperatorEvaluator {
     }
 
     static Sequence evalBinary(BinaryExpr bin, DynamicContext ctx) {
-        return evalBinary(bin.op(), bin.left(), bin.right(), ctx);
+        return evalBinary(bin.op(), bin.left(), bin.right(), ctx, bin.inScopeNamespaces());
     }
 
     static Sequence evalBinary(BinaryOp op, XPathNode leftNode, XPathNode rightNode, DynamicContext ctx) {
+        return evalBinary(op, leftNode, rightNode, ctx, null);
+    }
+
+    static Sequence evalBinary(BinaryOp op, XPathNode leftNode, XPathNode rightNode, DynamicContext ctx, Map<String, String> inScopeNamespaces) {
         if (op == BinaryOp.UNION || op == BinaryOp.INTERSECT || op == BinaryOp.EXCEPT ||
             op == BinaryOp.PLUS || op == BinaryOp.MINUS || op == BinaryOp.MULTIPLY ||
             op == BinaryOp.DIV || op == BinaryOp.IDIV || op == BinaryOp.MOD) {
@@ -110,18 +115,18 @@ final class XPathOperatorEvaluator {
                                       XdmCoercion.effectiveBooleanValue(XPathEvaluator.eval(rightNode, ctx)));
             case AND -> BooleanValue.of(XdmCoercion.effectiveBooleanValue(left) &&
                                        XdmCoercion.effectiveBooleanValue(XPathEvaluator.eval(rightNode, ctx)));
-            case EQ -> compare(left, XPathEvaluator.eval(rightNode, ctx), CompareOp.EQ, ctx, false);
-            case EQ_V -> compare(left, XPathEvaluator.eval(rightNode, ctx), CompareOp.EQ, ctx, true);
-            case NE -> compare(left, XPathEvaluator.eval(rightNode, ctx), CompareOp.NE, ctx, false);
-            case NE_V -> compare(left, XPathEvaluator.eval(rightNode, ctx), CompareOp.NE, ctx, true);
-            case LT -> compare(left, XPathEvaluator.eval(rightNode, ctx), CompareOp.LT, ctx, false);
-            case LT_V -> compare(left, XPathEvaluator.eval(rightNode, ctx), CompareOp.LT, ctx, true);
-            case LE -> compare(left, XPathEvaluator.eval(rightNode, ctx), CompareOp.LE, ctx, false);
-            case LE_V -> compare(left, XPathEvaluator.eval(rightNode, ctx), CompareOp.LE, ctx, true);
-            case GT -> compare(left, XPathEvaluator.eval(rightNode, ctx), CompareOp.GT, ctx, false);
-            case GT_V -> compare(left, XPathEvaluator.eval(rightNode, ctx), CompareOp.GT, ctx, true);
-            case GE -> compare(left, XPathEvaluator.eval(rightNode, ctx), CompareOp.GE, ctx, false);
-            case GE_V -> compare(left, XPathEvaluator.eval(rightNode, ctx), CompareOp.GE, ctx, true);
+            case EQ -> compare(left, XPathEvaluator.eval(rightNode, ctx), CompareOp.EQ, ctx, false, inScopeNamespaces);
+            case EQ_V -> compare(left, XPathEvaluator.eval(rightNode, ctx), CompareOp.EQ, ctx, true, inScopeNamespaces);
+            case NE -> compare(left, XPathEvaluator.eval(rightNode, ctx), CompareOp.NE, ctx, false, inScopeNamespaces);
+            case NE_V -> compare(left, XPathEvaluator.eval(rightNode, ctx), CompareOp.NE, ctx, true, inScopeNamespaces);
+            case LT -> compare(left, XPathEvaluator.eval(rightNode, ctx), CompareOp.LT, ctx, false, inScopeNamespaces);
+            case LT_V -> compare(left, XPathEvaluator.eval(rightNode, ctx), CompareOp.LT, ctx, true, inScopeNamespaces);
+            case LE -> compare(left, XPathEvaluator.eval(rightNode, ctx), CompareOp.LE, ctx, false, inScopeNamespaces);
+            case LE_V -> compare(left, XPathEvaluator.eval(rightNode, ctx), CompareOp.LE, ctx, true, inScopeNamespaces);
+            case GT -> compare(left, XPathEvaluator.eval(rightNode, ctx), CompareOp.GT, ctx, false, inScopeNamespaces);
+            case GT_V -> compare(left, XPathEvaluator.eval(rightNode, ctx), CompareOp.GT, ctx, true, inScopeNamespaces);
+            case GE -> compare(left, XPathEvaluator.eval(rightNode, ctx), CompareOp.GE, ctx, false, inScopeNamespaces);
+            case GE_V -> compare(left, XPathEvaluator.eval(rightNode, ctx), CompareOp.GE, ctx, true, inScopeNamespaces);
             case PLUS -> arithmetic(left, XPathEvaluator.eval(rightNode, ctx), ArithmeticOp.PLUS, ctx);
             case MINUS -> arithmetic(left, XPathEvaluator.eval(rightNode, ctx), ArithmeticOp.MINUS, ctx);
             case MULTIPLY -> arithmetic(left, XPathEvaluator.eval(rightNode, ctx), ArithmeticOp.MULTIPLY, ctx);
@@ -164,11 +169,11 @@ final class XPathOperatorEvaluator {
         };
     }
 
-    private static Sequence compare(Sequence left, Sequence right, CompareOp op, DynamicContext ctx, boolean isValueComp) {
+    private static Sequence compare(Sequence left, Sequence right, CompareOp op, DynamicContext ctx, boolean isValueComp, Map<String, String> inScopeNamespaces) {
         String defColl = (ctx != null && ctx.defaultCollation() != null)
                 ? ctx.defaultCollation()
                 : CollationContext.getDefaultCollation();
-        return TransformExpressionHelper.compare(left, right, op, isValueComp, isBackwardsCompatible(ctx), defColl);
+        return TransformExpressionHelper.compare(left, right, op, isValueComp, isBackwardsCompatible(ctx), defColl, inScopeNamespaces);
     }
 
     private static Sequence arithmetic(Sequence left, Sequence right, ArithmeticOp op, DynamicContext ctx) {

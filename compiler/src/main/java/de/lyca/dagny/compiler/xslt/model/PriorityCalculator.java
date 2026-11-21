@@ -44,7 +44,7 @@ public final class PriorityCalculator {
                 }
                 yield COMPLEX_PATTERN_PRIORITY;
             }
-            case BinaryExpr(var op, var left, var right, _, _) -> {
+            case BinaryExpr(var op, var left, var right, _, _, _) -> {
                 if (op == BinaryOp.INTERSECT || op == BinaryOp.EXCEPT) {
                     yield calculateDefaultPriority(left);
                 }

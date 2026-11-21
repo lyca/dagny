@@ -98,7 +98,8 @@ public final class HigherOrderFunctions {
             Object key;
             if (atomic instanceof AtomicItem ai && (ai.atomicType() == AtomicType.INTEGER || ai.atomicType() == AtomicType.DECIMAL || ai.atomicType() == AtomicType.DOUBLE || ai.atomicType() == AtomicType.FLOAT)) {
                 double d = ai.asDouble();
-                key = Double.isNaN(d) ? "NaN" : Double.valueOf(d);
+                if (d == 0.0) d = 0.0;
+                key = Double.valueOf(d);
             } else if (atomic instanceof BooleanValue bv) {
                 key = Boolean.valueOf(bv.asBoolean());
             } else {
