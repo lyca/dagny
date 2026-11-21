@@ -27,13 +27,25 @@ import java.util.List;
  */
 public final class ConstantFolder {
 
-    public ConstantFolder() {}
+    private final boolean backwardsCompatible;
+
+    public ConstantFolder() {
+        this(false);
+    }
+
+    public ConstantFolder(boolean backwardsCompatible) {
+        this.backwardsCompatible = backwardsCompatible;
+    }
 
     /**
      * Folds constants and simplifies the given AST node.
      */
     public static XPathNode foldExpression(XPathNode node) {
         return new ConstantFolder().fold(node);
+    }
+
+    public static XPathNode foldExpression(XPathNode node, boolean backwardsCompatible) {
+        return new ConstantFolder(backwardsCompatible).fold(node);
     }
 
     /**
@@ -119,7 +131,7 @@ public final class ConstantFolder {
                     return new UnaryExpr(un.op(), operand, un.location(), un.staticType());
                 }
                 try {
-                    AtomicItem negated = NumericOperations.negate(ai);
+                    AtomicItem negated = NumericOperations.negate(ai, backwardsCompatible);
                     return new LiteralExpr(negated, un.location(), un.staticType() != null ? un.staticType() : lit.staticType());
                 } catch (Exception ignored) {
                     // Retain unsimplified node if negation fails
@@ -181,12 +193,12 @@ public final class ConstantFolder {
             if (NumericOperations.isNumeric(litL.value()) && NumericOperations.isNumeric(litR.value())) {
                 try {
                     AtomicItem res = switch (bin.op()) {
-                        case PLUS -> NumericOperations.add(litL.value(), litR.value());
-                        case MINUS -> NumericOperations.subtract(litL.value(), litR.value());
-                        case MULTIPLY -> NumericOperations.multiply(litL.value(), litR.value());
-                        case DIV -> NumericOperations.divide(litL.value(), litR.value());
+                        case PLUS -> NumericOperations.add(litL.value(), litR.value(), backwardsCompatible);
+                        case MINUS -> NumericOperations.subtract(litL.value(), litR.value(), backwardsCompatible);
+                        case MULTIPLY -> NumericOperations.multiply(litL.value(), litR.value(), backwardsCompatible);
+                        case DIV -> NumericOperations.divide(litL.value(), litR.value(), backwardsCompatible);
                         case IDIV -> NumericOperations.integerDivide(litL.value(), litR.value());
-                        case MOD -> NumericOperations.mod(litL.value(), litR.value());
+                        case MOD -> NumericOperations.mod(litL.value(), litR.value(), backwardsCompatible);
                         default -> null;
                     };
                     if (res != null) {

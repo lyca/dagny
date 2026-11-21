@@ -34,7 +34,7 @@ public final class XPathStaticAnalyzer {
         this.nameResolver = new StaticNameResolver(staticContext, registry, fnChecker);
         this.typeInferencer = new StaticTypeInferencer(registry, contextItemType != null ? contextItemType : SequenceType.NODE_STAR,
                 staticContext != null && staticContext.backwardsCompatible());
-        this.constantFolder = new ConstantFolder();
+        this.constantFolder = new ConstantFolder(staticContext != null && staticContext.backwardsCompatible());
     }
 
     public static XPathNode analyzeExpression(XPathNode node) {

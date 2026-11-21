@@ -283,22 +283,34 @@ public class RecordingXmlSerializer extends XmlSerializer {
     }
 
     public void replay(XmlSerializer target) {
+        replay(target, false);
+    }
+
+    public void replayPopulated(XmlSerializer target) {
+        replay(target, true);
+    }
+
+    private void replay(XmlSerializer target, boolean filterUnpopulated) {
         for (Item item : recordedItems) {
-            if (isItemPopulated(item)) {
+            if (!filterUnpopulated || isItemPopulated(item)) {
                 target.item(item);
             }
         }
         for (SerializerRecord r : records) {
             switch (r.type()) {
                 case ATOMIC_VALUE -> {
-                    if (r.value() != null && !r.value().isEmpty()) {
+                    if (r.value() != null && (!filterUnpopulated || !r.value().isEmpty())) {
                         target.atomicValue(r.value());
                     }
                 }
                 case START_ELEMENT -> target.startElement(r.name(), r.value());
                 case ATTRIBUTE -> target.attribute(r.name(), r.value());
                 case NAMESPACE -> target.namespace(r.name(), r.value());
-                case CHARACTERS -> target.characters(r.text(), r.disableEscaping());
+                case CHARACTERS -> {
+                    if (!filterUnpopulated || (r.text() != null && r.text().length() > 0)) {
+                        target.characters(r.text(), r.disableEscaping());
+                    }
+                }
                 case END_ELEMENT -> {
                     if (r.name() != null) {
                         target.endElement(r.name(), r.value());
@@ -340,13 +352,16 @@ public class RecordingXmlSerializer extends XmlSerializer {
         if (elementDepth == 0 && parentSerializer != null) {
             parentSerializer.validateCanWriteAttributeOrNamespace("namespace declaration");
         }
+        hasContent = true;
         records.add(new SerializerRecord(EventType.NAMESPACE, prefix, uri, null, false));
     }
 
     @Override
     public void characters(CharSequence text, boolean disableOutputEscaping) {
-        if (text != null && text.length() > 0) {
-            hasContent = true;
+        if (text != null) {
+            if (text.length() > 0) {
+                hasContent = true;
+            }
             records.add(new SerializerRecord(EventType.CHARACTERS, null, null, text, disableOutputEscaping));
         }
     }

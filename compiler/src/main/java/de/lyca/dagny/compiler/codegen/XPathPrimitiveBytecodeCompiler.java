@@ -8,6 +8,7 @@ import de.lyca.dagny.compiler.xpath.ast.UnaryExpr;
 import de.lyca.dagny.compiler.xpath.ast.UnaryOp;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
+import de.lyca.dagny.runtime.type.AtomicItemType;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
 
@@ -101,6 +102,7 @@ final class XPathPrimitiveBytecodeCompiler {
             case UnaryExpr unary -> (unary.op() == UnaryOp.PLUS || unary.op() == UnaryOp.MINUS)
                     && canEmitLong(unary.operand(), pool);
             case BinaryExpr bin -> isLongArithmeticOp(bin.op())
+                    && (bin.staticType() == null || !AtomicItemType.DOUBLE.equals(bin.staticType().itemType()))
                     && canEmitLong(bin.left(), pool)
                     && canEmitLong(bin.right(), pool);
             default -> false;

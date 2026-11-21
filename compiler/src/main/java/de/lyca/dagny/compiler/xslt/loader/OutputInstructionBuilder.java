@@ -797,7 +797,7 @@ public class OutputInstructionBuilder {
             String val = context.getAttribute(store, elemId, "disable-output-escaping").trim();
             doe = LoaderUtils.parseDisableOutputEscaping(val);
         }
-        String separator = context.hasAttribute(store, elemId, "separator") ? context.getAttribute(store, elemId, "separator") : (select != null ? " " : "");
+        String separator = context.hasAttribute(store, elemId, "separator") ? context.getAttribute(store, elemId, "separator") : null;
 
         List<XsltInstruction> body = new ArrayList<>();
         for (int c = store.getFirstChild(elemId); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {

@@ -74,7 +74,7 @@ final class TryAndConditionalBytecodeCompiler {
 
             cob.aload(4);
             cob.aload(savedSlot);
-            cob.invokevirtual(CD_RECORDER, "replay", MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdXmlSerializer()));
+            cob.invokevirtual(CD_RECORDER, "replayPopulated", MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdXmlSerializer()));
 
             cob.labelBinding(skipLabel);
         }

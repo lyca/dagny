@@ -136,7 +136,7 @@ final class AstConstantBytecodeHelper {
             node = !ns.isEmpty() ? XPathParser.parse(expr, defaultNamespace, ns) : XPathParser.parse(expr, defaultNamespace);
         }
         if (node != null) {
-            return ConstantFolder.foldExpression(node);
+            return ConstantFolder.foldExpression(node, stylesheet != null && stylesheet.isBackwardsCompatible());
         }
         return null;
     }
@@ -149,7 +149,7 @@ final class AstConstantBytecodeHelper {
             node = !ns.isEmpty() ? XPathParser.parse(pattern, defaultNamespace, ns) : XPathParser.parse(pattern, defaultNamespace);
         }
         if (node != null) {
-            return ConstantFolder.foldExpression(node);
+            return ConstantFolder.foldExpression(node, stylesheet != null && stylesheet.isBackwardsCompatible());
         }
         return null;
     }

@@ -43,7 +43,7 @@ public final class RuntimeCopyAndAttributeHelper {
     public static void emitNamespaceResolved(NodeStore store, int contextNode, String rawPrefix, Object selectAst, String defaultText, XmlSerializer serializer) {
         String prefix = rawPrefix != null ? rawPrefix.trim() : "";
         String uri = selectAst != null ? evaluateString(store, contextNode, selectAst) : (defaultText != null ? defaultText : "");
-        uri = uri != null ? uri.trim() : "";
+        if (uri == null) uri = "";
 
         if ("xml".equals(prefix) && "http://www.w3.org/XML/1998/namespace".equals(uri)) {
             return;

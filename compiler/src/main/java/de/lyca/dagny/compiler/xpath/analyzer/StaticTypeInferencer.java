@@ -303,6 +303,9 @@ public final class StaticTypeInferencer {
             if (op == BinaryOp.IDIV) {
                 return SequenceType.INTEGER.withOccurrence(occ);
             }
+            if (backwardsCompatible) {
+                return SequenceType.DOUBLE.withOccurrence(occ);
+            }
             if (op == BinaryOp.DIV) {
                 if (isInteger(lt) && isInteger(rt)) {
                     return SequenceType.DECIMAL.withOccurrence(occ);

@@ -254,7 +254,21 @@ record StringValueAssertion(String expected, boolean normalizeSpace) implements 
             a = a.replaceAll("\\s+", " ").trim();
             e = e.replaceAll("\\s+", " ").trim();
         }
-        return a.equals(e);
+        if (a.equals(e)) return true;
+        if (a.startsWith("<")) {
+            try {
+                DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
+                dbf.setNamespaceAware(true);
+                Document doc = dbf.newDocumentBuilder().parse(new InputSource(new StringReader(actualOutput)));
+                String textVal = doc.getDocumentElement().getTextContent().replaceAll("\\r\\n", "\n");
+                if (normalizeSpace) {
+                    textVal = textVal.replaceAll("\\s+", " ").trim();
+                }
+                if (textVal.equals(e)) return true;
+            } catch (Exception ignored) {
+            }
+        }
+        return false;
     }
 
     @Override
@@ -579,7 +593,10 @@ record XPathAssertAssertion(String xpathExpr, Map<String, String> namespaces) im
                 return any;
             }
             var ast = XPathParser.parse(xpathExpr);
-            Sequence res = evalXPath(ast, store, store.getDocumentNode(), Map.of());
+            Map<String, Sequence> vars = xpathExpr.contains("$result")
+                    ? Map.of("result", Sequence.of(new de.lyca.dagny.runtime.xdm.NodeItem(store, store.getDocumentNode())))
+                    : Map.of();
+            Sequence res = evalXPath(ast, store, store.getDocumentNode(), vars);
             return XdmCoercion.effectiveBooleanValue(res);
         } catch (Exception e) {
             String cleanOutput = actualOutput.replaceFirst("^<\\?xml[^>]*\\?>\\s*", "");

@@ -36,12 +36,16 @@ public final class NumericOperations {
     }
 
     public static boolean isNumericOrUntyped(Item item) {
+        return isNumericOrUntyped(item, isBackwardsCompatible());
+    }
+
+    public static boolean isNumericOrUntyped(Item item, boolean bc) {
         if (item instanceof NumericItem || item instanceof UntypedAtomic) {
             return true;
         }
         if (item instanceof AtomicItem ai) {
             AtomicType t = ai.atomicType();
-            if ((t == AtomicType.STRING || t == AtomicType.ANY_URI || t == AtomicType.BOOLEAN) && isBackwardsCompatible()) {
+            if ((t == AtomicType.STRING || t == AtomicType.ANY_URI || t == AtomicType.BOOLEAN) && bc) {
                 return true;
             }
         }
@@ -49,7 +53,11 @@ public final class NumericOperations {
     }
 
     public static void checkNumericOrUntyped(AtomicItem a) {
-        if (!isNumericOrUntyped(a)) {
+        checkNumericOrUntyped(a, isBackwardsCompatible());
+    }
+
+    public static void checkNumericOrUntyped(AtomicItem a, boolean bc) {
+        if (!isNumericOrUntyped(a, bc)) {
             throw new XsltTypeError("XPTY0004", "Arithmetic operand is not numeric: " + a);
         }
     }
@@ -80,23 +88,27 @@ public final class NumericOperations {
     }
 
     public static double toPrecisionDouble(AtomicItem item) {
+        return toPrecisionDouble(item, isBackwardsCompatible());
+    }
+
+    public static double toPrecisionDouble(AtomicItem item, boolean bc) {
         if (item instanceof NumericItem ni) {
             return numericToDouble(ni);
         }
-        if (item instanceof BooleanValue bv && isBackwardsCompatible()) {
+        if (item instanceof BooleanValue bv && bc) {
             return bv.asBoolean() ? 1.0 : 0.0;
         }
         if (item instanceof UntypedAtomic ua) {
             try {
                 return Double.parseDouble(ua.stringValue().trim());
             } catch (NumberFormatException e) {
-                if (isBackwardsCompatible()) {
+                if (bc) {
                     return Double.NaN;
                 }
                 throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double: " + ua.stringValue());
             }
         }
-        if ((item instanceof StringValue || item instanceof AnyUriValue) && isBackwardsCompatible()) {
+        if ((item instanceof StringValue || item instanceof AnyUriValue) && bc) {
             try {
                 return Double.parseDouble(item.stringValue().trim());
             } catch (Exception e) {
@@ -134,10 +146,14 @@ public final class NumericOperations {
     }
 
     public static AtomicItem add(AtomicItem a, AtomicItem b) {
-        checkNumericOrUntyped(a);
-        checkNumericOrUntyped(b);
-        if (isBackwardsCompatible()) {
-            return DoubleValue.of(toPrecisionDouble(a) + toPrecisionDouble(b));
+        return add(a, b, isBackwardsCompatible());
+    }
+
+    public static AtomicItem add(AtomicItem a, AtomicItem b, boolean bc) {
+        checkNumericOrUntyped(a, bc);
+        checkNumericOrUntyped(b, bc);
+        if (bc) {
+            return DoubleValue.of(toPrecisionDouble(a, true) + toPrecisionDouble(b, true));
         }
         if (a instanceof UntypedAtomic || b instanceof UntypedAtomic ||
                 a instanceof DoubleValue || b instanceof DoubleValue ||
@@ -162,10 +178,14 @@ public final class NumericOperations {
     }
 
     public static AtomicItem subtract(AtomicItem a, AtomicItem b) {
-        checkNumericOrUntyped(a);
-        checkNumericOrUntyped(b);
-        if (isBackwardsCompatible()) {
-            return DoubleValue.of(toPrecisionDouble(a) - toPrecisionDouble(b));
+        return subtract(a, b, isBackwardsCompatible());
+    }
+
+    public static AtomicItem subtract(AtomicItem a, AtomicItem b, boolean bc) {
+        checkNumericOrUntyped(a, bc);
+        checkNumericOrUntyped(b, bc);
+        if (bc) {
+            return DoubleValue.of(toPrecisionDouble(a, true) - toPrecisionDouble(b, true));
         }
         if (a instanceof UntypedAtomic || b instanceof UntypedAtomic ||
                 a instanceof DoubleValue || b instanceof DoubleValue ||
@@ -190,10 +210,14 @@ public final class NumericOperations {
     }
 
     public static AtomicItem multiply(AtomicItem a, AtomicItem b) {
-        checkNumericOrUntyped(a);
-        checkNumericOrUntyped(b);
-        if (isBackwardsCompatible()) {
-            return DoubleValue.of(toPrecisionDouble(a) * toPrecisionDouble(b));
+        return multiply(a, b, isBackwardsCompatible());
+    }
+
+    public static AtomicItem multiply(AtomicItem a, AtomicItem b, boolean bc) {
+        checkNumericOrUntyped(a, bc);
+        checkNumericOrUntyped(b, bc);
+        if (bc) {
+            return DoubleValue.of(toPrecisionDouble(a, true) * toPrecisionDouble(b, true));
         }
         if (a instanceof UntypedAtomic || b instanceof UntypedAtomic ||
                 a instanceof DoubleValue || b instanceof DoubleValue ||
@@ -218,10 +242,14 @@ public final class NumericOperations {
     }
 
     public static AtomicItem divide(AtomicItem a, AtomicItem b) {
-        checkNumericOrUntyped(a);
-        checkNumericOrUntyped(b);
-        if (isBackwardsCompatible()) {
-            return DoubleValue.of(toPrecisionDouble(a) / toPrecisionDouble(b));
+        return divide(a, b, isBackwardsCompatible());
+    }
+
+    public static AtomicItem divide(AtomicItem a, AtomicItem b, boolean bc) {
+        checkNumericOrUntyped(a, bc);
+        checkNumericOrUntyped(b, bc);
+        if (bc) {
+            return DoubleValue.of(toPrecisionDouble(a, true) / toPrecisionDouble(b, true));
         }
         if (a instanceof UntypedAtomic || b instanceof UntypedAtomic ||
                 a instanceof DoubleValue || b instanceof DoubleValue ||
@@ -292,10 +320,14 @@ public final class NumericOperations {
     }
 
     public static AtomicItem mod(AtomicItem a, AtomicItem b) {
-        checkNumericOrUntyped(a);
-        checkNumericOrUntyped(b);
-        if (isBackwardsCompatible()) {
-            return DoubleValue.of(toPrecisionDouble(a) % toPrecisionDouble(b));
+        return mod(a, b, isBackwardsCompatible());
+    }
+
+    public static AtomicItem mod(AtomicItem a, AtomicItem b, boolean bc) {
+        checkNumericOrUntyped(a, bc);
+        checkNumericOrUntyped(b, bc);
+        if (bc) {
+            return DoubleValue.of(toPrecisionDouble(a, true) % toPrecisionDouble(b, true));
         }
         if (a instanceof UntypedAtomic || b instanceof UntypedAtomic ||
                 a instanceof DoubleValue || b instanceof DoubleValue ||
@@ -332,9 +364,9 @@ public final class NumericOperations {
     }
 
     public static AtomicItem negate(AtomicItem a, boolean bc) {
-        checkNumericOrUntyped(a);
+        checkNumericOrUntyped(a, bc);
         if (bc) {
-            return DoubleValue.of(-toPrecisionDouble(a));
+            return DoubleValue.of(-toPrecisionDouble(a, true));
         }
         if (a instanceof NumericItem ni) {
             return switch (ni) {

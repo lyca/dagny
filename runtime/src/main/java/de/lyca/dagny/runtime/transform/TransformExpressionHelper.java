@@ -472,12 +472,12 @@ public final class TransformExpressionHelper {
 
         if (l instanceof AtomicItem al && r instanceof AtomicItem ar) {
             return switch (op) {
-                case PLUS -> NumericOperations.add(al, ar);
-                case MINUS -> NumericOperations.subtract(al, ar);
-                case MULTIPLY -> NumericOperations.multiply(al, ar);
-                case DIV -> NumericOperations.divide(al, ar);
+                case PLUS -> NumericOperations.add(al, ar, bc);
+                case MINUS -> NumericOperations.subtract(al, ar, bc);
+                case MULTIPLY -> NumericOperations.multiply(al, ar, bc);
+                case DIV -> NumericOperations.divide(al, ar, bc);
                 case IDIV -> NumericOperations.integerDivide(al, ar);
-                case MOD -> NumericOperations.mod(al, ar);
+                case MOD -> NumericOperations.mod(al, ar, bc);
             };
         }
         throw new XsltTypeError("XPTY0004", "Unsupported operands for arithmetic: " + l + ", " + r);
