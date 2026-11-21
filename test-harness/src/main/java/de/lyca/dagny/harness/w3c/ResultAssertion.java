@@ -52,6 +52,11 @@ public sealed interface ResultAssertion
 record XmlAssertion(String expectedXml) implements ResultAssertion {
 
     @Override
+    public boolean requiresXml() {
+        return true;
+    }
+
+    @Override
     public boolean matchesSuccess(String actualOutput) {
         if (actualOutput == null && expectedXml == null) return true;
         if (actualOutput == null || expectedXml == null) return false;

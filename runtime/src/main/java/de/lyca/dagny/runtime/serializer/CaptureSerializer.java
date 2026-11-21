@@ -111,26 +111,7 @@ public class CaptureSerializer extends XmlSerializer {
     }
 
     private static OutputProperties sanitizeCaptureProperties(OutputProperties properties) {
-        OutputProperties p = properties != null ? properties : OutputProperties.DEFAULT;
-        return new OutputProperties(
-                p.method(),
-                p.byteOrderMark(),
-                p.cdataSectionElements(),
-                p.doctypePublic(),
-                p.doctypeSystem(),
-                p.encoding(),
-                p.indent(),
-                p.mediaType(),
-                true, // Suppress XML declaration header for temporary captured trees
-                "omit",
-                p.version(),
-                p.characterMaps(),
-                p.escapeUriAttributes(),
-                p.isMethodExplicit(),
-                p.includeContentType(),
-                p.htmlVersion(),
-                p.allowDuplicateNames()
-        );
+        return (properties != null ? properties : OutputProperties.DEFAULT).withOmitXmlDeclarationForCapture();
     }
 
     @Override

@@ -255,11 +255,8 @@ public final class RuntimeCopyAndAttributeHelper {
                     rxs.recordItem(item);
                 } else if (serializer instanceof CaptureSerializer cs) {
                     cs.recordItem(item);
-                } else if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
-                           "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
-                    serializer.characters(CopyRuntime.serializeJson((MapItem) item, serializer.getProperties().allowDuplicateNames()), false);
                 } else {
-                    throw new XsltDynamicError("XTDE0450", "Cannot output a map item in an element or document sequence constructor");
+                    serializer.writeTypedItemIfSpecial(item);
                 }
             }
         }

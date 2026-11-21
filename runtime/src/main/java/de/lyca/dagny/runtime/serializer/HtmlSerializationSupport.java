@@ -3,19 +3,28 @@ package de.lyca.dagny.runtime.serializer;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.text.Normalizer;
 import java.util.Map;
 import java.util.Set;
 
 /**
  * HTML and XHTML serialization rules (void elements, raw text elements,
- * URI attribute escaping, DOCTYPE generation, and meta Content-Type injection).
+ * URI attribute escaping, DOCTYPE generation, HTML5 prefix normalization, and meta Content-Type injection).
  */
 final class HtmlSerializationSupport {
+
+    static final String XHTML_NS = "http://www.w3.org/1999/xhtml";
+    static final String SVG_NS = "http://www.w3.org/2000/svg";
+    static final String MATHML_NS = "http://www.w3.org/1998/Math/MathML";
 
     private static final Set<String> HTML_VOID_ELEMENTS = Set.of(
             "area", "base", "br", "col", "embed", "hr", "img", "input",
             "link", "meta", "param", "source", "track", "wbr"
+    );
+
+    private static final Set<String> HTML5_EXTRA_VOID_ELEMENTS = Set.of(
+            "command", "keygen"
     );
 
     private static final Set<String> URI_ATTRIBUTES = Set.of(
@@ -26,8 +35,18 @@ final class HtmlSerializationSupport {
 
     private HtmlSerializationSupport() {}
 
+    static boolean isNormalizedHtml5Uri(String uri) {
+        return XHTML_NS.equals(uri) || SVG_NS.equals(uri) || MATHML_NS.equals(uri);
+    }
+
     static boolean isVoidElement(String name) {
-        return name != null && HTML_VOID_ELEMENTS.contains(name.toLowerCase());
+        return isVoidElement(name, false);
+    }
+
+    static boolean isVoidElement(String name, boolean html5) {
+        if (name == null) return false;
+        String lower = name.toLowerCase();
+        return HTML_VOID_ELEMENTS.contains(lower) || (html5 && HTML5_EXTRA_VOID_ELEMENTS.contains(lower));
     }
 
     static boolean isHtmlOrXhtml(OutputProperties properties) {
@@ -36,15 +55,18 @@ final class HtmlSerializationSupport {
     }
 
     static boolean isHtml5(OutputProperties properties) {
-        if (properties.htmlVersion() != null) {
-            String v = properties.htmlVersion().trim();
-            return "5".equals(v) || "5.0".equals(v);
+        String v = null;
+        if (properties.htmlVersion() != null && !properties.htmlVersion().isBlank()) {
+            v = properties.htmlVersion().trim();
+        } else if ("html".equalsIgnoreCase(properties.method()) && properties.version() != null && !properties.version().isBlank()) {
+            v = properties.version().trim();
         }
-        if ("html".equalsIgnoreCase(properties.method())) {
-            String v = properties.version();
-            return "5".equals(v) || "5.0".equals(v);
+        if (v == null) return false;
+        try {
+            return new BigDecimal(v).intValue() == 5;
+        } catch (NumberFormatException e) {
+            return false;
         }
-        return false;
     }
 
     static boolean isRawHtmlElement(String elem) {
@@ -62,15 +84,16 @@ final class HtmlSerializationSupport {
     }
 
     static OutputProperties detectImpliedMethodIfNeeded(OutputProperties properties, String rootQName,
-                                                        Map<String, String> pendingAttributes) {
+                                                        Map<String, String> pendingAttributes,
+                                                        boolean allowXhtmlDefault) {
         String rootLocal = rootQName.contains(":") ? rootQName.substring(rootQName.indexOf(':') + 1) : rootQName;
         if (!"html".equalsIgnoreCase(rootLocal)) {
             return properties;
         }
         String defaultNs = pendingAttributes.get("xmlns");
         String newMethod;
-        if ("http://www.w3.org/1999/xhtml".equals(defaultNs)) {
-            newMethod = "xhtml";
+        if (XHTML_NS.equals(defaultNs)) {
+            newMethod = (allowXhtmlDefault && "html".equals(rootLocal)) ? "xhtml" : "xml";
         } else if (defaultNs == null || defaultNs.isEmpty()) {
             newMethod = "html";
         } else {
@@ -98,11 +121,19 @@ final class HtmlSerializationSupport {
     }
 
     static void emitMetaContentType(Appendable out, OutputProperties properties, int indentLevel) throws IOException {
+        emitMetaContentType(out, properties, indentLevel, "");
+    }
+
+    static void emitMetaContentType(Appendable out, OutputProperties properties, int indentLevel, String headUri) throws IOException {
         String enc = (properties.encoding() != null && !properties.encoding().isEmpty()) ? properties.encoding() : "UTF-8";
         String media = (properties.mediaType() != null && !properties.mediaType().isEmpty()) ? properties.mediaType() : "text/html";
-        String metaTag = "html".equalsIgnoreCase(properties.method())
-                ? "<meta http-equiv=\"Content-Type\" content=\"" + media + "; charset=" + enc + "\">"
-                : "<meta http-equiv=\"Content-Type\" content=\"" + media + "; charset=" + enc + "\" />";
+        String metaTag;
+        if ("html".equalsIgnoreCase(properties.method())) {
+            String base = "<meta http-equiv=\"Content-Type\" content=\"" + media + "; charset=" + enc + "\">";
+            metaTag = (!isHtml5(properties) && headUri != null && !headUri.isEmpty()) ? base + "</meta>" : base;
+        } else {
+            metaTag = "<meta http-equiv=\"Content-Type\" content=\"" + media + "; charset=" + enc + "\" />";
+        }
         if (properties.indent()) {
             out.append('\n');
             for (int i = 0; i <= indentLevel; i++) {
@@ -126,11 +157,10 @@ final class HtmlSerializationSupport {
         boolean isHtmlMethod = "html".equalsIgnoreCase(properties.method());
         boolean isXhtmlMethod = "xhtml".equalsIgnoreCase(properties.method());
 
-        if (isHtml5(properties) && properties.doctypePublic() == null && properties.doctypeSystem() == null) {
-            if (isHtmlMethod || (isXhtmlMethod && "html".equalsIgnoreCase(rootLocal))) {
-                out.append("<!DOCTYPE html>\n");
-                return;
-            }
+        if (isHtml5(properties) && (properties.doctypeSystem() == null || properties.doctypeSystem().isEmpty())
+                && "html".equalsIgnoreCase(rootLocal)) {
+            out.append("<!DOCTYPE ").append(rootLocal).append(">\n");
+            return;
         }
 
         if (isXhtmlMethod) {

@@ -207,7 +207,8 @@ final class StylesheetInstructionAnalyzer {
                         rd.allowDuplicateNames(), rd.undeclarePrefixes(), rd.normalizationForm(), rd.escapeUriAttributes(),
                         rd.includeContentType(), analyzeInstructions(rd.children(), scope.createChildScope(), rdCtx, state),
                         analyzeAvt(rd.hrefTemplate(), scope, rdCtx, state),
-                        rd.itemSeparator(), rd.suppressIndentation(), rd.location(), optTemplates);
+                        rd.itemSeparator(), rd.suppressIndentation(), rd.location(), optTemplates,
+                        rd.parameterDocument(), rd.buildTree(), rd.jsonNodeOutputMethod(), rd.baseUri());
             }
             case SourceDocumentInstruction sd -> new SourceDocumentInstruction(
                     sd.hrefAvt(), sd.baseUri(), sd.streamable(), sd.useAccumulators(), sd.validation(), sd.type(),

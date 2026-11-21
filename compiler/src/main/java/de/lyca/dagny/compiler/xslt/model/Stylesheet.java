@@ -347,7 +347,6 @@ public record Stylesheet(
         matching.sort(Comparator.comparingInt(OutputDefinition::importPrecedence).reversed());
 
         Set<String> cdataElements = new HashSet<>();
-        List<String> useCharMaps = new ArrayList<>();
         String method = null;
         String byteOrderMark = null;
         String doctypePublic = null;
@@ -366,37 +365,53 @@ public record Stylesheet(
         String normalizationForm = null;
         String itemSeparator = null;
         Set<String> suppressIndentation = new HashSet<>();
+        String buildTreeStr = null;
+        String jsonNodeOutputMethod = null;
+        Map<String, String> mergedCharMaps = new LinkedHashMap<>();
 
         for (OutputDefinition def : matching) {
+            var pd = (def.parameterDocument() != null && !def.parameterDocument().isBlank())
+                    ? de.lyca.dagny.runtime.serializer.SerializationParameterParser.loadParameterDocument(
+                            def.parameterDocument(), def.baseUri() != null ? def.baseUri() : baseUri, null)
+                    : de.lyca.dagny.runtime.serializer.SerializationParameterParser.ParsedParams.EMPTY;
+            if (pd.characterMaps() != null) mergedCharMaps.putAll(pd.characterMaps());
+            if (def.useCharacterMaps() != null && !def.useCharacterMaps().isEmpty()) {
+                mergedCharMaps.putAll(resolveCharacterMaps(def.useCharacterMaps()));
+            }
+            if (pd.cdataSectionElements() != null) cdataElements.addAll(pd.cdataSectionElements());
             if (def.cdataSectionElements() != null) {
                 cdataElements.addAll(def.cdataSectionElements());
             }
-            if (def.useCharacterMaps() != null) {
-                useCharMaps.addAll(def.useCharacterMaps());
-            }
+            if (pd.suppressIndentation() != null) suppressIndentation.addAll(pd.suppressIndentation());
             if (def.suppressIndentation() != null) {
                 suppressIndentation.addAll(def.suppressIndentation());
             }
-            if (method == null && def.method() != null) method = def.method();
-            if (byteOrderMark == null && def.byteOrderMark() != null) byteOrderMark = def.byteOrderMark();
-            if (doctypePublic == null && def.doctypePublic() != null) doctypePublic = def.doctypePublic();
-            if (doctypeSystem == null && def.doctypeSystem() != null) doctypeSystem = def.doctypeSystem();
-            if (encoding == null && def.encoding() != null) encoding = def.encoding();
-            if (indent == null && def.indent() != null) indent = def.indent();
-            if (mediaType == null && def.mediaType() != null) mediaType = def.mediaType();
-            if (omitXmlDeclaration == null && def.omitXmlDeclaration() != null) omitXmlDeclaration = def.omitXmlDeclaration();
-            if (standalone == null && def.standalone() != null) standalone = def.standalone();
-            if (outVersion == null && def.version() != null) outVersion = def.version();
-            if (escapeUriAttributes == null && def.escapeUriAttributes() != null) escapeUriAttributes = def.escapeUriAttributes();
-            if (includeContentType == null && def.includeContentType() != null) includeContentType = def.includeContentType();
-            if (htmlVersion == null && def.htmlVersion() != null) htmlVersion = def.htmlVersion();
-            if (allowDuplicateNames == null && def.allowDuplicateNames() != null) allowDuplicateNames = def.allowDuplicateNames();
-            if (undeclarePrefixes == null && def.undeclarePrefixes() != null) undeclarePrefixes = def.undeclarePrefixes();
-            if (normalizationForm == null && def.normalizationForm() != null) normalizationForm = def.normalizationForm();
-            if (itemSeparator == null && def.itemSeparator() != null) itemSeparator = def.itemSeparator();
+            if (method == null) method = def.method() != null ? def.method() : pd.method();
+            if (byteOrderMark == null) byteOrderMark = def.byteOrderMark() != null ? def.byteOrderMark() : pd.byteOrderMark();
+            if (doctypePublic == null) doctypePublic = def.doctypePublic() != null ? def.doctypePublic() : pd.doctypePublic();
+            if (doctypeSystem == null) doctypeSystem = def.doctypeSystem() != null ? def.doctypeSystem() : pd.doctypeSystem();
+            if (encoding == null) encoding = def.encoding() != null ? def.encoding() : pd.encoding();
+            if (indent == null) indent = def.indent() != null ? def.indent() : pd.indent();
+            if (mediaType == null) mediaType = def.mediaType() != null ? def.mediaType() : pd.mediaType();
+            if (omitXmlDeclaration == null) omitXmlDeclaration = def.omitXmlDeclaration() != null ? def.omitXmlDeclaration() : pd.omitXmlDeclaration();
+            if (standalone == null) standalone = def.standalone() != null ? def.standalone() : pd.standalone();
+            if (outVersion == null) outVersion = def.version() != null ? def.version() : pd.version();
+            if (escapeUriAttributes == null) escapeUriAttributes = def.escapeUriAttributes() != null ? def.escapeUriAttributes() : pd.escapeUriAttributes();
+            if (includeContentType == null) includeContentType = def.includeContentType() != null ? def.includeContentType() : pd.includeContentType();
+            if (htmlVersion == null) htmlVersion = def.htmlVersion() != null ? def.htmlVersion() : pd.htmlVersion();
+            if (allowDuplicateNames == null) allowDuplicateNames = def.allowDuplicateNames() != null ? def.allowDuplicateNames() : pd.allowDuplicateNames();
+            if (undeclarePrefixes == null) undeclarePrefixes = def.undeclarePrefixes() != null ? def.undeclarePrefixes() : pd.undeclarePrefixes();
+            if (normalizationForm == null) normalizationForm = def.normalizationForm() != null ? def.normalizationForm() : pd.normalizationForm();
+            if (itemSeparator == null) itemSeparator = def.itemSeparator() != null ? def.itemSeparator() : pd.itemSeparator();
+            if (buildTreeStr == null) buildTreeStr = def.buildTree() != null ? def.buildTree() : pd.buildTree();
+            if (jsonNodeOutputMethod == null) jsonNodeOutputMethod = def.jsonNodeOutputMethod() != null ? def.jsonNodeOutputMethod() : pd.jsonNodeOutputMethod();
         }
 
-        Map<String, String> resolvedCharMap = resolveCharacterMaps(useCharMaps);
+        Boolean buildTree = null;
+        if (buildTreeStr != null) {
+            String val = buildTreeStr.trim();
+            buildTree = "yes".equalsIgnoreCase(val) || "true".equalsIgnoreCase(val) || "1".equals(val);
+        }
 
         boolean escapeUri = true;
         if (escapeUriAttributes != null) {
@@ -449,7 +464,7 @@ public record Stylesheet(
                 omitXml,
                 standalone,
                 outVersion != null ? outVersion : "1.0",
-                resolvedCharMap,
+                mergedCharMaps,
                 escapeUri,
                 method != null,
                 incContentType,
@@ -458,7 +473,9 @@ public record Stylesheet(
                 undecl,
                 normalizationForm,
                 itemSeparator,
-                suppressIndentation
+                suppressIndentation,
+                buildTree,
+                jsonNodeOutputMethod
         );
     }
 

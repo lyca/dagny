@@ -603,11 +603,7 @@ public final class TransformInstructionHelper {
         OutputProperties p = primary != null && primary.getProperties() != null
                 ? primary.getProperties()
                 : OutputProperties.DEFAULT;
-        OutputProperties sanitized = new OutputProperties(
-                p.method(), p.byteOrderMark(), p.cdataSectionElements(), p.doctypePublic(), p.doctypeSystem(),
-                p.encoding(), p.indent(), p.mediaType(), true, "omit", p.version(),
-                p.characterMaps(), p.escapeUriAttributes(), p.isMethodExplicit(), p.includeContentType()
-        );
+        OutputProperties sanitized = p.withOmitXmlDeclarationForCapture();
         return new XmlSerializer(sw, sanitized);
     }
 
@@ -1107,11 +1103,8 @@ public final class TransformInstructionHelper {
                 rxs.recordItem(map);
             } else if (serializer instanceof CaptureSerializer cs) {
                 cs.recordItem(map);
-            } else if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
-                       "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
-                serializer.characters(CopyRuntime.serializeJson(map, serializer.getProperties().allowDuplicateNames()), false);
             } else {
-                throw new XsltDynamicError("XTDE0450", "Cannot output a map item in an element or document sequence constructor");
+                serializer.writeTypedItemIfSpecial(map);
             }
         }
     }

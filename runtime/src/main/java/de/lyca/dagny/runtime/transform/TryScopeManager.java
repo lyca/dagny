@@ -27,12 +27,7 @@ public final class TryScopeManager {
                     : (ctrl.serializer() != null && ctrl.serializer().getProperties() != null
                             ? ctrl.serializer().getProperties()
                             : OutputProperties.DEFAULT);
-            OutputProperties sanitized = new OutputProperties(
-                    p.method(), p.byteOrderMark(), p.cdataSectionElements(), p.doctypePublic(), p.doctypeSystem(),
-                    p.encoding(), p.indent(), p.mediaType(), true, "omit", p.version(),
-                    p.characterMaps(), p.escapeUriAttributes(), p.isMethodExplicit(), p.includeContentType(),
-                    p.htmlVersion(), p.allowDuplicateNames()
-            );
+            OutputProperties sanitized = p.withOmitXmlDeclarationForCapture();
             boolean hasAs = current instanceof CaptureSerializer cs && cs.hasAsType();
             boolean replayMode = !(current instanceof CaptureSerializer cs) || cs.isReplayMode();
             bufferSer = new CaptureSerializer(sw, hasAs, sanitized, current, replayMode);

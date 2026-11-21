@@ -2,13 +2,14 @@ package de.lyca.dagny.runtime.serializer;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 
+import java.math.BigDecimal;
 import java.nio.charset.Charset;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * Immutable properties controlling the serialization of XML, HTML, and text output trees.
+ * Immutable properties controlling the serialization of XML, HTML, XHTML, text, JSON, and adaptive output.
  */
 public record OutputProperties(
         String method,
@@ -31,8 +32,40 @@ public record OutputProperties(
         boolean undeclarePrefixes,
         String normalizationForm,
         String itemSeparator,
-        Set<String> suppressIndentation
+        Set<String> suppressIndentation,
+        Boolean buildTree,
+        String jsonNodeOutputMethod
 ) {
+    public OutputProperties(
+            String method,
+            boolean byteOrderMark,
+            Set<String> cdataSectionElements,
+            String doctypePublic,
+            String doctypeSystem,
+            String encoding,
+            boolean indent,
+            String mediaType,
+            boolean omitXmlDeclaration,
+            String standalone,
+            String version,
+            Map<String, String> characterMaps,
+            boolean escapeUriAttributes,
+            boolean isMethodExplicit,
+            boolean includeContentType,
+            String htmlVersion,
+            boolean allowDuplicateNames,
+            boolean undeclarePrefixes,
+            String normalizationForm,
+            String itemSeparator,
+            Set<String> suppressIndentation
+    ) {
+        this(method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps,
+                escapeUriAttributes, isMethodExplicit, includeContentType, htmlVersion,
+                allowDuplicateNames, undeclarePrefixes, normalizationForm, itemSeparator,
+                suppressIndentation, null, null);
+    }
+
     public OutputProperties(
             String method,
             boolean byteOrderMark,
@@ -80,7 +113,9 @@ public record OutputProperties(
             boolean allowDuplicateNames
     ) {
         this(method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
-                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, escapeUriAttributes, isMethodExplicit, includeContentType, htmlVersion, allowDuplicateNames, false, null);
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps,
+                escapeUriAttributes, isMethodExplicit, includeContentType, htmlVersion,
+                allowDuplicateNames, false, null);
     }
 
     public OutputProperties(
@@ -101,7 +136,8 @@ public record OutputProperties(
             boolean includeContentType
     ) {
         this(method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
-                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, escapeUriAttributes, isMethodExplicit, includeContentType, null, false, false, null);
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps,
+                escapeUriAttributes, isMethodExplicit, includeContentType, null, false, false, null);
     }
 
     public OutputProperties(
@@ -121,7 +157,8 @@ public record OutputProperties(
             boolean isMethodExplicit
     ) {
         this(method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
-                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, escapeUriAttributes, isMethodExplicit, true, null, false, false, null);
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps,
+                escapeUriAttributes, isMethodExplicit, true, null, false, false, null);
     }
 
     public OutputProperties(
@@ -140,7 +177,8 @@ public record OutputProperties(
             boolean escapeUriAttributes
     ) {
         this(method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
-                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, escapeUriAttributes, true, true, null, false, false, null);
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps,
+                escapeUriAttributes, true, true, null, false, false, null);
     }
 
     public OutputProperties(
@@ -158,7 +196,26 @@ public record OutputProperties(
             Map<String, String> characterMaps
     ) {
         this(method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
-                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps, true, true, true, null, false, false, null);
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version, characterMaps,
+                true, true, true, null, false, false, null);
+    }
+
+    public boolean effectiveBuildTree() {
+        return buildTree == null || buildTree;
+    }
+
+    public String effectiveJsonNodeOutputMethod() {
+        return (jsonNodeOutputMethod != null && !jsonNodeOutputMethod.isEmpty()) ? jsonNodeOutputMethod : "xml";
+    }
+
+    public OutputProperties withOmitXmlDeclarationForCapture() {
+        return new OutputProperties(
+                method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
+                encoding, indent, mediaType, true, "omit", version,
+                characterMaps, escapeUriAttributes, isMethodExplicit, includeContentType,
+                htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm,
+                itemSeparator, suppressIndentation, buildTree, jsonNodeOutputMethod
+        );
     }
 
     public OutputProperties withMethod(String newMethod) {
@@ -167,7 +224,7 @@ public record OutputProperties(
                 encoding, indent, mediaType, omitXmlDeclaration, standalone, version,
                 characterMaps, escapeUriAttributes, true, includeContentType,
                 htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm,
-                itemSeparator, suppressIndentation
+                itemSeparator, suppressIndentation, buildTree, jsonNodeOutputMethod
         );
     }
 
@@ -177,7 +234,7 @@ public record OutputProperties(
                 encoding, indent, mediaType, omitXmlDeclaration, standalone, version,
                 characterMaps, escapeUriAttributes, isMethodExplicit, includeContentType,
                 htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm,
-                itemSeparator, suppressIndentation
+                itemSeparator, suppressIndentation, buildTree, jsonNodeOutputMethod
         );
     }
 
@@ -187,7 +244,7 @@ public record OutputProperties(
                 encoding, indent, mediaType, omitXmlDeclaration, standalone, version,
                 characterMaps, escapeUriAttributes, isMethodExplicit, includeContentType,
                 htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm,
-                itemSeparator, suppressIndentation
+                itemSeparator, suppressIndentation, buildTree, jsonNodeOutputMethod
         );
     }
 
@@ -197,7 +254,28 @@ public record OutputProperties(
                 encoding, indent, mediaType, omitXmlDeclaration, standalone, version,
                 characterMaps, escapeUriAttributes, isMethodExplicit, includeContentType,
                 htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm,
-                itemSeparator, suppressIndentation != null ? suppressIndentation : Set.of()
+                itemSeparator, suppressIndentation != null ? suppressIndentation : Set.of(),
+                buildTree, jsonNodeOutputMethod
+        );
+    }
+
+    public OutputProperties withBuildTree(Boolean buildTree) {
+        return new OutputProperties(
+                method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version,
+                characterMaps, escapeUriAttributes, isMethodExplicit, includeContentType,
+                htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm,
+                itemSeparator, suppressIndentation, buildTree, jsonNodeOutputMethod
+        );
+    }
+
+    public OutputProperties withJsonNodeOutputMethod(String jsonNodeOutputMethod) {
+        return new OutputProperties(
+                method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version,
+                characterMaps, escapeUriAttributes, isMethodExplicit, includeContentType,
+                htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm,
+                itemSeparator, suppressIndentation, buildTree, jsonNodeOutputMethod
         );
     }
 
@@ -235,10 +313,20 @@ public record OutputProperties(
                     && !HtmlSerializationSupport.isHtml5(this)) {
                 throw new XsltDynamicError("SESU0013", "doctype-system cannot be specified in HTML output method without doctype-public");
             }
-            if (version != null && !version.isEmpty() && !"1.0".equals(version) && !"4.0".equals(version)
-                    && !"4.01".equals(version) && !"5.0".equals(version) && !"5".equals(version)) {
+            if (version != null && !version.isEmpty() && !isSupportedHtmlVersion(version)) {
                 throw new XsltDynamicError("SESU0013", "Unsupported HTML version: " + version);
             }
+        }
+    }
+
+    public static boolean isSupportedHtmlVersion(String version) {
+        if (version == null || version.isEmpty()) return true;
+        try {
+            BigDecimal bd = new BigDecimal(version.trim());
+            int major = bd.intValue();
+            return bd.compareTo(BigDecimal.ONE) == 0 || major == 4 || major == 5;
+        } catch (NumberFormatException e) {
+            return false;
         }
     }
 
@@ -260,7 +348,7 @@ public record OutputProperties(
     );
 
     public OutputProperties {
-        if (method == null) method = "xml";
+        method = (method == null || method.trim().isEmpty()) ? "xml" : method.trim();
         if (cdataSectionElements == null) cdataSectionElements = Collections.emptySet();
         if (suppressIndentation == null) suppressIndentation = Collections.emptySet();
         if (characterMaps == null) characterMaps = Collections.emptyMap();

@@ -191,6 +191,20 @@ public final class W3cCatalogLoader {
             }
             if (!idfSupported) continue;
 
+            NodeList dhvNodes = tcElem.getElementsByTagName("default_html_version");
+            boolean dhvSupported = true;
+            for (int d = 0; d < dhvNodes.getLength(); d++) {
+                Element de = (Element) dhvNodes.item(d);
+                String val = de.getAttribute("value");
+                boolean wantSat = !"false".equals(de.getAttribute("satisfied"));
+                boolean isVer4 = "4".equals(val) || "4.0".equals(val) || "4.01".equals(val);
+                if (wantSat != isVer4) {
+                    dhvSupported = false;
+                    break;
+                }
+            }
+            if (!dhvSupported) continue;
+
             boolean isCatalogSelfTest = false;
             NodeList keywordNodes = tcElem.getElementsByTagName("keywords");
             for (int k = 0; k < keywordNodes.getLength(); k++) {

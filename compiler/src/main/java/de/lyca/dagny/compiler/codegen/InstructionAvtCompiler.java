@@ -478,6 +478,9 @@ final class InstructionAvtCompiler {
         int incCtSlot = emitRdOption(cob, rd, "include-content-type", rd.includeContentType(), ctx);
         int itemSepSlot = emitRdOption(cob, rd, "item-separator", rd.itemSeparator(), ctx);
         int suppIndSlot = emitRdOption(cob, rd, "suppress-indentation", rd.suppressIndentation(), ctx);
+        int paramDocSlot = emitRdOption(cob, rd, "parameter-document", rd.parameterDocument(), ctx);
+        int buildTreeSlot = emitRdOption(cob, rd, "build-tree", rd.buildTree(), ctx);
+        int jsonNodeMethodSlot = emitRdOption(cob, rd, "json-node-output-method", rd.jsonNodeOutputMethod(), ctx);
 
         cob.aload(1); // controller
         cob.aload(4); // current serializer
@@ -498,6 +501,14 @@ final class InstructionAvtCompiler {
         }
         cob.aload(htmlVerSlot); cob.aload(allowDupSlot); cob.aload(undeclSlot); cob.aload(normSlot);
         cob.aload(escUriSlot); cob.aload(incCtSlot); cob.aload(itemSepSlot); cob.aload(suppIndSlot);
+        cob.iconst_4();
+        cob.anewarray(ConstantDescs.CD_String);
+        cob.dup(); cob.iconst_0(); cob.aload(paramDocSlot); cob.aastore();
+        cob.dup(); cob.iconst_1(); cob.aload(buildTreeSlot); cob.aastore();
+        cob.dup(); cob.iconst_2(); cob.aload(jsonNodeMethodSlot); cob.aastore();
+        cob.dup(); cob.iconst_3();
+        if (rd.baseUri() != null) cob.loadConstant(rd.baseUri()); else cob.aconst_null();
+        cob.aastore();
 
         cob.invokestatic(cdDocumentRuntime, "pushResultDocumentResolved",
                 MethodTypeDesc.of(ctx.cdXmlSerializer(), ctx.cdController(), ctx.cdXmlSerializer(),
@@ -508,7 +519,7 @@ final class InstructionAvtCompiler {
                         ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
                         ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
                         ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String,
-                        ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String.arrayType()));
         cob.astore(4); // replace slot 4 with target serializer
 
         if (rd.children() != null && !rd.children().isEmpty()) {

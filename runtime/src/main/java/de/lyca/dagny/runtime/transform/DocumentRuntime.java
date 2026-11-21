@@ -11,6 +11,7 @@ import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.InMemoryResultDocumentHandler;
 import de.lyca.dagny.runtime.serializer.OutputProperties;
 import de.lyca.dagny.runtime.serializer.ResultDocumentHandler;
+import de.lyca.dagny.runtime.serializer.SerializationParameterParser;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.Item;
@@ -747,6 +748,22 @@ public final class DocumentRuntime {
             String escapeUri, String includeContentType, String itemSeparator,
             String suppressIndentationStr
     ) {
+        return pushResultDocumentResolved(ctrl, currentSerializer, href, format, method, indent, omitXmlDecl,
+                encoding, byteOrderMark, cdataElementsStr, doctypePublic, doctypeSystem, mediaType, standalone,
+                outputVersion, useCharacterMaps, inScopeNsStr, htmlVersion, allowDuplicateNames, undeclarePrefixes,
+                normalizationForm, escapeUri, includeContentType, itemSeparator, suppressIndentationStr, null);
+    }
+
+    public static XmlSerializer pushResultDocumentResolved(
+            Controller ctrl, XmlSerializer currentSerializer,
+            String href, String format, String method, String indent, String omitXmlDecl,
+            String encoding, String byteOrderMark, String cdataElementsStr, String doctypePublic,
+            String doctypeSystem, String mediaType, String standalone, String outputVersion,
+            String useCharacterMaps, String inScopeNsStr, String htmlVersion,
+            String allowDuplicateNames, String undeclarePrefixes, String normalizationForm,
+            String escapeUri, String includeContentType, String itemSeparator,
+            String suppressIndentationStr, String[] extraOptions
+    ) {
         if (ctrl == null) {
             ctrl = Controller.current();
         }
@@ -770,136 +787,16 @@ public final class DocumentRuntime {
                 ? ctrl.resolveOutputProperties(format, inScopeNs, useCharacterMaps)
                 : OutputProperties.DEFAULT;
 
-        Set<String> cdataElements = baseProps.cdataSectionElements();
-        if (cdataElementsStr != null && !cdataElementsStr.isBlank()) {
-            cdataElements = new HashSet<>(cdataElements);
-            for (String qn : cdataElementsStr.trim().split("\\s+")) {
-                if (!qn.isEmpty()) {
-                    String resolved = resolveCdataQNameRuntime(qn, inScopeNs);
-                    cdataElements.add(resolved);
-                    if (qn.contains(":")) {
-                        cdataElements.add(qn);
-                    }
-                }
-            }
-        }
-
-        if (indent != null && !isValidBoolean(indent)) {
-            throw new XsltDynamicError("SEPM0016", "Invalid boolean value for indent: " + indent);
-        }
-        if (omitXmlDecl != null && !isValidBoolean(omitXmlDecl)) {
-            throw new XsltDynamicError("SEPM0016", "Invalid boolean value for omit-xml-declaration: " + omitXmlDecl);
-        }
-        if (byteOrderMark != null && !isValidBoolean(byteOrderMark)) {
-            throw new XsltDynamicError("SEPM0016", "Invalid boolean value for byte-order-mark: " + byteOrderMark);
-        }
-        if (doctypePublic != null && !XmlSerializer.isValidPubid(doctypePublic)) {
-            throw new XsltDynamicError("SEPM0016", "Invalid doctype-public in result-document: " + doctypePublic);
-        }
-
-        if (htmlVersion != null) {
-            htmlVersion = htmlVersion.trim();
-            try {
-                new java.math.BigDecimal(htmlVersion);
-            } catch (NumberFormatException e) {
-                throw new XsltDynamicError("XTSE0020", "Invalid html-version: " + htmlVersion);
-            }
-        } else {
-            htmlVersion = baseProps.htmlVersion();
-        }
-
-        boolean allowDup;
-        if (allowDuplicateNames != null) {
-            if (!isValidBoolean(allowDuplicateNames)) {
-                throw new XsltDynamicError("SEPM0016", "Invalid boolean value for allow-duplicate-names: " + allowDuplicateNames);
-            }
-            allowDup = isTruthy(allowDuplicateNames);
-        } else {
-            allowDup = baseProps.allowDuplicateNames();
-        }
-
-        boolean undecl;
-        if (undeclarePrefixes != null) {
-            if (!isValidBoolean(undeclarePrefixes)) {
-                throw new XsltDynamicError("SEPM0016", "Invalid boolean value for undeclare-prefixes: " + undeclarePrefixes);
-            }
-            undecl = isTruthy(undeclarePrefixes);
-        } else {
-            undecl = baseProps.undeclarePrefixes();
-        }
-
-        if (normalizationForm != null) {
-            normalizationForm = normalizationForm.trim();
-            if (!"NFC".equalsIgnoreCase(normalizationForm) && !"NFD".equalsIgnoreCase(normalizationForm) && !"NFKC".equalsIgnoreCase(normalizationForm) && !"NFKD".equalsIgnoreCase(normalizationForm) && !"none".equalsIgnoreCase(normalizationForm)) {
-                throw new XsltDynamicError("SESU0011", "Unsupported normalization-form: " + normalizationForm);
-            }
-        } else {
-            normalizationForm = baseProps.normalizationForm();
-        }
-
-        boolean effEscapeUri;
-        if (escapeUri != null) {
-            if (!isValidBoolean(escapeUri)) {
-                throw new XsltDynamicError("SEPM0016", "Invalid boolean value for escape-uri-attributes: " + escapeUri);
-            }
-            effEscapeUri = isTruthy(escapeUri);
-        } else {
-            effEscapeUri = baseProps.escapeUriAttributes();
-        }
-
-        boolean effIncludeContentType;
-        if (includeContentType != null) {
-            if (!isValidBoolean(includeContentType)) {
-                throw new XsltDynamicError("SEPM0016", "Invalid boolean value for include-content-type: " + includeContentType);
-            }
-            effIncludeContentType = isTruthy(includeContentType);
-        } else {
-            effIncludeContentType = baseProps.includeContentType();
-        }
-
-        String effMethod = method != null && !method.isBlank() ? method.trim() : baseProps.method();
-        String effVersion = outputVersion != null ? outputVersion.trim() : baseProps.version();
-        if (undecl && "1.0".equals(effVersion) && "xml".equalsIgnoreCase(effMethod)) {
-            throw new XsltDynamicError("SEPM0010", "undeclare-prefixes='yes' cannot be used with version='1.0'");
-        }
-
-        String effItemSeparator = itemSeparator != null ? itemSeparator : baseProps.itemSeparator();
-        Set<String> effSuppressIndentation = baseProps.suppressIndentation();
-        if (suppressIndentationStr != null && !suppressIndentationStr.isBlank()) {
-            effSuppressIndentation = new HashSet<>(effSuppressIndentation);
-            for (String qn : suppressIndentationStr.trim().split("\\s+")) {
-                if (!qn.isEmpty()) {
-                    String resolved = resolveCdataQNameRuntime(qn, inScopeNs);
-                    effSuppressIndentation.add(resolved);
-                    if (qn.contains(":")) {
-                        effSuppressIndentation.add(qn);
-                    }
-                }
-            }
-        }
-
-        OutputProperties effectiveProps = new OutputProperties(
-                effMethod,
-                byteOrderMark != null ? isTruthy(byteOrderMark) : baseProps.byteOrderMark(),
-                cdataElements,
-                doctypePublic != null ? doctypePublic : baseProps.doctypePublic(),
-                doctypeSystem != null ? doctypeSystem : baseProps.doctypeSystem(),
-                encoding != null && !encoding.isBlank() ? encoding.trim() : baseProps.encoding(),
-                indent != null ? isTruthy(indent) : baseProps.indent(),
-                mediaType != null ? mediaType.trim() : baseProps.mediaType(),
-                omitXmlDecl != null ? isTruthy(omitXmlDecl) : (format != null ? baseProps.omitXmlDeclaration() : false),
-                standalone != null ? normalizeStandalone(standalone.trim()) : baseProps.standalone(),
-                effVersion,
-                baseProps.characterMaps(),
-                effEscapeUri,
-                method != null || baseProps.isMethodExplicit(),
-                effIncludeContentType,
-                htmlVersion,
-                allowDup,
-                undecl,
-                normalizationForm,
-                effItemSeparator,
-                effSuppressIndentation
+        String paramDoc = extraOptions != null && extraOptions.length > 0 ? extraOptions[0] : null;
+        String buildTree = extraOptions != null && extraOptions.length > 1 ? extraOptions[1] : null;
+        String jsonNodeMethod = extraOptions != null && extraOptions.length > 2 ? extraOptions[2] : null;
+        String staticBaseUri = extraOptions != null && extraOptions.length > 3 ? extraOptions[3] : null;
+        OutputProperties effectiveProps = SerializationParameterParser.resolveResultDocumentProperties(
+                ctrl, baseProps, format, inScopeNs,
+                method, indent, omitXmlDecl, encoding, byteOrderMark, cdataElementsStr,
+                doctypePublic, doctypeSystem, mediaType, standalone, outputVersion, htmlVersion,
+                allowDuplicateNames, undeclarePrefixes, normalizationForm, escapeUri, includeContentType,
+                itemSeparator, suppressIndentationStr, paramDoc, buildTree, jsonNodeMethod, staticBaseUri
         );
 
         if (ctrl != null) {
@@ -998,25 +895,10 @@ public final class DocumentRuntime {
                 ? ctrl.resolveOutputProperties(format, Map.of(), null)
                 : OutputProperties.DEFAULT;
 
-        OutputProperties effectiveProps = new OutputProperties(
-                method != null ? method : baseProps.method(),
-                baseProps.byteOrderMark(),
-                baseProps.cdataSectionElements(),
-                baseProps.doctypePublic(),
-                baseProps.doctypeSystem(),
-                encoding != null ? encoding : baseProps.encoding(),
-                indent != null ? "yes".equalsIgnoreCase(indent) : baseProps.indent(),
-                baseProps.mediaType(),
-                omitXmlDecl != null ? "yes".equalsIgnoreCase(omitXmlDecl) : (format != null ? baseProps.omitXmlDeclaration() : false),
-                baseProps.standalone(),
-                baseProps.version(),
-                baseProps.characterMaps(),
-                baseProps.escapeUriAttributes(),
-                method != null || baseProps.isMethodExplicit(),
-                baseProps.includeContentType(),
-                baseProps.htmlVersion(),
-                baseProps.allowDuplicateNames()
-        );
+        OutputProperties effectiveProps = SerializationParameterParser.resolveResultDocumentProperties(
+                ctrl, baseProps, format, Map.of(), method, indent, omitXmlDecl, encoding,
+                null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null);
 
         ResultDocumentHandler handler = ctrl != null ? ctrl.resultDocumentHandler() : null;
         if (handler == null) {
@@ -1193,71 +1075,6 @@ public final class DocumentRuntime {
     private static String evalAvtOpt(Controller ctrl, NodeStore store, int contextNode, Object avtPattern) {
         if (avtPattern == null) return null;
         return ctrl != null ? ctrl.evaluateAvt(store, contextNode, avtPattern) : avtPattern.toString();
-    }
-
-    private static String resolveCdataQNameRuntime(String qname, Map<String, String> inScopeNs) {
-        if (qname == null || qname.isEmpty()) {
-            throw new XsltDynamicError("SEPM0016", "Empty QName in cdata-section-elements");
-        }
-        qname = qname.trim();
-        if (qname.startsWith("Q{")) {
-            int close = qname.indexOf('}');
-            if (close >= 0) {
-                String uri = qname.substring(2, close);
-                String local = qname.substring(close + 1).trim();
-                if (!TypeValidator.isValidNCName(local)) {
-                    throw new XsltDynamicError("SEPM0016", "Invalid local name in EQName: '" + local + "'");
-                }
-                if (uri.isEmpty()) {
-                    return local;
-                }
-                return "Q{" + uri + "}" + local;
-            }
-            throw new XsltDynamicError("SEPM0016", "Invalid EQName: '" + qname + "'");
-        }
-        int colon = qname.indexOf(':');
-        if (colon > 0) {
-            String prefix = qname.substring(0, colon);
-            String local = qname.substring(colon + 1);
-            if (!TypeValidator.isValidNCName(prefix) || !TypeValidator.isValidNCName(local) || local.contains(":")) {
-                throw new XsltDynamicError("SEPM0016", "Invalid QName: '" + qname + "'");
-            }
-            String uri = inScopeNs != null ? inScopeNs.get(prefix) : null;
-            if (uri != null) {
-                return "Q{" + uri + "}" + local;
-            } else {
-                throw new XsltDynamicError("SEPM0016", "Undeclared prefix '" + prefix + "' in QName '" + qname + "'");
-            }
-        }
-        if (colon == 0 || !TypeValidator.isValidNCName(qname)) {
-            throw new XsltDynamicError("SEPM0016", "Invalid NCName/QName: '" + qname + "'");
-        }
-        String defaultNs = inScopeNs != null ? inScopeNs.get("") : null;
-        if (defaultNs != null && !defaultNs.isEmpty()) {
-            return "Q{" + defaultNs + "}" + qname;
-        }
-        return qname;
-    }
-
-    private static boolean isValidBoolean(String s) {
-        if (s == null) return false;
-        String t = s.trim();
-        return "yes".equalsIgnoreCase(t) || "no".equalsIgnoreCase(t) || "true".equalsIgnoreCase(t) || "false".equalsIgnoreCase(t) || "1".equals(t) || "0".equals(t);
-    }
-
-    private static boolean isTruthy(String s) {
-        if (s == null) return false;
-        String t = s.trim();
-        return "yes".equalsIgnoreCase(t) || "true".equalsIgnoreCase(t) || "1".equals(t);
-    }
-
-    private static String normalizeStandalone(String s) {
-        if (s == null) return null;
-        String t = s.trim();
-        if ("yes".equals(t) || "true".equals(t) || "1".equals(t)) return "yes";
-        if ("no".equals(t) || "false".equals(t) || "0".equals(t)) return "no";
-        if ("omit".equals(t)) return "omit";
-        throw new XsltDynamicError("SEPM0016", "Invalid standalone value: " + s);
     }
 
     private static NamePool resolveNamePool(Controller ctrl, NodeStore store) {

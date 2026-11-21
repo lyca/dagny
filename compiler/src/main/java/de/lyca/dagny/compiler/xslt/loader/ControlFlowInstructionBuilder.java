@@ -107,7 +107,8 @@ final class ControlFlowInstructionBuilder {
             throw new XsltStaticError("XTSE0010", "xsl:call-template must have a name attribute");
         }
         String name = LoaderUtils.resolveQName(store, elemId, context.getAttribute(store, elemId, "name"));
-        if (name != null && name.startsWith("Q{" + LoaderUtils.XSLT_NS + "}")) {
+        if (name != null && name.startsWith("Q{" + LoaderUtils.XSLT_NS + "}")
+                && !("Q{" + LoaderUtils.XSLT_NS + "}initial-template").equals(name)) {
             throw new XsltStaticError("XTSE0080", "xsl:call-template name cannot be in XSLT namespace: " + name);
         }
         List<WithParamInstruction> withParams = new ArrayList<>();

@@ -26,7 +26,41 @@ public record OutputDefinition(
         String normalizationForm,
         String itemSeparator,
         Set<String> suppressIndentation
+        , String parameterDocument,
+        String buildTree,
+        String jsonNodeOutputMethod,
+        String baseUri
 ) {
+    public OutputDefinition(
+            String name,
+            String method,
+            String byteOrderMark,
+            Set<String> cdataSectionElements,
+            String doctypePublic,
+            String doctypeSystem,
+            String encoding,
+            String indent,
+            String mediaType,
+            String omitXmlDeclaration,
+            String standalone,
+            String version,
+            List<String> useCharacterMaps,
+            int importPrecedence,
+            String escapeUriAttributes,
+            String includeContentType,
+            String htmlVersion,
+            String allowDuplicateNames,
+            String undeclarePrefixes,
+            String normalizationForm,
+            String itemSeparator,
+            Set<String> suppressIndentation
+    ) {
+        this(name, method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version,
+                useCharacterMaps, importPrecedence, escapeUriAttributes, includeContentType,
+                htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm,
+                itemSeparator, suppressIndentation, null, null, null, null);
+    }
     public OutputDefinition(
             String name,
             String method,

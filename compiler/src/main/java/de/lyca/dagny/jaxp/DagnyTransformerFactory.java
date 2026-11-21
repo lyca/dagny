@@ -214,7 +214,7 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     private Properties toProperties(de.lyca.dagny.runtime.serializer.OutputProperties props) {
         Properties p = new Properties();
         if (props == null) return p;
-        if (props.method() != null) p.setProperty(OutputKeys.METHOD, props.method());
+        if (props.isMethodExplicit() && props.method() != null) p.setProperty(OutputKeys.METHOD, props.method());
         if (props.encoding() != null) p.setProperty(OutputKeys.ENCODING, props.encoding());
         p.setProperty(OutputKeys.INDENT, props.indent() ? "yes" : "no");
         p.setProperty(OutputKeys.OMIT_XML_DECLARATION, props.omitXmlDeclaration() ? "yes" : "no");
@@ -230,6 +230,12 @@ public final class DagnyTransformerFactory extends TransformerFactory {
         if (props.undeclarePrefixes()) p.setProperty("undeclare-prefixes", "yes");
         if (props.htmlVersion() != null) p.setProperty("html-version", props.htmlVersion());
         if (props.allowDuplicateNames()) p.setProperty("allow-duplicate-names", "yes");
+        if (props.itemSeparator() != null) p.setProperty("item-separator", props.itemSeparator());
+        if (props.suppressIndentation() != null && !props.suppressIndentation().isEmpty()) {
+            p.setProperty("suppress-indentation", String.join(" ", props.suppressIndentation()));
+        }
+        if (props.buildTree() != null) p.setProperty("build-tree", props.buildTree() ? "yes" : "no");
+        if (props.jsonNodeOutputMethod() != null) p.setProperty("json-node-output-method", props.jsonNodeOutputMethod());
         return p;
     }
 }

@@ -484,16 +484,25 @@ public final class CopyRuntime {
     }
 
     public static void emitCopyOfItem(Item item, boolean copyNamespaces, XmlSerializer serializer) {
+        boolean isSpecialOut = !(serializer instanceof CaptureSerializer
+                || serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer
+                || serializer.hasAsType());
         if (item instanceof NodeItem ni) {
+            if (isSpecialOut && !serializer.isInsideElement() && serializer.writeTypedItemIfSpecial(ni)) {
+                return;
+            }
             serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), copyNamespaces, serializer);
             serializer.resetAtomicState();
         } else if (item instanceof StreamedNodeItem sni) {
+            if (isSpecialOut && !serializer.isInsideElement() && serializer.writeTypedItemIfSpecial(sni)) {
+                return;
+            }
             serializeStreamedNode(sni, copyNamespaces, serializer);
             serializer.resetAtomicState();
         } else if (item instanceof ArrayItem arr) {
-            if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
-                    "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
-                serializer.characters(serializeJson(arr, serializer.getProperties().allowDuplicateNames()), false);
+            if (isSpecialOut && ("json".equalsIgnoreCase(serializer.getProperties().method())
+                    || "adaptive".equalsIgnoreCase(serializer.getProperties().method()))) {
+                serializer.writeTypedItemIfSpecial(arr);
             } else {
                 Sequence flat = arr.flatten();
                 SequenceIterator fit = flat.iterate();
@@ -501,27 +510,18 @@ public final class CopyRuntime {
                     emitCopyOfItem(fit.next(), copyNamespaces, serializer);
                 }
             }
-        } else if (item instanceof MapItem mapItem) {
-            if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
-                    "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
-                serializer.characters(serializeJson(mapItem, serializer.getProperties().allowDuplicateNames()), false);
-            } else if (serializer.hasAsType()) {
-                serializer.recordItem(mapItem);
-            } else if (serializer instanceof CaptureSerializer || serializer.isInsideElement()) {
-                throw new XsltDynamicError("XTDE0450", "Cannot copy a function or map item to serializer");
-            } else {
-                throw new XsltDynamicError("SENR0001", "Cannot serialize map item with output method " + serializer.getProperties().method());
-            }
-        } else if (item instanceof FunctionItem fi) {
+        } else if (item instanceof MapItem || item instanceof FunctionItem) {
             if (serializer.hasAsType()) {
-                serializer.recordItem(fi);
-            } else if (serializer instanceof CaptureSerializer || serializer.isInsideElement()) {
+                serializer.recordItem(item);
+            } else if (serializer instanceof CaptureSerializer || serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer) {
                 throw new XsltDynamicError("XTDE0450", "Cannot copy a function or map item to serializer");
             } else {
-                throw new XsltDynamicError("SENR0001", "Cannot serialize function item with output method " + serializer.getProperties().method());
+                serializer.writeTypedItemIfSpecial(item);
             }
         } else if (item instanceof de.lyca.dagny.runtime.xdm.DoeStringValue doe) {
             serializer.characters(doe.stringValue(), true);
+        } else if (isSpecialOut && !serializer.isInsideElement() && serializer.writeTypedItemIfSpecial(item)) {
+            return;
         } else {
             serializer.atomicValue(item.stringValue());
         }
@@ -563,16 +563,25 @@ public final class CopyRuntime {
     }
 
     public static void emitSequenceItem(Item item, XmlSerializer serializer) {
+        boolean isSpecialOut = !(serializer instanceof CaptureSerializer
+                || serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer
+                || serializer.hasAsType());
         if (item instanceof NodeItem ni) {
+            if (isSpecialOut && !serializer.isInsideElement() && serializer.writeTypedItemIfSpecial(ni)) {
+                return;
+            }
             serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), serializer);
             serializer.resetAtomicState();
         } else if (item instanceof StreamedNodeItem sni) {
+            if (isSpecialOut && !serializer.isInsideElement() && serializer.writeTypedItemIfSpecial(sni)) {
+                return;
+            }
             serializeStreamedNode(sni, true, serializer);
             serializer.resetAtomicState();
         } else if (item instanceof ArrayItem arr) {
-            if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
-                    "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
-                serializer.characters(serializeJson(arr, serializer.getProperties().allowDuplicateNames()), false);
+            if (isSpecialOut && ("json".equalsIgnoreCase(serializer.getProperties().method())
+                    || "adaptive".equalsIgnoreCase(serializer.getProperties().method()))) {
+                serializer.writeTypedItemIfSpecial(arr);
             } else {
                 Sequence flat = arr.flatten();
                 SequenceIterator it = flat.iterate();
@@ -580,25 +589,16 @@ public final class CopyRuntime {
                     emitSequenceItem(it.next(), serializer);
                 }
             }
-        } else if (item instanceof MapItem mapItem) {
-            if ("json".equalsIgnoreCase(serializer.getProperties().method()) ||
-                    "adaptive".equalsIgnoreCase(serializer.getProperties().method())) {
-                serializer.characters(serializeJson(mapItem, serializer.getProperties().allowDuplicateNames()), false);
-            } else if (serializer.hasAsType()) {
-                serializer.recordItem(mapItem);
-            } else if (serializer instanceof CaptureSerializer || serializer.isInsideElement()) {
-                throw new XsltDynamicError("XTDE0450", "Cannot copy a function or map item to serializer");
-            } else {
-                throw new XsltDynamicError("SENR0001", "Cannot serialize map item with output method " + serializer.getProperties().method());
-            }
-        } else if (item instanceof FunctionItem fi) {
+        } else if (item instanceof MapItem || item instanceof FunctionItem) {
             if (serializer.hasAsType()) {
-                serializer.recordItem(fi);
-            } else if (serializer instanceof CaptureSerializer || serializer.isInsideElement()) {
+                serializer.recordItem(item);
+            } else if (serializer instanceof CaptureSerializer || serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer) {
                 throw new XsltDynamicError("XTDE0450", "Cannot copy a function or map item to serializer");
             } else {
-                throw new XsltDynamicError("SENR0001", "Cannot serialize function item with output method " + serializer.getProperties().method());
+                serializer.writeTypedItemIfSpecial(item);
             }
+        } else if (isSpecialOut && !serializer.isInsideElement() && serializer.writeTypedItemIfSpecial(item)) {
+            return;
         } else {
             serializer.atomicValue(item.stringValue());
         }

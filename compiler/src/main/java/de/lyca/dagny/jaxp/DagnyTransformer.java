@@ -170,6 +170,9 @@ public final class DagnyTransformer extends Transformer {
         de.lyca.dagny.runtime.serializer.OutputProperties baseProps = stylesheet != null ? stylesheet.effectiveOutputProperties(null) : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
         de.lyca.dagny.runtime.serializer.OutputProperties effectiveProps = resolveOutputProperties(baseProps, outputProperties);
         XmlSerializer serializer = new XmlSerializer(writer, effectiveProps);
+        if (stylesheet != null && "1.0".equals(stylesheet.version())) {
+            serializer.setSuppressImplicitXhtmlDefault(true);
+        }
         controller.setSerializer(serializer);
         if (stylesheet != null) {
             controller.setAttachment("stylesheet", stylesheet);
@@ -479,6 +482,10 @@ public final class DagnyTransformer extends Transformer {
         String htmlVer = p.getProperty("html-version", base.htmlVersion());
         String allowDupStr = p.getProperty("allow-duplicate-names");
         boolean isAllowDup = allowDupStr != null ? ("yes".equalsIgnoreCase(allowDupStr.trim()) || "true".equalsIgnoreCase(allowDupStr.trim()) || "1".equals(allowDupStr.trim())) : base.allowDuplicateNames();
+        String itemSep = p.containsKey("item-separator") ? p.getProperty("item-separator") : base.itemSeparator();
+        String buildTreeStr = p.getProperty("build-tree");
+        Boolean buildTree = buildTreeStr != null ? Boolean.valueOf("yes".equalsIgnoreCase(buildTreeStr.trim()) || "true".equalsIgnoreCase(buildTreeStr.trim()) || "1".equals(buildTreeStr.trim())) : base.buildTree();
+        String jsonNodeMethod = p.getProperty("json-node-output-method", base.jsonNodeOutputMethod());
 
         return new de.lyca.dagny.runtime.serializer.OutputProperties(
                 method,
@@ -494,12 +501,16 @@ public final class DagnyTransformer extends Transformer {
                 version != null ? version : base.version(),
                 base.characterMaps(),
                 isEscapeUri,
-                base.isMethodExplicit() || p.getProperty(OutputKeys.METHOD) != null,
+                base.isMethodExplicit() || p.containsKey(OutputKeys.METHOD),
                 isIncContentType,
                 htmlVer,
                 isAllowDup,
                 isUndecl,
-                normForm
+                normForm,
+                itemSep,
+                base.suppressIndentation(),
+                buildTree,
+                jsonNodeMethod
         );
     }
 }

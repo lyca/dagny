@@ -199,7 +199,7 @@ final class XmlTextEscaper {
 
     private void flushEscapedTextUnmapped(Appendable out, OutputProperties properties, String s) throws IOException {
         boolean isXml11 = "1.1".equals(properties.version());
-        boolean isXml = "xml".equalsIgnoreCase(properties.method());
+        boolean isXml = "xml".equalsIgnoreCase(properties.method()) || "adaptive".equalsIgnoreCase(properties.method());
         boolean isHtml = "html".equalsIgnoreCase(properties.method());
 
         int len = s.length();
@@ -208,9 +208,7 @@ final class XmlTextEscaper {
             int charCount = Character.charCount(cp);
 
             if (isHtml && cp >= 0x7F && cp <= 0x9F) {
-                boolean isHtml5 = "5.0".equals(properties.version()) || "5".equals(properties.version())
-                        || HtmlSerializationSupport.isHtml5(properties);
-                if (!isHtml5) {
+                if (!HtmlSerializationSupport.isHtml5(properties)) {
                     throw new XsltDynamicError("SERE0014", "HTML output method does not allow characters in range 0x7F-0x9F: 0x" + Integer.toHexString(cp));
                 }
                 out.append("&#x").append(Integer.toHexString(cp).toUpperCase()).append(';');
@@ -242,7 +240,7 @@ final class XmlTextEscaper {
 
     private void flushAttributeUnmapped(Appendable out, OutputProperties properties, String s) throws IOException {
         boolean isXml11 = "1.1".equals(properties.version());
-        boolean isXml = "xml".equalsIgnoreCase(properties.method());
+        boolean isXml = "xml".equalsIgnoreCase(properties.method()) || "adaptive".equalsIgnoreCase(properties.method());
         boolean isHtmlOrXhtml = HtmlSerializationSupport.isHtmlOrXhtml(properties);
 
         int len = s.length();

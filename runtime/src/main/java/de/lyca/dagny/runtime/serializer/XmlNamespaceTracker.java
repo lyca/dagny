@@ -19,6 +19,7 @@ final class XmlNamespaceTracker {
     final Deque<String> elementUriStack = new ArrayDeque<>();
     final Deque<Map<String, String>> nsScopeStack = new ArrayDeque<>();
     final Deque<Map<String, String>> explicitNsStack = new ArrayDeque<>();
+    final Deque<Map<String, String>> suppressedHtml5NsStack = new ArrayDeque<>();
 
     boolean isCurrentElementInNoNamespace() {
         return elementUriStack.isEmpty() || elementUriStack.peek().isEmpty();
@@ -65,6 +66,35 @@ final class XmlNamespaceTracker {
         return null;
     }
 
+    String getSuppressedHtml5Uri(String prefix) {
+        String p = prefix != null ? prefix : "";
+        for (Map<String, String> scope : suppressedHtml5NsStack) {
+            if (scope.containsKey(p)) {
+                return scope.get(p);
+            }
+        }
+        return null;
+    }
+
+    void promoteSuppressedPrefixForAttribute(String attrName, Map<String, String> pendingAttributes) {
+        if (attrName == null) return;
+        int colon = attrName.indexOf(':');
+        if (colon <= 0) return;
+        String prefix = attrName.substring(0, colon);
+        if ("xml".equals(prefix)) return;
+        String declKey = "xmlns:" + prefix;
+        if (pendingAttributes.containsKey(declKey)) return;
+        String emittedUri = getInScopeUri(prefix);
+        if (emittedUri != null && !emittedUri.isEmpty()) return;
+        String suppressedUri = getSuppressedHtml5Uri(prefix);
+        if (suppressedUri != null && !suppressedUri.isEmpty()) {
+            pendingAttributes.put(declKey, suppressedUri);
+            if (!nsScopeStack.isEmpty()) {
+                nsScopeStack.peek().put(prefix, suppressedUri);
+            }
+        }
+    }
+
     void pushElement(String prefix, String localName, String uri) {
         String p = prefix != null ? prefix : "";
         String l = localName != null ? localName : "";
@@ -76,11 +106,13 @@ final class XmlNamespaceTracker {
         elementUriStack.push(u);
         nsScopeStack.push(new HashMap<>());
         explicitNsStack.push(new HashMap<>());
+        suppressedHtml5NsStack.push(new HashMap<>());
     }
 
     String popElement(String prefix, String localName) {
         if (!nsScopeStack.isEmpty()) nsScopeStack.pop();
         if (!explicitNsStack.isEmpty()) explicitNsStack.pop();
+        if (!suppressedHtml5NsStack.isEmpty()) suppressedHtml5NsStack.pop();
         String currentElem = !elementStack.isEmpty() ? elementStack.pop()
                 : (prefix != null && !prefix.isEmpty() ? prefix + ":" + localName : localName);
         if (!elementPrefixStack.isEmpty()) {
@@ -91,8 +123,18 @@ final class XmlNamespaceTracker {
         return currentElem;
     }
 
-    void declareNamespace(String p, String u, boolean undeclarePrefixes, Map<String, String> pendingAttributes) {
+    void declareNamespace(String p, String u, boolean undeclarePrefixes,
+                          boolean normalizeHtml5, Map<String, String> pendingAttributes) {
         if (!p.isEmpty() && u.isEmpty() && !undeclarePrefixes) {
+            return;
+        }
+        if (normalizeHtml5 && HtmlSerializationSupport.isNormalizedHtml5Uri(u)) {
+            if (!p.isEmpty()) {
+                Map<String, String> suppressed = suppressedHtml5NsStack.peek();
+                if (suppressed != null) {
+                    suppressed.put(p, u);
+                }
+            }
             return;
         }
         if (p.isEmpty() && u.isEmpty()) {

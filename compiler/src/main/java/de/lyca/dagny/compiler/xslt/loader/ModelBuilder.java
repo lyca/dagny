@@ -556,7 +556,8 @@ public class ModelBuilder {
                 throw new de.lyca.dagny.runtime.error.XsltDynamicError("SESU0011", "Unsupported normalization-form: " + nf);
             }
         }
-        if ("html".equalsIgnoreCase(method) && context.hasAttribute(store, elemId, "version") && ver != null && !"4.0".equals(ver) && !"4.01".equals(ver) && !"5.0".equals(ver) && !"5".equals(ver)) {
+        if ("html".equalsIgnoreCase(method) && context.hasAttribute(store, elemId, "version") && ver != null
+                && !de.lyca.dagny.runtime.serializer.OutputProperties.isSupportedHtmlVersion(ver)) {
             throw new de.lyca.dagny.runtime.error.XsltDynamicError("SESU0013", "Unsupported HTML version: " + ver);
         }
 
@@ -569,8 +570,29 @@ public class ModelBuilder {
                 }
             }
         }
+        String parameterDocument = context.hasAttribute(store, elemId, "parameter-document")
+                ? context.getAttribute(store, elemId, "parameter-document").trim() : null;
+        String buildTree = context.hasAttribute(store, elemId, "build-tree")
+                ? LoaderUtils.normalizeOutputBoolean(context.getAttribute(store, elemId, "build-tree"), "build-tree") : null;
+        String jsonNodeMethod = context.hasAttribute(store, elemId, "json-node-output-method")
+                ? context.getAttribute(store, elemId, "json-node-output-method").trim() : null;
+        if (jsonNodeMethod != null) {
+            if (!LoaderUtils.isValidQName(jsonNodeMethod) && !jsonNodeMethod.startsWith("Q{")) {
+                throw new XsltStaticError("XTSE1570", LoaderUtils.getSourceLocation(store, elemId),
+                        "Invalid QName for json-node-output-method on xsl:output: " + jsonNodeMethod);
+            }
+            if (jsonNodeMethod.contains(":") && !jsonNodeMethod.startsWith("Q{")) {
+                String pfx = jsonNodeMethod.substring(0, jsonNodeMethod.indexOf(':'));
+                Map<String, String> inScope = store.getInScopeNamespaces(elemId);
+                if (inScope == null || !inScope.containsKey(pfx) || inScope.get(pfx) == null) {
+                    throw new XsltStaticError("XTSE1570", LoaderUtils.getSourceLocation(store, elemId),
+                            "Prefix '" + pfx + "' in json-node-output-method is not declared: " + jsonNodeMethod);
+                }
+            }
+        }
 
-        return new OutputDefinition(name, method, byteOrderMark, cdata, doctypePublic, doctypeSystem, encoding, indent, mediaType, omitXmlDecl, standalone, ver, charMaps, precedence, escapeUri, includeContentType, htmlVersion, allowDuplicateNames, undecl, nf, itemSeparator, suppressIndentation);
+        return new OutputDefinition(name, method, byteOrderMark, cdata, doctypePublic, doctypeSystem, encoding, indent, mediaType, omitXmlDecl, standalone, ver, charMaps, precedence, escapeUri, includeContentType, htmlVersion, allowDuplicateNames, undecl, nf, itemSeparator, suppressIndentation,
+                parameterDocument, buildTree, jsonNodeMethod, context.baseUri());
     }
 
     public CharacterMapDefinition parseCharacterMap(FlatNodeStore store, int elemId, int precedence, ParseContext context) {
