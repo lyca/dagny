@@ -113,13 +113,13 @@ final class XPathSpecialFunctionBytecodeHelper {
     private static int oneArgMethodKind(String localName) {
         return switch (localName) {
             case "resolve-uri", "regex-group", "unparsed-text", "unparsed-text-lines",
-                 "unparsed-text-available", "current-merge-group", "element-available",
+                 "unparsed-text-available", "current-merge-group",
                  "type-available", "json-doc", "stream-available" -> 1;
             case "doc", "doc-available", "document" -> 2;
             case "accumulator-before", "accumulator-after", "unparsed-entity-uri",
                  "unparsed-entity-public-id", "lang", "id", "idref", "element-with-id" -> 3;
             case "serialize" -> 4;
-            case "system-property", "function-available" -> 5;
+            case "system-property", "function-available", "element-available" -> 5;
             default -> 0;
         };
     }

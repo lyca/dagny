@@ -252,17 +252,6 @@ final class PackageExposeValidator {
         }
 
         if (explicitExposeVis != null) {
-            if ("abstract".equals(explicitExposeVis)) {
-                if ("mode".equals(compKind)) {
-                    throw new XsltStaticError("XTSE3025", "xsl:mode cannot be exposed as abstract: " + compName);
-                }
-                if ("attribute-set".equals(compKind)) {
-                    throw new XsltStaticError("XTSE3025", "xsl:attribute-set cannot be exposed as abstract: " + compName);
-                }
-                if (!"abstract".equals(declaredVis)) {
-                    throw new XsltStaticError("XTSE3025", "Cannot expose component as abstract when it was not declared abstract: " + compName);
-                }
-            }
             if (declaredVis != null) {
                 if ("abstract".equals(declaredVis) && !"abstract".equals(explicitExposeVis)) {
                     throw new XsltStaticError("XTSE3010", "Cannot change visibility of abstract " + compKind + " '" + compName + "' to " + explicitExposeVis);
@@ -275,6 +264,17 @@ final class PackageExposeValidator {
                 }
                 if ("final".equals(declaredVis) && !"final".equals(explicitExposeVis) && !"hidden".equals(explicitExposeVis) && !"private".equals(explicitExposeVis)) {
                     throw new XsltStaticError("XTSE3010", "Cannot increase visibility of final " + compKind + " '" + compName + "' to " + explicitExposeVis);
+                }
+            }
+            if ("abstract".equals(explicitExposeVis)) {
+                if ("mode".equals(compKind)) {
+                    throw new XsltStaticError("XTSE3025", "xsl:mode cannot be exposed as abstract: " + compName);
+                }
+                if ("attribute-set".equals(compKind)) {
+                    throw new XsltStaticError("XTSE3025", "xsl:attribute-set cannot be exposed as abstract: " + compName);
+                }
+                if (!"abstract".equals(declaredVis)) {
+                    throw new XsltStaticError("XTSE3025", "Cannot expose component as abstract when it was not declared abstract: " + compName);
                 }
             }
             return explicitExposeVis;

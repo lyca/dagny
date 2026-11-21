@@ -331,8 +331,9 @@ public class OutputInstructionBuilder {
         }
         NamespaceAliasDefinition best = null;
         for (NamespaceAliasDefinition alias : context.namespaceAliases()) {
-            boolean match = (prefix != null && !prefix.isEmpty() && prefix.equals(alias.stylesheetPrefix()))
-                    || (uri != null && !uri.isEmpty() && uri.equals(alias.stylesheetUri()));
+            String normUri = uri != null ? uri : "";
+            String aliasUri = alias.stylesheetUri() != null ? alias.stylesheetUri() : "";
+            boolean match = Objects.equals(normUri, aliasUri);
             if (match) {
                 if (best == null || alias.importPrecedence() > best.importPrecedence()) {
                     best = alias;
@@ -768,16 +769,18 @@ public class OutputInstructionBuilder {
             }
         }
 
+        String activeBase = ModuleIncludeHelper.resolveEffectiveBase(store, elemId, context.attributeOverrides(), context.baseUri());
+        ParseContext attrCtx = context.withBaseUri(activeBase);
         String separator = context.hasAttribute(store, elemId, "separator") ? context.getAttribute(store, elemId, "separator") : (select != null ? " " : "");
-        XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
-        List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, context);
-        AttributeValueTemplate nameTemplate = LoaderUtils.parseAvt(name, context.xpathDefaultNamespace(), inScopeNs);
-        AttributeValueTemplate nsTemplate = LoaderUtils.parseAvt(ns, context.xpathDefaultNamespace(), inScopeNs);
+        XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, attrCtx.xpathDefaultNamespace(), attrCtx.namespaces()) : null;
+        List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, attrCtx);
+        AttributeValueTemplate nameTemplate = LoaderUtils.parseAvt(name, attrCtx.xpathDefaultNamespace(), inScopeNs);
+        AttributeValueTemplate nsTemplate = LoaderUtils.parseAvt(ns, attrCtx.xpathDefaultNamespace(), inScopeNs);
         if (select != null && !children.isEmpty()) {
             throw new XsltStaticError("XTSE0840", LoaderUtils.getSourceLocation(store, elemId), "xsl:attribute cannot have both select attribute and non-empty content");
         }
-        AttributeValueTemplate separatorTemplate = LoaderUtils.parseAvt(separator, context.xpathDefaultNamespace(), inScopeNs);
-        return new AttributeInstruction(LoaderUtils.INSTRUCTION_ID_COUNTER.getAndIncrement(), name, ns, inScopeNs, select, selectAst, children, separator, nameTemplate, nsTemplate, separatorTemplate);
+        AttributeValueTemplate separatorTemplate = LoaderUtils.parseAvt(separator, attrCtx.xpathDefaultNamespace(), inScopeNs);
+        return new AttributeInstruction(LoaderUtils.INSTRUCTION_ID_COUNTER.getAndIncrement(), name, ns, inScopeNs, select, selectAst, children, separator, nameTemplate, nsTemplate, separatorTemplate, attrCtx.baseUri());
     }
 
     public XsltInstruction parseText(FlatNodeStore store, int elemId, ParseContext context) {
@@ -847,6 +850,7 @@ public class OutputInstructionBuilder {
         List<String> useAttributeSets = List.of();
         Map<String, AttributeValueTemplate> attributes = new LinkedHashMap<>();
         List<LoaderUtils.NodeAttribute> attrs = LoaderUtils.getEffectiveAttributes(store, elemId, context.attributeOverrides());
+        List<NamespaceAliasDefinition> attrAliases = new ArrayList<>();
         for (LoaderUtils.NodeAttribute attr : attrs) {
             if (attr.qName().startsWith("xmlns")) {
                 continue;
@@ -888,15 +892,25 @@ public class OutputInstructionBuilder {
             String attrName = attr.qName();
             String attrPrefix = attr.prefix();
             String attrUri = attr.uri();
-            NamespaceAliasDefinition attrAlias = findApplicableAlias(context, attrPrefix, attrUri);
+            NamespaceAliasDefinition attrAlias = (attrUri != null && !attrUri.isEmpty()) ? findApplicableAlias(context, attrPrefix, attrUri) : null;
             if (attrAlias != null) {
                 String local = attr.localName() != null ? attr.localName() : attrName;
                 attrName = attrAlias.resultPrefix().isEmpty() ? local : attrAlias.resultPrefix() + ":" + local;
+                attrAliases.add(attrAlias);
             }
             attributes.put(attrName, AttributeValueTemplate.parse(attr.value(), context.xpathDefaultNamespace(), store.getInScopeNamespaces(elemId)));
         }
 
         Map<String, String> inScopeNs = getLiteralResultNamespaces(store, elemId, context);
+        if (elemAlias != null && uri != null && !uri.isEmpty()) {
+            inScopeNs.put(prefix != null ? prefix : "", uri);
+        }
+        for (NamespaceAliasDefinition attrAlias : attrAliases) {
+            if (attrAlias.resultUri() != null && !attrAlias.resultUri().isEmpty()) {
+                String ap = attrAlias.resultPrefix() != null ? attrAlias.resultPrefix() : "";
+                inScopeNs.put(ap, attrAlias.resultUri());
+            }
+        }
         List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, context);
         Boolean backwardsCompatible = null;
         String elemVer = LoaderUtils.extractVersion(store, elemId, context.attributeOverrides());

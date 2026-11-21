@@ -19,21 +19,26 @@ public record AttributeInstruction(
         String separator,
         AttributeValueTemplate nameTemplate,
         AttributeValueTemplate namespaceTemplate,
-        AttributeValueTemplate separatorTemplate
+        AttributeValueTemplate separatorTemplate,
+        String baseUri
 ) implements XsltInstruction {
+    public AttributeInstruction(int id, String nameAvt, String namespaceAvt, Map<String, String> inScopeNamespaces, String select, XPathNode selectAst, List<XsltInstruction> children, String separator, AttributeValueTemplate nameTemplate, AttributeValueTemplate namespaceTemplate, AttributeValueTemplate separatorTemplate) {
+        this(id, nameAvt, namespaceAvt, inScopeNamespaces, select, selectAst, children, separator, nameTemplate, namespaceTemplate, separatorTemplate, null);
+    }
+
     public AttributeInstruction(int id, String nameAvt, String namespaceAvt, Map<String, String> inScopeNamespaces, String select, XPathNode selectAst, List<XsltInstruction> children, String separator) {
-        this(id, nameAvt, namespaceAvt, inScopeNamespaces, select, selectAst, children, separator, null, null, null);
+        this(id, nameAvt, namespaceAvt, inScopeNamespaces, select, selectAst, children, separator, null, null, null, null);
     }
 
     public AttributeInstruction(int id, String nameAvt, String namespaceAvt, Map<String, String> inScopeNamespaces, String select, XPathNode selectAst, List<XsltInstruction> children) {
-        this(id, nameAvt, namespaceAvt, inScopeNamespaces, select, selectAst, children, " ", null, null, null);
+        this(id, nameAvt, namespaceAvt, inScopeNamespaces, select, selectAst, children, " ", null, null, null, null);
     }
 
     public AttributeInstruction(int id, String nameAvt, String namespaceAvt, Map<String, String> inScopeNamespaces, String select, List<XsltInstruction> children) {
-        this(id, nameAvt, namespaceAvt, inScopeNamespaces, select, null, children, " ", null, null, null);
+        this(id, nameAvt, namespaceAvt, inScopeNamespaces, select, null, children, " ", null, null, null, null);
     }
 
     public AttributeInstruction(String nameAvt, String namespaceAvt, String select, List<XsltInstruction> children) {
-        this(0, nameAvt, namespaceAvt, Map.of(), select, null, children, " ", null, null, null);
+        this(0, nameAvt, namespaceAvt, Map.of(), select, null, children, " ", null, null, null, null);
     }
 }

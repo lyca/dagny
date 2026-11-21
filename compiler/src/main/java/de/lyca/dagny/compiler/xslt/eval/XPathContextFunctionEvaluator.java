@@ -37,7 +37,8 @@ final class XPathContextFunctionEvaluator {
                 case "name", "local-name", "namespace-uri", "string", "data", "number",
                      "position", "last", "copy-of", "snapshot", "has-children",
                      "generate-id", "string-length", "normalize-space", "node-name":
-                    return FunctionLookupRuntimeHelper.evalContextDependent(name, List.of(), ctx.toFocusSnapshot(), null);
+                    if (isFn) return FunctionLookupRuntimeHelper.evalContextDependent(name, List.of(), ctx.toFocusSnapshot(), null);
+                    break;
                 case "root":
                     if (isFn) {
                         return FunctionLookupRuntimeHelper.evalContextDependent(name, List.of(), ctx.toFocusSnapshot(), null);
@@ -67,10 +68,13 @@ final class XPathContextFunctionEvaluator {
                     }
                     break;
                 case "default-collation":
-                    if (ctx != null && ctx.defaultCollation() != null && !ctx.defaultCollation().isBlank()) {
-                        return StringValue.of(ctx.defaultCollation());
+                    if (isFn) {
+                        if (ctx != null && ctx.defaultCollation() != null && !ctx.defaultCollation().isBlank()) {
+                            return StringValue.of(ctx.defaultCollation());
+                        }
+                        return ContextFunctionRuntimeHelper.fnDefaultCollation(ctx != null ? ctx.controller() : null);
                     }
-                    return ContextFunctionRuntimeHelper.fnDefaultCollation(ctx != null ? ctx.controller() : null);
+                    break;
                 case "current":
                     if (isFnOrXsl) {
                         return evalCurrent(ctx);
@@ -114,19 +118,25 @@ final class XPathContextFunctionEvaluator {
             case "unparsed-text-available" -> isFn ? evalTextDoc(fn, ctx, 2) : null;
             case "json-doc" -> isFn ? evalTextDoc(fn, ctx, 3) : null;
             case "stream-available" -> isFn ? evalStreamAvailable(fn, ctx) : null;
-            case "key" -> evalKey(fn, ctx);
-            case "id" -> evalIdLookup(fn, ctx, 0);
-            case "idref" -> evalIdLookup(fn, ctx, 1);
-            case "element-with-id" -> evalIdLookup(fn, ctx, 2);
-            case "current-group" -> (arity == 0) ? evalCurrentGroup(ctx, false) : null;
-            case "current-grouping-key" -> (arity == 0) ? evalCurrentGroup(ctx, true) : null;
-            case "current-merge-group" -> (arity == 0 || arity == 1) ? evalCurrentMergeGroup(fn, ctx) : null;
-            case "current-merge-key" -> (arity == 0) ? evalCurrentMergeKey(ctx) : null;
+            case "key" -> isFn ? evalKey(fn, ctx) : null;
+            case "id" -> isFn ? evalIdLookup(fn, ctx, 0) : null;
+            case "idref" -> isFn ? evalIdLookup(fn, ctx, 1) : null;
+            case "element-with-id" -> isFn ? evalIdLookup(fn, ctx, 2) : null;
+            case "current-group" -> (isFn && arity == 0) ? evalCurrentGroup(ctx, false) : null;
+            case "current-grouping-key" -> (isFn && arity == 0) ? evalCurrentGroup(ctx, true) : null;
+            case "current-merge-group" -> (isFn && (arity == 0 || arity == 1)) ? evalCurrentMergeGroup(fn, ctx) : null;
+            case "current-merge-key" -> (isFn && arity == 0) ? evalCurrentMergeKey(ctx) : null;
             case "system-property" -> (isFn && arity == 1)
                     ? ContextFunctionRuntimeHelper.fnSystemProperty(ctx.controller(), evalArg(fn, 0, ctx),
                             XPathFunctionEvaluator.resolveInScopeNamespaces(fn.inScopeNamespaces(), ctx)) : null;
             case "function-available" -> (isFn && (arity == 1 || arity == 2)) ? evalFunctionAvailable(fn, ctx) : null;
-            case "element-available", "type-available" -> (isFn && ctx.isDynamicEvaluation())
+            case "element-available" -> {
+                if (!isFn) yield null;
+                if (ctx.isDynamicEvaluation()) yield throwDynamicForbidden("fn:element-available()");
+                yield arity == 1 ? ContextFunctionRuntimeHelper.fnElementAvailable(ctx.controller(), evalArg(fn, 0, ctx),
+                        XPathFunctionEvaluator.resolveInScopeNamespaces(fn.inScopeNamespaces(), ctx)) : null;
+            }
+            case "type-available" -> (isFn && ctx.isDynamicEvaluation())
                     ? throwDynamicForbidden("fn:" + name + "()") : null;
             default -> null;
         };

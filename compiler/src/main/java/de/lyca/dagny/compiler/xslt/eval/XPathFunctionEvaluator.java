@@ -92,6 +92,12 @@ final class XPathFunctionEvaluator {
             return BuiltInFunctions.functionAvailable(allArgs.get(0), allArgs.size() == 2 ? allArgs.get(1) : null,
                     resolveInScopeNamespaces(fn.inScopeNamespaces(), ctx));
         }
+        if (isFnNs && "element-available".equals(fn.localName()) && allArgs.size() == 1) {
+            if (ctx.isDynamicEvaluation()) {
+                throw new XsltDynamicError("XTDE3160", "fn:element-available() is not allowed in dynamic XPath evaluation");
+            }
+            return BuiltInFunctions.elementAvailable(allArgs.get(0), resolveInScopeNamespaces(fn.inScopeNamespaces(), ctx));
+        }
         return dispatchFunction(prefix, uri, fn.localName(), allArgs, ctx, false);
     }
 

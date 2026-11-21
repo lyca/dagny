@@ -53,6 +53,7 @@ public final class FlatNodeStore implements NodeStore {
     private final int nodeCount;
     private final String documentUri;
     private final String baseUri;
+    private Map<Integer, String> entityBaseUris;
     private static final java.util.concurrent.atomic.AtomicLong DOCUMENT_ID_GENERATOR = new java.util.concurrent.atomic.AtomicLong(1);
     private static final int[] SINGLE_NULL_NODE_ARRAY = { NULL_NODE };
     private static final int[] SINGLE_ZERO_ARRAY = { 0 };
@@ -65,122 +66,40 @@ public final class FlatNodeStore implements NodeStore {
     private static final byte[] SINGLE_KIND_PI = { NodeKind.PROCESSING_INSTRUCTION };
     private final long documentId;
 
-    public FlatNodeStore(
-            int[] parent,
-            int[] prevSibling,
-            int[] firstAttribute,
-            byte[] nodeKind,
-            int[] nameCode,
-            int[] textOffset,
-            int[] subtreeEnd,
-            int[] nsDeclStart,
-            int[] nsDeclCount,
-            int[] nsPrefixCodes,
-            int[] nsUriCodes,
-            char[] textBuffer,
-            NamePool namePool,
-            int nodeCount
-    ) {
-        this(parent, prevSibling, firstAttribute,
-                nodeKind, nameCode, textOffset, subtreeEnd,
-                nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes,
-                textBuffer, namePool, nodeCount, null, null, null, null, null);
+    public FlatNodeStore(int[] parent, int[] prevSibling, int[] firstAttribute, byte[] nodeKind,
+            int[] nameCode, int[] textOffset, int[] subtreeEnd, int[] nsDeclStart, int[] nsDeclCount,
+            int[] nsPrefixCodes, int[] nsUriCodes, char[] textBuffer, NamePool namePool, int nodeCount) {
+        this(parent, prevSibling, firstAttribute, nodeKind, nameCode, textOffset, subtreeEnd,
+                nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes, textBuffer, namePool, nodeCount, null, null, null, null, null);
     }
 
-    public FlatNodeStore(
-            int[] parent,
-            int[] prevSibling,
-            int[] firstAttribute,
-            byte[] nodeKind,
-            int[] nameCode,
-            int[] textOffset,
-            int[] subtreeEnd,
-            int[] nsDeclStart,
-            int[] nsDeclCount,
-            int[] nsPrefixCodes,
-            int[] nsUriCodes,
-            char[] textBuffer,
-            NamePool namePool,
-            int nodeCount,
-            String documentUri
-    ) {
-        this(parent, prevSibling, firstAttribute,
-                nodeKind, nameCode, textOffset, subtreeEnd,
-                nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes,
-                textBuffer, namePool, nodeCount, documentUri, documentUri, null, null, null);
+    public FlatNodeStore(int[] parent, int[] prevSibling, int[] firstAttribute, byte[] nodeKind,
+            int[] nameCode, int[] textOffset, int[] subtreeEnd, int[] nsDeclStart, int[] nsDeclCount,
+            int[] nsPrefixCodes, int[] nsUriCodes, char[] textBuffer, NamePool namePool, int nodeCount, String documentUri) {
+        this(parent, prevSibling, firstAttribute, nodeKind, nameCode, textOffset, subtreeEnd,
+                nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes, textBuffer, namePool, nodeCount, documentUri, documentUri, null, null, null);
     }
 
-    public FlatNodeStore(
-            int[] parent,
-            int[] prevSibling,
-            int[] firstAttribute,
-            byte[] nodeKind,
-            int[] nameCode,
-            int[] textOffset,
-            int[] subtreeEnd,
-            int[] nsDeclStart,
-            int[] nsDeclCount,
-            int[] nsPrefixCodes,
-            int[] nsUriCodes,
-            char[] textBuffer,
-            NamePool namePool,
-            int nodeCount,
-            String documentUri,
-            String baseUri
-    ) {
-        this(parent, prevSibling, firstAttribute,
-                nodeKind, nameCode, textOffset, subtreeEnd,
-                nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes,
-                textBuffer, namePool, nodeCount, documentUri, baseUri, null, null, null);
+    public FlatNodeStore(int[] parent, int[] prevSibling, int[] firstAttribute, byte[] nodeKind,
+            int[] nameCode, int[] textOffset, int[] subtreeEnd, int[] nsDeclStart, int[] nsDeclCount,
+            int[] nsPrefixCodes, int[] nsUriCodes, char[] textBuffer, NamePool namePool, int nodeCount,
+            String documentUri, String baseUri) {
+        this(parent, prevSibling, firstAttribute, nodeKind, nameCode, textOffset, subtreeEnd,
+                nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes, textBuffer, namePool, nodeCount, documentUri, baseUri, null, null, null);
     }
 
-    public FlatNodeStore(
-            int[] parent,
-            int[] prevSibling,
-            int[] firstAttribute,
-            byte[] nodeKind,
-            int[] nameCode,
-            int[] textOffset,
-            int[] subtreeEnd,
-            int[] nsDeclStart,
-            int[] nsDeclCount,
-            int[] nsPrefixCodes,
-            int[] nsUriCodes,
-            char[] textBuffer,
-            NamePool namePool,
-            int nodeCount,
-            String documentUri,
-            String baseUri,
-            int[] lineNumbers,
-            int[] columnNumbers
-    ) {
-        this(parent, prevSibling, firstAttribute,
-                nodeKind, nameCode, textOffset, subtreeEnd,
-                nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes,
-                textBuffer, namePool, nodeCount, documentUri, baseUri, lineNumbers, columnNumbers, null);
+    public FlatNodeStore(int[] parent, int[] prevSibling, int[] firstAttribute, byte[] nodeKind,
+            int[] nameCode, int[] textOffset, int[] subtreeEnd, int[] nsDeclStart, int[] nsDeclCount,
+            int[] nsPrefixCodes, int[] nsUriCodes, char[] textBuffer, NamePool namePool, int nodeCount,
+            String documentUri, String baseUri, int[] lineNumbers, int[] columnNumbers) {
+        this(parent, prevSibling, firstAttribute, nodeKind, nameCode, textOffset, subtreeEnd,
+                nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes, textBuffer, namePool, nodeCount, documentUri, baseUri, lineNumbers, columnNumbers, null);
     }
 
-    public FlatNodeStore(
-            int[] parent,
-            int[] prevSibling,
-            int[] firstAttribute,
-            byte[] nodeKind,
-            int[] nameCode,
-            int[] textOffset,
-            int[] subtreeEnd,
-            int[] nsDeclStart,
-            int[] nsDeclCount,
-            int[] nsPrefixCodes,
-            int[] nsUriCodes,
-            char[] textBuffer,
-            NamePool namePool,
-            int nodeCount,
-            String documentUri,
-            String baseUri,
-            int[] lineNumbers,
-            int[] columnNumbers,
-            BitSet cdataNodes
-    ) {
+    public FlatNodeStore(int[] parent, int[] prevSibling, int[] firstAttribute, byte[] nodeKind,
+            int[] nameCode, int[] textOffset, int[] subtreeEnd, int[] nsDeclStart, int[] nsDeclCount,
+            int[] nsPrefixCodes, int[] nsUriCodes, char[] textBuffer, NamePool namePool, int nodeCount,
+            String documentUri, String baseUri, int[] lineNumbers, int[] columnNumbers, BitSet cdataNodes) {
         this.parent = Objects.requireNonNull(parent);
         this.prevSibling = Objects.requireNonNull(prevSibling);
         this.firstAttribute = Objects.requireNonNull(firstAttribute);
@@ -398,6 +317,10 @@ public final class FlatNodeStore implements NodeStore {
         }
     }
 
+    public void setEntityBaseUris(Map<Integer, String> entityBaseUris) {
+        this.entityBaseUris = entityBaseUris;
+    }
+
     @Override
     public String getDocumentUri() {
         return documentUri;
@@ -426,11 +349,18 @@ public final class FlatNodeStore implements NodeStore {
             case NodeKind.ELEMENT -> {
                 String xmlBase = getXmlBaseAttribute(nodeId);
                 int p = parent[nodeId];
-                String parentBase = (p != NULL_NODE) ? getBaseUri(p) : (baseUri != null ? baseUri : documentUri);
-                if (xmlBase != null) {
-                    return resolveUriString(parentBase, xmlBase);
+                String docBase = baseUri != null ? baseUri : documentUri;
+                String parentBase = (p != NULL_NODE) ? getBaseUri(p) : docBase;
+                if (entityBaseUris != null) {
+                    String ent = entityBaseUris.get(nodeId);
+                    if (ent != null) {
+                        String pEnt = (p != NULL_NODE) ? entityBaseUris.get(p) : null;
+                        if (!ent.equals(pEnt != null ? pEnt : docBase)) {
+                            parentBase = ent;
+                        }
+                    }
                 }
-                return parentBase;
+                return xmlBase != null ? resolveUriString(parentBase, xmlBase) : parentBase;
             }
             default -> {
                 return baseUri != null ? baseUri : documentUri;
@@ -972,7 +902,9 @@ public final class FlatNodeStore implements NodeStore {
                 col = columnNumbers[p];
             }
         }
-        String uri = documentUri != null ? documentUri : baseUri;
+        int entNode = nodeKind[nodeId] == NodeKind.ELEMENT ? nodeId : parent[nodeId];
+        String entUri = (entityBaseUris != null && entNode != NULL_NODE) ? entityBaseUris.get(entNode) : null;
+        String uri = entUri != null ? entUri : (documentUri != null ? documentUri : baseUri);
         if (uri == null && line < 0 && col < 0) {
             return SourceLocation.UNKNOWN;
         }

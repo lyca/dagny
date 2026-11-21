@@ -144,14 +144,17 @@ final class StylesheetInstructionAnalyzer {
                         analyzeAvt(ei.namespaceTemplate(), scope, elemCtx, state));
             }
             case AttributeInstruction ai -> {
-                StaticContext attrCtx = withNs(ctx, mergeNs(ctx.namespaces(), ai.inScopeNamespaces()));
+                StaticContext attrCtx = new StaticContext(
+                        ai.baseUri() != null ? ai.baseUri() : ctx.baseUri(),
+                        ctx.defaultCollation(), null, ctx.defaultFunctionNamespace(),
+                        mergeNs(ctx.namespaces(), ai.inScopeNamespaces()), ctx.backwardsCompatible());
                 yield new AttributeInstruction(
                         ai.id(), ai.nameAvt(), ai.namespaceAvt(), ai.inScopeNamespaces(),
                         ai.select(), analyzeExpr(ai.selectAst(), scope, attrCtx, state),
                         analyzeInstructions(ai.children(), scope.createChildScope(), attrCtx, state), ai.separator(),
                         analyzeAvt(ai.nameTemplate(), scope, attrCtx, state),
                         analyzeAvt(ai.namespaceTemplate(), scope, attrCtx, state),
-                        analyzeAvt(ai.separatorTemplate(), scope, attrCtx, state));
+                        analyzeAvt(ai.separatorTemplate(), scope, attrCtx, state), ai.baseUri());
             }
             case CopyInstruction ci -> new CopyInstruction(
                     ci.select(), analyzeExpr(ci.selectAst(), scope, ctx, state),

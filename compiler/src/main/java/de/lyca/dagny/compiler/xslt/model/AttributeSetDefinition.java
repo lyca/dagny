@@ -5,9 +5,7 @@ import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
-import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.Sequence;
-import de.lyca.dagny.runtime.xdm.SequenceIterator;
 
 import java.util.List;
 
@@ -39,29 +37,48 @@ public record AttributeSetDefinition(
         if (attributes == null || attributes.isEmpty() || serializer == null) return;
         Controller c = ctrl != null ? ctrl : Controller.current();
         for (AttributeInstruction attr : attributes) {
-            String attrName = c != null ? c.evaluateAvt(store, contextNode, attr.nameAvt()) : attr.nameAvt();
-            String val = "";
-            if (attr.selectAst() != null && c != null) {
-                Sequence seq = c.evalSequence(store, contextNode, attr.selectAst());
-                val = seq.head() != null ? seq.head().stringValue() : "";
-            } else if (attr.children() != null && !attr.children().isEmpty()) {
-                CompiledStylesheet compiled = c != null ? c.activeCompiledStylesheet() : null;
-                if (compiled == null) {
-                    compiled = TransformRuntime.getActiveStylesheet();
+            boolean pushedBase = attr.baseUri() != null && c != null;
+            if (pushedBase) {
+                TransformRuntime.pushBaseUri(attr.baseUri());
+            }
+            try {
+                String attrName = c != null
+                        ? c.evaluateAvt(store, contextNode, attr.nameTemplate() != null ? attr.nameTemplate() : attr.nameAvt())
+                        : attr.nameAvt();
+                String nsUri = null;
+                if (attr.namespaceTemplate() != null || attr.namespaceAvt() != null) {
+                    nsUri = c != null
+                            ? c.evaluateAvt(store, contextNode, attr.namespaceTemplate() != null ? attr.namespaceTemplate() : attr.namespaceAvt())
+                            : attr.namespaceAvt();
                 }
-                int bodyIdx = compiled != null ? compiled.compiledBodyIndex(attr) : -1;
-                if (bodyIdx >= 0) {
-                    Sequence seq = compiled.invokeCompiledBody(bodyIdx, c, store, contextNode);
-                    StringBuilder sb = new StringBuilder();
-                    SequenceIterator it = seq.iterate();
-                    while (it.hasNext()) {
-                        Item item = it.next();
-                        sb.append(item.stringValue());
+                String defaultSep = attr.selectAst() != null || attr.select() != null ? " " : "";
+                String sep = defaultSep;
+                if (attr.separatorTemplate() != null || attr.separator() != null) {
+                    sep = c != null
+                            ? c.evaluateAvt(store, contextNode, attr.separatorTemplate() != null ? attr.separatorTemplate() : attr.separator())
+                            : (attr.separator() != null ? attr.separator() : defaultSep);
+                }
+                String val = "";
+                if (attr.selectAst() != null && c != null) {
+                    Sequence seq = c.evalSequence(store, contextNode, attr.selectAst());
+                    val = TransformRuntime.constructSimpleContent(seq, sep);
+                } else if (attr.children() != null && !attr.children().isEmpty()) {
+                    CompiledStylesheet compiled = c != null ? c.activeCompiledStylesheet() : null;
+                    if (compiled == null) {
+                        compiled = TransformRuntime.getActiveStylesheet();
                     }
-                    val = sb.toString();
+                    int bodyIdx = compiled != null ? compiled.compiledBodyIndex(attr) : -1;
+                    if (bodyIdx >= 0) {
+                        Sequence seq = compiled.invokeCompiledBody(bodyIdx, c, store, contextNode);
+                        val = TransformRuntime.constructSimpleContent(seq, sep);
+                    }
+                }
+                TransformRuntime.attributeDynamicResolved(serializer, store, contextNode, "", attr.id(), attrName, nsUri, val);
+            } finally {
+                if (pushedBase) {
+                    TransformRuntime.popBaseUri(attr.baseUri());
                 }
             }
-            serializer.attribute(attrName, val);
         }
     }
 }

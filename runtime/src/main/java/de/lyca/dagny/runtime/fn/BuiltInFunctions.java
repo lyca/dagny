@@ -146,7 +146,7 @@ public final class BuiltInFunctions {
         }
         Item item = seq.head();
         if (item instanceof NodeItem ni) {
-            return StringValue.of("d" + ni.nodeId());
+            return StringValue.of("d" + ni.nodeStore().documentId() + "n" + ni.nodeId());
         }
         if (item instanceof XdmNode) {
             return StringValue.of("id" + System.identityHashCode(item));
@@ -299,14 +299,38 @@ public final class BuiltInFunctions {
         return seq.head();
     }
 
-    public static Sequence subsequence(Sequence seq, Sequence startSeq) {
-        if (seq == null || seq.isEmpty() || startSeq == null || startSeq.isEmpty()) {
-            return Sequence.empty();
+    private static double requireSubsequenceDouble(Sequence argSeq, String argName) {
+        if (argSeq == null || argSeq.isEmpty()) {
+            if (NumericOperations.isBackwardsCompatible()) return Double.NaN;
+            throw new XsltTypeError("XPTY0004", "fn:subsequence " + argName + " must be a single xs:double");
         }
-        double dStart;
-        try {
-            dStart = Double.parseDouble(startSeq.head().stringValue().trim());
-        } catch (Exception e) {
+        if (argSeq.size() != 1 && !NumericOperations.isBackwardsCompatible()) {
+            throw new XsltTypeError("XPTY0004", "fn:subsequence " + argName + " must be a single xs:double");
+        }
+        Item item = argSeq.head();
+        if (item instanceof DoubleValue dv) return dv.value();
+        if (item instanceof FloatValue fv) return fv.value();
+        if (item instanceof IntegerItem iv) return iv.asDouble();
+        if (item instanceof DecimalValue dv) return dv.asDouble();
+        if (item instanceof UntypedAtomic || item instanceof XdmNode || NumericOperations.isBackwardsCompatible()) {
+            if (item instanceof BooleanValue bv) return bv.asBoolean() ? 1.0 : 0.0;
+            String raw = item.stringValue().trim();
+            if ("INF".equals(raw) || "+INF".equals(raw)) return Double.POSITIVE_INFINITY;
+            if ("-INF".equals(raw)) return Double.NEGATIVE_INFINITY;
+            if ("NaN".equals(raw)) return Double.NaN;
+            try {
+                return Double.parseDouble(raw);
+            } catch (NumberFormatException e) {
+                if (NumericOperations.isBackwardsCompatible()) return Double.NaN;
+                throw new XsltDynamicError("FORG0001", "Cannot convert " + raw + " to xs:double in fn:subsequence", e);
+            }
+        }
+        throw new XsltTypeError("XPTY0004", "fn:subsequence " + argName + " must be numeric, got " + item.getClass().getSimpleName());
+    }
+
+    public static Sequence subsequence(Sequence seq, Sequence startSeq) {
+        double dStart = requireSubsequenceDouble(startSeq, "startingLoc");
+        if (seq == null || seq.isEmpty()) {
             return Sequence.empty();
         }
         if (Double.isNaN(dStart)) {
@@ -349,14 +373,9 @@ public final class BuiltInFunctions {
     }
 
     public static Sequence subsequence(Sequence seq, Sequence startSeq, Sequence lenSeq) {
-        if (seq == null || seq.isEmpty() || startSeq == null || startSeq.isEmpty() || lenSeq == null || lenSeq.isEmpty()) {
-            return Sequence.empty();
-        }
-        double dStart, dLen;
-        try {
-            dStart = Double.parseDouble(startSeq.head().stringValue().trim());
-            dLen = Double.parseDouble(lenSeq.head().stringValue().trim());
-        } catch (Exception e) {
+        double dStart = requireSubsequenceDouble(startSeq, "startingLoc");
+        double dLen = requireSubsequenceDouble(lenSeq, "length");
+        if (seq == null || seq.isEmpty()) {
             return Sequence.empty();
         }
         if (Double.isNaN(dStart) || Double.isNaN(dLen) || dLen <= 0) {
@@ -747,290 +766,32 @@ public final class BuiltInFunctions {
     }
 
     // --- System / Introspection Functions ---
-    private static final List<String> XSL_SYSTEM_PROPERTIES = List.of(
-            "version",
-            "vendor",
-            "vendor-url",
-            "product-name",
-            "product-version",
-            "is-schema-aware",
-            "supports-serialization",
-            "supports-backwards-compatibility",
-            "supports-namespace-axis",
-            "supports-streaming",
-            "supports-dynamic-evaluation",
-            "xpath-version",
-            "xsd-version"
-    );
-
     public static Sequence availableSystemProperties() {
-        List<Item> result = new ArrayList<>(XSL_SYSTEM_PROPERTIES.size());
-        for (String prop : XSL_SYSTEM_PROPERTIES) {
-            result.add(QNameValue.of("xsl", "http://www.w3.org/1999/XSL/Transform", prop));
-        }
-        return Sequence.of(result.toArray(Item[]::new));
+        return FunctionIntrospectionHelper.availableSystemProperties();
     }
-
     public static Sequence systemProperty(Sequence propSeq) {
         return systemProperty(propSeq, null);
     }
-
     public static Sequence systemProperty(Sequence propSeq, Map<String, String> inScopeNamespaces) {
-        if (propSeq == null || propSeq.isEmpty()) {
-            return StringValue.EMPTY;
-        }
-        Item head = propSeq.head();
-        String local;
-        String uri = "";
-        if (head instanceof QNameValue qnv) {
-            local = qnv.localName();
-            uri = qnv.namespaceUri() != null ? qnv.namespaceUri() : "";
-        } else {
-            String prop = head.stringValue().trim();
-            if (!TypeValidator.isValidEQNameOrQName(prop)) {
-                throw new XsltDynamicError("XTDE1390", "Invalid QName or EQName for system-property: " + prop);
-            }
-            if (prop.startsWith("Q{") && prop.contains("}")) {
-                int end = prop.indexOf('}');
-                uri = prop.substring(2, end);
-                if (uri.contains("{")) {
-                    throw new XsltDynamicError("XTDE1390", "Invalid EQName for system-property: " + prop);
-                }
-                local = prop.substring(end + 1);
-            } else if (prop.contains(":")) {
-                int colon = prop.indexOf(':');
-                String prefix = prop.substring(0, colon);
-                local = prop.substring(colon + 1);
-                if ("xml".equals(prefix)) {
-                    uri = "http://www.w3.org/XML/1998/namespace";
-                } else if (inScopeNamespaces != null) {
-                    uri = inScopeNamespaces.get(prefix);
-                    if (uri == null) {
-                        throw new XsltDynamicError("XTDE1390", "Prefix in system-property is not declared: " + prefix);
-                    }
-                } else if ("xsl".equals(prefix)) {
-                    uri = "http://www.w3.org/1999/XSL/Transform";
-                } else {
-                    throw new XsltDynamicError("XTDE1390", "Prefix in system-property is not declared: " + prefix);
-                }
-            } else {
-                local = prop;
-            }
-        }
-
-        if (!"http://www.w3.org/1999/XSL/Transform".equals(uri)) {
-            return StringValue.EMPTY;
-        }
-
-        return switch (local) {
-            case "version" -> StringValue.of("3.0");
-            case "vendor" -> StringValue.of("Dagn\u00fd");
-            case "vendor-url" -> StringValue.of("https://github.com/lyca/dagny");
-            case "product-name" -> StringValue.of("Dagn\u00fd");
-            case "product-version" -> StringValue.of("1.0.0");
-            case "is-schema-aware" -> StringValue.of("no");
-            case "supports-streaming" -> StringValue.of("no");
-            case "supports-backwards-compatibility" -> StringValue.of("yes");
-            case "supports-namespace-axis" -> StringValue.of("no");
-            case "supports-serialization" -> StringValue.of("yes");
-            case "supports-dynamic-evaluation" -> StringValue.of("yes");
-            case "xpath-version" -> StringValue.of("3.1");
-            case "xsd-version" -> StringValue.of("1.1");
-            default -> StringValue.EMPTY;
-        };
+        return FunctionIntrospectionHelper.systemProperty(propSeq, inScopeNamespaces);
     }
-
     public static Sequence functionAvailable(Sequence nameSeq) {
         return functionAvailable(nameSeq, null, null);
     }
-
     public static Sequence functionAvailable(Sequence nameSeq, Sequence aritySeq) {
         return functionAvailable(nameSeq, aritySeq, null);
     }
-
     public static Sequence functionAvailable(Sequence nameSeq, Sequence aritySeq, Map<String, String> inScopeNamespaces) {
-        if (nameSeq == null || nameSeq.isEmpty()) {
-            return BooleanValue.FALSE;
-        }
-        String name = nameSeq.head().stringValue().trim();
-        if (!TypeValidator.isValidEQNameOrQName(name)) {
-            throw new XsltDynamicError("XTDE1400", "Argument to function-available() is not a valid EQName or lexical QName: " + name);
-        }
-        boolean hasArity = aritySeq != null && !aritySeq.isEmpty();
-        int arity = hasArity ? (int) Math.round(toDouble(aritySeq)) : -1;
-        String local;
-        String uri;
-        if (name.startsWith("Q{")) {
-            int end = name.indexOf('}');
-            uri = name.substring(2, end);
-            if (uri.contains("{")) {
-                throw new XsltDynamicError("XTDE1400", "Argument to function-available() is not a valid EQName or lexical QName: " + name);
-            }
-            local = name.substring(end + 1);
-        } else if (name.contains(":")) {
-            int colon = name.indexOf(':');
-            String prefix = name.substring(0, colon);
-            local = name.substring(colon + 1);
-            if ("xml".equals(prefix)) {
-                uri = "http://www.w3.org/XML/1998/namespace";
-            } else if (inScopeNamespaces != null) {
-                uri = inScopeNamespaces.get(prefix);
-                if (uri == null) {
-                    throw new XsltDynamicError("XTDE1400", "Prefix in function-available() is not declared: " + prefix);
-                }
-            } else if ("fn".equals(prefix) || "xpath".equals(prefix)) {
-                uri = FunctionRegistry.FN_URI;
-            } else if ("map".equals(prefix)) {
-                uri = FunctionRegistry.MAP_URI;
-            } else if ("array".equals(prefix)) {
-                uri = FunctionRegistry.ARRAY_URI;
-            } else if ("math".equals(prefix)) {
-                uri = FunctionRegistry.MATH_URI;
-            } else if ("xs".equals(prefix)) {
-                uri = FunctionRegistry.XS_URI;
-            } else {
-                throw new XsltDynamicError("XTDE1400", "Prefix in function-available() is not declared: " + prefix);
-            }
-        } else {
-            local = name;
-            uri = FunctionRegistry.FN_URI;
-        }
-        if (hasArity && arity < 0) {
-            return BooleanValue.FALSE;
-        }
-
-        if (FunctionRegistry.XS_URI.equals(uri)) {
-            boolean ok = (!hasArity || arity == 1)
-                    && KNOWN_SCHEMA_TYPES.contains(local)
-                    && !"anyType".equals(local)
-                    && !"anySimpleType".equals(local)
-                    && !"anyAtomicType".equals(local)
-                    && !"untyped".equals(local)
-                    && !"NOTATION".equals(local);
-            return BooleanValue.of(ok);
-        }
-
-        if (FunctionRegistry.FN_URI.equals(uri)
-                || FunctionRegistry.MATH_URI.equals(uri)
-                || FunctionRegistry.MAP_URI.equals(uri)
-                || FunctionRegistry.ARRAY_URI.equals(uri)) {
-            if (hasArity) {
-                if (STANDARD_REGISTRY.lookup(uri, local, arity) != null
-                        || (FunctionRegistry.FN_URI.equals(uri) && isExtraSupportedFnFunction(local, arity))) {
-                    return BooleanValue.TRUE;
-                }
-            } else {
-                for (int a = 0; a <= 5; a++) {
-                    if (STANDARD_REGISTRY.lookup(uri, local, a) != null
-                            || (FunctionRegistry.FN_URI.equals(uri) && isExtraSupportedFnFunction(local, a))) {
-                        return BooleanValue.TRUE;
-                    }
-                }
-            }
-        }
-
-        Controller ctrl = Controller.current();
-        if (ctrl != null && ctrl.activeFunctions() != null) {
-            for (FunctionDefinition f : ctrl.activeFunctions().values()) {
-                if ("abstract".equals(f.visibility())) {
-                    continue;
-                }
-                String fUri = f.namespaceUri() != null ? f.namespaceUri() : "";
-                String fName = f.name();
-                String fLocal = fName.startsWith("Q{") && fName.contains("}")
-                        ? fName.substring(fName.indexOf('}') + 1)
-                        : (fName.contains(":") ? fName.substring(fName.indexOf(':') + 1) : fName);
-                if (Objects.equals(uri, fUri) && Objects.equals(local, fLocal) && (!hasArity || f.arity() == arity)) {
-                    return BooleanValue.TRUE;
-                }
-            }
-        }
-        return BooleanValue.FALSE;
+        return FunctionIntrospectionHelper.functionAvailable(nameSeq, aritySeq, inScopeNamespaces, STANDARD_REGISTRY);
     }
-
-    private static boolean isExtraSupportedFnFunction(String local, int arity) {
-        return switch (local) {
-            case "doc", "doc-available", "stream-available", "parse-xml-fragment" -> arity == 1;
-            case "document", "id", "idref", "element-with-id", "lang",
-                 "unparsed-text", "unparsed-text-lines", "unparsed-text-available",
-                 "json-doc", "serialize" -> arity == 1 || arity == 2;
-            case "key" -> arity == 2 || arity == 3;
-            case "function-lookup" -> arity == 2;
-            case "uri-collection" -> arity == 0 || arity == 1;
-            default -> false;
-        };
-    }
-
-    private static final java.util.Set<String> KNOWN_XSLT_ELEMENTS = java.util.Set.of(
-            "accept", "accumulator", "accumulator-rule", "analyze-string", "apply-imports", "apply-templates",
-            "assert", "attribute", "attribute-set", "break", "call-template", "catch",
-            "character-map", "choose", "comment", "context-item", "copy", "copy-of",
-            "decimal-format", "document", "element", "evaluate", "expose", "fallback", "for-each",
-            "for-each-group", "fork", "function", "global-context-item", "if", "import",
-            "import-schema", "include", "iterate", "key", "map", "map-entry", "matching-substring",
-            "merge", "merge-action", "merge-key", "merge-source", "message", "mode", "namespace",
-            "namespace-alias", "next-iteration", "next-match", "non-matching-substring", "number",
-            "on-completion", "on-empty", "on-non-empty", "otherwise", "output", "output-character",
-            "override", "package", "param", "perform-sort", "preserve-space", "processing-instruction",
-            "result-document", "sequence", "sort", "source-document", "strip-space", "stylesheet",
-            "template", "text", "transform", "try", "use-package", "value-of", "variable",
-            "when", "where-populated", "with-param"
-    );
-
     public static Sequence elementAvailable(Sequence nameSeq) {
-        if (nameSeq == null || nameSeq.isEmpty()) {
-            return BooleanValue.FALSE;
-        }
-        String name = nameSeq.head().stringValue().trim();
-        String local = name;
-        if (local.contains("}")) {
-            local = local.substring(local.indexOf('}') + 1);
-        } else if (local.contains(":")) {
-            local = local.substring(local.indexOf(':') + 1);
-        }
-        return BooleanValue.of(KNOWN_XSLT_ELEMENTS.contains(local));
+        return elementAvailable(nameSeq, null);
     }
-
-    private static final java.util.Set<String> KNOWN_SCHEMA_TYPES = java.util.Set.of(
-            "anyType", "anySimpleType", "anyAtomicType", "untyped", "untypedAtomic",
-            "string", "boolean", "decimal", "float", "double", "duration",
-            "dateTime", "time", "date", "gYearMonth", "gYear", "gMonthDay", "gDay", "gMonth",
-            "hexBinary", "base64Binary", "anyURI", "QName", "NOTATION",
-            "normalizedString", "token", "language", "NMTOKEN", "NMTOKENS", "Name", "NCName",
-            "ID", "IDREF", "IDREFS", "ENTITY", "ENTITIES",
-            "integer", "nonPositiveInteger", "negativeInteger", "long", "int", "short", "byte",
-            "nonNegativeInteger", "unsignedLong", "unsignedInt", "unsignedShort", "unsignedByte",
-            "positiveInteger", "yearMonthDuration", "dayTimeDuration", "dateTimeStamp", "numeric", "error"
-    );
-
+    public static Sequence elementAvailable(Sequence nameSeq, Map<String, String> inScopeNamespaces) {
+        return FunctionIntrospectionHelper.elementAvailable(nameSeq, inScopeNamespaces);
+    }
     public static Sequence typeAvailable(Sequence nameSeq) {
-        if (nameSeq == null || nameSeq.isEmpty()) {
-            return BooleanValue.FALSE;
-        }
-        String name = nameSeq.head().stringValue().trim();
-        String uri = "";
-        String local = name;
-        if (name.startsWith("Q{") && name.contains("}")) {
-            int closeIdx = name.indexOf('}');
-            uri = name.substring(2, closeIdx);
-            local = name.substring(closeIdx + 1);
-        } else if (name.contains(":")) {
-            int colon = name.indexOf(':');
-            String prefix = name.substring(0, colon);
-            local = name.substring(colon + 1);
-            if ("xs".equals(prefix) || "xsd".equals(prefix)) {
-                uri = "http://www.w3.org/2001/XMLSchema";
-            } else {
-                return BooleanValue.FALSE;
-            }
-        } else {
-            return BooleanValue.FALSE;
-        }
-
-        if ("http://www.w3.org/2001/XMLSchema".equals(uri)) {
-            return BooleanValue.of(KNOWN_SCHEMA_TYPES.contains(local));
-        }
-        return BooleanValue.FALSE;
+        return FunctionIntrospectionHelper.typeAvailable(nameSeq);
     }
 
     public static Sequence apply(Sequence fnSeq, Sequence arraySeq) {

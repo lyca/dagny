@@ -623,8 +623,13 @@ public final class ContextFunctionRuntimeHelper {
     }
 
     public static Sequence fnElementAvailable(Controller ctrl, Sequence nameSeq) {
-        checkNotDynamicEvaluation(ctrl, "fn:element-available()");
-        return BuiltInFunctions.elementAvailable(nameSeq);
+        return fnElementAvailable(ctrl, nameSeq, null);
+    }
+
+    public static Sequence fnElementAvailable(Controller ctrl, Sequence nameSeq, Map<String, String> nsMap) {
+        Controller eff = effCtrl(ctrl);
+        checkNotDynamicEvaluation(eff, "fn:element-available()");
+        return BuiltInFunctions.elementAvailable(nameSeq, effectiveNamespaces(eff, nsMap));
     }
 
     public static Sequence fnTypeAvailable(Controller ctrl, Sequence nameSeq) {

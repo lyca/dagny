@@ -102,18 +102,25 @@ class XsltLoaderEdgeCasesTest {
     }
 
     @Test
-    void testImportingSimplifiedStylesheetThrowsXTSE0165() {
+    void testImportingSimplifiedStylesheetAndMissingVersionThrowsXTSE0165() throws Exception {
         Map<String, String> modules = new HashMap<>();
         modules.put("simp.xsl", """
                 <html xsl:version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
                     <body/>
                 </html>
+                """);
+        modules.put("invalid.xml", """
+                <html><body/></html>
                 """);
 
         String mainXslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
                     <xsl:import href="simp.xsl"/>
-                    <xsl:template match="/"/>
+                </xsl:stylesheet>
+                """;
+        String badXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:import href="invalid.xml"/>
                 </xsl:stylesheet>
                 """;
 
@@ -123,24 +130,34 @@ class XsltLoaderEdgeCasesTest {
             return c != null ? new StreamSource(new StringReader(c), href) : null;
         });
 
-        assertThatThrownBy(() -> loader.load(new StringReader(mainXslt)))
+        Stylesheet stylesheet = loader.load(new StringReader(mainXslt));
+        assertThat(runTransform(stylesheet, "<doc/>")).contains("<html>");
+
+        assertThatThrownBy(() -> loader.load(new StringReader(badXslt)))
                 .isInstanceOf(XsltStaticError.class)
                 .satisfies(e -> assertThat(((XsltStaticError) e).getErrorCode()).isEqualTo("XTSE0165"));
     }
 
     @Test
-    void testIncludingSimplifiedStylesheetThrowsXTSE0165() {
+    void testIncludingSimplifiedStylesheetAndMissingVersionThrowsXTSE0165() throws Exception {
         Map<String, String> modules = new HashMap<>();
         modules.put("simp.xsl", """
                 <html xsl:version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
                     <body/>
                 </html>
                 """);
+        modules.put("invalid.xml", """
+                <html><body/></html>
+                """);
 
         String mainXslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
                     <xsl:include href="simp.xsl"/>
-                    <xsl:template match="/"/>
+                </xsl:stylesheet>
+                """;
+        String badXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:include href="invalid.xml"/>
                 </xsl:stylesheet>
                 """;
 
@@ -150,7 +167,10 @@ class XsltLoaderEdgeCasesTest {
             return c != null ? new StreamSource(new StringReader(c), href) : null;
         });
 
-        assertThatThrownBy(() -> loader.load(new StringReader(mainXslt)))
+        Stylesheet stylesheet = loader.load(new StringReader(mainXslt));
+        assertThat(runTransform(stylesheet, "<doc/>")).contains("<html>");
+
+        assertThatThrownBy(() -> loader.load(new StringReader(badXslt)))
                 .isInstanceOf(XsltStaticError.class)
                 .satisfies(e -> assertThat(((XsltStaticError) e).getErrorCode()).isEqualTo("XTSE0165"));
     }

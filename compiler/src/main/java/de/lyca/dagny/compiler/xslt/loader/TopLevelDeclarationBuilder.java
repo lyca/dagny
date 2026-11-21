@@ -215,7 +215,8 @@ final class TopLevelDeclarationBuilder {
     }
 
     static AttributeSetDefinition parseAttributeSet(FlatNodeStore store, int elemId, int importPrecedence, ParseContext context, InstructionBuilder instructionBuilder) {
-        ParseContext childCtx = context.withTemplateDepth(context.templateDepth() + 1);
+        String activeBase = ModuleIncludeHelper.resolveEffectiveBase(store, elemId, context.attributeOverrides(), context.baseUri());
+        ParseContext childCtx = context.withTemplateDepth(context.templateDepth() + 1).withBaseUri(activeBase);
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("name", "use-attribute-sets", "visibility", "streamable"), context.version(), context.attributeOverrides());
         String rawName = context.getAttribute(store, elemId, "name");
         rawName = rawName != null ? rawName.trim() : "";
@@ -271,6 +272,10 @@ final class TopLevelDeclarationBuilder {
 
     static NamespaceAliasDefinition parseNamespaceAlias(FlatNodeStore store, int elemId, int precedence, ParseContext context) {
         LoaderUtils.validateEmptyElement(store, elemId, "xsl:namespace-alias");
+        LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("stylesheet-prefix", "result-prefix"), context.version(), context.attributeOverrides());
+        if (!context.hasAttribute(store, elemId, "stylesheet-prefix") || !context.hasAttribute(store, elemId, "result-prefix")) {
+            throw new XsltStaticError("XTSE0010", LoaderUtils.getSourceLocation(store, elemId), "xsl:namespace-alias requires stylesheet-prefix and result-prefix attributes");
+        }
         String stylesheetPrefix = context.getAttribute(store, elemId, "stylesheet-prefix");
         stylesheetPrefix = stylesheetPrefix != null ? stylesheetPrefix.trim() : "";
         String resultPrefix = context.getAttribute(store, elemId, "result-prefix");
@@ -308,15 +313,6 @@ final class TopLevelDeclarationBuilder {
         String elementsAttr = context.getAttribute(store, elemId, "elements").trim();
         if (elementsAttr.isEmpty()) {
             return;
-        }
-
-        for (LoaderUtils.NodeAttribute attr : LoaderUtils.getEffectiveAttributes(store, elemId, context.attributeOverrides())) {
-            String name = attr.qName();
-            if (!"elements".equals(name) && !name.startsWith("xmlns") && !name.startsWith("xml:") && !LoaderUtils.STANDARD_ATTRIBUTES.contains(name)) {
-                if (!LoaderUtils.isForwardsCompatible(store, elemId, context.version(), context.attributeOverrides())) {
-                    throw new XsltStaticError("XTSE0090", "Attribute '" + name + "' not allowed on <xsl:" + store.getLocalName(elemId) + ">");
-                }
-            }
         }
 
         String[] tokens = elementsAttr.split("\\s+");

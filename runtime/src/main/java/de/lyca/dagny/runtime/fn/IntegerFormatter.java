@@ -8,6 +8,7 @@ import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
 import de.lyca.dagny.runtime.xdm.UntypedAtomic;
+import de.lyca.dagny.runtime.xdm.XdmNode;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -453,11 +454,11 @@ public final class IntegerFormatter {
 
     private static BigInteger extractInteger(Item item) {
         if (item instanceof IntegerItem ii) return ii.asBigInteger();
-        if (item instanceof UntypedAtomic ua) {
+        if (item instanceof UntypedAtomic || item instanceof XdmNode) {
             try {
-                return new BigInteger(ua.stringValue().trim());
+                return new BigInteger(item.stringValue().trim());
             } catch (NumberFormatException e) {
-                throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to xs:integer: '" + ua.stringValue() + "'", e);
+                throw new XsltDynamicError("FORG0001", "Cannot convert value to xs:integer: '" + item.stringValue() + "'", e);
             }
         }
         throw new XsltTypeError("XPTY0004", "Expected xs:integer in fn:format-integer(), got " + item.getClass().getSimpleName());

@@ -18,6 +18,8 @@ import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -162,6 +164,8 @@ public final class XmlTreeLoader {
         int textCol = -1;
         boolean hasRegularText = false;
         boolean hasCdata = false;
+        String rootNormSysId = normalizeFileUri(baseUri != null ? baseUri : documentUri);
+        Map<Integer, String> entityBaseUris = null;
 
         try {
             while (reader.hasNext()) {
@@ -176,12 +180,11 @@ public final class XmlTreeLoader {
 
                         int elemLine = -1;
                         int elemCol = -1;
-                        if (trackSourceLocations) {
-                            Location loc = reader.getLocation();
-                            if (loc != null) {
-                                elemLine = loc.getLineNumber();
-                                elemCol = loc.getColumnNumber();
-                            }
+                        Location loc = reader.getLocation();
+                        String elemSysId = loc != null ? loc.getSystemId() : null;
+                        if (trackSourceLocations && loc != null) {
+                            elemLine = loc.getLineNumber();
+                            elemCol = loc.getColumnNumber();
                         }
 
                         String prefix = reader.getPrefix();
@@ -208,6 +211,17 @@ public final class XmlTreeLoader {
                         elementStack.push(new ElementContext(preserve, strip));
 
                         int elemId = builder.startElement(prefix, uri, localName, elemLine, elemCol);
+                        if (elemSysId != null && !elemSysId.isEmpty()) {
+                            String norm = normalizeFileUri(elemSysId);
+                            if (rootNormSysId == null) {
+                                rootNormSysId = norm;
+                            } else if (!norm.equals(rootNormSysId)) {
+                                if (entityBaseUris == null) {
+                                    entityBaseUris = new HashMap<>();
+                                }
+                                entityBaseUris.put(elemId, elemSysId);
+                            }
+                        }
                         int nsCount = reader.getNamespaceCount();
                         if (nsCount > 0) {
                             for (int i = 0; i < nsCount; i++) {
@@ -333,7 +347,16 @@ public final class XmlTreeLoader {
             }
         }
 
-        return builder.build();
+        FlatNodeStore store = builder.build();
+        if (entityBaseUris != null) {
+            store.setEntityBaseUris(entityBaseUris);
+        }
+        return store;
+    }
+
+    private static String normalizeFileUri(String sysId) {
+        if (sysId == null) return null;
+        return sysId.startsWith("file:///") ? "file:/" + sysId.substring(8) : sysId;
     }
 
     private static void flushText(FlatNodeStoreBuilder builder, StringBuilder textBuffer,

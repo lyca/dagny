@@ -20,13 +20,7 @@ import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.type.SequenceType;
 import org.xml.sax.InputSource;
 
-import javax.xml.transform.Source;
 import javax.xml.transform.URIResolver;
-import javax.xml.transform.stream.StreamSource;
-import java.io.File;
-import java.io.FileInputStream;
-import java.net.URI;
-import java.net.URL;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -898,61 +892,7 @@ public final class LoaderUtils {
     }
 
     public static InputSource resolveSource(String href, String baseUri, URIResolver uriResolver) throws Exception {
-        if (uriResolver != null) {
-            Source source = uriResolver.resolve(href, baseUri);
-            if (source != null) {
-                if (source instanceof StreamSource ss) {
-                    if (ss.getReader() != null) {
-                        InputSource is = new InputSource(ss.getReader());
-                        is.setSystemId(ss.getSystemId() != null ? ss.getSystemId() : href);
-                        return is;
-                    }
-                    if (ss.getInputStream() != null) {
-                        InputSource is = new InputSource(ss.getInputStream());
-                        is.setSystemId(ss.getSystemId() != null ? ss.getSystemId() : href);
-                        return is;
-                    }
-                }
-                if (source.getSystemId() != null) {
-                    href = source.getSystemId();
-                }
-            }
-        }
-
-        if (baseUri != null && !baseUri.isEmpty()) {
-            try {
-                URI base = new URI(baseUri);
-                URI resolved = base.resolve(href);
-                if ("file".equals(resolved.getScheme())) {
-                    File file = new File(resolved);
-                    if (file.exists()) {
-                        InputSource is = new InputSource(new FileInputStream(file));
-                        is.setSystemId(resolved.toString());
-                        return is;
-                    }
-                }
-                URL url = resolved.toURL();
-                InputSource is = new InputSource(url.openStream());
-                is.setSystemId(url.toString());
-                return is;
-            } catch (Exception ignored) {}
-        }
-
-        File file = new File(href);
-        if (file.exists()) {
-            InputSource is = new InputSource(new FileInputStream(file));
-            is.setSystemId(file.toURI().toString());
-            return is;
-        }
-
-        try {
-            URL url = new URL(href);
-            InputSource is = new InputSource(url.openStream());
-            is.setSystemId(url.toString());
-            return is;
-        } catch (Exception e) {
-            throw new XsltStaticError("XTSE0165", "Cannot resolve stylesheet module: " + href + (baseUri != null ? " (baseUri: " + baseUri + ")" : ""), e);
-        }
+        return ModuleIncludeHelper.resolveSource(href, baseUri, uriResolver);
     }
 
     public static boolean parseDisableOutputEscaping(String val) {

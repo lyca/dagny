@@ -292,6 +292,7 @@ public class ModelBuilder {
     }
 
     public FunctionDefinition parseFunctionInternal(FlatNodeStore store, int elemId, ParseContext context) {
+        LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("name", "as", "visibility", "streamability", "override", "override-extension-function", "new-each-time", "cache"), context.version(), context.attributeOverrides());
         if (!context.hasAttribute(store, elemId, "name") || context.getAttribute(store, elemId, "name").isBlank()) {
             throw new XsltStaticError("XTSE0010", "xsl:function must have a 'name' attribute");
         }
@@ -340,6 +341,14 @@ public class ModelBuilder {
                     if (context.hasAttribute(store, child, "select")) {
                         throw new XsltStaticError("XTSE0760", "xsl:param inside xsl:function must not have a select attribute: " + context.getAttribute(store, child, "name"));
                     }
+                    if (context.hasAttribute(store, child, "static") || context.hasAttribute(store, child, "visibility")) {
+                        throw new XsltStaticError("XTSE0020", "Attribute not allowed on xsl:param inside xsl:function");
+                    }
+                    if (context.hasAttribute(store, child, "required")) {
+                        if (!LoaderUtils.parseBooleanAttribute(context.getAttribute(store, child, "required").trim(), "required")) {
+                            throw new XsltStaticError("XTSE0020", "xsl:param inside xsl:function must not have required='no'");
+                        }
+                    }
                     if (context.hasAttribute(store, child, "tunnel")) {
                         throw new XsltStaticError("XTSE0020", "xsl:param inside xsl:function must not have tunnel attribute (XTSE0760)");
                     }
@@ -360,6 +369,25 @@ public class ModelBuilder {
             }
         }
 
+        Boolean overrideVal = null;
+        if (context.hasAttribute(store, elemId, "override")) {
+            String ov = context.getAttribute(store, elemId, "override").trim();
+            if (!LoaderUtils.isBooleanLiteral(ov)) {
+                throw new XsltStaticError("XTSE0020", "Invalid boolean value for override on xsl:function: " + ov);
+            }
+            overrideVal = LoaderUtils.parseBooleanAttribute(ov, "override");
+        }
+        Boolean overrideExtVal = null;
+        if (context.hasAttribute(store, elemId, "override-extension-function")) {
+            String ovExt = context.getAttribute(store, elemId, "override-extension-function").trim();
+            if (!LoaderUtils.isBooleanLiteral(ovExt)) {
+                throw new XsltStaticError("XTSE0020", "Invalid boolean value for override-extension-function on xsl:function: " + ovExt);
+            }
+            overrideExtVal = LoaderUtils.parseBooleanAttribute(ovExt, "override-extension-function");
+        }
+        if (overrideVal != null && overrideExtVal != null && !overrideVal.equals(overrideExtVal)) {
+            throw new XsltStaticError("XTSE0020", "Conflicting override and override-extension-function attributes on xsl:function");
+        }
         boolean cached = false;
         if (context.hasAttribute(store, elemId, "cache")) {
             String c = context.getAttribute(store, elemId, "cache").trim();
@@ -372,6 +400,10 @@ public class ModelBuilder {
             }
         }
         String newEachTime = context.hasAttribute(store, elemId, "new-each-time") ? context.getAttribute(store, elemId, "new-each-time").trim() : "maybe";
+        if (!Set.of("yes", "no", "maybe").contains(newEachTime)) {
+            throw new XsltStaticError("XTSE0020", "Invalid new-each-time attribute value on xsl:function: " + newEachTime);
+        }
+        cached = "no".equals(newEachTime) || (cached && !"yes".equals(newEachTime));
         String streamability = "unclassified";
         if (context.hasAttribute(store, elemId, "streamability")) {
             streamability = context.getAttribute(store, elemId, "streamability").trim();
