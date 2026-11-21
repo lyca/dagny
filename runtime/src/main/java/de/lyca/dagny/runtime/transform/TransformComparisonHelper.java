@@ -38,6 +38,10 @@ public final class TransformComparisonHelper {
 
     private TransformComparisonHelper() {}
 
+    public static boolean valueEqualAtomic(AtomicItem left, AtomicItem right, Collation collation) {
+        return compareAtomicPair(left, right, CompareOp.EQ, true, false, null, collation);
+    }
+
     public static Sequence compare(Controller ctrl, Sequence left, Sequence right, CompareOp op, boolean isValueComp) {
         Controller effective = ctrl != null ? ctrl : Controller.current();
         boolean bc = !isValueComp && (effective != null && effective.isBackwardsCompatible());
@@ -221,6 +225,11 @@ public final class TransformComparisonHelper {
     }
 
     private static boolean compareAtomicPair(Item l, Item r, CompareOp op, boolean isValueComp, boolean bc, String defaultCollation) {
+        return compareAtomicPair(l, r, op, isValueComp, bc, defaultCollation, null);
+    }
+
+    private static boolean compareAtomicPair(Item l, Item r, CompareOp op, boolean isValueComp, boolean bc,
+                                             String defaultCollation, Collation resolvedCollation) {
         if (isValueComp) {
             if (l instanceof UntypedAtomic ua) {
                 l = StringValue.of(ua.stringValue());
@@ -337,7 +346,7 @@ public final class TransformComparisonHelper {
             }
         }
 
-        Collation col = CollationRegistry.getCollation(defaultCollation);
+        Collation col = resolvedCollation != null ? resolvedCollation : CollationRegistry.getCollation(defaultCollation);
         return testInt(op, col.compare(l.stringValue(), r.stringValue()), 0);
     }
 

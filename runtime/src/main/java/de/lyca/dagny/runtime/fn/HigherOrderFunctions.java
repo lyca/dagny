@@ -1,6 +1,7 @@
 package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.TransformComparisonHelper;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
@@ -263,54 +264,102 @@ public final class HigherOrderFunctions {
     }
 
     public static Sequence deepEqual(Sequence seq1, Sequence seq2) {
-        return deepEqual(seq1, seq2, null);
+        return deepEqualWithCollation(seq1, seq2, resolveCollation(null));
     }
 
     public static Sequence deepEqual(Sequence seq1, Sequence seq2, Sequence collationSeq) {
-        if (containsFunctionItem(seq1) || containsFunctionItem(seq2)) {
+        Collation collation;
+        if (collationSeq != null) {
+            Sequence atomColl = XdmCoercion.atomize(collationSeq);
+            if (atomColl.isEmpty() || atomColl.size() > 1) {
+                throw new XsltTypeError("XPTY0004", "Collation argument to fn:deep-equal must be a single xs:string");
+            }
+            Item head = atomColl.head();
+            if (!(head instanceof StringValue || head instanceof UntypedAtomic || head instanceof AnyUriValue || head instanceof DoeStringValue)) {
+                throw new XsltTypeError("XPTY0004", "Collation argument to fn:deep-equal must be xs:string");
+            }
+            collation = CollationRegistry.getCollation(head.stringValue());
+        } else {
+            collation = resolveCollation(null);
+        }
+        return deepEqualWithCollation(seq1, seq2, collation);
+    }
+
+    private static Sequence deepEqualWithCollation(Sequence seq1, Sequence seq2, Collation collation) {
+        if (containsPlainFunctionItem(seq1) || containsPlainFunctionItem(seq2)) {
             throw new XsltTypeError("FOTY0015", "Cannot compare function items with fn:deep-equal");
         }
+        return BooleanValue.of(deepEqualSequence(seq1, seq2, collation));
+    }
+
+    private static boolean deepEqualSequence(Sequence seq1, Sequence seq2, Collation collation) {
         if (seq1 == null || seq1.isEmpty()) {
-            return BooleanValue.of(seq2 == null || seq2.isEmpty());
+            return seq2 == null || seq2.isEmpty();
         }
         if (seq2 == null || seq2.isEmpty()) {
-            return BooleanValue.FALSE;
+            return false;
         }
         if (seq1.size() != seq2.size()) {
-            return BooleanValue.FALSE;
+            return false;
         }
-        Collation collation = resolveCollation(collationSeq);
         SequenceIterator it1 = seq1.iterate();
         SequenceIterator it2 = seq2.iterate();
         while (it1.hasNext() && it2.hasNext()) {
-            Item i1 = it1.next();
-            Item i2 = it2.next();
-            if (i1 instanceof NodeItem n1 && i2 instanceof NodeItem n2) {
-                if (!nodeDeepEqual(n1.nodeStore(), n1.nodeId(), n2.nodeStore(), n2.nodeId(), collation)) {
-                    return BooleanValue.FALSE;
-                }
-            } else if (i1 instanceof MapItem m1 && i2 instanceof MapItem m2) {
-                if (m1.mapSize() != m2.mapSize()) return BooleanValue.FALSE;
-                for (Map.Entry<Item, Sequence> entry : m1.asMap().entrySet()) {
-                    Sequence v2 = m2.get(entry.getKey());
-                    if (v2 == null || !XdmCoercion.effectiveBooleanValue(deepEqual(entry.getValue(), v2, collationSeq))) {
-                        return BooleanValue.FALSE;
-                    }
-                }
-            } else if (i1 instanceof ArrayItem a1 && i2 instanceof ArrayItem a2) {
-                if (a1.arrayLength() != a2.arrayLength()) return BooleanValue.FALSE;
-                for (int i = 1; i <= a1.arrayLength(); i++) {
-                    if (!XdmCoercion.effectiveBooleanValue(deepEqual(a1.get(i), a2.get(i), collationSeq))) {
-                        return BooleanValue.FALSE;
-                    }
-                }
-            } else {
-                if (!collation.equals(i1.stringValue(), i2.stringValue())) {
-                    return BooleanValue.FALSE;
-                }
+            if (!deepEqualItem(it1.next(), it2.next(), collation)) {
+                return false;
             }
         }
-        return BooleanValue.TRUE;
+        return true;
+    }
+
+    private static boolean deepEqualItem(Item i1, Item i2, Collation collation) {
+        if (i1 instanceof NodeItem n1 && i2 instanceof NodeItem n2) {
+            return nodeDeepEqual(n1.nodeStore(), n1.nodeId(), n2.nodeStore(), n2.nodeId(), collation);
+        }
+        if (i1 instanceof MapItem m1 && i2 instanceof MapItem m2) {
+            if (m1.mapSize() != m2.mapSize()) return false;
+            for (Map.Entry<MapItem.ItemKey, Sequence> entry : m1.getEntries().entrySet()) {
+                Item key = entry.getKey().item();
+                if (!m2.contains(key)) {
+                    return false;
+                }
+                Sequence v2 = m2.get(key);
+                if (!deepEqualSequence(entry.getValue(), v2, collation)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (i1 instanceof ArrayItem a1 && i2 instanceof ArrayItem a2) {
+            if (a1.arrayLength() != a2.arrayLength()) return false;
+            for (int i = 1; i <= a1.arrayLength(); i++) {
+                if (!deepEqualSequence(a1.get(i), a2.get(i), collation)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (i1 instanceof AtomicItem a1 && i2 instanceof AtomicItem a2) {
+            return deepEqualAtomic(a1, a2, collation);
+        }
+        return false;
+    }
+
+    private static boolean deepEqualAtomic(AtomicItem a1, AtomicItem a2, Collation collation) {
+        if (a1 instanceof NumericItem n1 && a2 instanceof NumericItem n2) {
+            if (NumericOperations.isNaN(n1) && NumericOperations.isNaN(n2)) {
+                return true;
+            }
+            if (NumericOperations.isNaN(n1) || NumericOperations.isNaN(n2)) {
+                return false;
+            }
+            return NumericOperations.compare(n1, n2) == 0;
+        }
+        try {
+            return TransformComparisonHelper.valueEqualAtomic(a1, a2, collation);
+        } catch (XsltTypeError e) {
+            return false;
+        }
     }
 
     private static boolean nodeDeepEqual(NodeStore s1, int n1, NodeStore s2, int n2, Collation collation) {
@@ -395,15 +444,30 @@ public final class HigherOrderFunctions {
         return -1;
     }
 
-    private static boolean containsFunctionItem(Sequence seq) {
+    private static boolean containsPlainFunctionItem(Sequence seq) {
         if (seq == null || seq.isEmpty()) return false;
-        if (seq instanceof FunctionItem) return true;
         SequenceIterator it = seq.iterate();
         while (it.hasNext()) {
-            if (it.next() instanceof FunctionItem) return true;
+            if (itemContainsPlainFunctionItem(it.next())) {
+                return true;
+            }
         }
         return false;
     }
 
-
+    private static boolean itemContainsPlainFunctionItem(Item item) {
+        if (item instanceof ArrayItem array) {
+            for (Sequence member : array.members()) {
+                if (containsPlainFunctionItem(member)) return true;
+            }
+            return false;
+        }
+        if (item instanceof MapItem map) {
+            for (Sequence val : map.getEntries().values()) {
+                if (containsPlainFunctionItem(val)) return true;
+            }
+            return false;
+        }
+        return item instanceof FunctionItem;
+    }
 }

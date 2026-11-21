@@ -5,6 +5,9 @@ import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.xdm.*;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+import java.util.Map;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -212,5 +215,29 @@ class BuiltInFunctionsTest {
                 .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0006");
         assertThatThrownBy(() -> BuiltInFunctions.min(Sequence.of(QNameValue.of("foo"))))
                 .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0006");
+    }
+
+    @Test
+    void testDeepEqualMapsArraysAndFunctions() {
+        ArrayItem a1 = ArrayItem.of(IntegerValue.of(1), Sequence.of(StringValue.of("x"), StringValue.of("y")));
+        ArrayItem a2 = ArrayItem.of(DecimalValue.of("1.0"), Sequence.of(StringValue.of("x"), StringValue.of("y")));
+        assertThat(BuiltInFunctions.deepEqual(a1, a2)).isEqualTo(BooleanValue.TRUE);
+        assertThat(BuiltInFunctions.deepEqual(a1, IntegerValue.of(1))).isEqualTo(BooleanValue.FALSE);
+        assertThat(BuiltInFunctions.deepEqual(a1, MapItem.EMPTY)).isEqualTo(BooleanValue.FALSE);
+
+        MapItem m1 = MapItem.of(Map.of(StringValue.of("a"), Sequence.empty()));
+        MapItem m2 = MapItem.of(Map.of(StringValue.of("b"), Sequence.empty()));
+        assertThat(BuiltInFunctions.deepEqual(m1, m2)).isEqualTo(BooleanValue.FALSE);
+
+        FunctionItem fn = new FunctionItem() {
+            @Override public Sequence invoke(List<Sequence> args) { return Sequence.empty(); }
+            @Override public int arity() { return 0; }
+        };
+        assertThatThrownBy(() -> BuiltInFunctions.deepEqual(fn, fn))
+                .isInstanceOf(XsltTypeError.class).hasMessageContaining("FOTY0015");
+        assertThatThrownBy(() -> BuiltInFunctions.deepEqual(ArrayItem.of(fn), ArrayItem.of(IntegerValue.of(1))))
+                .isInstanceOf(XsltTypeError.class).hasMessageContaining("FOTY0015");
+        assertThatThrownBy(() -> BuiltInFunctions.deepEqual(MapItem.of(StringValue.of("k"), fn), MapItem.EMPTY))
+                .isInstanceOf(XsltTypeError.class).hasMessageContaining("FOTY0015");
     }
 }
