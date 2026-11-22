@@ -1,6 +1,7 @@
 package de.lyca.dagny.runtime.loader;
 
 import com.ctc.wstx.stax.WstxInputFactory;
+import de.lyca.dagny.runtime.nodestore.DtdMetadata;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NamePool;
@@ -83,6 +84,7 @@ public final class XmlTreeLoader {
         WstxInputFactory factory = new WstxInputFactory();
         factory.setProperty(XMLInputFactory2.IS_SUPPORTING_EXTERNAL_ENTITIES, Boolean.TRUE);
         factory.setProperty(XMLInputFactory2.SUPPORT_DTD, Boolean.TRUE);
+        factory.setXMLResolver(DtdMetadata.createSafeDtdResolver());
         // Optimize for speed and direct buffer access
         factory.setProperty(XMLInputFactory2.P_INTERN_NAMES, Boolean.TRUE);
         factory.setProperty(XMLInputFactory2.P_INTERN_NS_URIS, Boolean.TRUE);
@@ -166,6 +168,7 @@ public final class XmlTreeLoader {
         boolean hasCdata = false;
         String rootNormSysId = normalizeFileUri(baseUri != null ? baseUri : documentUri);
         Map<Integer, String> entityBaseUris = null;
+        DtdMetadata dtdMetadata = null;
 
         try {
             while (reader.hasNext()) {
@@ -238,7 +241,9 @@ public final class XmlTreeLoader {
                             String aUri = reader.getAttributeNamespace(i);
                             String aLocalName = reader.getAttributeLocalName(i);
                             String aValue = reader.getAttributeValue(i);
-                            builder.addAttribute(aPrefix, aUri, aLocalName, aValue, elemLine, elemCol);
+                            int attrId = builder.addAttribute(aPrefix, aUri, aLocalName, aValue, elemLine, elemCol);
+                            String aType = reader.getAttributeType(i);
+                            dtdMetadata = DtdMetadata.recordAttrType(dtdMetadata, attrId, aType);
                         }
                     }
                     case XMLStreamConstants.END_ELEMENT -> {
@@ -335,6 +340,12 @@ public final class XmlTreeLoader {
                         hasCdata = false;
                         builder.endDocument();
                     }
+                    case XMLStreamConstants.DTD -> {
+                        DtdMetadata parsed = DtdMetadata.fromWoodstoxDtd(reader, baseUri != null ? baseUri : documentUri);
+                        if (dtdMetadata == null) {
+                            dtdMetadata = parsed != null ? parsed : new DtdMetadata();
+                        }
+                    }
                     default -> {
                         // Ignore DTD, ENTITY_REFERENCE, etc.
                     }
@@ -350,6 +361,9 @@ public final class XmlTreeLoader {
         FlatNodeStore store = builder.build();
         if (entityBaseUris != null) {
             store.setEntityBaseUris(entityBaseUris);
+        }
+        if (dtdMetadata != null) {
+            store.setDtdMetadata(dtdMetadata);
         }
         return store;
     }

@@ -1,0 +1,195 @@
+package de.lyca.dagny.runtime.nodestore;
+
+import com.ctc.wstx.dtd.DTDSubset;
+import com.ctc.wstx.ent.EntityDecl;
+import org.codehaus.stax2.DTDInfo;
+
+import javax.xml.stream.XMLResolver;
+import javax.xml.stream.XMLStreamReader;
+import java.io.ByteArrayInputStream;
+import java.net.URI;
+import java.util.BitSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Optional DTD metadata captured when an XML document contains a DOCTYPE/DTD:
+ * attribute ID / IDREF(S) declarations and unparsed NDATA entities.
+ * Left {@code null} on {@link FlatNodeStore} when no DTD metadata is present.
+ */
+public final class DtdMetadata {
+
+    public record UnparsedEntity(String systemId, String publicId) {}
+
+    private BitSet idAttributes;
+    private BitSet idrefAttributes;
+    private Map<String, UnparsedEntity> unparsedEntities;
+
+    public void markIdAttribute(int attrNodeId) {
+        if (attrNodeId >= 0) {
+            if (idAttributes == null) {
+                idAttributes = new BitSet();
+            }
+            idAttributes.set(attrNodeId);
+        }
+    }
+
+    public void markIdrefAttribute(int attrNodeId) {
+        if (attrNodeId >= 0) {
+            if (idrefAttributes == null) {
+                idrefAttributes = new BitSet();
+            }
+            idrefAttributes.set(attrNodeId);
+        }
+    }
+
+    public boolean isIdAttribute(int attrNodeId) {
+        return idAttributes != null && attrNodeId >= 0 && idAttributes.get(attrNodeId);
+    }
+
+    public boolean isIdrefAttribute(int attrNodeId) {
+        return idrefAttributes != null && attrNodeId >= 0 && idrefAttributes.get(attrNodeId);
+    }
+
+    public boolean hasAttributeTypes() {
+        return (idAttributes != null && !idAttributes.isEmpty())
+                || (idrefAttributes != null && !idrefAttributes.isEmpty());
+    }
+
+    public void addUnparsedEntity(String name, String systemId, String publicId) {
+        if (name == null || name.isEmpty()) {
+            return;
+        }
+        if (unparsedEntities == null) {
+            unparsedEntities = new LinkedHashMap<>();
+        }
+        // XML 1.0 §4.2: First entity declaration wins when duplicate names appear.
+        unparsedEntities.putIfAbsent(name, new UnparsedEntity(
+                systemId != null ? systemId : "",
+                publicId != null ? publicId : ""));
+    }
+
+    public UnparsedEntity getUnparsedEntity(String name) {
+        return (unparsedEntities != null && name != null) ? unparsedEntities.get(name) : null;
+    }
+
+    public boolean hasUnparsedEntities() {
+        return unparsedEntities != null && !unparsedEntities.isEmpty();
+    }
+
+    public boolean isEmpty() {
+        return !hasAttributeTypes() && !hasUnparsedEntities();
+    }
+
+    /**
+     * Returns a new {@link DtdMetadata} containing only unparsed entity declarations
+     * (used when copying or snapshotting document trees under XDM/XSLT rules), or {@code null} if none exist.
+     */
+    public DtdMetadata copyEntitiesOnly() {
+        if (!hasUnparsedEntities()) {
+            return null;
+        }
+        DtdMetadata copy = new DtdMetadata();
+        copy.unparsedEntities = new LinkedHashMap<>(this.unparsedEntities);
+        return copy;
+    }
+
+    /**
+     * Extracts unparsed entity declarations from a Woodstox StAX2 {@link DTDInfo} event.
+     */
+    public static DtdMetadata fromWoodstoxDtd(XMLStreamReader reader, String fallbackBaseUri) {
+        if (!(reader instanceof DTDInfo dtdInfo)) {
+            return null;
+        }
+        // Force Woodstox to finish parsing the lazy DTD token so mDTD and its entities are populated.
+        try {
+            reader.getProperty("javax.xml.stream.entities");
+        } catch (IllegalArgumentException ignored) {
+        }
+        Object processed = dtdInfo.getProcessedDTD();
+        if (!(processed instanceof DTDSubset subset)) {
+            return null;
+        }
+        DtdMetadata dtd = new DtdMetadata();
+        List<EntityDecl> entities = subset.getGeneralEntityList();
+        if (entities != null) {
+            for (EntityDecl ent : entities) {
+                if (!ent.isParsed() || ent.getNotationName() != null) {
+                    String base = ent.getBaseURI();
+                    if (base == null || base.isEmpty()) {
+                        base = fallbackBaseUri;
+                    }
+                    String resolvedSys = resolveEntitySystemId(ent.getSystemId(), base);
+                    dtd.addUnparsedEntity(ent.getName(), resolvedSys, ent.getPublicId());
+                }
+            }
+        }
+        return dtd;
+    }
+
+    /**
+     * Records DTD attribute type ({@code ID}, {@code IDREF}, {@code IDREFS}) for an attribute node.
+     */
+    public static DtdMetadata recordAttrType(DtdMetadata dtd, int attrId, String attrType) {
+        if (attrId < 0 || attrType == null) {
+            return dtd;
+        }
+        if ("ID".equals(attrType)) {
+            if (dtd == null) dtd = new DtdMetadata();
+            dtd.markIdAttribute(attrId);
+        } else if ("IDREF".equals(attrType) || "IDREFS".equals(attrType)) {
+            if (dtd == null) dtd = new DtdMetadata();
+            dtd.markIdrefAttribute(attrId);
+        }
+        return dtd;
+    }
+
+    /**
+     * Creates a safe {@link XMLResolver} that blocks non-local external DTD/entity network fetches (XXE protection)
+     * while allowing Woodstox's native resolver to handle local {@code file:} and relative DTD resources.
+     */
+    public static XMLResolver createSafeDtdResolver() {
+        return (publicID, systemID, baseURI, namespace) -> {
+            if (systemID == null || systemID.isEmpty()) {
+                return null;
+            }
+            try {
+                String cleanSys = systemID.replace('\\', '/').replace(" ", "%20");
+                URI target = (baseURI != null && !baseURI.isEmpty())
+                        ? new URI(baseURI.replace('\\', '/').replace(" ", "%20")).resolve(cleanSys)
+                        : new URI(cleanSys);
+                String scheme = target.getScheme();
+                if (scheme != null && !"file".equalsIgnoreCase(scheme)) {
+                    return new ByteArrayInputStream(new byte[0]);
+                }
+            } catch (Exception ignored) {
+                // Fall back to empty stream on malformed remote-looking URI
+                if (systemID.contains("://")) {
+                    return new ByteArrayInputStream(new byte[0]);
+                }
+            }
+            return null;
+        };
+    }
+
+    private static String resolveEntitySystemId(String systemId, String baseUri) {
+        if (systemId == null || systemId.isEmpty()) {
+            return "";
+        }
+        String cleanSys = systemId.replace('\\', '/').replace(" ", "%20");
+        try {
+            URI raw = new URI(cleanSys);
+            if (raw.isAbsolute()) {
+                return raw.toString();
+            }
+            if (baseUri != null && !baseUri.isEmpty()) {
+                URI base = new URI(baseUri.replace('\\', '/').replace(" ", "%20"));
+                return base.resolve(raw).toString();
+            }
+            return raw.toString();
+        } catch (Exception e) {
+            return systemId;
+        }
+    }
+}

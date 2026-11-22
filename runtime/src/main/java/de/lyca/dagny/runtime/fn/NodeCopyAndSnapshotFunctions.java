@@ -103,6 +103,9 @@ public final class NodeCopyAndSnapshotFunctions {
                 copyChildren(src, srcId, builder, nodeMap);
                 builder.endDocument();
                 FlatNodeStore store = builder.build();
+                if (src.getDtdMetadata() != null) {
+                    store.setDtdMetadata(src.getDtdMetadata().copyEntitiesOnly());
+                }
                 propagateAccumulators(src, srcId, store, nodeMap);
                 return NodeItem.of(store, 0);
             }
@@ -288,6 +291,9 @@ public final class NodeCopyAndSnapshotFunctions {
             }
         }
         FlatNodeStore store = builder.build();
+        if (hasDoc && src.getDtdMetadata() != null) {
+            store.setDtdMetadata(src.getDtdMetadata().copyEntitiesOnly());
+        }
         propagateAccumulators(src, srcId, store, nodeMap);
         return NodeItem.of(store, targetNodeId);
     }

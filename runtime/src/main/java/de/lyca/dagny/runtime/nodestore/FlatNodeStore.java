@@ -54,6 +54,7 @@ public final class FlatNodeStore implements NodeStore {
     private final String documentUri;
     private final String baseUri;
     private Map<Integer, String> entityBaseUris;
+    private DtdMetadata dtdMetadata;
     private static final java.util.concurrent.atomic.AtomicLong DOCUMENT_ID_GENERATOR = new java.util.concurrent.atomic.AtomicLong(1);
     private static final int[] SINGLE_NULL_NODE_ARRAY = { NULL_NODE };
     private static final int[] SINGLE_ZERO_ARRAY = { 0 };
@@ -835,21 +836,12 @@ public final class FlatNodeStore implements NodeStore {
         return nodeCount;
     }
 
-    public char[] getTextBuffer() {
-        return textBuffer;
-    }
-
-    public boolean hasSourceLocations() {
-        return lineNumbers != null && columnNumbers != null;
-    }
-
-    public int[] getLineNumbers() {
-        return lineNumbers;
-    }
-
-    public int[] getColumnNumbers() {
-        return columnNumbers;
-    }
+    public char[] getTextBuffer() { return textBuffer; }
+    public boolean hasSourceLocations() { return lineNumbers != null && columnNumbers != null; }
+    public int[] getLineNumbers() { return lineNumbers; }
+    public int[] getColumnNumbers() { return columnNumbers; }
+    @Override public DtdMetadata getDtdMetadata() { return dtdMetadata; }
+    public void setDtdMetadata(DtdMetadata dtdMetadata) { this.dtdMetadata = dtdMetadata; }
 
     @Override
     public int getLineNumber(int nodeId) {

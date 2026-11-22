@@ -1,6 +1,7 @@
 package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.nodestore.DtdMetadata;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
@@ -521,39 +522,53 @@ public final class NodePathFunctions {
     }
 
     public static Sequence unparsedEntityUri(Sequence entityNameSeq, Sequence nodeSeq) {
-        if (nodeSeq != null && !nodeSeq.isEmpty()) {
-            Item item = nodeSeq.head();
-            if (item instanceof StreamedNodeItem) {
-                return StringValue.EMPTY;
-            }
-            if (!(item instanceof NodeItem ni)) {
-                throw new XsltDynamicError("XPTY0004", "Argument to fn:unparsed-entity-uri must be a node");
-            }
-            NodeStore store = ni.nodeStore();
-            int root = getDocRootNodeId(store, ni.nodeId());
-            if (store.getNodeKind(root) != NodeKind.DOCUMENT) {
-                throw new XsltDynamicError("XTDE1370", "Root node of context tree is not a document node");
-            }
+        DtdMetadata dtd = extractDtdForUnparsedEntity(nodeSeq, "XTDE1370");
+        if (entityNameSeq == null || entityNameSeq.isEmpty()) {
+            return AnyUriValue.EMPTY;
         }
-        return StringValue.EMPTY;
+        String entityName = entityNameSeq.head().stringValue();
+        DtdMetadata.UnparsedEntity ent = dtd != null ? dtd.getUnparsedEntity(entityName) : null;
+        if (ent == null || ent.systemId() == null || ent.systemId().isEmpty()) {
+            return AnyUriValue.EMPTY;
+        }
+        return AnyUriValue.of(ent.systemId());
     }
 
     public static Sequence unparsedEntityPublicId(Sequence entityNameSeq, Sequence nodeSeq) {
-        if (nodeSeq != null && !nodeSeq.isEmpty()) {
-            Item item = nodeSeq.head();
-            if (item instanceof StreamedNodeItem) {
-                return StringValue.EMPTY;
-            }
-            if (!(item instanceof NodeItem ni)) {
-                throw new XsltDynamicError("XPTY0004", "Argument to fn:unparsed-entity-public-id must be a node");
-            }
-            NodeStore store = ni.nodeStore();
-            int root = getDocRootNodeId(store, ni.nodeId());
-            if (store.getNodeKind(root) != NodeKind.DOCUMENT) {
-                throw new XsltDynamicError("XTDE1380", "Root node of context tree is not a document node");
-            }
+        DtdMetadata dtd = extractDtdForUnparsedEntity(nodeSeq, "XTDE1380");
+        if (entityNameSeq == null || entityNameSeq.isEmpty()) {
+            return StringValue.EMPTY;
         }
-        return StringValue.EMPTY;
+        String entityName = entityNameSeq.head().stringValue();
+        DtdMetadata.UnparsedEntity ent = dtd != null ? dtd.getUnparsedEntity(entityName) : null;
+        if (ent == null || ent.publicId() == null || ent.publicId().isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        return StringValue.of(ent.publicId());
+    }
+
+    private static DtdMetadata extractDtdForUnparsedEntity(Sequence nodeSeq, String errCode) {
+        if (nodeSeq == null || nodeSeq.isEmpty()) {
+            throw new XsltDynamicError("XPTY0004", "Node argument to unparsed-entity function must be a single node");
+        }
+        SequenceIterator it = nodeSeq.iterate();
+        Item item = it.next();
+        if (it.hasNext()) {
+            throw new XsltDynamicError("XPTY0004", "Node argument to unparsed-entity function must be a single node");
+        }
+        if (item instanceof StreamedNodeItem sni) {
+            return (sni.streamContext() != null && sni.streamContext().cursor() != null)
+                    ? sni.streamContext().cursor().getDtdMetadata() : null;
+        }
+        if (!(item instanceof NodeItem ni)) {
+            throw new XsltDynamicError("XPTY0004", "Argument to unparsed-entity function must be a node");
+        }
+        NodeStore store = ni.nodeStore();
+        int root = getDocRootNodeId(store, ni.nodeId());
+        if (store.getNodeKind(root) != NodeKind.DOCUMENT) {
+            throw new XsltDynamicError(errCode, "Root node of context tree is not a document node");
+        }
+        return store.getDtdMetadata();
     }
 
     private static int getDocRootNodeId(NodeStore store, int nodeId) {

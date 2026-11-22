@@ -578,7 +578,7 @@ public final class ContextFunctionRuntimeHelper {
     }
 
     public static Sequence fnId2(Controller ctrl, NodeStore store, int contextNode, Sequence idRefsSeq, Sequence topSeq) {
-        return KeyRuntime.lookupId(effCtrl(ctrl), store, contextNode, idRefsSeq, topSeq);
+        return KeyRuntime.lookupId(effCtrl(ctrl), store, contextNode, idRefsSeq, topSeq != null ? topSeq : Sequence.empty());
     }
 
     public static Sequence fnIdref1(Controller ctrl, NodeStore store, int contextNode, Sequence idRefsSeq) {
@@ -587,7 +587,7 @@ public final class ContextFunctionRuntimeHelper {
     }
 
     public static Sequence fnIdref2(Controller ctrl, NodeStore store, int contextNode, Sequence idRefsSeq, Sequence topSeq) {
-        return KeyRuntime.lookupIdref(effCtrl(ctrl), store, contextNode, idRefsSeq, topSeq);
+        return KeyRuntime.lookupIdref(effCtrl(ctrl), store, contextNode, idRefsSeq, topSeq != null ? topSeq : Sequence.empty());
     }
 
     public static Sequence fnElementWithId1(Controller ctrl, NodeStore store, int contextNode, Sequence idRefsSeq) {
@@ -596,7 +596,7 @@ public final class ContextFunctionRuntimeHelper {
     }
 
     public static Sequence fnElementWithId2(Controller ctrl, NodeStore store, int contextNode, Sequence idRefsSeq, Sequence topSeq) {
-        return KeyRuntime.lookupElementWithId(effCtrl(ctrl), store, contextNode, idRefsSeq, topSeq);
+        return KeyRuntime.lookupElementWithId(effCtrl(ctrl), store, contextNode, idRefsSeq, topSeq != null ? topSeq : Sequence.empty());
     }
 
     private static NodeItem requireFocusNodeItemForLookup(Controller ctrl, NodeStore store, int contextNode, String fnName) {

@@ -269,7 +269,8 @@ public final class FunctionLookupRuntimeHelper {
         if (arity == 1 && isFnOrXsl) {
             return switch (local) {
                 case "lang", "id", "idref", "element-with-id",
-                     "accumulator-before", "accumulator-after" -> true;
+                     "accumulator-before", "accumulator-after",
+                     "unparsed-entity-uri", "unparsed-entity-public-id" -> true;
                 default -> false;
             };
         }
@@ -281,6 +282,8 @@ public final class FunctionLookupRuntimeHelper {
             String code = switch (local) {
                 case "key" -> "XTDE1270";
                 case "accumulator-before", "accumulator-after" -> "XTTE3360";
+                case "unparsed-entity-uri" -> "XTDE1370";
+                case "unparsed-entity-public-id" -> "XTDE1380";
                 default -> "XPDY0002";
             };
             throw new XsltDynamicError(code, "Context item is absent for " + local + "()");
@@ -401,6 +404,18 @@ public final class FunctionLookupRuntimeHelper {
             case "element-with-id" -> {
                 NodeItem ni = requireFocusNodeItem(ci, "element-with-id()", "XPDY0002");
                 return KeyRuntime.lookupElementWithId(ctrl, ni.nodeStore(), ni.nodeId(), argAt(args, 0), null);
+            }
+            case "unparsed-entity-uri", "unparsed-entity-public-id" -> {
+                if (eff.dynamicEvaluation()) {
+                    throw new XsltDynamicError("XTDE3160", "fn:" + local + "() is not allowed in dynamic XPath evaluation");
+                }
+                String errCode = "unparsed-entity-uri".equals(local) ? "XTDE1370" : "XTDE1380";
+                if (!(ci instanceof NodeItem || ci instanceof StreamedNodeItem)) {
+                    throw new XsltDynamicError(errCode, "Context item for fn:" + local + "() is not a node");
+                }
+                return "unparsed-entity-uri".equals(local)
+                        ? BuiltInFunctions.unparsedEntityUri(argAt(args, 0), ci)
+                        : BuiltInFunctions.unparsedEntityPublicId(argAt(args, 0), ci);
             }
             case "key" -> {
                 if (eff.dynamicEvaluation()) {

@@ -3,6 +3,7 @@ package de.lyca.dagny.runtime.transform;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.accumulator.AccumulatorRuntime;
 import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.nodestore.DtdMetadata;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -325,6 +326,7 @@ public final class CopyRuntime {
                 ctrl.pushStreamCopyElement(false);
             }
             serializer.startDocument();
+            serializer.propagateUnparsedEntities(store.getDtdMetadata());
             return true;
         } else if (kind == NodeKind.TEXT) {
             serializer.characters(store.getRawValue(contextNode), false);
@@ -636,6 +638,7 @@ public final class CopyRuntime {
         byte kind = store.getNodeKind(nodeId);
         switch (kind) {
             case NodeKind.DOCUMENT -> {
+                serializer.propagateUnparsedEntities(store.getDtdMetadata());
                 for (int c = store.getFirstChild(nodeId); c != -1; c = store.getNextSibling(c)) {
                     serializeNodeSubtree(store, c, copyNamespaces, serializer);
                 }
@@ -776,7 +779,11 @@ public final class CopyRuntime {
             copyNodeToBuilder(src, c, builder, nodeMap);
         }
         builder.endDocument();
-        return builder.build();
+        var store = builder.build();
+        if (src.getDtdMetadata() != null) {
+            store.setDtdMetadata(src.getDtdMetadata().copyEntitiesOnly());
+        }
+        return store;
     }
 
     public static void copyNodeToBuilder(NodeStore src, int nodeId, FlatNodeStoreBuilder dst) {
@@ -895,6 +902,7 @@ public final class CopyRuntime {
             case NodeKind.DOCUMENT -> {
                 if (sni.streamContext() != null && sni.streamContext().cursor() != null) {
                     try {
+                        serializer.propagateUnparsedEntities(sni.streamContext().cursor().getDtdMetadata());
                         sni.streamContext().cursor().streamDocumentToSerializer(serializer, copyNamespaces);
                     } catch (javax.xml.stream.XMLStreamException e) {
                         throw new XsltDynamicError("XTDE0450", "Failed to stream document", e);
@@ -941,6 +949,10 @@ public final class CopyRuntime {
         } else if (kind == NodeKind.DOCUMENT) {
             if (ctrl != null) {
                 ctrl.pushStreamCopyElement(false);
+            }
+            serializer.startDocument();
+            if (sni.streamContext() != null && sni.streamContext().cursor() != null) {
+                serializer.propagateUnparsedEntities(sni.streamContext().cursor().getDtdMetadata());
             }
             return true;
         }

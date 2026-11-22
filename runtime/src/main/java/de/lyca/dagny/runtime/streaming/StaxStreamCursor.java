@@ -1,6 +1,7 @@
 package de.lyca.dagny.runtime.streaming;
 
 import de.lyca.dagny.runtime.loader.WhitespaceFilter;
+import de.lyca.dagny.runtime.nodestore.DtdMetadata;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NamePool;
@@ -18,6 +19,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
 import java.net.URI;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -95,6 +97,11 @@ public class StaxStreamCursor implements AutoCloseable {
     private final List<AccumulatorHook> leafHooks = new ArrayList<>();
     private final List<AncestorElement> ancestorStack = new ArrayList<>();
     private final List<Map<String, String>> namespaceStack = new ArrayList<>();
+    private DtdMetadata dtdMetadata;
+    private boolean dtdScanned;
+    private boolean deferredStartElement;
+    private final ArrayDeque<PrologEvent> deferredProlog = new ArrayDeque<>();
+    private record PrologEvent(int type, String target, String text) {}
 
     public StaxStreamCursor(XMLStreamReader reader) {
         this(reader, null, null);
@@ -147,6 +154,10 @@ public class StaxStreamCursor implements AutoCloseable {
                 this.namespaceStack.clear();
                 this.xmlSpacePreserveStack.clear();
                 this.stripSpaceStack.clear();
+                this.dtdMetadata = null;
+                this.dtdScanned = false;
+                this.deferredStartElement = false;
+                this.deferredProlog.clear();
                 if (reader.getEventType() == XMLStreamConstants.START_ELEMENT) {
                     this.depth = 1;
                     recordCurrentElement();
@@ -255,10 +266,51 @@ public class StaxStreamCursor implements AutoCloseable {
     }
 
     public boolean hasNext() throws XMLStreamException {
-        return reader.hasNext();
+        return deferredStartElement || reader.hasNext();
+    }
+
+    public DtdMetadata getDtdMetadata() {
+        if (!dtdScanned && reader.getEventType() == XMLStreamConstants.START_DOCUMENT) {
+            ensureDtdScanned();
+        }
+        return dtdMetadata;
+    }
+
+    private void ensureDtdScanned() {
+        dtdScanned = true;
+        try {
+            while (reader.hasNext()) {
+                int event = reader.next();
+                if (event == XMLStreamConstants.DTD) {
+                    DtdMetadata parsed = DtdMetadata.fromWoodstoxDtd(reader, baseUri);
+                    this.dtdMetadata = parsed != null ? parsed : new DtdMetadata();
+                    break;
+                } else if (event == XMLStreamConstants.START_ELEMENT) {
+                    this.deferredStartElement = true;
+                    break;
+                } else if (event == XMLStreamConstants.COMMENT) {
+                    deferredProlog.add(new PrologEvent(event, null, reader.getText()));
+                } else if (event == XMLStreamConstants.PROCESSING_INSTRUCTION) {
+                    deferredProlog.add(new PrologEvent(event, reader.getPITarget(), reader.getPIData()));
+                } else if (event == XMLStreamConstants.END_DOCUMENT) {
+                    break;
+                }
+            }
+        } catch (XMLStreamException e) {
+            throw new RuntimeException("Failed to inspect DTD in stream cursor", e);
+        }
     }
 
     public int next() throws XMLStreamException {
+        if (deferredStartElement) {
+            deferredStartElement = false;
+            depth++;
+            recordCurrentElement();
+            for (AccumulatorHook hook : preDescentHooks) {
+                hook.onEvent(XMLStreamConstants.START_ELEMENT, depth, reader);
+            }
+            return XMLStreamConstants.START_ELEMENT;
+        }
         while (reader.hasNext()) {
             int event = reader.next();
             if (event == XMLStreamConstants.START_ELEMENT) {
@@ -295,6 +347,11 @@ public class StaxStreamCursor implements AutoCloseable {
                 for (AccumulatorHook hook : leafHooks) {
                     hook.onEvent(event, depth, reader);
                 }
+                return event;
+            } else if (event == XMLStreamConstants.DTD) {
+                DtdMetadata parsed = DtdMetadata.fromWoodstoxDtd(reader, baseUri);
+                this.dtdMetadata = parsed != null ? parsed : new DtdMetadata();
+                this.dtdScanned = true;
                 return event;
             }
             return event;
@@ -437,9 +494,13 @@ public class StaxStreamCursor implements AutoCloseable {
         int targetDepth = depth;
         FlatNodeStoreBuilder builder = createBuilder();
         builder.startDocument();
-        int rootElemId = copyCurrentElementAndSubtree(builder, targetDepth);
+        DtdMetadata[] matDtd = { dtdMetadata != null ? dtdMetadata.copyEntitiesOnly() : null };
+        int rootElemId = copyCurrentElementAndSubtree(builder, targetDepth, matDtd);
         builder.endDocument();
         FlatNodeStore store = builder.build();
+        if (matDtd[0] != null) {
+            store.setDtdMetadata(matDtd[0]);
+        }
         return NodeItem.of(store, rootElemId);
     }
 
@@ -469,7 +530,8 @@ public class StaxStreamCursor implements AutoCloseable {
         }
 
         // 2. Target element and full subtree
-        int targetNodeId = copyCurrentElementAndSubtree(builder, targetDepth);
+        DtdMetadata[] matDtd = { dtdMetadata != null ? dtdMetadata.copyEntitiesOnly() : null };
+        int targetNodeId = copyCurrentElementAndSubtree(builder, targetDepth, matDtd);
 
         // 3. Close ancestor spine
         for (int i = 0; i < ancestors.size(); i++) {
@@ -478,6 +540,9 @@ public class StaxStreamCursor implements AutoCloseable {
         builder.endDocument();
 
         FlatNodeStore store = builder.build();
+        if (matDtd[0] != null) {
+            store.setDtdMetadata(matDtd[0]);
+        }
         return NodeItem.of(store, targetNodeId);
     }
 
@@ -515,6 +580,9 @@ public class StaxStreamCursor implements AutoCloseable {
             }
             builder.endDocument();
             FlatNodeStore store = builder.build();
+            if (dtdMetadata != null) {
+                store.setDtdMetadata(dtdMetadata.copyEntitiesOnly());
+            }
             return NodeItem.of(store, targetNodeId != -1 ? targetNodeId : store.getDocumentNode());
         }
         FlatNodeStoreBuilder builder = createBuilder();
@@ -556,6 +624,9 @@ public class StaxStreamCursor implements AutoCloseable {
         }
         builder.endDocument();
         FlatNodeStore store = builder.build();
+        if (dtdMetadata != null) {
+            store.setDtdMetadata(dtdMetadata.copyEntitiesOnly());
+        }
         return NodeItem.of(store, targetNodeId);
     }
 
@@ -565,13 +636,22 @@ public class StaxStreamCursor implements AutoCloseable {
     public NodeItem materializeDocument() throws XMLStreamException {
         FlatNodeStoreBuilder builder = createBuilder();
         builder.startDocument();
-        if (reader.getEventType() == XMLStreamConstants.START_ELEMENT) {
-            copyCurrentElementAndSubtree(builder, depth);
+        while (!deferredProlog.isEmpty()) {
+            PrologEvent pe = deferredProlog.poll();
+            if (pe.type() == XMLStreamConstants.COMMENT) {
+                builder.addComment(pe.text());
+            } else if (pe.type() == XMLStreamConstants.PROCESSING_INSTRUCTION) {
+                builder.addProcessingInstruction(pe.target(), pe.text());
+            }
         }
-        while (reader.hasNext()) {
+        DtdMetadata[] matDtd = { dtdMetadata };
+        if (!deferredStartElement && reader.getEventType() == XMLStreamConstants.START_ELEMENT) {
+            copyCurrentElementAndSubtree(builder, depth, matDtd);
+        }
+        while (deferredStartElement || reader.hasNext()) {
             int event = next();
             if (event == XMLStreamConstants.START_ELEMENT) {
-                copyCurrentElementAndSubtree(builder, depth);
+                copyCurrentElementAndSubtree(builder, depth, matDtd);
             } else if (event == XMLStreamConstants.COMMENT) {
                 builder.addComment(reader.getText());
             } else if (event == XMLStreamConstants.PROCESSING_INSTRUCTION) {
@@ -584,10 +664,14 @@ public class StaxStreamCursor implements AutoCloseable {
         }
         builder.endDocument();
         FlatNodeStore store = builder.build();
+        DtdMetadata finalDtd = matDtd[0] != null ? matDtd[0] : dtdMetadata;
+        if (finalDtd != null) {
+            store.setDtdMetadata(finalDtd);
+        }
         return NodeItem.of(store, store.getDocumentNode());
     }
 
-    private int copyCurrentElementAndSubtree(FlatNodeStoreBuilder builder, int targetDepth) throws XMLStreamException {
+    private int copyCurrentElementAndSubtree(FlatNodeStoreBuilder builder, int targetDepth, DtdMetadata[] matDtd) throws XMLStreamException {
         String rootPrefix = reader.getPrefix() == null ? "" : reader.getPrefix();
         String rootUri = reader.getNamespaceURI() == null ? "" : reader.getNamespaceURI();
         String rootLocalName = reader.getLocalName();
@@ -607,7 +691,10 @@ public class StaxStreamCursor implements AutoCloseable {
             String aLocal = reader.getAttributeLocalName(i);
             String aUri = reader.getAttributeNamespace(i) == null ? "" : reader.getAttributeNamespace(i);
             String aVal = reader.getAttributeValue(i);
-            builder.addAttribute(aPrefix, aUri, aLocal, aVal);
+            int attrId = builder.addAttribute(aPrefix, aUri, aLocal, aVal);
+            if (matDtd != null) {
+                matDtd[0] = DtdMetadata.recordAttrType(matDtd[0], attrId, reader.getAttributeType(i));
+            }
         }
 
         while (reader.hasNext()) {
@@ -630,7 +717,10 @@ public class StaxStreamCursor implements AutoCloseable {
                     String aLocal = reader.getAttributeLocalName(i);
                     String aUri = reader.getAttributeNamespace(i) == null ? "" : reader.getAttributeNamespace(i);
                     String aVal = reader.getAttributeValue(i);
-                    builder.addAttribute(aPrefix, aUri, aLocal, aVal);
+                    int attrId = builder.addAttribute(aPrefix, aUri, aLocal, aVal);
+                    if (matDtd != null) {
+                        matDtd[0] = DtdMetadata.recordAttrType(matDtd[0], attrId, reader.getAttributeType(i));
+                    }
                 }
             } else if (event == XMLStreamConstants.CHARACTERS || event == XMLStreamConstants.CDATA) {
                 builder.addText(reader.getText());
@@ -744,10 +834,18 @@ public class StaxStreamCursor implements AutoCloseable {
      * Streams the entire document directly into the given {@link XmlSerializer}.
      */
     public void streamDocumentToSerializer(XmlSerializer serializer, boolean copyNamespaces) throws XMLStreamException {
-        if (reader.getEventType() == XMLStreamConstants.START_ELEMENT) {
+        while (!deferredProlog.isEmpty()) {
+            PrologEvent pe = deferredProlog.poll();
+            if (pe.type() == XMLStreamConstants.COMMENT) {
+                serializer.comment(pe.text());
+            } else if (pe.type() == XMLStreamConstants.PROCESSING_INSTRUCTION) {
+                serializer.processingInstruction(pe.target(), pe.text());
+            }
+        }
+        if (!deferredStartElement && reader.getEventType() == XMLStreamConstants.START_ELEMENT) {
             streamSubtreeToSerializer(serializer, copyNamespaces);
         }
-        while (reader.hasNext()) {
+        while (deferredStartElement || reader.hasNext()) {
             int event = next();
             if (event == XMLStreamConstants.START_ELEMENT) {
                 streamSubtreeToSerializer(serializer, copyNamespaces);

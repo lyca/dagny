@@ -193,4 +193,8 @@ public interface NodeStore {
     default boolean isCdata(int nodeId) {
         return false;
     }
+
+    default DtdMetadata getDtdMetadata() {
+        return null;
+    }
 }

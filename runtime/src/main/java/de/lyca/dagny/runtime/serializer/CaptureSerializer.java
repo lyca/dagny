@@ -1,6 +1,7 @@
 package de.lyca.dagny.runtime.serializer;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.nodestore.DtdMetadata;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NamePool;
@@ -43,6 +44,7 @@ public class CaptureSerializer extends XmlSerializer {
     private Sequence capturedSequence = null;
     private final List<Item> capturedItems = new ArrayList<>();
     private final List<ReplayEvent> replayEvents;
+    private DtdMetadata capturedDtdMetadata = null;
     private Map<String, String> topLevelNsScope = null;
 
     private enum ReplayKind {
@@ -153,6 +155,16 @@ public class CaptureSerializer extends XmlSerializer {
     }
 
     @Override
+    public void propagateUnparsedEntities(DtdMetadata dtd) {
+        if (dtd != null) {
+            DtdMetadata copy = dtd.copyEntitiesOnly();
+            if (copy != null) {
+                this.capturedDtdMetadata = copy;
+            }
+        }
+    }
+
+    @Override
     public void endDocument() {
         if (replayEvents != null) {
             if (hasDocumentRoot && elementDepth == 0) {
@@ -164,6 +176,9 @@ public class CaptureSerializer extends XmlSerializer {
         if (hasDocumentRoot && elementDepth == 0 && elemBuilder != null) {
             elemBuilder.endDocument();
             FlatNodeStore store = elemBuilder.build();
+            if (capturedDtdMetadata != null) {
+                store.setDtdMetadata(capturedDtdMetadata.copyEntitiesOnly());
+            }
             capturedItems.add(NodeItem.of(store, store.getDocumentNode()));
             elemBuilder = null;
             hasDocumentRoot = false;
@@ -729,6 +744,18 @@ public class CaptureSerializer extends XmlSerializer {
     }
 
     public NodeItem constructComplexContentDocument() {
+        DtdMetadata docDtd = capturedDtdMetadata;
+        if (docDtd == null) {
+            for (Item raw : capturedItems) {
+                if (raw instanceof NodeItem ni && ni.nodeKind() == NodeKind.DOCUMENT) {
+                    DtdMetadata m = ni.nodeStore().getDtdMetadata();
+                    if (m != null && m.hasUnparsedEntities()) {
+                        docDtd = m.copyEntitiesOnly();
+                        break;
+                    }
+                }
+            }
+        }
         List<Item> processed = processComplexContentItems(capturedItems, true);
         FlatNodeStoreBuilder b = FlatNodeStore.builder(resolveNamePool());
         String curBase = de.lyca.dagny.runtime.transform.DocumentRuntime.currentBaseUri(de.lyca.dagny.runtime.transform.Controller.current());
@@ -745,6 +772,9 @@ public class CaptureSerializer extends XmlSerializer {
         }
         b.endDocument();
         FlatNodeStore store = b.build();
+        if (docDtd != null) {
+            store.setDtdMetadata(docDtd.copyEntitiesOnly());
+        }
         return NodeItem.of(store, store.getDocumentNode());
     }
 
@@ -758,6 +788,9 @@ public class CaptureSerializer extends XmlSerializer {
     public void replayTo(XmlSerializer target) {
         if (replayEvents == null || target == null) {
             return;
+        }
+        if (capturedDtdMetadata != null) {
+            target.propagateUnparsedEntities(capturedDtdMetadata);
         }
         for (ReplayEvent ev : replayEvents) {
             switch (ev.kind()) {

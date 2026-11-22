@@ -347,6 +347,7 @@ public final class KeyRuntime {
     }
 
     public static Sequence lookupId(Controller ctrl, NodeStore store, int contextNode, Sequence idRefsSeq, Sequence topSeq) {
+        TargetRoot target = resolveIdTargetRoot(ctrl, store, contextNode, topSeq, "id");
         if (idRefsSeq == null || idRefsSeq.isEmpty()) {
             return Sequence.empty();
         }
@@ -366,52 +367,23 @@ public final class KeyRuntime {
             return Sequence.empty();
         }
 
-        NodeStore targetStore = ctrl != null ? ctrl.resolveStore(store, contextNode) : store;
-        int rootNode;
-        if (topSeq != null && !topSeq.isEmpty()) {
-            Item topHead = topSeq.head();
-            if (topHead instanceof NodeItem ni) {
-                targetStore = ni.nodeStore();
-                rootNode = ni.nodeId();
-            } else if (topHead instanceof StreamedNodeItem sni) {
-                NodeItem snap = sni.snapshot();
-                targetStore = snap.nodeStore();
-                rootNode = snap.nodeId();
-            } else {
-                throw new XsltDynamicError("XPTY0004", "Second argument to id() must be a node, found: " + topHead);
-            }
-        } else {
-            if (targetStore == null && ctrl != null && ctrl.hasStreamContext() && ctrl.currentStreamedNode() != null) {
-                StreamedNodeItem sni = ctrl.currentStreamedNode();
-                NodeItem snap = sni.snapshot();
-                targetStore = snap.nodeStore();
-                rootNode = snap.nodeId();
-            }
-            if (targetStore == null) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent for id() function");
-            }
-            int rawNode = ctrl != null ? ctrl.resolveNodeId(contextNode) : contextNode;
-            int curr = rawNode;
-            while (curr != NodeStore.NULL_NODE && targetStore.getParent(curr) != NodeStore.NULL_NODE) {
-                curr = targetStore.getParent(curr);
-            }
-            rootNode = curr != NodeStore.NULL_NODE ? curr : targetStore.getDocumentNode();
-        }
-
         List<Integer> matchedNodes = new ArrayList<>();
-        collectIdMatches(targetStore, rootNode, ids, matchedNodes);
+        collectIdMatches(target.store(), target.rootNode(), target.store().getDtdMetadata(), ids, matchedNodes);
 
         int[] nodeArray = matchedNodes.stream().mapToInt(Integer::intValue).toArray();
-        return NodeSequence.of(targetStore, nodeArray, nodeArray.length);
+        return NodeSequence.of(target.store(), nodeArray, nodeArray.length);
     }
 
-    private static void collectIdMatches(NodeStore store, int currentNode, Set<String> targetIds, List<Integer> matchedNodes) {
+    private static void collectIdMatches(NodeStore store, int currentNode,
+                                         de.lyca.dagny.runtime.nodestore.DtdMetadata dtd,
+                                         Set<String> targetIds, List<Integer> matchedNodes) {
         byte kind = store.getNodeKind(currentNode);
         if (kind == NodeKind.ELEMENT) {
             for (int a = store.getFirstAttribute(currentNode); a != -1; a = store.getNextAttribute(a)) {
-                int aCode = store.getNameCode(a);
-                String aName = store.getNamePool().getLocalName(aCode);
-                if ("id".equalsIgnoreCase(aName) || "xml:id".equalsIgnoreCase(aName)) {
+                boolean isId = (dtd != null)
+                        ? (dtd.isIdAttribute(a) || isXmlId(store, a))
+                        : (isXmlId(store, a) || "id".equals(store.getNamePool().getLocalName(store.getNameCode(a))));
+                if (isId) {
                     String attrVal = store.getRawValue(a).toString().trim();
                     if (targetIds.contains(attrVal)) {
                         matchedNodes.add(currentNode);
@@ -422,7 +394,7 @@ public final class KeyRuntime {
         }
 
         for (int child = store.getFirstChild(currentNode); child != -1; child = store.getNextSibling(child)) {
-            collectIdMatches(store, child, targetIds, matchedNodes);
+            collectIdMatches(store, child, dtd, targetIds, matchedNodes);
         }
     }
 
@@ -431,6 +403,7 @@ public final class KeyRuntime {
     }
 
     public static Sequence lookupIdref(Controller ctrl, NodeStore store, int contextNode, Sequence idRefsSeq, Sequence topSeq) {
+        TargetRoot target = resolveIdTargetRoot(ctrl, store, contextNode, topSeq, "idref");
         if (idRefsSeq == null || idRefsSeq.isEmpty()) {
             return Sequence.empty();
         }
@@ -438,64 +411,34 @@ public final class KeyRuntime {
         Set<String> ids = new LinkedHashSet<>();
         SequenceIterator it = idRefsSeq.iterate();
         while (it.hasNext()) {
-            String tokenStr = it.next().stringValue();
-            String[] tokens = tokenStr.trim().split("\\s+");
-            for (String t : tokens) {
-                if (!t.isEmpty()) {
-                    ids.add(t);
-                }
+            String candidate = it.next().stringValue().trim();
+            if (!candidate.isEmpty() && !containsWhitespace(candidate)) {
+                ids.add(candidate);
             }
         }
         if (ids.isEmpty()) {
             return Sequence.empty();
         }
 
-        NodeStore targetStore = ctrl != null ? ctrl.resolveStore(store, contextNode) : store;
-        int rootNode;
-        if (topSeq != null && !topSeq.isEmpty()) {
-            Item topHead = topSeq.head();
-            if (topHead instanceof NodeItem ni) {
-                targetStore = ni.nodeStore();
-                rootNode = ni.nodeId();
-            } else if (topHead instanceof StreamedNodeItem sni) {
-                NodeItem snap = sni.snapshot();
-                targetStore = snap.nodeStore();
-                rootNode = snap.nodeId();
-            } else {
-                throw new XsltDynamicError("XPTY0004", "Second argument to idref() must be a node, found: " + topHead);
-            }
-        } else {
-            if (targetStore == null && ctrl != null && ctrl.hasStreamContext() && ctrl.currentStreamedNode() != null) {
-                StreamedNodeItem sni = ctrl.currentStreamedNode();
-                NodeItem snap = sni.snapshot();
-                targetStore = snap.nodeStore();
-                rootNode = snap.nodeId();
-            }
-            if (targetStore == null) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent for idref() function");
-            }
-            int rawNode = ctrl != null ? ctrl.resolveNodeId(contextNode) : contextNode;
-            int curr = rawNode;
-            while (curr != NodeStore.NULL_NODE && targetStore.getParent(curr) != NodeStore.NULL_NODE) {
-                curr = targetStore.getParent(curr);
-            }
-            rootNode = curr != NodeStore.NULL_NODE ? curr : targetStore.getDocumentNode();
+        de.lyca.dagny.runtime.nodestore.DtdMetadata dtd = target.store().getDtdMetadata();
+        if (dtd == null) {
+            return Sequence.empty();
         }
 
         List<Integer> matchedNodes = new ArrayList<>();
-        collectIdrefMatches(targetStore, rootNode, ids, matchedNodes);
+        collectIdrefMatches(target.store(), target.rootNode(), dtd, ids, matchedNodes);
 
         int[] nodeArray = matchedNodes.stream().mapToInt(Integer::intValue).toArray();
-        return NodeSequence.of(targetStore, nodeArray, nodeArray.length);
+        return NodeSequence.of(target.store(), nodeArray, nodeArray.length);
     }
 
-    private static void collectIdrefMatches(NodeStore store, int currentNode, Set<String> targetIds, List<Integer> matchedNodes) {
+    private static void collectIdrefMatches(NodeStore store, int currentNode,
+                                            de.lyca.dagny.runtime.nodestore.DtdMetadata dtd,
+                                            Set<String> targetIds, List<Integer> matchedNodes) {
         byte kind = store.getNodeKind(currentNode);
         if (kind == NodeKind.ELEMENT) {
             for (int a = store.getFirstAttribute(currentNode); a != -1; a = store.getNextAttribute(a)) {
-                int aCode = store.getNameCode(a);
-                String aName = store.getNamePool().getLocalName(aCode);
-                if (!"id".equalsIgnoreCase(aName) && !"xml:id".equalsIgnoreCase(aName)) {
+                if (dtd.isIdrefAttribute(a)) {
                     String attrVal = store.getRawValue(a).toString().trim();
                     for (String token : attrVal.split("\\s+")) {
                         if (targetIds.contains(token)) {
@@ -508,8 +451,68 @@ public final class KeyRuntime {
         }
 
         for (int child = store.getFirstChild(currentNode); child != -1; child = store.getNextSibling(child)) {
-            collectIdrefMatches(store, child, targetIds, matchedNodes);
+            collectIdrefMatches(store, child, dtd, targetIds, matchedNodes);
         }
+    }
+
+    private record TargetRoot(NodeStore store, int rootNode) {}
+
+    private static TargetRoot resolveIdTargetRoot(Controller ctrl, NodeStore store, int contextNode, Sequence topSeq, String fnName) {
+        NodeStore targetStore = ctrl != null ? ctrl.resolveStore(store, contextNode) : store;
+        int startNode;
+        if (topSeq != null) {
+            SequenceIterator topIt = topSeq.iterate();
+            if (!topIt.hasNext()) {
+                throw new XsltDynamicError("XPTY0004", "Second argument to " + fnName + "() must be a single node");
+            }
+            Item topHead = topIt.next();
+            if (topIt.hasNext()) {
+                throw new XsltDynamicError("XPTY0004", "Second argument to " + fnName + "() must be a single node");
+            }
+            if (topHead instanceof NodeItem ni) {
+                targetStore = ni.nodeStore();
+                startNode = ni.nodeId();
+            } else if (topHead instanceof StreamedNodeItem sni) {
+                NodeItem snap = sni.snapshot();
+                targetStore = snap.nodeStore();
+                startNode = snap.nodeId();
+            } else {
+                throw new XsltDynamicError("XPTY0004", "Second argument to " + fnName + "() must be a node, found: " + topHead);
+            }
+        } else {
+            if (targetStore == null && ctrl != null && ctrl.hasStreamContext() && ctrl.currentStreamedNode() != null) {
+                NodeItem snap = ctrl.currentStreamedNode().snapshot();
+                targetStore = snap.nodeStore();
+                startNode = snap.nodeId();
+            } else {
+                if (targetStore == null) {
+                    throw new XsltDynamicError("XPDY0002", "Context item is absent for " + fnName + "() function");
+                }
+                int rawNode = ctrl != null ? ctrl.resolveNodeId(contextNode) : contextNode;
+                startNode = rawNode != NodeStore.NULL_NODE ? rawNode : targetStore.getDocumentNode();
+            }
+        }
+        int rootNode = startNode;
+        while (rootNode != NodeStore.NULL_NODE && targetStore.getParent(rootNode) != NodeStore.NULL_NODE) {
+            rootNode = targetStore.getParent(rootNode);
+        }
+        if (rootNode == NodeStore.NULL_NODE || targetStore.getNodeKind(rootNode) != NodeKind.DOCUMENT) {
+            throw new XsltDynamicError("FODC0001", "Root node of tree passed to " + fnName + "() is not a document node");
+        }
+        return new TargetRoot(targetStore, rootNode);
+    }
+
+    private static boolean isXmlId(NodeStore store, int attrNodeId) {
+        int aCode = store.getNameCode(attrNodeId);
+        return "id".equals(store.getNamePool().getLocalName(aCode))
+                && "http://www.w3.org/XML/1998/namespace".equals(store.getNamePool().getUri(aCode));
+    }
+
+    private static boolean containsWhitespace(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            if (Character.isWhitespace(s.charAt(i))) return true;
+        }
+        return false;
     }
 
     public static Sequence lookupElementWithId(NodeStore store, int contextNode, Sequence idRefsSeq, Sequence topSeq) {

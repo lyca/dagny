@@ -122,6 +122,8 @@ public class XmlSerializer {
 
     public void setBaseUri(String baseUri) {}
 
+    public void propagateUnparsedEntities(de.lyca.dagny.runtime.nodestore.DtdMetadata dtd) {}
+
     public void ensureDocumentEnded() {
         try {
             textEscaper.closeCdataIfNeeded(out);
