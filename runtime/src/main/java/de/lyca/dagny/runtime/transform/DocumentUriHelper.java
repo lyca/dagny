@@ -96,8 +96,8 @@ public final class DocumentUriHelper {
             addUniqueNode(docNode, results, seenKeys);
             return;
         }
-        if (fragment.isEmpty() || fragment.chars().anyMatch(Character::isWhitespace)) {
-            return;
+        if (!TypeValidator.isValidNCName(fragment)) {
+            throw new XsltDynamicError("XTDE1160", "Invalid fragment identifier in document(): #" + fragment);
         }
 
         Sequence idMatches = KeyRuntime.lookupId(

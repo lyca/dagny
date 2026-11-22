@@ -30,7 +30,9 @@ public final class TryScopeManager {
             OutputProperties sanitized = p.withOmitXmlDeclarationForCapture();
             boolean hasAs = current instanceof CaptureSerializer cs && cs.hasAsType();
             boolean replayMode = !(current instanceof CaptureSerializer cs) || cs.isReplayMode();
-            bufferSer = new CaptureSerializer(sw, hasAs, sanitized, current, replayMode);
+            CaptureSerializer tryBuffer = new CaptureSerializer(sw, hasAs, sanitized, current, replayMode);
+            tryBuffer.setTemporaryOutputState(current != null && current.isTemporaryOutputState());
+            bufferSer = tryBuffer;
         }
 
         int mutations = current != null ? current.contentMutationCount() : 0;

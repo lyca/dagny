@@ -4,6 +4,8 @@ import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.serializer.CaptureSerializer;
+import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.NodeItem;
@@ -12,6 +14,7 @@ import de.lyca.dagny.runtime.xdm.StringValue;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.StringWriter;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -78,5 +81,26 @@ class DocumentUriHelperTest {
         Sequence both = ContextFunctionRuntimeHelper.fnDocument2(
                 ctrl, store, Sequence.of(StringValue.of("ids.xml#a"), StringValue.of("#b")), docRoot);
         assertThat(both.size()).isEqualTo(2);
+
+        assertThatThrownBy(() -> ContextFunctionRuntimeHelper.fnDocument2(ctrl, store, StringValue.of("#123456"), docRoot))
+                .isInstanceOf(XsltDynamicError.class)
+                .hasMessageContaining("XTDE1160");
+    }
+
+    @Test
+    void tryScopeBufferInheritsTemporaryOutputState() {
+        Controller ctrl = new Controller();
+        XmlSerializer primary = new XmlSerializer(new StringWriter());
+        assertThat(primary.isTemporaryOutputState()).isFalse();
+
+        XmlSerializer tryInPrimary = TryScopeManager.enterTryScope(ctrl, primary, true);
+        assertThat(tryInPrimary.isTemporaryOutputState()).isFalse();
+        TryScopeManager.commitTryScope(ctrl);
+
+        CaptureSerializer temp = new CaptureSerializer(true);
+        assertThat(temp.isTemporaryOutputState()).isTrue();
+        XmlSerializer tryInTemp = TryScopeManager.enterTryScope(ctrl, temp, true);
+        assertThat(tryInTemp.isTemporaryOutputState()).isTrue();
+        TryScopeManager.commitTryScope(ctrl);
     }
 }
