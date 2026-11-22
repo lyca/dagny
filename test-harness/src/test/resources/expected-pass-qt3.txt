@@ -1,6 +1,6 @@
 # Dágny QT3 Test Conformance - Expected Pass List
-# Generated: 2026-11-22T10:20:38.322377700Z
-# Total passing test cases: 19704
+# Generated: 2026-11-22T11:50:19.926589134Z
+# Total passing test cases: 19766
 # ----------------------------------------------------------------------------------
 ArrayTest-001
 ArrayTest-002
@@ -7349,6 +7349,14 @@ ReturnExpr018
 ReturnExpr019
 ReturnExpr020
 UCA-collation-001
+UCA-collation-002
+UCA-collation-003
+UCA-collation-004
+UCA-collation-005
+UCA-collation-006
+UCA-collation-007
+UCA-collation-008
+UCA-collation-010
 UCA-collation-011
 UCA-collation-012
 UCA-collation-013
@@ -7363,7 +7371,9 @@ UCA-collation-021
 UCA-collation-022
 UCA-collation-022a
 UCA-collation-023
+UCA-collation-024
 UCA-misc-lang-001
+UCA-misc-lang-002
 UCA-misc-lang-003
 UCA-misc-lang-004
 UCA-params-001
@@ -7371,14 +7381,23 @@ UCA-params-002
 UCA-params-003
 UCA-params-004
 UCA-params-005
+UCA-params-006
+UCA-params-007
 UCA-params-008
 UCA-params-009
 UCA-params-010
+UCA-params-011
+UCA-params-012
+UCA-params-013
+UCA-params-014
+UCA-params-015
 UCA-params-016
 UCA-params-017
+UCA-params-018
 UCA-params-019
 UCA-params-020
 UCA-params-021
+UCA-params-022
 UCA-params-023
 UCA-params-024
 UCA-params-025
@@ -7390,10 +7409,16 @@ UCA-params-030
 UCA-params-031
 UCA-params-032
 UCA-params-033
+UCA-reorder-codes-001
 UCA-reorder-codes-002
 UCA-reorder-codes-003
 UCA-reorder-codes-004
+UCA-reorder-codes-005
+UCA-reorder-codes-006
+UCA-reorder-codes-007
 UCA-reorder-codes-008
+UCA-reorder-codes-009
+UCA-reorder-codes-010
 UCA-reorder-codes-011
 UnaryLookup-004
 UnaryLookup-005
@@ -8624,7 +8649,9 @@ collation-key-104
 collation-key-201
 collation-key-202
 collation-key-203
+collation-key-204
 collation-key-205
+collation-key-901
 collection-001
 collection-002
 collection-003
@@ -9468,8 +9495,9 @@ fn-contains-token-13
 fn-contains-token-14
 fn-contains-token-15
 fn-contains-token-16
+fn-contains-token-17
+fn-contains-token-18
 fn-contains-token-19
-fn-contains-token-20
 fn-contains-token-21
 fn-contains-token-22
 fn-contains-token-39
@@ -9483,7 +9511,6 @@ fn-contains-token-46
 fn-contains-token-47
 fn-contains-token-48
 fn-contains-token-49
-fn-contains-token-50
 fn-contains-token-51
 fn-contains-token-52
 fn-contains-token-60
@@ -13776,6 +13803,7 @@ format-date-008a
 format-date-008b
 format-date-008c
 format-date-009
+format-date-010
 format-date-011
 format-date-013L
 format-date-013a
@@ -13794,9 +13822,21 @@ format-date-013n
 format-date-014
 format-date-015
 format-date-016
+format-date-017
+format-date-018
 format-date-019
 format-date-020
+format-date-021
+format-date-022
+format-date-023
+format-date-024
+format-date-025
+format-date-026
+format-date-027
 format-date-028
+format-date-029
+format-date-030
+format-date-031
 format-date-032
 format-date-033
 format-date-034
@@ -13810,6 +13850,8 @@ format-date-805err
 format-date-806err
 format-date-807err
 format-date-808err
+format-date-809err
+format-date-810err
 format-date-en101
 format-date-en102
 format-date-en103
@@ -13842,6 +13884,10 @@ format-date-en141
 format-date-en151
 format-date-en152
 format-date-en153
+format-date-en155
+format-date-en156
+format-date-en157
+format-date-en158
 format-date-inpt-er1
 format-date-inpt-er2
 format-date-inpt-er3
@@ -13876,8 +13922,10 @@ format-dateTime-003r
 format-dateTime-004
 format-dateTime-005
 format-dateTime-006
+format-dateTime-006a
 format-dateTime-009
 format-dateTime-010
+format-dateTime-011
 format-dateTime-012
 format-dateTime-013L
 format-dateTime-013a
@@ -13900,6 +13948,17 @@ format-dateTime-013t
 format-dateTime-013v
 format-dateTime-014
 format-dateTime-015
+format-dateTime-016
+format-dateTime-017
+format-dateTime-018
+format-dateTime-019a
+format-dateTime-019b
+format-dateTime-019c
+format-dateTime-019d
+format-dateTime-019e
+format-dateTime-019f
+format-dateTime-019g
+format-dateTime-019h
 format-dateTime-1340err
 format-dateTime-801err
 format-dateTime-en141
@@ -13997,6 +14056,8 @@ format-time-015
 format-time-016
 format-time-017
 format-time-018
+format-time-019
+format-time-020
 format-time-1340err
 format-time-809err
 format-time-810err
@@ -19373,6 +19434,7 @@ re00980
 re00981
 re00982
 re00983
+re00984
 re00985
 re00988
 re00989

@@ -1,6 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-11-22T10:34:05.181985488Z
-# Total passing test cases: 10783
+# Generated: 2026-11-22T11:46:26.875419953Z
+# Total passing test cases: 10811
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -3919,7 +3919,6 @@ merge-073
 merge-074
 merge-075
 merge-076
-merge-077
 merge-078
 merge-079
 merge-080
@@ -5578,13 +5577,42 @@ regex-086c
 regex-086d
 regex-090
 regex-091
+regex-classes-001
 regex-classes-002
+regex-classes-003
+regex-classes-004
 regex-classes-005
+regex-classes-006
+regex-classes-007
+regex-classes-008
+regex-classes-009
 regex-classes-010
+regex-classes-011
+regex-classes-012
+regex-classes-013
+regex-classes-014
+regex-classes-015
+regex-classes-016
+regex-classes-017
+regex-classes-018
+regex-classes-019
+regex-classes-020
 regex-classes-021
+regex-classes-022
+regex-classes-023
+regex-classes-024
 regex-classes-025
+regex-classes-026
+regex-classes-027
+regex-classes-028
+regex-classes-029
+regex-classes-030
+regex-classes-031
+regex-classes-032
+regex-classes-033
 regex-classes-034
 regex-classes-035
+regex-classes-036
 regex-classes-037
 regex-classes-038
 regex-classes-039
