@@ -1,6 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-11-22T00:40:48.003092184Z
-# Total passing test cases: 10766
+# Generated: 2026-11-22T10:34:05.181985488Z
+# Total passing test cases: 10783
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -1857,6 +1857,7 @@ document-1601
 document-1901
 document-2002
 document-2003
+document-2009
 document-2011
 document-2101
 document-2201
@@ -3083,6 +3084,7 @@ higher-order-functions-073
 higher-order-functions-074
 higher-order-functions-075
 higher-order-functions-076
+id-001
 id-002
 id-003
 id-004
@@ -3094,6 +3096,7 @@ id-009
 id-010
 id-011
 id-012
+id-013
 id-014
 id-015
 id-016
@@ -3118,8 +3121,10 @@ id-034
 id-035
 id-036
 id-037
+id-038
 id-039
 id-040
+id-041
 id-042
 id-043
 import-0001
@@ -7842,7 +7847,9 @@ sf-unordered-033
 sf-unordered-034
 sf-unordered-035
 sf-unparsed-entity-01
+sf-unparsed-entity-02
 sf-unparsed-entity-03
+sf-unparsed-entity-04
 sf-unparsed-entity-05
 sf-unparsed-entity-06
 sf-unparsed-entity-07
@@ -10009,9 +10016,13 @@ template-005
 template-006
 transform-001
 transform-002
+transform-003
+transform-004
 transform-005
 transform-006
 transform-007
+transform-008
+transform-009
 try-001
 try-002
 try-003
@@ -10164,11 +10175,17 @@ type-available-0146
 type-available-0150
 type-available-0151a
 unparsed-entity-01
+unparsed-entity-02
 unparsed-entity-03
+unparsed-entity-04
 unparsed-entity-05
 unparsed-entity-06
 unparsed-entity-07
 unparsed-entity-08
+unparsed-entity-09
+unparsed-entity-10
+unparsed-entity-11
+unparsed-entity-50
 unparsed-text-17
 unparsed-text-18
 unparsed-text-19

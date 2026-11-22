@@ -1,6 +1,6 @@
 # Dágny QT3 Test Conformance - Expected Pass List
-# Generated: 2026-11-22T00:44:53.342157481Z
-# Total passing test cases: 19639
+# Generated: 2026-11-22T10:20:38.322377700Z
+# Total passing test cases: 19704
 # ----------------------------------------------------------------------------------
 ArrayTest-001
 ArrayTest-002
@@ -7028,12 +7028,16 @@ K2-SeqExprInstanceOf-97
 K2-SeqExprTreat-1
 K2-SeqExprTreat-2
 K2-SeqExprTreat-3
+K2-SeqIDFunc-1
 K2-SeqIDFunc-10
+K2-SeqIDFunc-11
+K2-SeqIDFunc-12
 K2-SeqIDFunc-13
 K2-SeqIDFunc-14
 K2-SeqIDFunc-15
 K2-SeqIDFunc-2
 K2-SeqIDFunc-3
+K2-SeqIDREFFunc-1
 K2-SeqIDREFFunc-2
 K2-SeqIDREFFunc-3
 K2-SeqIntersect-1
@@ -9957,6 +9961,8 @@ fn-doc-22
 fn-doc-24
 fn-doc-25
 fn-doc-26
+fn-doc-27
+fn-doc-28
 fn-doc-29
 fn-doc-3
 fn-doc-30
@@ -9971,6 +9977,7 @@ fn-doc-5
 fn-doc-6
 fn-doc-7
 fn-doc-available-1
+fn-doc-available-2
 fn-doc-available-3
 fn-doc-available-4
 fn-doc-available-5
@@ -10755,6 +10762,10 @@ fn-function-lookup-361
 fn-function-lookup-362
 fn-function-lookup-363
 fn-function-lookup-364
+fn-function-lookup-365
+fn-function-lookup-366
+fn-function-lookup-367
+fn-function-lookup-368
 fn-function-lookup-369
 fn-function-lookup-370
 fn-function-lookup-371
@@ -11063,15 +11074,42 @@ fn-id-22
 fn-id-3
 fn-id-dtd-10
 fn-id-dtd-11
+fn-id-dtd-12
+fn-id-dtd-13
 fn-id-dtd-14
+fn-id-dtd-15
+fn-id-dtd-16
+fn-id-dtd-17
+fn-id-dtd-18
+fn-id-dtd-19
+fn-id-dtd-20
+fn-id-dtd-21
+fn-id-dtd-5
 fn-id-dtd-6
+fn-id-dtd-7
+fn-id-dtd-8
+fn-id-dtd-9
 fn-idref-1
 fn-idref-2
 fn-idref-22
 fn-idref-3
 fn-idref-dtd-10
 fn-idref-dtd-11
+fn-idref-dtd-12
+fn-idref-dtd-13
+fn-idref-dtd-14
+fn-idref-dtd-15
+fn-idref-dtd-16
+fn-idref-dtd-17
+fn-idref-dtd-18
+fn-idref-dtd-19
+fn-idref-dtd-20
+fn-idref-dtd-21
+fn-idref-dtd-25
+fn-idref-dtd-5
 fn-idref-dtd-6
+fn-idref-dtd-7
+fn-idref-dtd-9
 fn-implicit-timezone-1
 fn-implicit-timezone-10
 fn-implicit-timezone-11
@@ -13220,6 +13258,29 @@ fn-trace-6
 fn-trace-7
 fn-trace-8
 fn-trace-9
+fn-transform-1
+fn-transform-16
+fn-transform-17
+fn-transform-1a
+fn-transform-1b
+fn-transform-20
+fn-transform-21
+fn-transform-23
+fn-transform-24
+fn-transform-25
+fn-transform-28
+fn-transform-29
+fn-transform-30
+fn-transform-34
+fn-transform-35
+fn-transform-36
+fn-transform-36a
+fn-transform-40
+fn-transform-41
+fn-transform-43
+fn-transform-45
+fn-transform-46
+fn-transform-47
 fn-transform-err-1
 fn-transform-err-13
 fn-transform-err-14
@@ -14338,6 +14399,10 @@ function-literal-361
 function-literal-362
 function-literal-363
 function-literal-364
+function-literal-365
+function-literal-366
+function-literal-367
+function-literal-368
 function-literal-369
 function-literal-370
 function-literal-371
