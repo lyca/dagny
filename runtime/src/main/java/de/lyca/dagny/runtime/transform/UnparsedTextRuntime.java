@@ -13,8 +13,8 @@ import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 
 import java.io.File;
 import java.io.InputStream;
+import java.net.HttpURLConnection;
 import java.net.URI;
-import java.net.URLConnection;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.Charset;
@@ -36,6 +36,7 @@ public final class UnparsedTextRuntime {
     private static final Pattern XML_DECL_ENCODING = Pattern.compile("<\\?xml[^>]+encoding=[\"']([^\"']+)[\"']");
     private static final int HTTP_CONNECT_TIMEOUT_MS = 3000;
     private static final int HTTP_READ_TIMEOUT_MS = 5000;
+    private static final int MAX_HTTP_REDIRECTS = 5;
 
     private UnparsedTextRuntime() {}
 
@@ -110,7 +111,7 @@ public final class UnparsedTextRuntime {
         try {
             readUnparsedText(ctrl, href, encoding);
             return BooleanValue.TRUE;
-        } catch (Throwable t) {
+        } catch (XsltDynamicError e) {
             return BooleanValue.FALSE;
         }
     }
@@ -158,6 +159,15 @@ public final class UnparsedTextRuntime {
 
     private static URI resolveUri(Controller ctrl, String href) {
         try {
+            if (href.isEmpty()) {
+                String base = DocumentRuntime.currentBaseUri(ctrl);
+                if (base == null || base.isEmpty()) {
+                    throw new XsltDynamicError("FOUT1170", "Empty href with undefined base URI");
+                }
+                int hash = base.indexOf('#');
+                String cleanBase = hash >= 0 ? base.substring(0, hash) : base;
+                return URI.create(cleanBase);
+            }
             URI rawUri = URI.create(href);
             if (!rawUri.isAbsolute()) {
                 String base = DocumentRuntime.currentBaseUri(ctrl);
@@ -166,6 +176,8 @@ public final class UnparsedTextRuntime {
                 }
             }
             return rawUri;
+        } catch (XsltDynamicError e) {
+            throw e;
         } catch (Exception e) {
             throw new XsltDynamicError("FOUT1170", "Invalid URI: " + href, e);
         }
@@ -185,17 +197,7 @@ public final class UnparsedTextRuntime {
             }
             String scheme = uri.getScheme();
             if (scheme != null && (scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))) {
-                try {
-                    URLConnection conn = uri.toURL().openConnection();
-                    conn.setConnectTimeout(HTTP_CONNECT_TIMEOUT_MS);
-                    conn.setReadTimeout(HTTP_READ_TIMEOUT_MS);
-                    String contentTypeEncoding = extractCharsetFromContentType(conn.getContentType());
-                    try (InputStream in = conn.getInputStream()) {
-                        return new LoadedResource(in.readAllBytes(), contentTypeEncoding);
-                    }
-                } catch (Exception e) {
-                    throw new XsltDynamicError("FOUT1170", "Cannot read resource from URL: " + uri, e);
-                }
+                return loadHttpBytes(uri);
             }
             File file = "file".equalsIgnoreCase(scheme)
                     ? new File(uri)
@@ -209,6 +211,48 @@ public final class UnparsedTextRuntime {
         } catch (Exception e) {
             throw new XsltDynamicError("FOUT1170", "Error reading resource: " + href, e);
         }
+    }
+
+    private static LoadedResource loadHttpBytes(URI startUri) {
+        URI current = startUri;
+        for (int i = 0; i < MAX_HTTP_REDIRECTS; i++) {
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) current.toURL().openConnection();
+                conn.setConnectTimeout(HTTP_CONNECT_TIMEOUT_MS);
+                conn.setReadTimeout(HTTP_READ_TIMEOUT_MS);
+                conn.setInstanceFollowRedirects(false);
+                int status = conn.getResponseCode();
+                if (status >= 300 && status < 400) {
+                    String location = conn.getHeaderField("Location");
+                    if (location == null || location.isBlank()) {
+                        throw new XsltDynamicError("FOUT1170", "HTTP redirect without Location: " + current);
+                    }
+                    current = current.resolve(location);
+                    String nextScheme = current.getScheme();
+                    if (nextScheme == null || (!nextScheme.equalsIgnoreCase("http") && !nextScheme.equalsIgnoreCase("https"))) {
+                        throw new XsltDynamicError("FOUT1170", "Unsupported redirect scheme: " + current);
+                    }
+                    continue;
+                }
+                if (status < 200 || status >= 300) {
+                    throw new XsltDynamicError("FOUT1170", "HTTP " + status + " reading resource: " + current);
+                }
+                String contentTypeEncoding = extractCharsetFromContentType(conn.getContentType());
+                try (InputStream in = conn.getInputStream()) {
+                    return new LoadedResource(in.readAllBytes(), contentTypeEncoding);
+                }
+            } catch (XsltDynamicError e) {
+                throw e;
+            } catch (Exception e) {
+                throw new XsltDynamicError("FOUT1170", "Cannot read resource from URL: " + current, e);
+            } finally {
+                if (conn != null) {
+                    conn.disconnect();
+                }
+            }
+        }
+        throw new XsltDynamicError("FOUT1170", "Too many HTTP redirects reading resource: " + startUri);
     }
 
     private static Controller.ResourceMapping findResourceMapping(Controller ctrl, URI resolvedUri, String rawHref) {
