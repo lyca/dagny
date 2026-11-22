@@ -13,7 +13,6 @@ import de.lyca.dagny.runtime.serializer.OutputProperties;
 import de.lyca.dagny.runtime.serializer.ResultDocumentHandler;
 import de.lyca.dagny.runtime.serializer.SerializationParameterParser;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
-import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
@@ -23,21 +22,13 @@ import java.io.File;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.URI;
-import java.nio.ByteBuffer;
-import java.nio.charset.Charset;
-import java.nio.charset.CharsetDecoder;
-import java.nio.charset.CodingErrorAction;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * Runtime execution logic for source documents (xsl:source-document, fn:doc),
@@ -915,159 +906,6 @@ public final class DocumentRuntime {
         } catch (java.io.IOException e) {
             throw new UncheckedIOException(e);
         }
-    }
-
-    // --- Unparsed Text Functions ---
-
-    public static Sequence unparsedText(String href, String encoding) {
-        return unparsedText(Controller.current(), href, encoding);
-    }
-
-    public static Sequence unparsedText(Controller ctrl, String href, String encoding) {
-        if (href == null) return Sequence.empty();
-        String content = readUnparsedText(ctrl, href, encoding);
-        return StringValue.of(content);
-    }
-
-    public static Sequence unparsedTextLines(String href, String encoding) {
-        return unparsedTextLines(Controller.current(), href, encoding);
-    }
-
-    public static Sequence unparsedTextLines(Controller ctrl, String href, String encoding) {
-        if (href == null) return Sequence.empty();
-        String content = readUnparsedText(ctrl, href, encoding);
-        if (content.isEmpty()) {
-            return Sequence.empty();
-        }
-        String[] lines = content.split("\\r\\n|\\r|\\n", -1);
-        if (lines.length > 0 && lines[lines.length - 1].isEmpty() && (content.endsWith("\n") || content.endsWith("\r"))) {
-            lines = Arrays.copyOf(lines, lines.length - 1);
-        }
-        Item[] items = new Item[lines.length];
-        for (int i = 0; i < lines.length; i++) {
-            items[i] = StringValue.of(lines[i]);
-        }
-        return Sequence.of(items);
-    }
-
-    public static Sequence unparsedTextAvailable(String href, String encoding) {
-        return unparsedTextAvailable(Controller.current(), href, encoding);
-    }
-
-    public static Sequence unparsedTextAvailable(Controller ctrl, String href, String encoding) {
-        if (href == null) return BooleanValue.FALSE;
-        try {
-            readUnparsedText(ctrl, href, encoding);
-            return BooleanValue.TRUE;
-        } catch (Throwable t) {
-            return BooleanValue.FALSE;
-        }
-    }
-
-    private static String readUnparsedText(Controller ctrl, String href, String encoding) {
-        if (href.contains("#")) {
-            throw new XsltDynamicError("FOUT1170", "href contains fragment identifier: " + href);
-        }
-        URI uri;
-        try {
-            URI rawUri = URI.create(href);
-            if (!rawUri.isAbsolute()) {
-                String base = currentBaseUri(ctrl);
-                if (base != null) {
-                    uri = URI.create(base).resolve(rawUri);
-                } else {
-                    uri = rawUri;
-                }
-            } else {
-                uri = rawUri;
-            }
-        } catch (Exception e) {
-            throw new XsltDynamicError("FOUT1170", "Invalid URI: " + href, e);
-        }
-
-        Charset charset = StandardCharsets.UTF_8;
-        if (encoding != null && !encoding.isBlank()) {
-            try {
-                charset = Charset.forName(encoding);
-            } catch (Exception e) {
-                throw new XsltDynamicError("FOUT1190", "Unsupported encoding: " + encoding, e);
-            }
-        }
-
-        byte[] rawBytes;
-        try {
-            if (uri.getScheme() != null && (uri.getScheme().equalsIgnoreCase("http") || uri.getScheme().equalsIgnoreCase("https"))) {
-                try (InputStream in = uri.toURL().openStream()) {
-                    rawBytes = in.readAllBytes();
-                } catch (Exception e) {
-                    throw new XsltDynamicError("FOUT1170", "Cannot read resource from URL: " + uri, e);
-                }
-            } else {
-                File file;
-                if ("file".equalsIgnoreCase(uri.getScheme())) {
-                    file = new File(uri);
-                } else {
-                    file = new File(uri.getPath() != null ? uri.getPath() : uri.toString());
-                }
-                if (!file.exists() || !file.canRead()) {
-                    throw new XsltDynamicError("FOUT1170", "File not found or cannot be read: " + file.getAbsolutePath());
-                }
-                rawBytes = Files.readAllBytes(file.toPath());
-            }
-        } catch (XsltDynamicError e) {
-            throw e;
-        } catch (Exception e) {
-            throw new XsltDynamicError("FOUT1170", "Error reading resource: " + href, e);
-        }
-
-        if (encoding == null || encoding.isBlank()) {
-            if (rawBytes.length >= 2 && rawBytes[0] == (byte) 0xFE && rawBytes[1] == (byte) 0xFF) {
-                charset = StandardCharsets.UTF_16BE;
-            } else if (rawBytes.length >= 2 && rawBytes[0] == (byte) 0xFF && rawBytes[1] == (byte) 0xFE) {
-                charset = StandardCharsets.UTF_16LE;
-            } else if (rawBytes.length >= 3 && rawBytes[0] == (byte) 0xEF && rawBytes[1] == (byte) 0xBB && rawBytes[2] == (byte) 0xBF) {
-                charset = StandardCharsets.UTF_8;
-            } else {
-                String prefix = new String(rawBytes, 0, Math.min(rawBytes.length, 200), StandardCharsets.ISO_8859_1);
-                Matcher m = Pattern.compile("<\\?xml[^>]+encoding=[\"']([^\"']+)[\"']").matcher(prefix);
-                if (m.find()) {
-                    try {
-                        charset = Charset.forName(m.group(1));
-                    } catch (Exception ignored) {
-                        charset = StandardCharsets.UTF_8;
-                    }
-                } else {
-                    charset = StandardCharsets.UTF_8;
-                }
-            }
-        }
-
-        CharsetDecoder decoder = charset.newDecoder()
-                .onMalformedInput(CodingErrorAction.REPORT)
-                .onUnmappableCharacter(CodingErrorAction.REPORT);
-
-        String text;
-        try {
-            text = decoder.decode(ByteBuffer.wrap(rawBytes)).toString();
-        } catch (java.nio.charset.CharacterCodingException e) {
-            throw new XsltDynamicError("FOUT1190", "Character decoding error with charset " + charset.name(), e);
-        }
-
-        if (!text.isEmpty() && text.charAt(0) == '\uFEFF') {
-            text = text.substring(1);
-        }
-
-        for (int i = 0; i < text.length(); i++) {
-            char ch = text.charAt(i);
-            if (ch == 0) {
-                throw new XsltDynamicError("FOUT1190", "String contains NUL character");
-            }
-            if (ch < 0x20 && ch != 0x9 && ch != 0xA && ch != 0xD) {
-                throw new XsltDynamicError("FOUT1190", "Illegal XML character: code point " + (int) ch);
-            }
-        }
-
-        return text;
     }
 
     // --- Helpers ---

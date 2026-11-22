@@ -357,49 +357,63 @@ public final class ContextFunctionRuntimeHelper {
     }
 
     public static Sequence fnUnparsedText1(Controller ctrl, Sequence hrefSeq) {
-        return fnUnparsedText2(ctrl, hrefSeq, null);
+        String href = UnparsedTextRuntime.requireOptionalStringArg(hrefSeq, "fn:unparsed-text()");
+        if (href == null) return Sequence.empty();
+        return UnparsedTextRuntime.unparsedText(effCtrl(ctrl), href, null);
     }
 
     public static Sequence fnUnparsedText2(Controller ctrl, Sequence hrefSeq, Sequence encSeq) {
-        if (hrefSeq == null || hrefSeq.isEmpty()) return Sequence.empty();
-        String encoding = (encSeq != null && !encSeq.isEmpty()) ? encSeq.head().stringValue() : null;
-        return DocumentRuntime.unparsedText(effCtrl(ctrl), hrefSeq.head().stringValue(), encoding);
+        String href = UnparsedTextRuntime.requireOptionalStringArg(hrefSeq, "fn:unparsed-text()");
+        String encoding = UnparsedTextRuntime.requireEncodingArg(encSeq, "fn:unparsed-text()");
+        if (href == null) return Sequence.empty();
+        return UnparsedTextRuntime.unparsedText(effCtrl(ctrl), href, encoding);
     }
 
     public static Sequence fnUnparsedTextLines1(Controller ctrl, Sequence hrefSeq) {
-        return fnUnparsedTextLines2(ctrl, hrefSeq, null);
+        String href = UnparsedTextRuntime.requireOptionalStringArg(hrefSeq, "fn:unparsed-text-lines()");
+        if (href == null) return Sequence.empty();
+        return UnparsedTextRuntime.unparsedTextLines(effCtrl(ctrl), href, null);
     }
 
     public static Sequence fnUnparsedTextLines2(Controller ctrl, Sequence hrefSeq, Sequence encSeq) {
-        if (hrefSeq == null || hrefSeq.isEmpty()) return Sequence.empty();
-        String encoding = (encSeq != null && !encSeq.isEmpty()) ? encSeq.head().stringValue() : null;
-        return DocumentRuntime.unparsedTextLines(effCtrl(ctrl), hrefSeq.head().stringValue(), encoding);
+        String href = UnparsedTextRuntime.requireOptionalStringArg(hrefSeq, "fn:unparsed-text-lines()");
+        String encoding = UnparsedTextRuntime.requireEncodingArg(encSeq, "fn:unparsed-text-lines()");
+        if (href == null) return Sequence.empty();
+        return UnparsedTextRuntime.unparsedTextLines(effCtrl(ctrl), href, encoding);
     }
 
     public static Sequence fnUnparsedTextAvailable1(Controller ctrl, Sequence hrefSeq) {
-        return fnUnparsedTextAvailable2(ctrl, hrefSeq, null);
+        String href = UnparsedTextRuntime.requireOptionalStringArg(hrefSeq, "fn:unparsed-text-available()");
+        if (href == null) return BooleanValue.FALSE;
+        return UnparsedTextRuntime.unparsedTextAvailable(effCtrl(ctrl), href, null);
     }
 
     public static Sequence fnUnparsedTextAvailable2(Controller ctrl, Sequence hrefSeq, Sequence encSeq) {
-        if (hrefSeq == null || hrefSeq.isEmpty()) return BooleanValue.FALSE;
-        String encoding = (encSeq != null && !encSeq.isEmpty()) ? encSeq.head().stringValue() : null;
-        return DocumentRuntime.unparsedTextAvailable(effCtrl(ctrl), hrefSeq.head().stringValue(), encoding);
+        String href = UnparsedTextRuntime.requireOptionalStringArg(hrefSeq, "fn:unparsed-text-available()");
+        String encoding = UnparsedTextRuntime.requireEncodingArg(encSeq, "fn:unparsed-text-available()");
+        if (href == null) return BooleanValue.FALSE;
+        return UnparsedTextRuntime.unparsedTextAvailable(effCtrl(ctrl), href, encoding);
     }
 
     public static Sequence fnJsonDoc1(Controller ctrl, Sequence hrefSeq) {
-        return fnJsonDoc2(ctrl, hrefSeq, Sequence.empty());
+        String href = UnparsedTextRuntime.requireOptionalStringArg(hrefSeq, "fn:json-doc()");
+        if (href == null) return Sequence.empty();
+        Sequence textSeq = UnparsedTextRuntime.unparsedText(effCtrl(ctrl), href, null);
+        return textSeq.isEmpty() ? Sequence.empty() : BuiltInFunctions.parseJson(textSeq);
     }
 
     public static Sequence fnJsonDoc2(Controller ctrl, Sequence hrefSeq, Sequence optionsSeq) {
-        if (hrefSeq == null || hrefSeq.isEmpty()) return Sequence.empty();
-        Sequence textSeq = DocumentRuntime.unparsedText(effCtrl(ctrl), hrefSeq.head().stringValue(), null);
-        if (textSeq.isEmpty()) return Sequence.empty();
-        return BuiltInFunctions.parseJson(textSeq, optionsSeq != null ? optionsSeq : Sequence.empty());
+        String href = UnparsedTextRuntime.requireOptionalStringArg(hrefSeq, "fn:json-doc()");
+        de.lyca.dagny.runtime.json.JsonParser.validateOptions(optionsSeq);
+        if (href == null) return Sequence.empty();
+        Sequence textSeq = UnparsedTextRuntime.unparsedText(effCtrl(ctrl), href, null);
+        return textSeq.isEmpty() ? Sequence.empty() : BuiltInFunctions.parseJson(textSeq, optionsSeq);
     }
 
     public static Sequence fnStreamAvailable(Controller ctrl, Sequence hrefSeq) {
-        if (hrefSeq == null || hrefSeq.isEmpty()) return BooleanValue.FALSE;
-        return DocumentRuntime.unparsedTextAvailable(effCtrl(ctrl), hrefSeq.head().stringValue(), null);
+        String href = UnparsedTextRuntime.requireOptionalStringArg(hrefSeq, "fn:stream-available()");
+        if (href == null) return BooleanValue.FALSE;
+        return UnparsedTextRuntime.unparsedTextAvailable(effCtrl(ctrl), href, null);
     }
 
     // --- Serialize ---

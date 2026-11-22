@@ -427,9 +427,9 @@ public final class TransformRuntime {
     public static Object getCurrentStylesheet() { Controller ctrl = Controller.current(); return ctrl != null ? ctrl.getAttachment("stylesheet") : null; }
 
     // --- Domain Runtime Delegation ---
-    public static Sequence unparsedText(String href, String encoding) { return DocumentRuntime.unparsedText(Controller.current(), href, encoding); }
-    public static Sequence unparsedTextLines(String href, String encoding) { return DocumentRuntime.unparsedTextLines(Controller.current(), href, encoding); }
-    public static Sequence unparsedTextAvailable(String href, String encoding) { return DocumentRuntime.unparsedTextAvailable(Controller.current(), href, encoding); }
+    public static Sequence unparsedText(String href, String encoding) { return UnparsedTextRuntime.unparsedText(Controller.current(), href, encoding); }
+    public static Sequence unparsedTextLines(String href, String encoding) { return UnparsedTextRuntime.unparsedTextLines(Controller.current(), href, encoding); }
+    public static Sequence unparsedTextAvailable(String href, String encoding) { return UnparsedTextRuntime.unparsedTextAvailable(Controller.current(), href, encoding); }
     public static Sequence doc(Controller ctrl, String uri, NodeStore currentStore, String explicitBaseUri) { return DocumentRuntime.doc(ctrl, uri, currentStore, explicitBaseUri); }
     public static Sequence doc(String uri, NodeStore currentStore) { return DocumentRuntime.doc(Controller.current(), uri, currentStore); }
     public static Sequence currentResultDocument() { return getController().currentOutputUri(); }

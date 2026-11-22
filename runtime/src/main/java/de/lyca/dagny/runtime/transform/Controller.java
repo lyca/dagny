@@ -14,6 +14,7 @@ import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
 
+import java.nio.file.Path;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.*;
@@ -106,6 +107,8 @@ public final class Controller {
         public IterationContext(int position, int size) { this(position, size, null); }
     }
 
+    public record ResourceMapping(Path filePath, String encoding, String mediaType) {}
+
     public record StackSnapshot(
             int frameDepth, int templateFrameDepth, int templateContextNodeDepth,
             int backwardsCompatibleDepth, int packageStylesheetDepth, int modeDepth, String currentMode,
@@ -162,6 +165,7 @@ public final class Controller {
 
     private final Map<String, Sequence> suppliedParameters = new HashMap<>();
     private final Map<String, List<String>> collections = new HashMap<>();
+    private final Map<String, ResourceMapping> resources = new HashMap<>();
 
     private ResultDocumentHandler resultDocumentHandler;
     private CompiledStylesheet activeCompiledStylesheet;
@@ -411,6 +415,15 @@ public final class Controller {
     public void registerCollection(String uri, List<String> docUris) { collections.put(uri != null ? uri : "", new ArrayList<>(docUris)); }
     public List<String> getCollectionUris(String uri) { return collections.get(uri != null ? uri : ""); }
     public Map<String, List<String>> collections() { return collections; }
+
+    public void registerResource(String uri, Path filePath, String encoding, String mediaType) {
+        if (uri != null) {
+            resources.put(uri, new ResourceMapping(filePath, encoding, mediaType));
+        }
+    }
+    public ResourceMapping getResource(String uri) {
+        return uri != null ? resources.get(uri) : null;
+    }
 
     public Deque<Integer> precedenceStack() { return stacks.precedenceStack(); }
     public Deque<Integer> minPrecedenceStack() { return stacks.minPrecedenceStack(); }

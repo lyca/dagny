@@ -362,9 +362,10 @@ public final class W3cCatalogLoader {
             if (stylesheetFile != null || (stylesheetXml != null && !stylesheetXml.isBlank())) {
                 String finalSourceSelect = srcRef != null && srcRef.select() != null ? srcRef.select() : initialModeSelect;
                 Map<String, List<String>> tcCollections = W3cEnvironmentResolver.extractCollections(tcElem, baseDir, environments);
+                Map<String, W3cEnvironmentResolver.ResourceRef> tcResources = W3cEnvironmentResolver.extractResources(tcElem, baseDir, environments);
                 cases.add(new W3cTestCase(id, desc, stylesheetXml, stylesheetFile, inputXml, inputFile,
                         assertion != null ? assertion.expectedDescription() : "", assertion,
-                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall, finalSourceSelect, dynamicEvaluationEnabled, initialTemplateParams, initialModeParams, tcCollections, sourceParams));
+                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall, finalSourceSelect, dynamicEvaluationEnabled, initialTemplateParams, initialModeParams, tcCollections, sourceParams, tcResources));
             }
         }
 

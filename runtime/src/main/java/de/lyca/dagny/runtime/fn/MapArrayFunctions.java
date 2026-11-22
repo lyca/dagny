@@ -467,7 +467,7 @@ public final class MapArrayFunctions {
 
     // --- JSON Functions ---
     public static Sequence parseJson(Sequence jsonSeq) {
-        return JsonParser.parse(jsonSeq, null);
+        return JsonParser.parse(jsonSeq);
     }
 
     public static Sequence parseJson(Sequence jsonSeq, Sequence optionsSeq) {

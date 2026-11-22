@@ -22,6 +22,7 @@ public final class W3cEnvironmentResolver {
 
     public record SourceRef(File file, String content, String systemId, String select) {}
     public record StylesheetRef(File file, String content, String systemId) {}
+    public record ResourceRef(String uri, Path filePath, String encoding, String mediaType) {}
 
     public record EnvironmentDef(
             SourceRef principalSource,
@@ -29,6 +30,7 @@ public final class W3cEnvironmentResolver {
             StylesheetRef stylesheet,
             List<SecondaryPackageRef> secondaryPackages,
             Map<String, List<String>> collections,
+            Map<String, ResourceRef> resources,
             Map<String, String> staticParams,
             Map<String, String> dynamicParams,
             boolean schemaAware
@@ -86,12 +88,14 @@ public final class W3cEnvironmentResolver {
             Map<String, SourceRef> named = extractNamedSources(envElem, baseDir, xmlFile);
             List<SecondaryPackageRef> pkgs = extractSecondaryPackages(envElem, baseDir);
             Map<String, List<String>> cols = extractCollections(envElem, baseDir, null);
+            Map<String, ResourceRef> res = extractResources(envElem, baseDir, null);
             envs.put(name, new EnvironmentDef(
                     extractPrincipalSource(envElem, baseDir, xmlFile),
                     named.isEmpty() ? Map.of() : Collections.unmodifiableMap(named),
                     extractStylesheetRef(envElem, Map.of(), baseDir, xmlFile),
                     pkgs.isEmpty() ? List.of() : List.copyOf(pkgs),
                     cols.isEmpty() ? Map.of() : Collections.unmodifiableMap(cols),
+                    res.isEmpty() ? Map.of() : Collections.unmodifiableMap(res),
                     staticParams.isEmpty() ? Map.of() : Collections.unmodifiableMap(staticParams),
                     dynamicParams.isEmpty() ? Map.of() : Collections.unmodifiableMap(dynamicParams),
                     hasSchemaDependency(envElem)));
@@ -304,6 +308,45 @@ public final class W3cEnvironmentResolver {
             result.put(uri, docUris);
             if (!uri.isEmpty() && !uri.startsWith("file:") && !uri.startsWith("http:") && !uri.startsWith("https:")) {
                 result.put(new File(baseDir, uri).toURI().toString(), docUris);
+            }
+        }
+        return result;
+    }
+
+    public static Map<String, ResourceRef> extractResources(
+            Element parent, File baseDir, Map<String, EnvironmentDef> envs) {
+        Map<String, ResourceRef> result = new HashMap<>();
+        if (envs != null) {
+            for (String ref : getReferencedEnvNames(parent)) {
+                EnvironmentDef env = envs.get(ref);
+                if (env != null && env.resources() != null && !env.resources().isEmpty()) {
+                    result.putAll(env.resources());
+                }
+            }
+        }
+        NodeList resNodes = parent.getElementsByTagName("resource");
+        for (int i = 0; i < resNodes.getLength(); i++) {
+            Element rEl = (Element) resNodes.item(i);
+            String uri = rEl.getAttribute("uri");
+            String fileAttr = rEl.getAttribute("file");
+            if (uri.isEmpty() || fileAttr.isEmpty()
+                    || fileAttr.startsWith("http:") || fileAttr.startsWith("https:")) {
+                continue;
+            }
+            Path filePath = baseDir != null
+                    ? new File(baseDir, fileAttr).toPath().toAbsolutePath().normalize()
+                    : Path.of(fileAttr).toAbsolutePath().normalize();
+            String encoding = rEl.hasAttribute("encoding") ? rEl.getAttribute("encoding") : null;
+            if (encoding != null && encoding.isEmpty()) encoding = null;
+            String mediaType = rEl.hasAttribute("media-type") ? rEl.getAttribute("media-type") : null;
+            if (mediaType != null && mediaType.isEmpty()) mediaType = null;
+            ResourceRef ref = new ResourceRef(uri, filePath, encoding, mediaType);
+            result.put(uri, ref);
+            if (baseDir != null && !uri.startsWith("file:") && !uri.startsWith("http:") && !uri.startsWith("https:")) {
+                try {
+                    String resolved = baseDir.toPath().toAbsolutePath().normalize().toUri().resolve(uri).toString();
+                    result.put(resolved, ref);
+                } catch (Exception ignored) {}
             }
         }
         return result;

@@ -237,6 +237,12 @@ public final class W3cTestSuiteRunner {
                     dt.controller().registerCollection(entry.getKey(), entry.getValue());
                 }
             }
+            if (tc.resources() != null && transformer instanceof de.lyca.dagny.jaxp.DagnyTransformer dt && dt.controller() != null) {
+                for (var entry : tc.resources().entrySet()) {
+                    W3cEnvironmentResolver.ResourceRef r = entry.getValue();
+                    dt.controller().registerResource(entry.getKey(), r.filePath(), r.encoding(), r.mediaType());
+                }
+            }
 
             if (tc.sourceSelect() != null && !tc.sourceSelect().isEmpty()) {
                 try {

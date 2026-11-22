@@ -351,7 +351,15 @@ final class XPathContextFunctionEvaluator {
             throw new XsltStaticError("XPST0017", "fn:" + fn.localName() + "() takes 1 or 2 arguments");
         }
         Sequence hrefSeq = evalArg(fn, 0, ctx);
-        Sequence arg1 = arity == 2 ? evalArg(fn, 1, ctx) : null;
+        if (arity == 1) {
+            return switch (kind) {
+                case 0 -> ContextFunctionRuntimeHelper.fnUnparsedText1(ctx.controller(), hrefSeq);
+                case 1 -> ContextFunctionRuntimeHelper.fnUnparsedTextLines1(ctx.controller(), hrefSeq);
+                case 2 -> ContextFunctionRuntimeHelper.fnUnparsedTextAvailable1(ctx.controller(), hrefSeq);
+                default -> ContextFunctionRuntimeHelper.fnJsonDoc1(ctx.controller(), hrefSeq);
+            };
+        }
+        Sequence arg1 = evalArg(fn, 1, ctx);
         return switch (kind) {
             case 0 -> ContextFunctionRuntimeHelper.fnUnparsedText2(ctx.controller(), hrefSeq, arg1);
             case 1 -> ContextFunctionRuntimeHelper.fnUnparsedTextLines2(ctx.controller(), hrefSeq, arg1);

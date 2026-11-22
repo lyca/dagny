@@ -468,13 +468,21 @@ public final class FunctionLookupRuntimeHelper {
                         return lookup(eff, argAt(args, 0), argAt(args, 1), inScopeNs);
                     }) : null;
             case "unparsed-text" -> (arity == 1 || arity == 2) ? namedItem("fn", FunctionRegistry.FN_URI, local, arity,
-                    (args, cc) -> ContextFunctionRuntimeHelper.fnUnparsedText2(effCtrl, argAt(args, 0), args != null && args.size() > 1 ? args.get(1) : null)) : null;
+                    (args, cc) -> arity == 1
+                            ? ContextFunctionRuntimeHelper.fnUnparsedText1(effCtrl, argAt(args, 0))
+                            : ContextFunctionRuntimeHelper.fnUnparsedText2(effCtrl, argAt(args, 0), argAt(args, 1))) : null;
             case "unparsed-text-lines" -> (arity == 1 || arity == 2) ? namedItem("fn", FunctionRegistry.FN_URI, local, arity,
-                    (args, cc) -> ContextFunctionRuntimeHelper.fnUnparsedTextLines2(effCtrl, argAt(args, 0), args != null && args.size() > 1 ? args.get(1) : null)) : null;
+                    (args, cc) -> arity == 1
+                            ? ContextFunctionRuntimeHelper.fnUnparsedTextLines1(effCtrl, argAt(args, 0))
+                            : ContextFunctionRuntimeHelper.fnUnparsedTextLines2(effCtrl, argAt(args, 0), argAt(args, 1))) : null;
             case "unparsed-text-available" -> (arity == 1 || arity == 2) ? namedItem("fn", FunctionRegistry.FN_URI, local, arity,
-                    (args, cc) -> ContextFunctionRuntimeHelper.fnUnparsedTextAvailable2(effCtrl, argAt(args, 0), args != null && args.size() > 1 ? args.get(1) : null)) : null;
+                    (args, cc) -> arity == 1
+                            ? ContextFunctionRuntimeHelper.fnUnparsedTextAvailable1(effCtrl, argAt(args, 0))
+                            : ContextFunctionRuntimeHelper.fnUnparsedTextAvailable2(effCtrl, argAt(args, 0), argAt(args, 1))) : null;
             case "json-doc" -> (arity == 1 || arity == 2) ? namedItem("fn", FunctionRegistry.FN_URI, local, arity,
-                    (args, cc) -> ContextFunctionRuntimeHelper.fnJsonDoc2(effCtrl, argAt(args, 0), args != null && args.size() > 1 ? args.get(1) : Sequence.empty())) : null;
+                    (args, cc) -> arity == 1
+                            ? ContextFunctionRuntimeHelper.fnJsonDoc1(effCtrl, argAt(args, 0))
+                            : ContextFunctionRuntimeHelper.fnJsonDoc2(effCtrl, argAt(args, 0), argAt(args, 1))) : null;
             case "stream-available" -> arity == 1 ? namedItem("fn", FunctionRegistry.FN_URI, local, 1,
                     (args, cc) -> ContextFunctionRuntimeHelper.fnStreamAvailable(effCtrl, argAt(args, 0))) : null;
             case "base-uri" -> (!isLookup && arity == 1) ? namedItem("fn", FunctionRegistry.FN_URI, local, 1,
