@@ -108,7 +108,10 @@ public final class SerializationParameterParser {
                 || !"serialization-parameters".equals(store.getLocalName(rootElem))) {
             throw new XsltDynamicError("SEPM0017", "Invalid serialization-parameters root element");
         }
+        return parseElement(store, rootElem);
+    }
 
+    public static ParsedParams parseElement(NodeStore store, int rootElem) {
         String method = null, bom = null, docPub = null, docSys = null, enc = null, indent = null;
         String media = null, omit = null, standalone = null, ver = null, escUri = null, incCt = null;
         String htmlVer = null, allowDup = null, undecl = null, norm = null, itemSep = null;
@@ -188,6 +191,11 @@ public final class SerializationParameterParser {
                 charMaps, escUri, incCt, htmlVer, allowDup, undecl, norm, itemSep, suppressIndent, buildTree, jsonNodeMethod);
     }
 
+    public static OutputProperties fromParsedParams(ParsedParams pd) {
+        return applyParams(OutputProperties.DEFAULT, pd, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null);
+    }
+
     public static OutputProperties resolveResultDocumentProperties(
             Controller ctrl, OutputProperties baseProps, String format, Map<String, String> inScopeNs,
             String method, String indent, String omitXmlDecl, String encoding, String byteOrderMark,
@@ -200,7 +208,21 @@ public final class SerializationParameterParser {
         ParsedParams pd = (parameterDocument != null && !parameterDocument.isBlank())
                 ? loadParameterDocument(parameterDocument, baseUri, ctrl != null ? ctrl.namePool() : NamePool.getDefault())
                 : ParsedParams.EMPTY;
+        return applyParams(baseProps, pd, format, inScopeNs, method, indent, omitXmlDecl, encoding, byteOrderMark,
+                cdataElementsStr, doctypePublic, doctypeSystem, mediaType, standalone, outputVersion, htmlVersion,
+                allowDuplicateNames, undeclarePrefixes, normalizationForm, escapeUri, includeContentType,
+                itemSeparator, suppressIndentationStr, buildTreeStr, jsonNodeOutputMethod);
+    }
 
+    private static OutputProperties applyParams(
+            OutputProperties baseProps, ParsedParams pd, String format, Map<String, String> inScopeNs,
+            String method, String indent, String omitXmlDecl, String encoding, String byteOrderMark,
+            String cdataElementsStr, String doctypePublic, String doctypeSystem, String mediaType,
+            String standalone, String outputVersion, String htmlVersion, String allowDuplicateNames,
+            String undeclarePrefixes, String normalizationForm, String escapeUri, String includeContentType,
+            String itemSeparator, String suppressIndentationStr,
+            String buildTreeStr, String jsonNodeOutputMethod
+    ) {
         if (method == null) method = pd.method();
         if (byteOrderMark == null) byteOrderMark = pd.byteOrderMark();
         if (doctypePublic == null) doctypePublic = pd.doctypePublic();

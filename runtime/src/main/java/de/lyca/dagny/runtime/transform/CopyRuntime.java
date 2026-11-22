@@ -650,13 +650,11 @@ public final class CopyRuntime {
                 Map<String, String> inScope = store.getInScopeNamespaces(nodeId);
                 if (copyNamespaces) {
                     if (inScope != null) {
-                        for (Map.Entry<String, String> entry : inScope.entrySet()) {
-                            String p = entry.getKey();
-                            if (!"xml".equals(p)) {
-                                serializer.namespace(p, entry.getValue());
-                            }
+                        for (var entry : inScope.entrySet()) {
+                            if (!"xml".equals(entry.getKey())) serializer.namespace(entry.getKey(), entry.getValue());
                         }
                     }
+                    serializer.undeclareMissingNamespaces(inScope);
                 } else {
                     String uri = store.getNamePool().getUri(code);
                     if (uri != null && !uri.isEmpty()) {

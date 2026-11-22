@@ -255,7 +255,7 @@ public final class UnparsedTextRuntime {
         throw new XsltDynamicError("FOUT1170", "Too many HTTP redirects reading resource: " + startUri);
     }
 
-    private static Controller.ResourceMapping findResourceMapping(Controller ctrl, URI resolvedUri, String rawHref) {
+    public static Controller.ResourceMapping findResourceMapping(Controller ctrl, URI resolvedUri, String rawHref) {
         if (ctrl == null) {
             return null;
         }

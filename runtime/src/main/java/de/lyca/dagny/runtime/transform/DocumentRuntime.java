@@ -166,16 +166,15 @@ public final class DocumentRuntime {
         InputStream in = null;
         String systemId = uri.toString();
         try {
-            if (uri.getScheme() == null || "file".equalsIgnoreCase(uri.getScheme())) {
-                File file;
-                if ("file".equalsIgnoreCase(uri.getScheme())) {
-                    file = new File(uri);
-                } else {
-                    file = new File(uri.getPath() != null ? uri.getPath() : uri.toString());
-                }
-                if (!file.exists() || !file.canRead() || file.isDirectory()) {
-                    throw new XsltDynamicError("FODC0002", "Resource not found or cannot be read: " + file.getAbsolutePath());
-                }
+            Controller.ResourceMapping mapped = UnparsedTextRuntime.findResourceMapping(ctrl, uri, href);
+            if (mapped != null && mapped.filePath() != null) {
+                Path rp = mapped.filePath();
+                if (!Files.exists(rp) || !Files.isReadable(rp) || Files.isDirectory(rp)) throw new XsltDynamicError("FODC0002", "Resource not found: " + rp);
+                filePath = rp;
+                systemId = rp.toUri().toASCIIString();
+            } else if (uri.getScheme() == null || "file".equalsIgnoreCase(uri.getScheme())) {
+                File file = "file".equalsIgnoreCase(uri.getScheme()) ? new File(uri) : new File(uri.getPath() != null ? uri.getPath() : uri.toString());
+                if (!file.exists() || !file.canRead() || file.isDirectory()) throw new XsltDynamicError("FODC0002", "Resource not found or cannot be read: " + file.getAbsolutePath());
                 filePath = file.toPath();
                 systemId = file.toURI().toASCIIString();
             } else if ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme())) {
@@ -309,18 +308,14 @@ public final class DocumentRuntime {
 
             Path path;
             FlatNodeStore loaded;
-            WhitespaceFilter filter = null;
-            if (ctrl != null) {
-                CompiledStylesheet sheet = ctrl.activeCompiledStylesheet();
-                if (sheet != null) {
-                    filter = sheet.getWhitespaceFilter();
-                }
-                if (filter == null) {
-                    filter = ctrl.getAttachment("whitespaceFilter");
-                }
-            }
+            WhitespaceFilter filter = ctrl != null && ctrl.activeCompiledStylesheet() != null
+                    ? ctrl.activeCompiledStylesheet().getWhitespaceFilter() : null;
+            if (filter == null && ctrl != null) filter = ctrl.getAttachment("whitespaceFilter");
             XmlTreeLoader loader = new XmlTreeLoader(resolveNamePool(ctrl, currentStore));
-            if ("file".equalsIgnoreCase(targetUri.getScheme())) {
+            Controller.ResourceMapping mapped = UnparsedTextRuntime.findResourceMapping(ctrl, targetUri, uri);
+            if (mapped != null && mapped.filePath() != null) {
+                loaded = loader.load(mapped.filePath(), filter);
+            } else if ("file".equalsIgnoreCase(targetUri.getScheme())) {
                 path = Path.of(targetUri);
                 if (!Files.exists(path)) {
                     String raw = targetUri.toString();

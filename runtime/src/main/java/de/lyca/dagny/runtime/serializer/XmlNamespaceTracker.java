@@ -249,6 +249,26 @@ final class XmlNamespaceTracker {
         }
     }
 
+    void undeclareMissingNamespaces(Map<String, String> inScope, Map<String, String> pendingAttributes) {
+        if (nsScopeStack.size() <= 1) return;
+        Map<String, String> parentActive = new HashMap<>();
+        var it = nsScopeStack.iterator();
+        it.next();
+        while (it.hasNext()) {
+            for (var e : it.next().entrySet()) parentActive.putIfAbsent(e.getKey(), e.getValue());
+        }
+        Map<String, String> cur = nsScopeStack.peek();
+        Map<String, String> exp = explicitNsStack.peek();
+        for (var e : parentActive.entrySet()) {
+            String p = e.getKey(), u = e.getValue();
+            if (p.isEmpty() || "xml".equals(p) || u == null || u.isEmpty()) continue;
+            if (inScope != null && inScope.containsKey(p) && !inScope.get(p).isEmpty()) continue;
+            if (exp != null && exp.containsKey(p)) continue;
+            if (cur != null) cur.put(p, "");
+            pendingAttributes.put("xmlns:" + p, "");
+        }
+    }
+
     boolean isSuppressIndentation(OutputProperties properties) {
         if (properties.suppressIndentation() == null || properties.suppressIndentation().isEmpty()) {
             return false;

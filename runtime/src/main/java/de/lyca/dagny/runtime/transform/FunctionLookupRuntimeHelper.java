@@ -483,6 +483,10 @@ public final class FunctionLookupRuntimeHelper {
                     (args, cc) -> arity == 1
                             ? ContextFunctionRuntimeHelper.fnJsonDoc1(effCtrl, argAt(args, 0))
                             : ContextFunctionRuntimeHelper.fnJsonDoc2(effCtrl, argAt(args, 0), argAt(args, 1))) : null;
+            case "serialize" -> (arity == 1 || arity == 2) ? namedItem("fn", FunctionRegistry.FN_URI, local, arity,
+                    (args, cc) -> arity == 1
+                            ? ContextFunctionRuntimeHelper.fnSerialize1(argAt(args, 0))
+                            : ContextFunctionRuntimeHelper.fnSerialize2(argAt(args, 0), argAt(args, 1))) : null;
             case "stream-available" -> arity == 1 ? namedItem("fn", FunctionRegistry.FN_URI, local, 1,
                     (args, cc) -> ContextFunctionRuntimeHelper.fnStreamAvailable(effCtrl, argAt(args, 0))) : null;
             case "base-uri" -> (!isLookup && arity == 1) ? namedItem("fn", FunctionRegistry.FN_URI, local, 1,

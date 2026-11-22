@@ -9,6 +9,7 @@ import de.lyca.dagny.runtime.key.KeyRuntime;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.JsonSerializationSupport;
+import de.lyca.dagny.runtime.serializer.SerializeFunctionSupport;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
@@ -419,22 +420,11 @@ public final class ContextFunctionRuntimeHelper {
     // --- Serialize ---
 
     public static Sequence fnSerialize1(Sequence arg) {
-        return fnSerialize2(arg, null);
+        return SerializeFunctionSupport.serialize(arg);
     }
 
     public static Sequence fnSerialize2(Sequence arg, Sequence params) {
-        if (arg == null || arg.isEmpty()) return StringValue.EMPTY;
-        Item item = arg.head();
-        if (item instanceof NodeItem ni) {
-            StringWriter sw = new StringWriter();
-            XmlSerializer ser = new XmlSerializer(sw);
-            CopyRuntime.serializeNodeSubtree(ni.nodeStore(), ni.nodeId(), ser);
-            return StringValue.of(sw.toString());
-        }
-        if (item instanceof MapItem || item instanceof ArrayItem) {
-            return StringValue.of(serializeToJson(item));
-        }
-        return StringValue.of(item.stringValue());
+        return SerializeFunctionSupport.serialize(arg, params);
     }
 
     public static String serializeToJson(Item item) {

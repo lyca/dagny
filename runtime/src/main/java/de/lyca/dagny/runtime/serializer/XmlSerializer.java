@@ -306,6 +306,12 @@ public class XmlSerializer {
                 properties.undeclarePrefixes(), normalizeHtml5, pendingAttributes);
     }
 
+    public void undeclareMissingNamespaces(Map<String, String> inScope) {
+        if (properties.undeclarePrefixes() && !"text".equalsIgnoreCase(properties.method())) {
+            nsTracker.undeclareMissingNamespaces(inScope, pendingAttributes);
+        }
+    }
+
     public void characters(CharSequence text, boolean disableOutputEscaping) {
         lastWasAtomic = false;
         if (text == null || text.length() == 0) {

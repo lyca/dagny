@@ -349,6 +349,26 @@ public final class W3cEnvironmentResolver {
                 } catch (Exception ignored) {}
             }
         }
+        NodeList srcNodes = parent.getElementsByTagName("source");
+        for (int i = 0; i < srcNodes.getLength(); i++) {
+            Element sEl = (Element) srcNodes.item(i);
+            String uri = sEl.getAttribute("uri");
+            String fileAttr = sEl.getAttribute("file");
+            if (uri.isEmpty() || fileAttr.isEmpty() || result.containsKey(uri)
+                    || fileAttr.startsWith("http:") || fileAttr.startsWith("https:")) {
+                continue;
+            }
+            Path filePath = baseDir != null
+                    ? new File(baseDir, fileAttr).toPath().toAbsolutePath().normalize()
+                    : Path.of(fileAttr).toAbsolutePath().normalize();
+            ResourceRef ref = new ResourceRef(uri, filePath, null, null);
+            result.put(uri, ref);
+            if (baseDir != null && !uri.startsWith("file:") && !uri.startsWith("http:") && !uri.startsWith("https:")) {
+                try {
+                    result.putIfAbsent(baseDir.toPath().toAbsolutePath().normalize().toUri().resolve(uri).toString(), ref);
+                } catch (Exception ignored) {}
+            }
+        }
         return result;
     }
 
