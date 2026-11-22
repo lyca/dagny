@@ -1,6 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-11-21T22:45:08.680779205Z
-# Total passing test cases: 10765
+# Generated: 2026-11-22T00:40:48.003092184Z
+# Total passing test cases: 10766
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -10173,6 +10173,7 @@ unparsed-text-17
 unparsed-text-18
 unparsed-text-19
 unparsed-text-2001
+unparsed-text-2002
 unparsed-text-2003
 unparsed-text-lines-001
 unparsed-text-lines-002
