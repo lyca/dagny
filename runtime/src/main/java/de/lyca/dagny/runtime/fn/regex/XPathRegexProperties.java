@@ -98,11 +98,7 @@ public final class XPathRegexProperties {
             return negated ? "[^" + PRIVATE_USE_RANGES + "]" : "[" + PRIVATE_USE_RANGES + "]";
         }
         if (VALID_CATEGORIES.contains(prop)) {
-            String escaped = "\\" + (negated ? 'P' : 'p') + "{" + prop + "}";
-            if (!insideCharClass && caseInsensitive) {
-                return "(?-i:" + escaped + ")";
-            }
-            return escaped;
+            return Unicode6Categories.translateCategory(prop, negated, insideCharClass, caseInsensitive);
         }
         if (prop.startsWith("Is")) {
             String blockCandidate = prop.substring(2);

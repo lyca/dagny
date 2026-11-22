@@ -49,11 +49,34 @@ class XPathRegexTranslatorTest {
 
     @Test
     void testStandardCategoryPassThrough() {
-        String translated = XPathRegexTranslator.translate("\\p{Lu}+");
-        assertThat(translated).isEqualTo("\\p{Lu}+");
-        Pattern p = Pattern.compile(translated);
-        assertThat(p.matcher("HELLO").matches()).isTrue();
-        assertThat(p.matcher("Hello").matches()).isFalse();
+        String ccTranslated = XPathRegexTranslator.translate("\\p{Cc}+");
+        assertThat(ccTranslated).isEqualTo("\\p{Cc}+");
+        Pattern lu = Pattern.compile(XPathRegexTranslator.translate("\\p{Lu}+"));
+        assertThat(lu.matcher("HELLO").matches()).isTrue();
+        assertThat(lu.matcher("Hello").matches()).isFalse();
+    }
+
+    @Test
+    void testUnicode6CategoryDifferencesFromJvm() {
+        // U+180E MONGOLIAN VOWEL SEPARATOR: Zs in Unicode 6.0, Cf in Unicode 6.3+
+        Pattern zs = Pattern.compile(XPathRegexTranslator.translate("\\p{Zs}"));
+        Pattern cf = Pattern.compile(XPathRegexTranslator.translate("\\p{Cf}"));
+        assertThat(zs.matcher("\u180E").matches()).isTrue();
+        assertThat(cf.matcher("\u180E").matches()).isFalse();
+
+        // U+2308 LEFT CEILING: Sm in Unicode 6.0 (matches \w), Ps in Unicode 7.0+
+        Pattern sm = Pattern.compile(XPathRegexTranslator.translate("\\p{Sm}"));
+        Pattern ps = Pattern.compile(XPathRegexTranslator.translate("\\p{Ps}"));
+        Pattern word = Pattern.compile(XPathRegexTranslator.translate("[\\w]"));
+        assertThat(sm.matcher("\u2308").matches()).isTrue();
+        assertThat(ps.matcher("\u2308").matches()).isFalse();
+        assertThat(word.matcher("\u2308").matches()).isTrue();
+
+        // U+1ABE COMBINING PARENTHESES OVERLAY: added as Me in Unicode 7.0 (Cn in Unicode 6.0)
+        Pattern me = Pattern.compile(XPathRegexTranslator.translate("\\p{Me}"));
+        Pattern cn = Pattern.compile(XPathRegexTranslator.translate("\\p{Cn}"));
+        assertThat(me.matcher("\u1ABE").matches()).isFalse();
+        assertThat(cn.matcher("\u1ABE").matches()).isTrue();
     }
 
     @Test

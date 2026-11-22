@@ -286,12 +286,12 @@ public final class XPathRegexTranslator {
                 return close;
             }
             switch (next) {
-                case 'd' -> sb.append("\\p{Nd}");
-                case 'D' -> sb.append("\\P{Nd}");
+                case 'd' -> sb.append(Unicode6Categories.translateCategory("Nd", false, true, false));
+                case 'D' -> sb.append(Unicode6Categories.translateCategory("Nd", true, true, false));
                 case 's' -> sb.append(" \\t\\n\\r");
                 case 'S' -> sb.append("[^ \\t\\n\\r]");
-                case 'w' -> sb.append("[^\\p{P}\\p{Z}\\p{C}]");
-                case 'W' -> sb.append("\\p{P}\\p{Z}\\p{C}");
+                case 'w' -> sb.append(Unicode6Categories.wordCharClass());
+                case 'W' -> sb.append(Unicode6Categories.nonWordCharClass(true));
                 case 'i' -> sb.append(XPathRegexProperties.NAME_START_CHARS);
                 case 'I' -> sb.append("[^").append(XPathRegexProperties.NAME_START_CHARS).append(']');
                 case 'c' -> sb.append(XPathRegexProperties.NAME_CHARS);
@@ -416,12 +416,12 @@ public final class XPathRegexTranslator {
 
     private static void appendOutsideEscape(char next, StringBuilder sb) {
         switch (next) {
-            case 'd' -> sb.append("\\p{Nd}");
-            case 'D' -> sb.append("\\P{Nd}");
+            case 'd' -> sb.append(Unicode6Categories.translateCategory("Nd", false, false, false));
+            case 'D' -> sb.append(Unicode6Categories.translateCategory("Nd", true, false, false));
             case 's' -> sb.append("[ \\t\\n\\r]");
             case 'S' -> sb.append("[^ \\t\\n\\r]");
-            case 'w' -> sb.append("[^\\p{P}\\p{Z}\\p{C}]");
-            case 'W' -> sb.append("[\\p{P}\\p{Z}\\p{C}]");
+            case 'w' -> sb.append(Unicode6Categories.wordCharClass());
+            case 'W' -> sb.append(Unicode6Categories.nonWordCharClass(false));
             case 'i' -> sb.append('[').append(XPathRegexProperties.NAME_START_CHARS).append(']');
             case 'I' -> sb.append("[^").append(XPathRegexProperties.NAME_START_CHARS).append(']');
             case 'c' -> sb.append('[').append(XPathRegexProperties.NAME_CHARS).append(']');
