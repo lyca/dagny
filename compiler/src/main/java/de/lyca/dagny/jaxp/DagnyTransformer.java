@@ -4,6 +4,8 @@ import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NamePool;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.serializer.CaptureSerializer;
 import de.lyca.dagny.runtime.serializer.ResultDocumentHandler;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
@@ -44,6 +46,10 @@ public final class DagnyTransformer extends Transformer {
     private Boolean configuredAssertionsEnabled;
     private Boolean configuredDynamicEvaluationEnabled;
     private Integer configuredInitialContextNode;
+    private NodeStore configuredInitialSourceStore;
+    private int configuredInitialSourceNode = -1;
+    private boolean rawDeliveryFormat;
+    private boolean primaryOutputWritten;
 
     public void setResultDocumentHandler(ResultDocumentHandler handler) {
         this.configuredResultDocumentHandler = handler;
@@ -59,6 +65,24 @@ public final class DagnyTransformer extends Transformer {
 
     public void setInitialContextNode(int nodeId) {
         this.configuredInitialContextNode = nodeId;
+    }
+
+    public void setInitialSourceNode(NodeStore store, int nodeId) {
+        this.configuredInitialSourceStore = store;
+        this.configuredInitialSourceNode = nodeId;
+    }
+
+    public void setRawDeliveryFormat(boolean raw) {
+        this.rawDeliveryFormat = raw;
+    }
+
+    public boolean isPrimaryOutputWritten() {
+        return primaryOutputWritten;
+    }
+
+    public de.lyca.dagny.runtime.serializer.OutputProperties resolveEffectiveOutputProperties() {
+        de.lyca.dagny.runtime.serializer.OutputProperties base = stylesheet != null ? stylesheet.effectiveOutputProperties(null) : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
+        return resolveOutputProperties(base, outputProperties);
     }
 
     public Sequence getLastRawResult() {
@@ -153,9 +177,24 @@ public final class DagnyTransformer extends Transformer {
         controller.reset();
         controller.setNamePool(this.namePool);
         controller.setActiveCompiledStylesheet(this.compiledStylesheet);
-        FlatNodeStore store = loadSourceToStore(xmlSource);
+        this.primaryOutputWritten = false;
+        FlatNodeStore store;
+        int defaultInitNode;
+        if (configuredInitialSourceStore != null) {
+            if (configuredInitialSourceStore instanceof FlatNodeStore fns) {
+                store = fns;
+            } else {
+                store = FlatNodeStore.builder(namePool).build();
+            }
+            int srcNode = configuredInitialSourceNode >= 0 ? configuredInitialSourceNode : store.getDocumentNode();
+            defaultInitNode = (configuredInitialSourceStore == store)
+                    ? srcNode
+                    : controller.registerSyntheticItem(NodeItem.of(configuredInitialSourceStore, srcNode));
+        } else {
+            store = loadSourceToStore(xmlSource);
+            defaultInitNode = (xmlSource != null && store != null) ? store.getDocumentNode() : -1;
+        }
         controller.setInitialDocument(store);
-        int defaultInitNode = (xmlSource != null && store != null) ? store.getDocumentNode() : -1;
         controller.setInitialContextNode(configuredInitialContextNode != null ? configuredInitialContextNode : defaultInitNode);
         if (configuredResultDocumentHandler != null) {
             controller.setResultDocumentHandler(configuredResultDocumentHandler);
@@ -169,9 +208,17 @@ public final class DagnyTransformer extends Transformer {
         Writer writer = getResultWriter(xmlResult);
         de.lyca.dagny.runtime.serializer.OutputProperties baseProps = stylesheet != null ? stylesheet.effectiveOutputProperties(null) : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
         de.lyca.dagny.runtime.serializer.OutputProperties effectiveProps = resolveOutputProperties(baseProps, outputProperties);
-        XmlSerializer serializer = new XmlSerializer(writer, effectiveProps);
-        if (stylesheet != null && "1.0".equals(stylesheet.version())) {
-            serializer.setSuppressImplicitXhtmlDefault(true);
+        XmlSerializer serializer;
+        CaptureSerializer rawCapture = null;
+        if (rawDeliveryFormat) {
+            rawCapture = new CaptureSerializer(true);
+            rawCapture.setTemporaryOutputState(false);
+            serializer = rawCapture;
+        } else {
+            serializer = new XmlSerializer(writer, effectiveProps);
+            if (stylesheet != null && "1.0".equals(stylesheet.version())) {
+                serializer.setSuppressImplicitXhtmlDefault(true);
+            }
         }
         controller.setSerializer(serializer);
         if (stylesheet != null) {
@@ -299,9 +346,14 @@ public final class DagnyTransformer extends Transformer {
             Sequence result = func.invoke(store, -1, funcArgs, controller);
             this.lastRawResult = result;
             controller.setRawResultSequence(result);
-            TransformRuntime.emitSequence(result, serializer);
-            serializer.ensureDocumentEnded();
-            writer.flush();
+            if (!rawDeliveryFormat) {
+                TransformRuntime.emitSequence(result, serializer);
+                serializer.ensureDocumentEnded();
+                writer.flush();
+                this.primaryOutputWritten = serializer.hasWrittenContent() || controller.primaryWrittenByResultDoc();
+            } else {
+                this.primaryOutputWritten = (result != null && !result.isEmpty()) || controller.primaryWrittenByResultDoc();
+            }
             return;
         }
 
@@ -310,7 +362,7 @@ public final class DagnyTransformer extends Transformer {
             initMatchSel = parameters.get("xsl:initial-match-selection");
         }
 
-        if (xmlSource == null && initialTemplate == null && initMatchSel == null) {
+        if (xmlSource == null && configuredInitialSourceStore == null && initialTemplate == null && initMatchSel == null) {
             if (stylesheet != null && (stylesheet.findTemplateByName("xsl:initial-template") != null ||
                                        stylesheet.findTemplateByName("Q{http://www.w3.org/1999/XSL/Transform}initial-template") != null ||
                                        stylesheet.findTemplateByName("initial-template") != null)) {
@@ -333,16 +385,28 @@ public final class DagnyTransformer extends Transformer {
                     controller.removeSyntheticItem(synthId);
                 }
             }
-            serializer.ensureDocumentEnded();
-            writer.flush();
-            this.lastRawResult = controller.rawResultSequence();
+            finishTransformOutput(serializer, rawCapture, writer);
             return;
         }
 
         compiledStylesheet.transform(controller, store, initialMode, initialTemplate, serializer);
-        serializer.ensureDocumentEnded();
-        writer.flush();
-        this.lastRawResult = controller.rawResultSequence();
+        finishTransformOutput(serializer, rawCapture, writer);
+    }
+
+    private void finishTransformOutput(XmlSerializer serializer, CaptureSerializer rawCapture, Writer writer) throws IOException {
+        if (rawCapture != null) {
+            Sequence captured = rawCapture.getCapturedSequence();
+            if (captured == null || captured.isEmpty()) {
+                captured = controller.rawResultSequence();
+            }
+            this.lastRawResult = captured != null ? captured : Sequence.empty();
+            this.primaryOutputWritten = !this.lastRawResult.isEmpty() || controller.primaryWrittenByResultDoc();
+        } else {
+            serializer.ensureDocumentEnded();
+            writer.flush();
+            this.primaryOutputWritten = serializer.hasWrittenContent() || controller.primaryWrittenByResultDoc();
+            this.lastRawResult = controller.rawResultSequence();
+        }
     }
 
     private Sequence toSequence(Object val) {

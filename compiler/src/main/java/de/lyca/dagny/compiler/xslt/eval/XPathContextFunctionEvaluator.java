@@ -118,6 +118,12 @@ final class XPathContextFunctionEvaluator {
             case "unparsed-text-available" -> isFn ? evalTextDoc(fn, ctx, 2) : null;
             case "json-doc" -> isFn ? evalTextDoc(fn, ctx, 3) : null;
             case "stream-available" -> isFn ? evalStreamAvailable(fn, ctx) : null;
+            case "transform" -> {
+                if (!isFn || arity != 1) yield null;
+                Sequence arg0 = evalArg(fn, 0, ctx);
+                if (arg0 == null || arg0.isEmpty()) throw new de.lyca.dagny.runtime.error.XsltTypeError("XPTY0004", "Options parameter for fn:transform cannot be empty");
+                yield de.lyca.dagny.compiler.codegen.TransformFunctionRuntime.transform(ctx.controller(), arg0.head(), ctx.baseUri());
+            }
             case "key" -> isFn ? evalKey(fn, ctx) : null;
             case "id" -> isFn ? evalIdLookup(fn, ctx, 0) : null;
             case "idref" -> isFn ? evalIdLookup(fn, ctx, 1) : null;

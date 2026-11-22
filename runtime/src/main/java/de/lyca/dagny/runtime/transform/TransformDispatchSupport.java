@@ -194,6 +194,12 @@ final class TransformDispatchSupport {
         return new CaptureSerializer(hasAsType);
     }
 
+    static XmlSerializer createTemplateCaptureSerializer() {
+        CaptureSerializer cs = new CaptureSerializer(true);
+        cs.setTemporaryOutputState(false);
+        return cs;
+    }
+
     static String finishCaptureSerializer(XmlSerializer serializer) {
         exitTemporaryOutputState();
         if (serializer instanceof CaptureSerializer cs) {

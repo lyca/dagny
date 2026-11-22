@@ -753,7 +753,7 @@ public final class DocumentRuntime {
         if (ctrl == null) {
             ctrl = Controller.current();
         }
-        if (currentSerializer != null && currentSerializer.hasAsType() || isTemporaryOutputState(ctrl)) {
+        if ((currentSerializer != null && currentSerializer.isTemporaryOutputState()) || isTemporaryOutputState(ctrl)) {
             throw new XsltDynamicError("XTDE1480", "Cannot evaluate xsl:result-document in temporary output state");
         }
         if (href != null) href = href.trim();

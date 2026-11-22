@@ -304,6 +304,7 @@ public final class TransformRuntime {
     public static XmlSerializer rollbackTryScope(Throwable t) { return getController().rollbackTryScope(t); }
     public static XmlSerializer createCaptureSerializer() { return createCaptureSerializer(false); }
     public static XmlSerializer createCaptureSerializer(boolean hasAsType) { return TransformDispatchSupport.createCaptureSerializer(hasAsType); }
+    public static XmlSerializer createTemplateCaptureSerializer() { return TransformDispatchSupport.createTemplateCaptureSerializer(); }
     public static String finishCaptureSerializer(XmlSerializer serializer) { return TransformDispatchSupport.finishCaptureSerializer(serializer); }
     public static void enterTemporaryOutputState() { TransformDispatchSupport.enterTemporaryOutputState(); }
     public static void exitTemporaryOutputState() { TransformDispatchSupport.exitTemporaryOutputState(); }

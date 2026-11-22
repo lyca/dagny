@@ -424,6 +424,7 @@ public final class Controller {
     public ResourceMapping getResource(String uri) {
         return uri != null ? resources.get(uri) : null;
     }
+    public Map<String, ResourceMapping> resources() { return resources; }
 
     public Deque<Integer> precedenceStack() { return stacks.precedenceStack(); }
     public Deque<Integer> minPrecedenceStack() { return stacks.minPrecedenceStack(); }

@@ -104,8 +104,7 @@ final class TemplateBodyBytecodeCompiler {
                     oldTmplSer = cob.allocateLocal(TypeKind.REFERENCE);
                     cob.aload(4);
                     cob.astore(oldTmplSer);
-                    cob.loadConstant(1);
-                    cob.invokestatic(cdHelper, "createCaptureSerializer", MethodTypeDesc.of(cdXmlSerializer, ConstantDescs.CD_boolean));
+                    cob.invokestatic(cdHelper, "createTemplateCaptureSerializer", MethodTypeDesc.of(cdXmlSerializer));
                     cob.astore(4);
                 }
                 boolean needsContextValidation = rule.contextItemAs() != null || "required".equals(rule.contextItemUse());
@@ -135,7 +134,6 @@ final class TemplateBodyBytecodeCompiler {
                                 stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager
                         );
                         if (rule.asType() != null) {
-                            tryBlock.invokestatic(cdHelper, "exitTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
                             tryBlock.aload(1);
                             tryBlock.aload(4);
                             tryBlock.invokestatic(cdHelper, "captureTemplateSequence", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdXmlSerializer));
@@ -145,9 +143,6 @@ final class TemplateBodyBytecodeCompiler {
                     }, catches -> catches.catchingAll(catchBlock -> {
                         int exSlot = catchBlock.allocateLocal(TypeKind.REFERENCE);
                         catchBlock.astore(exSlot);
-                        if (rule.asType() != null) {
-                            catchBlock.invokestatic(cdHelper, "exitTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
-                        }
                         if (rule.baseUri() != null) {
                             catchBlock.loadConstant(rule.baseUri());
                             catchBlock.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
