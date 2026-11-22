@@ -504,6 +504,19 @@ public final class FunctionLookupRuntimeHelper {
                             : ContextFunctionRuntimeHelper.fnSerialize2(argAt(args, 0), argAt(args, 1))) : null;
             case "stream-available" -> arity == 1 ? namedItem("fn", FunctionRegistry.FN_URI, local, 1,
                     (args, cc) -> ContextFunctionRuntimeHelper.fnStreamAvailable(effCtrl, argAt(args, 0))) : null;
+            case "doc" -> arity == 1 ? namedItem("fn", FunctionRegistry.FN_URI, local, 1,
+                    (args, cc) -> ContextFunctionRuntimeHelper.fnDoc(effCtrl, null, argAt(args, 0))) : null;
+            case "doc-available" -> arity == 1 ? namedItem("fn", FunctionRegistry.FN_URI, local, 1,
+                    (args, cc) -> ContextFunctionRuntimeHelper.fnDocAvailable(effCtrl, null, argAt(args, 0))) : null;
+            case "document" -> (arity == 1 || arity == 2) ? namedItem("fn", FunctionRegistry.FN_URI, local, arity,
+                    (args, cc) -> {
+                        if (focus != null && focus.dynamicEvaluation()) {
+                            throw new XsltDynamicError("XTDE3160", "document() is not allowed in dynamic XPath evaluation");
+                        }
+                        return arity == 1
+                                ? ContextFunctionRuntimeHelper.fnDocument1(effCtrl, null, argAt(args, 0))
+                                : ContextFunctionRuntimeHelper.fnDocument2(effCtrl, null, argAt(args, 0), argAt(args, 1));
+                    }) : null;
             case "base-uri" -> (!isLookup && arity == 1) ? namedItem("fn", FunctionRegistry.FN_URI, local, 1,
                     (args, cc) -> BuiltInFunctions.baseUri(argAt(args, 0))) : null;
             case "static-base-uri" -> (!isLookup && arity == 0) ? namedItem("fn", FunctionRegistry.FN_URI, local, 0,

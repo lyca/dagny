@@ -243,7 +243,7 @@ public final class DocumentRuntime {
             URI baseUri = null;
             String curBase = (explicitBaseUri != null && !explicitBaseUri.isEmpty()) ? explicitBaseUri : currentBaseUri(ctrl);
             if (curBase != null && !curBase.isEmpty()) {
-                baseUri = new URI(curBase);
+                baseUri = DocumentUriHelper.resolveDocumentUri(null, curBase);
             }
             URI targetUri;
             if (uri.isEmpty()) {
@@ -266,14 +266,7 @@ public final class DocumentRuntime {
                     return Sequence.empty();
                 }
             } else {
-                targetUri = baseUri != null ? baseUri.resolve(uri) : new URI(uri);
-                if (targetUri.getRawFragment() != null) {
-                    String s = targetUri.toString();
-                    int hashIdx = s.indexOf('#');
-                    if (hashIdx >= 0) {
-                        targetUri = new URI(s.substring(0, hashIdx));
-                    }
-                }
+                targetUri = DocumentUriHelper.stripFragment(DocumentUriHelper.resolveDocumentUri(baseUri, uri));
             }
             if (currentStore instanceof FlatNodeStore fns && fns.getDocumentUri() != null) {
                 if (targetUri.toString().equals(fns.getDocumentUri()) || targetUri.toASCIIString().equals(fns.getDocumentUri())) {

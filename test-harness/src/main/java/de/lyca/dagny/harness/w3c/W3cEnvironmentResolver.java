@@ -143,10 +143,17 @@ public final class W3cEnvironmentResolver {
         if (src == null) {
             for (int i = 0; i < sources.getLength(); i++) {
                 Element s = (Element) sources.item(i);
+                if (isCollectionChild(s) || s.hasAttribute("context")) continue;
                 if (!s.getAttribute("role").startsWith("$")) { src = s; break; }
             }
         }
         return src != null ? toSourceRef(src, baseDir, sourceXmlFile) : null;
+    }
+
+    private static boolean isCollectionChild(Element s) {
+        org.w3c.dom.Node p = s.getParentNode();
+        return p instanceof Element pe
+                && "collection".equals(pe.getLocalName() != null ? pe.getLocalName() : pe.getNodeName());
     }
 
     public static SourceRef extractPrincipalSource(

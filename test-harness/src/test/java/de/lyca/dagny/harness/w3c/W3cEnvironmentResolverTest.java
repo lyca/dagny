@@ -79,4 +79,39 @@ class W3cEnvironmentResolverTest {
         assertThat(report.passedCount()).isEqualTo(2);
         assertThat(report.failedCount()).isEqualTo(0);
     }
+
+    @Test
+    void ignoresContextAndCollectionSourcesAsPrincipalSource(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("bad.xml"), "<unclosed>");
+        Files.writeString(tempDir.resolve("col.xml"), "<col/>");
+        Path testSet = tempDir.resolve("_doc-ctx.xml");
+        Files.writeString(testSet, """
+                <test-set xmlns="http://www.w3.org/2012/10/xslt-test-catalog" name="doc-ctx">
+                    <test-case name="ctx-resource-only">
+                        <environment>
+                            <collection uri="c.cxn"><source uri="col.xml" file="col.xml"/></collection>
+                            <source uri="id/bad.xml" file="bad.xml" context="dynamic-expression-context"/>
+                        </environment>
+                        <test>
+                            <stylesheet><![CDATA[
+                                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                                    <xsl:template name="main">
+                                        <xsl:try><xsl:sequence select="doc('id/bad.xml')"/><xsl:catch><ok/></xsl:catch></xsl:try>
+                                    </xsl:template>
+                                </xsl:stylesheet>
+                            ]]></stylesheet>
+                            <initial-template name="main"/>
+                        </test>
+                        <result><assert>/ok</assert></result>
+                    </test-case>
+                </test-set>
+                """);
+
+        List<W3cTestCase> cases = new W3cCatalogLoader().load(testSet.toFile());
+        assertThat(cases).hasSize(1);
+        assertThat(cases.get(0).inputFile()).isNull();
+        assertThat(cases.get(0).resources()).containsKey("id/bad.xml");
+        TestReport report = new W3cTestSuiteRunner().run(cases);
+        assertThat(report.passedCount()).isEqualTo(1);
+    }
 }

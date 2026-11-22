@@ -23,7 +23,6 @@ import de.lyca.dagny.runtime.xdm.StringValue;
 import de.lyca.dagny.runtime.xdm.XdmNode;
 
 import java.io.StringWriter;
-import java.net.URI;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -268,18 +267,20 @@ public final class ContextFunctionRuntimeHelper {
     // --- Document & Text Functions ---
 
     public static Sequence fnDoc(Controller ctrl, NodeStore store, Sequence hrefSeq) {
-        if (hrefSeq == null || hrefSeq.isEmpty()) {
+        String href = UnparsedTextRuntime.requireOptionalStringArg(hrefSeq, "fn:doc()");
+        if (href == null) {
             return Sequence.empty();
         }
-        return DocumentRuntime.doc(effCtrl(ctrl), hrefSeq.head().stringValue(), store);
+        return DocumentRuntime.doc(effCtrl(ctrl), href, store);
     }
 
     public static Sequence fnDocAvailable(Controller ctrl, NodeStore store, Sequence hrefSeq) {
-        if (hrefSeq == null || hrefSeq.isEmpty()) {
+        String href = UnparsedTextRuntime.requireOptionalStringArg(hrefSeq, "fn:doc-available()");
+        if (href == null) {
             return BooleanValue.FALSE;
         }
         try {
-            Sequence s = DocumentRuntime.doc(effCtrl(ctrl), hrefSeq.head().stringValue(), store);
+            Sequence s = DocumentRuntime.doc(effCtrl(ctrl), href, store);
             return (s != null && !s.isEmpty()) ? BooleanValue.TRUE : BooleanValue.FALSE;
         } catch (Exception e) {
             return BooleanValue.FALSE;
@@ -331,30 +332,14 @@ public final class ContextFunctionRuntimeHelper {
                 }
             }
             String uriStr = item.stringValue();
-            if ((itemBaseUri == null || itemBaseUri.isEmpty()) && isRelativeUri(uriStr)) {
+            if ((itemBaseUri == null || itemBaseUri.isEmpty()) && DocumentUriHelper.isRelativeUri(uriStr)) {
                 throw new XsltDynamicError("XTDE1162", "No base URI available for document(): " + uriStr);
             }
-            Sequence docSeq = DocumentRuntime.doc(eff, uriStr, store, itemBaseUri);
-            if (docSeq != null && !docSeq.isEmpty() && docSeq.head() instanceof NodeItem docNode) {
-                String docUri = docNode.nodeStore().getDocumentUri();
-                String key = docUri != null ? docUri : ("doc@" + System.identityHashCode(docNode.nodeStore()));
-                if (seenKeys.add(key)) {
-                    docs.add(docNode);
-                }
-            }
+            DocumentUriHelper.appendResolvedDocumentNodes(eff, store, uriStr, itemBaseUri, docs, seenKeys);
         }
         if (docs.isEmpty()) return Sequence.empty();
         if (docs.size() == 1) return docs.get(0);
         return Sequence.of(docs.toArray(new Item[0]));
-    }
-
-    private static boolean isRelativeUri(String uriStr) {
-        if (uriStr == null || uriStr.isEmpty()) return true;
-        try {
-            return !new URI(uriStr).isAbsolute();
-        } catch (Exception e) {
-            return true;
-        }
     }
 
     public static Sequence fnUnparsedText1(Controller ctrl, Sequence hrefSeq) {
