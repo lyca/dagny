@@ -9,6 +9,7 @@ import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.DocumentRuntime;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
+import de.lyca.dagny.runtime.xdm.BinaryValue;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
 import de.lyca.dagny.runtime.xdm.FunctionItem;
@@ -28,7 +29,6 @@ import java.nio.file.PathMatcher;
 import java.nio.file.Paths;
 import java.text.Normalizer;
 import java.util.ArrayList;
-import java.util.Base64;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -37,6 +37,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 
+import static de.lyca.dagny.runtime.fn.BuiltInFunctions.requireStringOrUntyped;
 import static de.lyca.dagny.runtime.fn.BuiltInFunctions.resolveCollation;
 import static de.lyca.dagny.runtime.fn.BuiltInFunctions.toDouble;
 
@@ -51,7 +52,7 @@ public final class UriCollectionAndMiscFunctions {
     public static Sequence containsToken(Sequence input, Sequence tokenSeq, Sequence collationSeq) {
         if (tokenSeq == null || tokenSeq.isEmpty()) return BooleanValue.FALSE;
         String token = tokenSeq.head().stringValue().trim();
-        if (token.isEmpty() || token.matches(".*\s+.*")) {
+        if (token.isEmpty() || token.matches(".*\\s+.*")) {
             return BooleanValue.FALSE;
         }
         if (input == null || input.isEmpty()) return BooleanValue.FALSE;
@@ -59,7 +60,7 @@ public final class UriCollectionAndMiscFunctions {
         SequenceIterator it = input.iterate();
         while (it.hasNext()) {
             String val = it.next().stringValue();
-            String[] parts = val.trim().split("\s+");
+            String[] parts = val.trim().split("\\s+");
             for (String part : parts) {
                 if (collation.equals(part, token)) {
                     return BooleanValue.TRUE;
@@ -70,11 +71,13 @@ public final class UriCollectionAndMiscFunctions {
     }
 
     public static Sequence collationKey(Sequence keySeq, Sequence collationSeq) {
-        if (keySeq == null || keySeq.isEmpty()) return StringValue.of("");
-        String key = keySeq.head().stringValue();
+        if (keySeq == null || keySeq.isEmpty()) {
+            throw new XsltTypeError("XPTY0004", "First argument to fn:collation-key cannot be empty");
+        }
+        String key = requireStringOrUntyped(keySeq);
         Collation collation = resolveCollation(collationSeq);
         byte[] bytes = collation.getCollationKey(key);
-        return StringValue.of(Base64.getEncoder().encodeToString(bytes));
+        return BinaryValue.ofBase64(bytes);
     }
 
     public static Sequence randomNumberGenerator(Sequence seedSeq) {

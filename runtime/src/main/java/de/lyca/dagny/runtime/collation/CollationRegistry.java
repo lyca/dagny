@@ -23,16 +23,20 @@ public final class CollationRegistry {
 
     private CollationRegistry() {}
 
+    public static boolean isUcaUri(String uri) {
+        return uri.equals(UCA_BASE_URI)
+                || uri.startsWith(UCA_BASE_URI + "?")
+                || uri.equals(UCA_2005_BASE_URI)
+                || uri.startsWith(UCA_2005_BASE_URI + "?");
+    }
+
     public static boolean isRecognized(String uri) {
         if (uri == null || uri.isBlank()) return true;
         uri = uri.trim();
         if (uri.equals(CODEPOINT_URI) || uri.equals(HTML_ASCII_URI)) {
             return true;
         }
-        if (uri.startsWith(UCA_BASE_URI) || uri.startsWith(UCA_2005_BASE_URI)) {
-            return true;
-        }
-        return false;
+        return isUcaUri(uri);
     }
 
     public static Collation getCollation(String uri) {
@@ -47,7 +51,7 @@ public final class CollationRegistry {
             return HtmlAsciiCaseInsensitiveCollation.INSTANCE;
         }
 
-        if (uri.startsWith(UCA_BASE_URI) || uri.startsWith(UCA_2005_BASE_URI)) {
+        if (isUcaUri(uri)) {
             Collation col = new UcaCollation(uri);
             CACHE.put(uri, col);
             return col;
