@@ -64,7 +64,11 @@ final class GroupingAndMergeInstructionBuilder {
     ForEachInstruction parseForEach(FlatNodeStore store, int elemId, ParseContext context) {
         context = context.withInIterate(false);
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("select"), context.version(), context.attributeOverrides());
-        String select = context.getAttribute(store, elemId, "select").trim();
+        String selectRaw = context.getAttribute(store, elemId, "select");
+        if (selectRaw == null) {
+            throw new XsltStaticError("XTSE0010", "xsl:for-each must have a select attribute");
+        }
+        String select = selectRaw.trim();
         XPathNode selectAst = LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces());
         List<SortInstruction> sorts = new ArrayList<>();
         List<XsltInstruction> body = new ArrayList<>();
@@ -92,7 +96,11 @@ final class GroupingAndMergeInstructionBuilder {
         context = context.withInIterate(false);
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("select", "group-by", "group-adjacent", "group-starting-with", "group-ending-with", "composite", "collation"), context.version(), context.attributeOverrides());
 
-        String select = context.getAttribute(store, elemId, "select").trim();
+        String selectRaw = context.getAttribute(store, elemId, "select");
+        if (selectRaw == null) {
+            throw new XsltStaticError("XTSE0010", "xsl:for-each-group must have a select attribute");
+        }
+        String select = selectRaw.trim();
         if (select.isEmpty()) {
             throw new XsltStaticError("XTSE0020", "xsl:for-each-group must have a non-empty select attribute");
         }

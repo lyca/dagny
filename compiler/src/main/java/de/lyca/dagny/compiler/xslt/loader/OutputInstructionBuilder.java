@@ -405,9 +405,7 @@ public class OutputInstructionBuilder {
         }
 
         Map<String, String> result = new HashMap<>();
-        String elemPrefix = store.getPrefix(elemId) != null ? store.getPrefix(elemId) : "";
         Set<String> usedPrefixes = new HashSet<>();
-        usedPrefixes.add(elemPrefix);
         List<LoaderUtils.NodeAttribute> attrs = LoaderUtils.getEffectiveAttributes(store, elemId, context.attributeOverrides());
         for (LoaderUtils.NodeAttribute attr : attrs) {
             if (attr.prefix() != null && !attr.prefix().isEmpty() && !"xmlns".equals(attr.prefix())) {
@@ -701,11 +699,11 @@ public class OutputInstructionBuilder {
         }
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("name", "namespace", "inherit-namespaces", "use-attribute-sets", "type", "validation"), context.version(), context.attributeOverrides());
 
+        boolean inheritNamespaces = true;
         if (context.hasAttribute(store, elemId, "inherit-namespaces")) {
             String inh = context.getAttribute(store, elemId, "inherit-namespaces").trim();
-            if (!"yes".equals(inh) && !"no".equals(inh) && !"true".equals(inh) && !"false".equals(inh) && !"1".equals(inh) && !"0".equals(inh)) {
-                throw new XsltStaticError("XTSE0020", "Invalid value for inherit-namespaces: " + inh);
-            }
+            if ("no".equals(inh) || "false".equals(inh) || "0".equals(inh)) inheritNamespaces = false;
+            else if (!"yes".equals(inh) && !"true".equals(inh) && !"1".equals(inh)) throw new XsltStaticError("XTSE0020", "Invalid value for inherit-namespaces: " + inh);
         }
 
         String name = context.getAttribute(store, elemId, "name").trim();
@@ -733,7 +731,7 @@ public class OutputInstructionBuilder {
         List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, context);
         AttributeValueTemplate nameTemplate = LoaderUtils.parseAvt(name, defaultNs, inScopeNs);
         AttributeValueTemplate nsTemplate = LoaderUtils.parseAvt(ns, defaultNs, inScopeNs);
-        return new ElementInstruction(LoaderUtils.INSTRUCTION_ID_COUNTER.getAndIncrement(), name, ns, inScopeNs, defaultNs, useAttributeSets, children, nameTemplate, nsTemplate);
+        return new ElementInstruction(LoaderUtils.INSTRUCTION_ID_COUNTER.getAndIncrement(), name, ns, inScopeNs, defaultNs, useAttributeSets, children, nameTemplate, nsTemplate, inheritNamespaces);
     }
 
     public AttributeInstruction parseAttribute(FlatNodeStore store, int elemId, ParseContext context) {
@@ -744,7 +742,7 @@ public class OutputInstructionBuilder {
             LoaderUtils.validateValidationAttribute(context.getAttribute(store, elemId, "validation"), "xsl:attribute");
         }
         if (!context.hasAttribute(store, elemId, "name")) {
-            throw new XsltStaticError("XTSE0020", "Missing required attribute 'name' on <xsl:attribute>");
+            throw new XsltStaticError("XTSE0010", "Missing required attribute 'name' on <xsl:attribute>");
         }
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("name", "namespace", "select", "separator", "type", "validation"), context.version(), context.attributeOverrides());
 
@@ -758,7 +756,8 @@ public class OutputInstructionBuilder {
             if (!LoaderUtils.isValidQName(name)) {
                 throw new XsltDynamicError("XTDE0850", "Invalid QName in xsl:attribute name: " + name);
             }
-            if (name.equals("xmlns") || name.startsWith("xmlns:")) {
+            boolean hasNonEmptyNs = ns != null && !ns.isEmpty();
+            if (name.equals("xmlns") || (name.startsWith("xmlns:") && !hasNonEmptyNs)) {
                 throw new XsltDynamicError("XTDE0855", "xsl:attribute name cannot be 'xmlns' or start with 'xmlns:'");
             }
             if (name.contains(":") && ns == null) {
@@ -851,6 +850,7 @@ public class OutputInstructionBuilder {
         Map<String, AttributeValueTemplate> attributes = new LinkedHashMap<>();
         List<LoaderUtils.NodeAttribute> attrs = LoaderUtils.getEffectiveAttributes(store, elemId, context.attributeOverrides());
         List<NamespaceAliasDefinition> attrAliases = new ArrayList<>();
+        boolean inheritNamespaces = true;
         for (LoaderUtils.NodeAttribute attr : attrs) {
             if (attr.qName().startsWith("xmlns")) {
                 continue;
@@ -869,10 +869,7 @@ public class OutputInstructionBuilder {
                 if ("type".equals(local)) {
                     throw new XsltStaticError("XTSE1660", "Basic XSLT processor does not support schema-awareness (xsl:type on literal result element)");
                 }
-                if ("inherit-namespaces".equals(local)) {
-                    LoaderUtils.parseBooleanAttribute(attr.value().trim(), "xsl:inherit-namespaces");
-                    continue;
-                }
+                if ("inherit-namespaces".equals(local)) { inheritNamespaces = LoaderUtils.parseBooleanAttribute(attr.value().trim(), "xsl:inherit-namespaces"); continue; }
                 if ("exclude-result-prefixes".equals(local)) {
                     LoaderUtils.validateExcludeResultPrefixes(store, elemId, attr.value());
                     continue;
@@ -919,7 +916,7 @@ public class OutputInstructionBuilder {
                 backwardsCompatible = Double.parseDouble(elemVer) < 2.0;
             } catch (Exception ignored) {}
         }
-        return new LiteralResultElement(prefix, localName, uri, useAttributeSets, attributes, inScopeNs, children, LoaderUtils.getInScopeDefaultCollation(store, elemId), context.baseUri(), backwardsCompatible);
+        return new LiteralResultElement(prefix, localName, uri, useAttributeSets, attributes, inScopeNs, children, LoaderUtils.getInScopeDefaultCollation(store, elemId), context.baseUri(), backwardsCompatible, inheritNamespaces);
     }
 
     public NamespaceInstruction parseNamespace(FlatNodeStore store, int elemId, ParseContext context) {

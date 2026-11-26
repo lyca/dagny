@@ -30,7 +30,8 @@ public class ArrayTest {
     private void assertTransformError(String selectExpr, String expectedErrorCode) {
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
-                                xmlns:xs="http://www.w3.org/2001/XMLSchema">
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                                xmlns:array="http://www.w3.org/2005/xpath-functions/array">
                     <xsl:template match="/">
                         <xsl:variable name="arr" select="['first', 'second', 'third']"/>
                         <out><xsl:value-of select="%s"/></out>

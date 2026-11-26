@@ -15,17 +15,22 @@ public record ElementInstruction(
         List<String> useAttributeSets,
         List<XsltInstruction> children,
         AttributeValueTemplate nameTemplate,
-        AttributeValueTemplate namespaceTemplate
+        AttributeValueTemplate namespaceTemplate,
+        boolean inheritNamespaces
 ) implements XsltInstruction {
+    public ElementInstruction(int id, String nameAvt, String namespaceAvt, Map<String, String> inScopeNamespaces, String defaultNamespace, List<String> useAttributeSets, List<XsltInstruction> children, AttributeValueTemplate nameTemplate, AttributeValueTemplate namespaceTemplate) {
+        this(id, nameAvt, namespaceAvt, inScopeNamespaces, defaultNamespace, useAttributeSets, children, nameTemplate, namespaceTemplate, true);
+    }
+
     public ElementInstruction(int id, String nameAvt, String namespaceAvt, Map<String, String> inScopeNamespaces, String defaultNamespace, List<String> useAttributeSets, List<XsltInstruction> children) {
-        this(id, nameAvt, namespaceAvt, inScopeNamespaces, defaultNamespace, useAttributeSets, children, null, null);
+        this(id, nameAvt, namespaceAvt, inScopeNamespaces, defaultNamespace, useAttributeSets, children, null, null, true);
     }
 
     public ElementInstruction(String nameAvt, String namespaceAvt, List<String> useAttributeSets, List<XsltInstruction> children) {
-        this(0, nameAvt, namespaceAvt, Map.of(), null, useAttributeSets, children, null, null);
+        this(0, nameAvt, namespaceAvt, Map.of(), null, useAttributeSets, children, null, null, true);
     }
 
     public ElementInstruction(String nameAvt, String namespaceAvt, List<XsltInstruction> children) {
-        this(0, nameAvt, namespaceAvt, Map.of(), null, List.of(), children, null, null);
+        this(0, nameAvt, namespaceAvt, Map.of(), null, List.of(), children, null, null, true);
     }
 }

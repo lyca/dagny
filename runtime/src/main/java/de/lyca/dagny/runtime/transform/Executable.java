@@ -6,7 +6,9 @@ import de.lyca.dagny.runtime.loader.WhitespaceFilter;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -50,7 +52,9 @@ public record Executable(
         NamePool namePool,
         Map<Integer, Object> templatePackages,
         Map<Integer, Object> functionPackages,
-        NodeStore stylesheetStore
+        NodeStore stylesheetStore,
+        Map<Object, List<KeyDefinition>> packageKeys,
+        Map<Object, List<AccumulatorDefinition>> packageAccumulators
 ) {
     public Executable {
         staticContext = staticContext != null ? staticContext : StaticContext.empty();
@@ -64,6 +68,41 @@ public record Executable(
         functionIndices = functionIndices != null ? Map.copyOf(functionIndices) : buildFunctionIndices(functions);
         templatePackages = templatePackages != null ? Map.copyOf(templatePackages) : Map.of();
         functionPackages = functionPackages != null ? Map.copyOf(functionPackages) : Map.of();
+        packageKeys = toIdentityMap(packageKeys);
+        packageAccumulators = toIdentityMap(packageAccumulators);
+    }
+
+    private static <V> Map<Object, List<V>> toIdentityMap(Map<Object, List<V>> src) {
+        if (src == null || src.isEmpty()) return Map.of();
+        IdentityHashMap<Object, List<V>> copy = new IdentityHashMap<>(src.size());
+        for (var e : src.entrySet()) {
+            copy.put(e.getKey(), e.getValue() != null ? List.copyOf(e.getValue()) : List.of());
+        }
+        return Collections.unmodifiableMap(copy);
+    }
+
+    public Executable(
+            StaticContext staticContext,
+            List<FunctionDefinition> functions,
+            Map<StructuredQName, KeyDefinition> keys,
+            Map<StructuredQName, AccumulatorDefinition> accumulators,
+            RuleBook rules,
+            WhitespaceFilter whitespaceFilter,
+            List<AttributeSetDefinition> attributeSets,
+            Map<Integer, TransformRuntime.DynamicElementContext> elementContexts,
+            Map<Integer, Map<String, String>> attributeContexts,
+            TransformRuntime.ModeConfig modeConfig,
+            Object stylesheet,
+            Map<String, Integer> functionIndices,
+            DecimalFormatResolver decimalFormatResolver,
+            NamePool namePool,
+            Map<Integer, Object> templatePackages,
+            Map<Integer, Object> functionPackages,
+            NodeStore stylesheetStore
+    ) {
+        this(staticContext, functions, keys, accumulators, rules, whitespaceFilter, attributeSets, elementContexts,
+                attributeContexts, modeConfig, stylesheet, functionIndices, decimalFormatResolver, namePool,
+                templatePackages, functionPackages, stylesheetStore, Map.of(), Map.of());
     }
 
     public Executable(
@@ -168,6 +207,15 @@ public record Executable(
                 }
             }
         }
+        if (packageKeys != null) {
+            for (List<KeyDefinition> list : packageKeys.values()) {
+                for (KeyDefinition kd : list) {
+                    if (kd instanceof ExecutableKeyDefinition ekd) {
+                        ekd.bind(compiled);
+                    }
+                }
+            }
+        }
     }
 
     public TransformRuntime.DynamicElementContext getElementContext(int elementId) {
@@ -184,6 +232,22 @@ public record Executable(
 
     public Object getFunctionPackage(int functionIndex) {
         return functionPackages != null ? functionPackages.get(functionIndex) : null;
+    }
+
+    public boolean hasPackageKeys(Object pkg) {
+        return pkg != null && packageKeys != null && packageKeys.containsKey(pkg);
+    }
+
+    public List<KeyDefinition> getPackageKeys(Object pkg) {
+        return pkg != null && packageKeys != null ? packageKeys.getOrDefault(pkg, List.of()) : List.of();
+    }
+
+    public boolean hasPackageAccumulators(Object pkg) {
+        return pkg != null && packageAccumulators != null && packageAccumulators.containsKey(pkg);
+    }
+
+    public List<AccumulatorDefinition> getPackageAccumulators(Object pkg) {
+        return pkg != null && packageAccumulators != null ? packageAccumulators.getOrDefault(pkg, List.of()) : List.of();
     }
 
     public WhitespaceFilter getWhitespaceFilter() {

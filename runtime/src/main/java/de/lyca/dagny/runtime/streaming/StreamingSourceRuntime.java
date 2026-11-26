@@ -9,6 +9,7 @@ import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.DocumentRuntime;
+import de.lyca.dagny.runtime.transform.SourceDocumentFragmentHelper;
 import org.codehaus.stax2.XMLInputFactory2;
 import org.codehaus.stax2.XMLStreamReader2;
 
@@ -105,7 +106,9 @@ public final class StreamingSourceRuntime {
         if (controller == null) {
             controller = Controller.current();
         }
-        URI uri = resolveUri(href, baseUri, controller);
+        String fragment = SourceDocumentFragmentHelper.extractFragment(href);
+        String cleanHref = SourceDocumentFragmentHelper.stripFragment(href);
+        URI uri = resolveUri(cleanHref, baseUri, controller);
         InputStream in = null;
         String systemId = uri.toString();
         try {
@@ -132,10 +135,11 @@ public final class StreamingSourceRuntime {
             throw new XsltDynamicError("FODC0002", "Error retrieving resource: " + href, e);
         }
 
+        StaxStreamCursor cursor = null;
         try {
             XMLInputFactory2 factory = createInputFactory();
             XMLStreamReader2 reader = (XMLStreamReader2) factory.createXMLStreamReader(systemId, in);
-            StaxStreamCursor cursor = new StaxStreamCursor(reader, in, systemId);
+            cursor = new StaxStreamCursor(reader, in, systemId);
             if (controller != null) {
                 WhitespaceFilter filter = null;
                 CompiledStylesheet sheet = controller.activeCompiledStylesheet();
@@ -147,8 +151,15 @@ public final class StreamingSourceRuntime {
                 }
                 cursor.setWhitespaceFilter(filter);
             }
+            if (fragment != null) {
+                SourceDocumentFragmentHelper.advanceToFragment(cursor, fragment);
+            }
             return cursor;
+        } catch (XsltDynamicError e) {
+            closeCursor(cursor);
+            throw e;
         } catch (Exception e) {
+            closeCursor(cursor);
             if (in != null) {
                 try {
                     in.close();

@@ -60,7 +60,7 @@ class CommentAndPiTest {
     }
 
     @Test
-    void testPiContentContainingEndDelimiterThrowsXTDE0890() throws Exception {
+    void testPiContentContainingEndDelimiterInsertsSpace() throws Exception {
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
                     <xsl:template match="/">
@@ -72,9 +72,8 @@ class CommentAndPiTest {
         DagnyTransformerFactory factory = new DagnyTransformerFactory();
         Transformer transformer = factory.newTransformer(new StreamSource(new StringReader(xslt)));
         StringWriter out = new StringWriter();
-        assertThatThrownBy(() -> transformer.transform(new StreamSource(new StringReader("<dummy/>")), new StreamResult(out)))
-                .hasRootCauseInstanceOf(XsltDynamicError.class)
-                .hasMessageContaining("XTDE0890");
+        transformer.transform(new StreamSource(new StringReader("<dummy/>")), new StreamResult(out));
+        assertThat(out.toString()).contains("<?test invalid? >content?>");
     }
 
     @Test

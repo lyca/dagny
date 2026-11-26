@@ -105,33 +105,41 @@ final class TransformCaptureParamHelper {
     }
 
     static void bindCapturedParam(Controller ctrl, int slotIndex, String name, XmlSerializer capturedSerializer, String asTypeStr) {
-        Sequence val = ctrl.currentFrame().getParam(name);
-        boolean supplied = val != null;
-        if (!supplied) {
-            val = extractBoundCapturedSequence(ctrl, capturedSerializer, asTypeStr);
-        }
-        if (asTypeStr != null) {
-            String errCode = (!supplied && (capturedSerializer == null || (capturedSerializer instanceof CaptureSerializer cs && cs.getCapturedItems().isEmpty()))) ? "XTDE0700" : "XTTE0590";
-            val = TypeValidator.validateAndCoerce(name, val, asTypeStr, errCode);
-        }
-        if (slotIndex >= 0) {
-            ctrl.currentFrame().setSlot(slotIndex, val);
-        } else {
-            ctrl.currentFrame().setVariable(name, val);
+        try {
+            Sequence val = ctrl.currentFrame().getParam(name);
+            boolean supplied = val != null;
+            if (!supplied) {
+                val = extractBoundCapturedSequence(ctrl, capturedSerializer, asTypeStr);
+            }
+            if (asTypeStr != null) {
+                String errCode = (!supplied && (capturedSerializer == null || (capturedSerializer instanceof CaptureSerializer cs && cs.getCapturedItems().isEmpty()))) ? "XTDE0700" : "XTTE0590";
+                val = TypeValidator.validateAndCoerce(name, val, asTypeStr, errCode);
+            }
+            if (slotIndex >= 0) {
+                ctrl.currentFrame().setSlot(slotIndex, val);
+            } else {
+                ctrl.currentFrame().setVariable(name, val);
+            }
+        } finally {
+            if (capturedSerializer != null) TransformRuntime.exitTemporaryOutputState();
         }
     }
 
     static void bindCapturedTunnelParam(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {
-        Sequence val = ctrl.tunnelStack().peek().get(name);
-        boolean supplied = val != null;
-        if (!supplied) {
-            val = extractBoundCapturedSequence(ctrl, capturedSerializer, asTypeStr);
+        try {
+            Sequence val = ctrl.tunnelStack().peek().get(name);
+            boolean supplied = val != null;
+            if (!supplied) {
+                val = extractBoundCapturedSequence(ctrl, capturedSerializer, asTypeStr);
+            }
+            if (asTypeStr != null) {
+                String errCode = (!supplied && (capturedSerializer == null || (capturedSerializer instanceof CaptureSerializer cs && cs.getCapturedItems().isEmpty()))) ? "XTDE0700" : "XTTE0590";
+                val = TypeValidator.validateAndCoerce(name, val, asTypeStr, errCode);
+            }
+            ctrl.currentFrame().setVariable(name, val);
+        } finally {
+            if (capturedSerializer != null) TransformRuntime.exitTemporaryOutputState();
         }
-        if (asTypeStr != null) {
-            String errCode = (!supplied && (capturedSerializer == null || (capturedSerializer instanceof CaptureSerializer cs && cs.getCapturedItems().isEmpty()))) ? "XTDE0700" : "XTTE0590";
-            val = TypeValidator.validateAndCoerce(name, val, asTypeStr, errCode);
-        }
-        ctrl.currentFrame().setVariable(name, val);
     }
 
     static void bindCapturedVariable(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {

@@ -33,7 +33,7 @@ final class TemplateAndFunctionStaticChecker {
                     continue;
                 }
                 TemplateRule prev = namedTemplates.get(tr.name());
-                if (prev != null && prev.importPrecedence() == tr.importPrecedence()) {
+                if (prev != null && prev.importPrecedence() == tr.importPrecedence() && prev.elementDeclarationId() != tr.elementDeclarationId()) {
                     if ("private".equals(prev.visibility()) && !"private".equals(tr.visibility())) {
                         namedTemplates.put(tr.name(), tr);
                         continue;

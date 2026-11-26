@@ -53,7 +53,7 @@ public final class TransformExpressionHelper {
     // --- Context Resolution & Path Navigation ---
 
     private static NodeStore resolveStore(Controller controller, NodeStore store, int contextNode) {
-        if (contextNode >= 1_000_000_000 && controller != null) {
+        if (TransientNodeRegistry.isSyntheticId(contextNode) && controller != null) {
             Item synth = controller.getSyntheticItem(contextNode);
             if (synth instanceof NodeItem ni) return ni.nodeStore();
         }
@@ -66,7 +66,7 @@ public final class TransformExpressionHelper {
     }
 
     private static int resolveNodeId(Controller controller, NodeStore store, int contextNode) {
-        if (contextNode >= 1_000_000_000 && controller != null) {
+        if (TransientNodeRegistry.isSyntheticId(contextNode) && controller != null) {
             Item synth = controller.getSyntheticItem(contextNode);
             if (synth instanceof NodeItem ni) return ni.nodeId();
             if (synth != null) {
@@ -531,7 +531,7 @@ public final class TransformExpressionHelper {
 
     private static Item resolveContextItemForBuiltIn(Controller ctrl, NodeStore store, int contextNode) {
         Controller eff = ctrl != null ? ctrl : Controller.current();
-        if (contextNode >= 1_000_000_000) {
+        if (TransientNodeRegistry.isSyntheticId(contextNode)) {
             Item synth = eff != null ? eff.getSyntheticItem(contextNode) : null;
             if (synth != null) {
                 return synth;

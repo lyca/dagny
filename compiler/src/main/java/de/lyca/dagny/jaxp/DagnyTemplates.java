@@ -1,27 +1,18 @@
 package de.lyca.dagny.jaxp;
 
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.StructuredQName;
+import de.lyca.dagny.runtime.fn.FunctionIntrospectionHelper.ProcessorCapabilities;
 import de.lyca.dagny.runtime.nodestore.NamePool;
-import de.lyca.dagny.runtime.transform.AccumulatorDefinition;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.Executable;
-import de.lyca.dagny.runtime.transform.FunctionDefinition;
-import de.lyca.dagny.runtime.transform.KeyDefinition;
-import de.lyca.dagny.runtime.transform.RuleBook;
-import de.lyca.dagny.runtime.transform.StaticContext;
-import de.lyca.dagny.runtime.transform.TemplateRule;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
 import javax.xml.transform.Templates;
 import javax.xml.transform.Transformer;
 import javax.xml.transform.TransformerConfigurationException;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Properties;
 
 /**
@@ -35,8 +26,9 @@ public final class DagnyTemplates implements Templates {
     private final Map<String, Sequence> staticParameters;
     private final Executable executable;
     private final NamePool namePool;
+    private final ProcessorCapabilities capabilities;
 
-    public DagnyTemplates(CompiledStylesheet compiledStylesheet, Stylesheet stylesheet, Properties outputProperties, Map<String, Sequence> staticParameters, NamePool namePool) {
+    public DagnyTemplates(CompiledStylesheet compiledStylesheet, Stylesheet stylesheet, Properties outputProperties, Map<String, Sequence> staticParameters, NamePool namePool, ProcessorCapabilities capabilities) {
         this.compiledStylesheet = compiledStylesheet;
         this.stylesheet = stylesheet;
         this.outputProperties = outputProperties != null ? outputProperties : new Properties();
@@ -49,18 +41,23 @@ public final class DagnyTemplates implements Templates {
         this.executable = (compiledExec != null && !compiledExec.isEmpty())
                 ? compiledExec
                 : buildExecutable(stylesheet, this.namePool);
+        this.capabilities = capabilities != null ? capabilities : ProcessorCapabilities.DEFAULT;
+    }
+
+    public DagnyTemplates(CompiledStylesheet compiledStylesheet, Stylesheet stylesheet, Properties outputProperties, Map<String, Sequence> staticParameters, NamePool namePool) {
+        this(compiledStylesheet, stylesheet, outputProperties, staticParameters, namePool, ProcessorCapabilities.DEFAULT);
     }
 
     public DagnyTemplates(CompiledStylesheet compiledStylesheet, Stylesheet stylesheet, Properties outputProperties, Map<String, Sequence> staticParameters) {
-        this(compiledStylesheet, stylesheet, outputProperties, staticParameters, null);
+        this(compiledStylesheet, stylesheet, outputProperties, staticParameters, null, ProcessorCapabilities.DEFAULT);
     }
 
     public DagnyTemplates(CompiledStylesheet compiledStylesheet, Properties outputProperties, Map<String, Sequence> staticParameters) {
-        this(compiledStylesheet, null, outputProperties, staticParameters, null);
+        this(compiledStylesheet, null, outputProperties, staticParameters, null, ProcessorCapabilities.DEFAULT);
     }
 
     public DagnyTemplates(CompiledStylesheet compiledStylesheet, Properties outputProperties) {
-        this(compiledStylesheet, null, outputProperties, Map.of(), null);
+        this(compiledStylesheet, null, outputProperties, Map.of(), null, ProcessorCapabilities.DEFAULT);
     }
 
     private static Executable buildExecutable(Stylesheet stylesheet, NamePool namePool) {
@@ -75,6 +72,9 @@ public final class DagnyTemplates implements Templates {
         Controller controller = new Controller(executable);
         controller.setNamePool(namePool);
         DagnyTransformer transformer = new DagnyTransformer(compiledStylesheet, stylesheet, (Properties) outputProperties.clone(), controller, namePool);
+        transformer.setStreamingEnabled(capabilities.streamingEnabled());
+        transformer.setDynamicEvaluationEnabled(capabilities.dynamicEvaluationEnabled());
+        transformer.setBackwardsCompatibilityEnabled(capabilities.backwardsCompatibilityEnabled());
         for (var entry : staticParameters.entrySet()) {
             transformer.setParameter(entry.getKey(), entry.getValue());
         }

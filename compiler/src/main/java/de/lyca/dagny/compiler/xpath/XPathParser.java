@@ -254,13 +254,13 @@ public final class XPathParser {
         private final java.util.Map<String, String> namespaces;
 
         private String resolvePrefix(String prefix) {
-            if (prefix == null) return null;
-            if (namespaces == null) return null;
-            if (namespaces.containsKey(prefix)) {
-                return namespaces.get(prefix);
+            if (prefix == null || namespaces == null) return null;
+            if (namespaces.containsKey(prefix)) return namespaces.get(prefix);
+            if ("xml".equals(prefix)) return "http://www.w3.org/XML/1998/namespace";
+            if (namespaces.containsValue("http://www.w3.org/1999/XSL/Transform")) {
+                throw new XsltStaticError("XPST0081", "Prefix " + prefix + " has not been declared");
             }
             return switch (prefix) {
-                case "xml" -> "http://www.w3.org/XML/1998/namespace";
                 case "xs", "xsd" -> "http://www.w3.org/2001/XMLSchema";
                 case "fn" -> "http://www.w3.org/2005/xpath-functions";
                 case "math" -> "http://www.w3.org/2005/xpath-functions/math";
@@ -641,7 +641,7 @@ public final class XPathParser {
             if (rel instanceof PathExpr path && ((!isAbsolute && steps.isEmpty()) || (!path.isAbsolute() && path.initialExpr() == null))) {
                 List<StepExpr> merged = new ArrayList<>(steps);
                 merged.addAll(path.steps());
-                return new PathExpr(isAbsolute, path.initialExpr(), merged, location);
+                return new PathExpr(isAbsolute || path.isAbsolute(), path.initialExpr(), merged, location);
             }
             if (rel instanceof SimpleMapExpr mapExpr && mapExpr.isSlash()) {
                 if (!isAbsolute && steps.isEmpty()) {
@@ -670,7 +670,7 @@ public final class XPathParser {
             } else if (firstStep instanceof de.lyca.dagny.compiler.xpath.ast.WildcardExpr wc) {
                 steps.add(new StepExpr(Axis.CHILD, new WildcardTest(null), List.of(), firstStep.location()));
                 startIdx = 1;
-            } else if (firstStep instanceof PathExpr p && p.initialExpr() == null) {
+            } else if (firstStep instanceof PathExpr p && p.initialExpr() == null && !p.isAbsolute()) {
                 steps.addAll(p.steps());
                 startIdx = 1;
             } else {
@@ -740,11 +740,9 @@ public final class XPathParser {
                     }
                     nodeTest = parseNodeTest(abbrev.nodeTest(), axis);
                     if (axis == Axis.CHILD && nodeTest instanceof KindTest kt) {
-                        if (kt.kind() == de.lyca.dagny.runtime.nodestore.NodeKind.ATTRIBUTE) {
-                            axis = Axis.ATTRIBUTE;
-                        } else if (kt.kind() == de.lyca.dagny.runtime.nodestore.NodeKind.DOCUMENT) {
-                            axis = Axis.SELF;
-                        }
+                        if (kt.kind() == de.lyca.dagny.runtime.nodestore.NodeKind.ATTRIBUTE) axis = Axis.ATTRIBUTE;
+                        else if (kt.kind() == de.lyca.dagny.runtime.nodestore.NodeKind.NAMESPACE) axis = Axis.NAMESPACE;
+                        else if (kt.kind() == de.lyca.dagny.runtime.nodestore.NodeKind.DOCUMENT) axis = Axis.SELF;
                     }
                 }
             } else {

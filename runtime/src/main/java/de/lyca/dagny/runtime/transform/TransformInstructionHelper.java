@@ -49,7 +49,7 @@ public final class TransformInstructionHelper {
         if (!TransformRuntime.isValidQName(name)) {
             throw new XsltDynamicError("XTDE0850", "The evaluated name of xsl:attribute is not a valid QName: '" + name + "'");
         }
-        if ("xmlns".equals(name) || name.startsWith("xmlns:")) {
+        if ("xmlns".equals(name) || (name.startsWith("xmlns:") && (rawNamespaceUri == null || rawNamespaceUri.trim().isEmpty()))) {
             throw new XsltDynamicError("XTDE0855", "Attribute name cannot be 'xmlns' or start with 'xmlns:'");
         }
 
@@ -79,6 +79,12 @@ public final class TransformInstructionHelper {
             }
             if ("http://www.w3.org/XML/1998/namespace".equals(uri) && prefix.isEmpty()) {
                 prefix = "xml";
+            }
+            if ("xmlns".equals(prefix)) {
+                prefix = "";
+            }
+            if (uri.isEmpty() && !prefix.isEmpty()) {
+                prefix = "";
             }
             if (!uri.isEmpty() && prefix.isEmpty()) {
                 for (var e : inScopeNs.entrySet()) {
@@ -191,8 +197,8 @@ public final class TransformInstructionHelper {
             data = staticData != null ? staticData : "";
         }
 
-        if (data.contains("?>")) {
-            throw new XsltDynamicError("XTDE0890", "Processing instruction content cannot contain '?>'");
+        while (data.contains("?>")) {
+            data = data.replace("?>", "? >");
         }
 
         if (!data.isEmpty() && Character.isWhitespace(data.charAt(0))) {
@@ -346,7 +352,7 @@ public final class TransformInstructionHelper {
         if (store != null && contextNode >= 0) {
             return store.getRawValue(contextNode);
         }
-        if (contextNode >= 1_000_000_000) {
+        if (TransientNodeRegistry.isSyntheticId(contextNode)) {
             Item item = TransformRuntime.getSyntheticItem(contextNode);
             if (item != null) return item.stringValue();
         }
@@ -392,7 +398,7 @@ public final class TransformInstructionHelper {
     }
 
     static byte getNodeKind(NodeStore store, int contextNode) {
-        if (contextNode < 0 || contextNode >= 1_000_000_000) {
+        if (contextNode < 0 || TransientNodeRegistry.isSyntheticId(contextNode)) {
             Item item = TransformRuntime.getSyntheticItem(contextNode);
             if (item instanceof NodeItem ni) {
                 return ni.nodeStore().getNodeKind(ni.nodeId());
@@ -504,7 +510,7 @@ public final class TransformInstructionHelper {
         Item contextItem = null;
         if (ctrl != null && ctrl.isFocusReset()) {
             contextItem = null;
-        } else if (contextNode >= 1_000_000_000 && ctrl != null) {
+        } else if (TransientNodeRegistry.isSyntheticId(contextNode) && ctrl != null) {
             contextItem = ctrl.getSyntheticItem(contextNode);
         } else if (contextNode >= 0 && store != null) {
             contextItem = NodeItem.of(store, contextNode);

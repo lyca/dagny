@@ -124,8 +124,67 @@ final class AuxBodyBytecodeCompiler {
                 }
             }
         }
+        for (Stylesheet pkg : collectUsedPackageStylesheets(stylesheet)) {
+            collectKeysAndAccumulators(pkg, bodies, sortIndices, keyIndices, accRuleIndices, allKeyed);
+        }
 
         return new AuxBodyCollection(bodies, sortIndices, keyIndices, accRuleIndices, new CompiledBodyIndexTable(allKeyed));
+    }
+
+    static List<Stylesheet> collectUsedPackageStylesheets(Stylesheet stylesheet) {
+        if (stylesheet == null) return List.of();
+        IdentityHashMap<Stylesheet, Boolean> seen = new IdentityHashMap<>();
+        List<Stylesheet> pkgs = new ArrayList<>();
+        if (stylesheet.templates() != null) {
+            for (TemplateRule tr : stylesheet.templates()) {
+                if (tr.declaringStylesheet() instanceof Stylesheet pkg && seen.put(pkg, Boolean.TRUE) == null) {
+                    pkgs.add(pkg);
+                }
+            }
+        }
+        if (stylesheet.functions() != null) {
+            for (FunctionDefinition fn : stylesheet.functions()) {
+                if (fn.declaringStylesheet() instanceof Stylesheet pkg && seen.put(pkg, Boolean.TRUE) == null) {
+                    pkgs.add(pkg);
+                }
+            }
+        }
+        return pkgs;
+    }
+
+    private static void collectKeysAndAccumulators(
+            Stylesheet ss,
+            List<List<XsltInstruction>> bodies,
+            IdentityHashMap<SortInstruction, Integer> sortIndices,
+            IdentityHashMap<KeyDefinition, Integer> keyIndices,
+            IdentityHashMap<AccumulatorRule, Integer> accRuleIndices,
+            IdentityHashMap<Object, Integer> allKeyed) {
+        if (ss.keys() != null) {
+            for (KeyDefinition kd : ss.keys()) {
+                if (kd.body() != null && !kd.body().isEmpty() && !keyIndices.containsKey(kd)) {
+                    int idx = bodies.size();
+                    bodies.add(kd.body());
+                    keyIndices.put(kd, idx);
+                    allKeyed.put(kd, idx);
+                    collectAuxBodies(kd.body(), bodies, sortIndices, allKeyed);
+                }
+            }
+        }
+        if (ss.accumulators() != null) {
+            for (AccumulatorDefinition acc : ss.accumulators()) {
+                if (acc.rules() != null) {
+                    for (AccumulatorRule rule : acc.rules()) {
+                        if (rule.body() != null && !rule.body().isEmpty() && !accRuleIndices.containsKey(rule)) {
+                            int idx = bodies.size();
+                            bodies.add(rule.body());
+                            accRuleIndices.put(rule, idx);
+                            allKeyed.put(rule, idx);
+                            collectAuxBodies(rule.body(), bodies, sortIndices, allKeyed);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private static void collectAuxBodies(

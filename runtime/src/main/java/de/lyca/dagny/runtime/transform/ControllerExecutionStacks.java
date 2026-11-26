@@ -22,6 +22,7 @@ import java.util.function.Supplier;
 public final class ControllerExecutionStacks {
 
     private static final String NULL_MODE = "\0null";
+    private static final Object PRINCIPAL_PACKAGE_SENTINEL = new Object();
     private static final Item ABSENT_CURRENT_SENTINEL = StringValue.of("__DAGNY_ABSENT_CURRENT__");
     private static final TemplateRule NULL_RULE = new TemplateRule() {
         @Override public String name() { return null; }
@@ -155,7 +156,7 @@ public final class ControllerExecutionStacks {
     }
 
     private Item resolveCurrentEntryItem(Controller owner, NodeStore store, int contextNode) {
-        if (contextNode >= 1_000_000_000) {
+        if (TransientNodeRegistry.isSyntheticId(contextNode)) {
             Item synth = owner.getSyntheticItem(contextNode);
             if (synth != null) return synth;
         }
@@ -221,9 +222,18 @@ public final class ControllerExecutionStacks {
     public void pushBaseUri(String uri) { if (uri != null && !uri.isEmpty()) baseUriStack.push(uri); }
     public void popBaseUri(String uri) { if (uri != null && !uri.isEmpty() && !baseUriStack.isEmpty()) baseUriStack.pop(); }
 
-    public void pushPackageStylesheet(Object stylesheet) { if (stylesheet != null) packageStylesheetStack.push(stylesheet); }
-    public void popPackageStylesheet() { if (!packageStylesheetStack.isEmpty()) packageStylesheetStack.pop(); }
-    public Object currentPackageStylesheet() { return packageStylesheetStack.peek(); }
+    public void pushPackageStylesheet(Object stylesheet) {
+        packageStylesheetStack.push(stylesheet != null ? stylesheet : PRINCIPAL_PACKAGE_SENTINEL);
+    }
+
+    public void popPackageStylesheet() {
+        if (!packageStylesheetStack.isEmpty()) packageStylesheetStack.pop();
+    }
+
+    public Object currentPackageStylesheet() {
+        Object top = packageStylesheetStack.peek();
+        return top == PRINCIPAL_PACKAGE_SENTINEL ? null : top;
+    }
 
     public void pushRegexGroups(String[] groups) { regexGroupStack.push(groups); }
     public void popRegexGroups() { if (!regexGroupStack.isEmpty()) regexGroupStack.pop(); }

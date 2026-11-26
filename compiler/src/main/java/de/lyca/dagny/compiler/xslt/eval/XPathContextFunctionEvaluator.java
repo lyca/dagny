@@ -132,9 +132,12 @@ final class XPathContextFunctionEvaluator {
             case "current-grouping-key" -> (isFn && arity == 0) ? evalCurrentGroup(ctx, true) : null;
             case "current-merge-group" -> (isFn && (arity == 0 || arity == 1)) ? evalCurrentMergeGroup(fn, ctx) : null;
             case "current-merge-key" -> (isFn && arity == 0) ? evalCurrentMergeKey(ctx) : null;
-            case "system-property" -> (isFn && arity == 1)
-                    ? ContextFunctionRuntimeHelper.fnSystemProperty(ctx.controller(), evalArg(fn, 0, ctx),
-                            XPathFunctionEvaluator.resolveInScopeNamespaces(fn.inScopeNamespaces(), ctx)) : null;
+            case "system-property" -> {
+                if (!isFn || arity != 1) yield null;
+                if (ctx.isDynamicEvaluation()) yield throwDynamicForbidden("fn:system-property()");
+                yield ContextFunctionRuntimeHelper.fnSystemProperty(ctx.controller(), evalArg(fn, 0, ctx),
+                        XPathFunctionEvaluator.resolveInScopeNamespaces(fn.inScopeNamespaces(), ctx));
+            }
             case "function-available" -> (isFn && (arity == 1 || arity == 2)) ? evalFunctionAvailable(fn, ctx) : null;
             case "element-available" -> {
                 if (!isFn) yield null;

@@ -13,6 +13,8 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
 import java.io.Reader;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -50,7 +52,7 @@ public final class W3cCatalogLoader {
 
     private List<W3cTestCase> parseDocument(Document doc, File baseDir, File testSetFile) throws Exception {
         List<W3cTestCase> cases = new ArrayList<>();
-        Map<File, String> fileStringCache = new HashMap<>();
+        Map<String, String> fileStringCache = new HashMap<>();
 
         Map<String, W3cEnvironmentResolver.EnvironmentDef> environments =
                 W3cEnvironmentResolver.resolveAllEnvironments(doc, baseDir, testSetFile);
@@ -98,6 +100,8 @@ public final class W3cCatalogLoader {
             NodeList featNodes = tcElem.getElementsByTagName("feature");
             boolean featSupported = true;
             boolean dynamicEvaluationEnabled = true;
+            boolean streamingEnabled = true;
+            boolean backwardsCompatibilityEnabled = true;
             for (int f = 0; f < featNodes.getLength(); f++) {
                 Element fe = (Element) featNodes.item(f);
                 String featVal = fe.getAttribute("value").trim();
@@ -111,6 +115,10 @@ public final class W3cCatalogLoader {
                 } else {
                     if ("dynamic_evaluation".equals(featVal)) {
                         dynamicEvaluationEnabled = false;
+                    } else if ("streaming".equals(featVal)) {
+                        streamingEnabled = false;
+                    } else if ("backwards_compatibility".equals(featVal)) {
+                        backwardsCompatibilityEnabled = false;
                     } else if ("XSD_1.1".equals(featVal) || "disabling_output_escaping".equals(featVal) || "XPath_3.1".equals(featVal)) {
                         featSupported = false;
                         break;
@@ -347,14 +355,19 @@ public final class W3cCatalogLoader {
             }
 
             String baseOutputUri = null;
+            boolean rawDelivery = false;
             NodeList outputNodes = tcElem.getElementsByTagName("output");
             for (int o = 0; o < outputNodes.getLength(); o++) {
                 Element outElem = (Element) outputNodes.item(o);
-                if (outElem.hasAttribute("file")) {
+                if ("no".equalsIgnoreCase(outElem.getAttribute("tree"))
+                        && !"yes".equalsIgnoreCase(outElem.getAttribute("serialize"))
+                        && (outElem.hasAttribute("result-var") || !outElem.hasAttribute("file"))) {
+                    rawDelivery = true;
+                }
+                if (baseOutputUri == null && outElem.hasAttribute("file")) {
                     String f = outElem.getAttribute("file");
                     if (!f.startsWith("#")) {
                         baseOutputUri = new File(baseDir, f).toURI().toString();
-                        break;
                     }
                 }
             }
@@ -365,7 +378,7 @@ public final class W3cCatalogLoader {
                 Map<String, W3cEnvironmentResolver.ResourceRef> tcResources = W3cEnvironmentResolver.extractResources(tcElem, baseDir, environments);
                 cases.add(new W3cTestCase(id, desc, stylesheetXml, stylesheetFile, inputXml, inputFile,
                         assertion != null ? assertion.expectedDescription() : "", assertion,
-                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall, finalSourceSelect, dynamicEvaluationEnabled, initialTemplateParams, initialModeParams, tcCollections, sourceParams, tcResources));
+                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall, finalSourceSelect, dynamicEvaluationEnabled, initialTemplateParams, initialModeParams, tcCollections, sourceParams, tcResources, streamingEnabled, backwardsCompatibilityEnabled, rawDelivery));
             }
         }
 
@@ -414,7 +427,7 @@ public final class W3cCatalogLoader {
         return new W3cTestCase.InitialFunctionCall(funcName, funcParams);
     }
 
-    private ResultAssertion extractResultAssertion(Element tcElem, File baseDir, Map<File, String> fileStringCache) {
+    private ResultAssertion extractResultAssertion(Element tcElem, File baseDir, Map<String, String> fileStringCache) {
         NodeList results = tcElem.getElementsByTagName("result");
         if (results.getLength() > 0) {
             Element resElem = (Element) results.item(0);
@@ -427,7 +440,7 @@ public final class W3cCatalogLoader {
         return null;
     }
 
-    private ResultAssertion parseAssertionNode(Element parent, File baseDir, Map<File, String> fileStringCache) {
+    private ResultAssertion parseAssertionNode(Element parent, File baseDir, Map<String, String> fileStringCache) {
         List<ResultAssertion> children = new ArrayList<>();
         NodeList nl = parent.getChildNodes();
         for (int i = 0; i < nl.getLength(); i++) {
@@ -442,9 +455,10 @@ public final class W3cCatalogLoader {
                         if (!fileAttr.isEmpty() && baseDir != null) {
                             File f = new File(baseDir, fileAttr);
                             if (f.exists()) {
-                                String content = fileStringCache.computeIfAbsent(f, file -> {
+                                Charset cs = resolveAssertionCharset(elem);
+                                String content = fileStringCache.computeIfAbsent(f.getAbsolutePath() + "|" + cs.name(), _ -> {
                                     try {
-                                        String str = Files.readString(file.toPath());
+                                        String str = Files.readString(f.toPath(), cs);
                                         if (str.startsWith("\uFEFF")) str = str.substring(1);
                                         return str;
                                     } catch (Exception e) {
@@ -474,9 +488,10 @@ public final class W3cCatalogLoader {
                         if (!fileAttr.isEmpty() && baseDir != null) {
                             File f = new File(baseDir, fileAttr);
                             if (f.exists()) {
-                                String content = fileStringCache.computeIfAbsent(f, file -> {
+                                Charset cs = resolveAssertionCharset(elem);
+                                String content = fileStringCache.computeIfAbsent(f.getAbsolutePath() + "|" + cs.name(), _ -> {
                                     try {
-                                        return Files.readString(file.toPath());
+                                        return Files.readString(f.toPath(), cs);
                                     } catch (Exception e) {
                                         return "";
                                     }
@@ -543,6 +558,17 @@ public final class W3cCatalogLoader {
             return new AllOfAssertion(children);
         }
         return new AnyOfAssertion(children);
+    }
+
+    private static Charset resolveAssertionCharset(Element elem) {
+        String enc = elem.getAttribute("encoding");
+        if (enc != null && !enc.isBlank()) {
+            try {
+                return Charset.forName(enc.trim());
+            } catch (Exception ignored) {
+            }
+        }
+        return StandardCharsets.UTF_8;
     }
 
     private Map<String, String> collectInScopeNamespaces(Element elem) {

@@ -1,5 +1,7 @@
 package de.lyca.dagny.runtime.format;
 
+import de.lyca.dagny.runtime.transform.TransientNodeRegistry;
+
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -165,7 +167,7 @@ public final class FormatRuntime {
                 if (contextNode < 0 || store == null) {
                     throw new XsltDynamicError("XTTE0990", "Context item is absent or not a node for xsl:number");
                 }
-                if (ctrl != null && contextNode >= 1_000_000_000) {
+                if (ctrl != null && TransientNodeRegistry.isSyntheticId(contextNode)) {
                     Item synth = ctrl.getSyntheticItem(contextNode);
                     if (!(synth instanceof NodeItem ni)) {
                         throw new XsltDynamicError("XTTE0990", "Context item is not a node for xsl:number: " + synth);
@@ -178,7 +180,7 @@ public final class FormatRuntime {
                     store = resStore;
                 }
             }
-            if (targetNode == NodeStore.NULL_NODE || targetNode < 0 || targetNode >= 1_000_000_000) {
+            if (targetNode == NodeStore.NULL_NODE || targetNode < 0 || TransientNodeRegistry.isSyntheticId(targetNode)) {
                 throw new XsltDynamicError("XTTE0990", "Context item is not a node for xsl:number");
             }
 

@@ -57,7 +57,7 @@ final class TransformMethodCompiler {
             MethodTypeDesc transformWithModeType,
             MethodTypeDesc transformType
     ) {
-        List<VariableInstruction> sortedGlobals = BytecodeCompiler.sortGlobalVariables(stylesheet.globalVariables(), stylesheet.functions(), stylesheet.namespaces());
+        List<VariableInstruction> sortedGlobals = BytecodeCompiler.sortGlobalVariables(stylesheet.globalVariables(), stylesheet.functions(), stylesheet.templates(), stylesheet.attributeSets(), stylesheet.namespaces());
         int globalBatches = (sortedGlobals.size() + GLOBAL_VAR_BATCH_SIZE - 1) / GLOBAL_VAR_BATCH_SIZE;
 
         MethodTypeDesc initBatchType = MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int);

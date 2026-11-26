@@ -217,11 +217,13 @@ public final class KeyRuntime {
             }
         }
 
-        if (ctrl != null && ctrl.isKeyEvaluating(resolvedKeyName)) {
+        Object activePkg = ctrl != null ? ctrl.currentPackageStylesheet() : null;
+        String keyEvalId = (activePkg != null ? System.identityHashCode(activePkg) + "#" : "") + resolvedKeyName;
+        if (ctrl != null && ctrl.isKeyEvaluating(keyEvalId)) {
             throw new XsltDynamicError("XTDE0640", "Circular dependency detected for key: " + rawKeyName);
         }
         if (ctrl != null) {
-            ctrl.startEvaluatingKey(resolvedKeyName);
+            ctrl.startEvaluatingKey(keyEvalId);
         }
         try {
             boolean isComposite = matchingDefs.stream().anyMatch(KeyDefinition::composite);
@@ -259,7 +261,7 @@ public final class KeyRuntime {
             return NodeSequence.of(targetStore, nodeArray, nodeArray.length);
         } finally {
             if (ctrl != null) {
-                ctrl.finishEvaluatingKey(resolvedKeyName);
+                ctrl.finishEvaluatingKey(keyEvalId);
             }
         }
     }
@@ -295,16 +297,27 @@ public final class KeyRuntime {
 
     private static void collectKeyMatches(Controller ctrl, NodeStore store, int currentNode, List<KeyDefinition> keyDefs,
                                           KeyMatcher matcher, List<Integer> matchedNodes) {
+        checkKeyMatchOnNode(ctrl, store, currentNode, keyDefs, matcher, matchedNodes);
         if (store.getNodeKind(currentNode) == NodeKind.ELEMENT) {
+            if (mayMatchNamespace(keyDefs)) {
+                store.iterateNamespaces(currentNode, nsNode -> checkKeyMatchOnNode(ctrl, store, nsNode, keyDefs, matcher, matchedNodes));
+            }
             for (int a = store.getFirstAttribute(currentNode); a != -1; a = store.getNextAttribute(a)) {
                 checkKeyMatchOnNode(ctrl, store, a, keyDefs, matcher, matchedNodes);
             }
         }
-        checkKeyMatchOnNode(ctrl, store, currentNode, keyDefs, matcher, matchedNodes);
 
         for (int child = store.getFirstChild(currentNode); child != -1; child = store.getNextSibling(child)) {
             collectKeyMatches(ctrl, store, child, keyDefs, matcher, matchedNodes);
         }
+    }
+
+    private static boolean mayMatchNamespace(List<KeyDefinition> keyDefs) {
+        for (KeyDefinition def : keyDefs) {
+            String m = def.match();
+            if (m != null && m.contains("namespace")) return true;
+        }
+        return false;
     }
 
     private static void checkKeyMatchOnNode(Controller ctrl, NodeStore store, int node, List<KeyDefinition> keyDefs,

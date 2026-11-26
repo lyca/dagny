@@ -217,6 +217,7 @@ class FunctionBytecodeCompilerTest {
         String callerPreservedXslt = """
                 <xsl:stylesheet version="3.0" exclude-result-prefixes="#all"
                     xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                    xmlns:xs="http://www.w3.org/2001/XMLSchema"
                     xmlns:f="urn:t">
                     <xsl:function name="f:twice" as="xs:integer">
                         <xsl:param name="x" as="xs:integer"/>

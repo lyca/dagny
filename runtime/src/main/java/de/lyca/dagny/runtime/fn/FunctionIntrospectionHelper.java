@@ -23,6 +23,16 @@ import java.util.Set;
  */
 public final class FunctionIntrospectionHelper {
 
+    public record ProcessorCapabilities(
+            boolean streamingEnabled,
+            boolean dynamicEvaluationEnabled,
+            boolean backwardsCompatibilityEnabled
+    ) {
+        public static final ProcessorCapabilities DEFAULT = new ProcessorCapabilities(true, true, true);
+    }
+
+    public static final ScopedValue<ProcessorCapabilities> CURRENT_CAPABILITIES = ScopedValue.newInstance();
+
     private static final String XSLT_NS = "http://www.w3.org/1999/XSL/Transform";
     private static final String XML_NS = "http://www.w3.org/XML/1998/namespace";
     private static final String XS_NS = "http://www.w3.org/2001/XMLSchema";
@@ -82,6 +92,10 @@ public final class FunctionIntrospectionHelper {
     }
 
     public static Sequence systemProperty(Sequence propSeq, Map<String, String> inScopeNamespaces) {
+        return systemProperty(propSeq, inScopeNamespaces, Controller.current());
+    }
+
+    public static Sequence systemProperty(Sequence propSeq, Map<String, String> inScopeNamespaces, Controller ctrl) {
         if (propSeq == null || propSeq.isEmpty()) {
             return StringValue.EMPTY;
         }
@@ -128,6 +142,11 @@ public final class FunctionIntrospectionHelper {
             return StringValue.EMPTY;
         }
 
+        Controller effCtrl = ctrl != null ? ctrl : Controller.current();
+        ProcessorCapabilities caps = effCtrl != null
+                ? new ProcessorCapabilities(effCtrl.isStreamingEnabled(), effCtrl.isDynamicEvaluationEnabled(), effCtrl.isBackwardsCompatibilityEnabled())
+                : (CURRENT_CAPABILITIES.isBound() ? CURRENT_CAPABILITIES.get() : ProcessorCapabilities.DEFAULT);
+
         return switch (local) {
             case "version" -> StringValue.of("3.0");
             case "vendor" -> StringValue.of("Dagn\u00fd");
@@ -135,11 +154,12 @@ public final class FunctionIntrospectionHelper {
             case "product-name" -> StringValue.of("Dagn\u00fd");
             case "product-version" -> StringValue.of("1.0.0");
             case "is-schema-aware" -> StringValue.of("no");
-            case "supports-streaming" -> StringValue.of("no");
-            case "supports-backwards-compatibility" -> StringValue.of("yes");
+            case "supports-streaming" -> StringValue.of(caps.streamingEnabled() ? "yes" : "no");
+            case "supports-backwards-compatibility" -> StringValue.of(caps.backwardsCompatibilityEnabled() ? "yes" : "no");
             case "supports-namespace-axis" -> StringValue.of("no");
             case "supports-serialization" -> StringValue.of("yes");
-            case "supports-dynamic-evaluation" -> StringValue.of("yes");
+            case "supports-dynamic-evaluation" -> StringValue.of(caps.dynamicEvaluationEnabled() ? "yes" : "no");
+            case "supports-higher-order-functions" -> StringValue.of("yes");
             case "xpath-version" -> StringValue.of("3.1");
             case "xsd-version" -> StringValue.of("1.1");
             default -> StringValue.EMPTY;
@@ -212,7 +232,8 @@ public final class FunctionIntrospectionHelper {
         if (FunctionRegistry.FN_URI.equals(uri)
                 || FunctionRegistry.MATH_URI.equals(uri)
                 || FunctionRegistry.MAP_URI.equals(uri)
-                || FunctionRegistry.ARRAY_URI.equals(uri)) {
+                || FunctionRegistry.ARRAY_URI.equals(uri)
+                || FunctionRegistry.EXSL_COMMON_URI.equals(uri)) {
             if (hasArity) {
                 if (standardRegistry.lookup(uri, local, arity) != null
                         || (FunctionRegistry.FN_URI.equals(uri) && isExtraSupportedFnFunction(local, arity))) {
@@ -298,7 +319,8 @@ public final class FunctionIntrospectionHelper {
             uri = inScopeNamespaces != null ? inScopeNamespaces.getOrDefault("", "") : "";
             local = name;
         }
-        return BooleanValue.of(XSLT_NS.equals(uri) && KNOWN_XSLT_ELEMENTS.contains(local));
+        return BooleanValue.of((XSLT_NS.equals(uri) && KNOWN_XSLT_ELEMENTS.contains(local))
+                || ("http://exslt.org/common".equals(uri) && "document".equals(local)));
     }
 
     public static Sequence typeAvailable(Sequence nameSeq) {

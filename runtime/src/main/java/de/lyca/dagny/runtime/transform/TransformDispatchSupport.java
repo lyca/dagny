@@ -36,7 +36,7 @@ final class TransformDispatchSupport {
             }
             throw new XsltDynamicError("XPDY0002", "Context item is absent");
         }
-        if (contextNode >= 1_000_000_000) {
+        if (TransientNodeRegistry.isSyntheticId(contextNode)) {
             Item synth = TransformRuntime.getSyntheticItem(contextNode);
             if (synth != null) return synth;
         }
@@ -132,7 +132,7 @@ final class TransformDispatchSupport {
         store = ctrl.resolveStore(store, contextNode);
         contextNode = ctrl.resolveNodeId(contextNode);
         if (ast == null) {
-            if (ctrl != null && contextNode >= 1_000_000_000) {
+            if (ctrl != null && TransientNodeRegistry.isSyntheticId(contextNode)) {
                 Item synth = ctrl.getSyntheticItem(contextNode);
                 if (synth != null && !(synth instanceof NodeItem)) {
                     throw new XsltDynamicError("XTTE0510", "Context item is not a node for xsl:apply-templates: " + synth);
@@ -214,11 +214,15 @@ final class TransformDispatchSupport {
     static void enterTemporaryOutputState() {
         Controller ctrl = getController();
         ctrl.setTemporaryOutputDepth(ctrl.temporaryOutputDepth() + 1);
+        ctrl.templateFrameStack().push(new TemplateFrame(null, null, true));
     }
 
     static void exitTemporaryOutputState() {
         Controller ctrl = getController();
         if (ctrl.temporaryOutputDepth() > 0) ctrl.setTemporaryOutputDepth(ctrl.temporaryOutputDepth() - 1);
+        if (!ctrl.templateFrameStack().isEmpty() && ctrl.templateFrameStack().peek().barrier()) {
+            ctrl.templateFrameStack().pop();
+        }
     }
 
     static String popValueOfCapture(String separator, String recordedText) {
@@ -261,7 +265,7 @@ final class TransformDispatchSupport {
     }
 
     static boolean matchesPattern(NodeStore store, int contextNode, Object patternAst) {
-        if (contextNode >= 1_000_000_000) {
+        if (TransientNodeRegistry.isSyntheticId(contextNode)) {
             Item item = TransformRuntime.getSyntheticItem(contextNode);
             if (item != null) return getController().matchesPattern(item, patternAst);
         }
@@ -305,7 +309,7 @@ final class TransformDispatchSupport {
         Item contextItem = null;
         if (ctrl != null && ctrl.isFocusReset()) {
             contextItem = null;
-        } else if (initNode >= 1_000_000_000 && ctrl != null) {
+        } else if (TransientNodeRegistry.isSyntheticId(initNode) && ctrl != null) {
             contextItem = ctrl.getSyntheticItem(initNode);
         } else if (initNode >= 0 && store != null) {
             contextItem = NodeItem.of(store, initNode);

@@ -58,7 +58,7 @@ final class PackageExposeValidator {
                         rule.name(), rule.body(), rule.importPrecedence(), rule.minImportPrecedence(), rule.declarationId(), rule.asType(),
                         rule.xpathDefaultNamespace(), effVis, rule.contextItemAbsent(), rule.contextItemUse(), rule.contextItemAs(),
                         rule.defaultCollation(), rule.baseUri(), rule.backwardsCompatible(), rule.declaringStylesheet(),
-                        rule.explicitPriority(), rule.inScopeNamespaces()
+                        rule.explicitPriority(), rule.inScopeNamespaces(), rule.elementDeclarationId()
                 ));
             }
         }

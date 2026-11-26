@@ -24,6 +24,21 @@ final class TemplateBodyBytecodeCompiler {
 
     private TemplateBodyBytecodeCompiler() {}
 
+    static boolean hasPackageComponents(Stylesheet stylesheet) {
+        if (stylesheet == null) return false;
+        if (stylesheet.templates() != null) {
+            for (TemplateRule t : stylesheet.templates()) {
+                if (t.declaringStylesheet() != null) return true;
+            }
+        }
+        if (stylesheet.functions() != null) {
+            for (FunctionDefinition f : stylesheet.functions()) {
+                if (f.declaringStylesheet() != null) return true;
+            }
+        }
+        return false;
+    }
+
     static void emitTemplateMethods(
             ClassBuilder clb,
             ClassDesc thisClass,
@@ -49,9 +64,11 @@ final class TemplateBodyBytecodeCompiler {
             CompilationContext ctx,
             ChunkManager chunkManager
     ) {
+        boolean stylesheetHasPackages = hasPackageComponents(stylesheet);
         for (int i = 0; i < stylesheet.templates().size(); i++) {
             final int tmplIdx = i;
             TemplateRule rule = stylesheet.templates().get(i);
+            boolean trackPackage = rule.declaringStylesheet() != null || stylesheetHasPackages;
             int ruleRank = originalIndexToRank.getOrDefault(i, -1);
             clb.withMethodBody("template_" + i, templateType, ClassFile.ACC_PUBLIC, cob -> {
                 if ("abstract".equals(rule.visibility()) || ("hidden".equals(rule.visibility()) && (rule.body() == null || rule.body().stream().allMatch(c_ -> c_ instanceof ParamInstruction)))) {
@@ -89,7 +106,7 @@ final class TemplateBodyBytecodeCompiler {
                     cob.loadConstant(rule.defaultCollation());
                     cob.invokestatic(cdHelper, "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                 }
-                if (rule.declaringStylesheet() != null) {
+                if (trackPackage) {
                     cob.loadConstant(className);
                     cob.loadConstant(tmplIdx);
                     cob.aload(1);
@@ -157,7 +174,7 @@ final class TemplateBodyBytecodeCompiler {
                         if (rule.backwardsCompatible()) {
                             catchBlock.invokestatic(cdHelper, "popBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void));
                         }
-                        if (rule.declaringStylesheet() != null) {
+                        if (trackPackage) {
                             catchBlock.aload(1);
                             catchBlock.invokestatic(cdHelper, "popTemplatePackage", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
                         }
@@ -181,7 +198,7 @@ final class TemplateBodyBytecodeCompiler {
                 if (rule.backwardsCompatible()) {
                     cob.invokestatic(cdHelper, "popBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void));
                 }
-                if (rule.declaringStylesheet() != null) {
+                if (trackPackage) {
                     cob.aload(1);
                     cob.invokestatic(cdHelper, "popTemplatePackage", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
                 }

@@ -6,6 +6,7 @@ import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.fn.BuiltinFunctionSignatures;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
+import de.lyca.dagny.runtime.fn.FunctionIntrospectionHelper;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
 import de.lyca.dagny.runtime.fn.NodePathFunctions;
 import de.lyca.dagny.runtime.fn.XPathFunction;
@@ -466,7 +467,12 @@ public final class FunctionLookupRuntimeHelper {
         Controller effCtrl = focus != null ? focus.controller() : null;
         return switch (local) {
             case "system-property" -> arity == 1 ? namedItem("fn", FunctionRegistry.FN_URI, local, 1,
-                    (args, cc) -> BuiltInFunctions.systemProperty(argAt(args, 0), inScopeNs)) : null;
+                    (args, cc) -> {
+                        if (focus != null && focus.dynamicEvaluation()) {
+                            throw new XsltDynamicError("XTDE3160", "fn:system-property() is not allowed in dynamic XPath evaluation");
+                        }
+                        return FunctionIntrospectionHelper.systemProperty(argAt(args, 0), inScopeNs, effCtrl);
+                    }) : null;
             case "function-available" -> (arity == 1 || arity == 2) ? namedItem("fn", FunctionRegistry.FN_URI, local, arity,
                     (args, cc) -> {
                         if (focus != null && focus.dynamicEvaluation()) {

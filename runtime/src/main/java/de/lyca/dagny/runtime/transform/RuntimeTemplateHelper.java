@@ -34,7 +34,7 @@ public final class RuntimeTemplateHelper {
 
     public static void enterTemplate(Controller controller, int contextNode, int precedence, int minPrecedence, int ruleRank, int declId, double priority, String asTypeStr) {
         Controller ctrl = controller != null ? controller : getController();
-        if (ctrl.frameCount() > 500) {
+        if (ctrl.frameCount() > 5000) {
             throw new XsltDynamicError("XTDE0640", "Exceeded maximum template recursion depth (circular dependency detected)");
         }
         int effPrec = !ctrl.precedenceStack().isEmpty() ? ctrl.precedenceStack().peek() : precedence;

@@ -146,9 +146,7 @@ public record FunctionDefinition(
         ctrl.tunnelStack().peek().clear();
         ctrl.pushMergeContext(Controller.MergeGroup.ABSENT);
         ctrl.pushGroupingContext(Controller.GroupingContext.ABSENT);
-        if (declaringStylesheet != null) {
-            ctrl.pushPackageStylesheet(declaringStylesheet);
-        }
+        ctrl.pushPackageStylesheet(declaringStylesheet);
         try {
             for (int i = 0; i < params.size(); i++) {
                 ParamInstruction param = params.get(i);
@@ -191,9 +189,7 @@ public record FunctionDefinition(
                 TransformRuntime.exitTemporaryOutputState();
             }
         } finally {
-            if (declaringStylesheet != null) {
-                ctrl.popPackageStylesheet();
-            }
+            ctrl.popPackageStylesheet();
             ctrl.popMergeContext();
             ctrl.popGroupingContext();
             ctrl.setDynamicEvaluation(prevDynamicEvaluation);

@@ -27,16 +27,20 @@ public record TemplateRule(
         boolean backwardsCompatible,
         Object declaringStylesheet,
         boolean explicitPriority,
-        Map<String, String> inScopeNamespaces
+        Map<String, String> inScopeNamespaces,
+        int elementDeclarationId
 ) implements de.lyca.dagny.runtime.transform.TemplateRule {
     public TemplateRule {
         inScopeNamespaces = inScopeNamespaces != null ? Map.copyOf(inScopeNamespaces) : Map.of();
     }
+    public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body, int importPrecedence, int minImportPrecedence, int declarationId, SequenceType asType, String xpathDefaultNamespace, String visibility, boolean contextItemAbsent, String contextItemUse, String contextItemAs, String defaultCollation, String baseUri, boolean backwardsCompatible, Object declaringStylesheet, boolean explicitPriority, Map<String, String> inScopeNamespaces) {
+        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, declarationId, asType, xpathDefaultNamespace, visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, baseUri, backwardsCompatible, declaringStylesheet, explicitPriority, inScopeNamespaces, declarationId);
+    }
     public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body, int importPrecedence, int minImportPrecedence, int declarationId, SequenceType asType, String xpathDefaultNamespace, String visibility, boolean contextItemAbsent, String contextItemUse, String contextItemAs, String defaultCollation, String baseUri, boolean backwardsCompatible, Object declaringStylesheet, boolean explicitPriority) {
-        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, declarationId, asType, xpathDefaultNamespace, visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, baseUri, backwardsCompatible, declaringStylesheet, explicitPriority, Map.of());
+        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, declarationId, asType, xpathDefaultNamespace, visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, baseUri, backwardsCompatible, declaringStylesheet, explicitPriority, Map.of(), declarationId);
     }
     public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body, int importPrecedence, int minImportPrecedence, int declarationId, SequenceType asType, String xpathDefaultNamespace, String visibility, boolean contextItemAbsent, String contextItemUse, String contextItemAs, String defaultCollation, String baseUri, boolean backwardsCompatible, Object declaringStylesheet) {
-        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, declarationId, asType, xpathDefaultNamespace, visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, baseUri, backwardsCompatible, declaringStylesheet, !Double.isNaN(priority), Map.of());
+        this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, declarationId, asType, xpathDefaultNamespace, visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, baseUri, backwardsCompatible, declaringStylesheet, !Double.isNaN(priority), Map.of(), declarationId);
     }
     public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body, int importPrecedence, int minImportPrecedence, int declarationId, SequenceType asType, String xpathDefaultNamespace, String visibility, boolean contextItemAbsent, String contextItemUse, String contextItemAs, String defaultCollation, String baseUri, boolean backwardsCompatible) {
         this(matchPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, declarationId, asType, xpathDefaultNamespace, visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, baseUri, backwardsCompatible, null);

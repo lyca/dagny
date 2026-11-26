@@ -17,15 +17,26 @@ final class GlobalVariableDependencySorter {
     private GlobalVariableDependencySorter() {}
 
     static List<VariableInstruction> sort(List<VariableInstruction> vars, Map<String, String> stylesheetNamespaces) {
-        return sort(vars, List.of(), stylesheetNamespaces);
+        return sort(vars, List.of(), List.of(), List.of(), stylesheetNamespaces);
     }
 
     static List<VariableInstruction> sort(List<VariableInstruction> vars, List<FunctionDefinition> functions, Map<String, String> stylesheetNamespaces) {
+        return sort(vars, functions, List.of(), List.of(), stylesheetNamespaces);
+    }
+
+    static List<VariableInstruction> sort(
+            List<VariableInstruction> vars,
+            List<FunctionDefinition> functions,
+            List<TemplateRule> templates,
+            List<AttributeSetDefinition> attributeSets,
+            Map<String, String> stylesheetNamespaces
+    ) {
         if (vars == null || vars.size() <= 1) {
             return vars;
         }
 
-        Map<FuncKey, Set<StructuredQName>> fnFreeVars = computeFunctionFreeVars(functions, stylesheetNamespaces);
+        GlobalVariableCallGraphHelper.CallGraph callGraph = GlobalVariableCallGraphHelper.buildCallGraph(
+                functions, templates, attributeSets, stylesheetNamespaces);
 
         Map<StructuredQName, VariableInstruction> byName = new LinkedHashMap<>();
         Map<VariableInstruction, StructuredQName> varQNames = new IdentityHashMap<>();
@@ -47,24 +58,21 @@ final class GlobalVariableDependencySorter {
             Set<StructuredQName> d = deps.get(selfQn);
             Map<String, String> varNs = mergeNamespaces(stylesheetNamespaces, v.inScopeNamespaces());
             Set<StructuredQName> freeVars = new LinkedHashSet<>();
-            Set<FuncKey> calledFns = fnFreeVars.isEmpty() ? null : new LinkedHashSet<>();
+            GlobalVariableCallGraphHelper.CallTargets targets = callGraph.isEmpty()
+                    ? null
+                    : new GlobalVariableCallGraphHelper.CallTargets();
 
             XPathNode selectAst = v.selectAst();
             if (selectAst == null && v.select() != null && !v.select().isBlank()) {
                 selectAst = safeParse(v.select(), v.xpathDefaultNamespace(), varNs);
             }
             if (selectAst != null) {
-                collectFreeVariablesInXPath(selectAst, varNs, Set.of(), freeVars, calledFns);
+                collectFreeVariablesInXPath(selectAst, varNs, Set.of(), freeVars, targets);
             }
             if (v.body() != null && !v.body().isEmpty()) {
-                collectFreeVariablesInInstructions(v.body(), varNs, Set.of(), freeVars, calledFns);
+                collectFreeVariablesInInstructions(v.body(), varNs, Set.of(), freeVars, targets);
             }
-            if (calledFns != null) {
-                for (FuncKey fk : calledFns) {
-                    Set<StructuredQName> fnVars = fnFreeVars.get(fk);
-                    if (fnVars != null) freeVars.addAll(fnVars);
-                }
-            }
+            callGraph.expandTargets(targets, freeVars);
 
             for (StructuredQName ref : freeVars) {
                 if (byName.containsKey(ref) && !ref.equals(selfQn)) {
@@ -99,45 +107,6 @@ final class GlobalVariableDependencySorter {
         return result;
     }
 
-    private record FuncKey(String uri, String local, int arity) {}
-
-    private static Map<FuncKey, Set<StructuredQName>> computeFunctionFreeVars(
-            List<FunctionDefinition> functions, Map<String, String> stylesheetNamespaces) {
-        if (functions == null || functions.isEmpty()) {
-            return Map.of();
-        }
-        Map<FuncKey, Set<StructuredQName>> fnFreeVars = new LinkedHashMap<>();
-        Map<FuncKey, Set<FuncKey>> fnCalls = new LinkedHashMap<>();
-        for (FunctionDefinition fn : functions) {
-            FuncKey key = toFuncKey(fn, stylesheetNamespaces);
-            Set<StructuredQName> bound = new HashSet<>();
-            if (fn.params() != null) {
-                for (ParamInstruction p : fn.params()) {
-                    if (p.name() != null) {
-                        bound.add(toStructuredQName(p.name(), stylesheetNamespaces));
-                    }
-                }
-            }
-            Set<StructuredQName> vars = fnFreeVars.computeIfAbsent(key, _ -> new LinkedHashSet<>());
-            Set<FuncKey> calls = fnCalls.computeIfAbsent(key, _ -> new LinkedHashSet<>());
-            collectFreeVariablesInInstructions(fn.body(), stylesheetNamespaces, bound, vars, calls);
-        }
-        boolean changed = true;
-        while (changed) {
-            changed = false;
-            for (Map.Entry<FuncKey, Set<FuncKey>> entry : fnCalls.entrySet()) {
-                Set<StructuredQName> callerVars = fnFreeVars.get(entry.getKey());
-                for (FuncKey callee : entry.getValue()) {
-                    Set<StructuredQName> calleeVars = fnFreeVars.get(callee);
-                    if (calleeVars != null && callerVars.addAll(calleeVars)) {
-                        changed = true;
-                    }
-                }
-            }
-        }
-        return fnFreeVars;
-    }
-
     static Map<String, String> mergeNamespaces(Map<String, String> base, Map<String, String> local) {
         if ((base == null || base.isEmpty()) && (local == null || local.isEmpty())) {
             return Map.of();
@@ -153,12 +122,12 @@ final class GlobalVariableDependencySorter {
         return merged;
     }
 
-    private static void collectFreeVariablesInInstructions(
+    static void collectFreeVariablesInInstructions(
             List<XsltInstruction> instructions,
             Map<String, String> namespaces,
             Set<StructuredQName> boundVars,
             Set<StructuredQName> freeVars,
-            Set<FuncKey> calledFns
+            GlobalVariableCallGraphHelper.CallTargets targets
     ) {
         if (instructions == null || instructions.isEmpty()) {
             return;
@@ -172,8 +141,8 @@ final class GlobalVariableDependencySorter {
                     if (selAst == null && var.select() != null && !var.select().isBlank()) {
                         selAst = safeParse(var.select(), var.xpathDefaultNamespace(), varNs);
                     }
-                    collectFreeVariablesInXPath(selAst, varNs, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(var.body(), varNs, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(selAst, varNs, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(var.body(), varNs, blockBound, freeVars, targets);
                     if (var.name() != null) {
                         blockBound.add(toStructuredQName(var.name(), varNs));
                     }
@@ -183,57 +152,58 @@ final class GlobalVariableDependencySorter {
                     if (selAst == null && p.select() != null && !p.select().isBlank()) {
                         selAst = safeParse(p.select(), null, namespaces);
                     }
-                    collectFreeVariablesInXPath(selAst, namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(p.body(), namespaces, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(selAst, namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(p.body(), namespaces, blockBound, freeVars, targets);
                     if (p.name() != null) {
                         blockBound.add(toStructuredQName(p.name(), namespaces));
                     }
                 }
                 case WithParamInstruction wp -> {
-                    collectFreeVariablesInXPath(wp.selectAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(wp.body(), namespaces, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(wp.selectAst(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(wp.body(), namespaces, blockBound, freeVars, targets);
                 }
                 case ValueOfInstruction val -> {
-                    collectFreeVariablesInXPath(val.selectAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(val.body(), namespaces, blockBound, freeVars, calledFns);
-                    collectAvt(val.separatorTemplate(), val.separator(), namespaces, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(val.selectAst(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(val.body(), namespaces, blockBound, freeVars, targets);
+                    collectAvt(val.separatorTemplate(), val.separator(), namespaces, blockBound, freeVars, targets);
                 }
                 case SequenceInstruction seq -> {
-                    collectFreeVariablesInXPath(seq.selectAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(seq.children(), namespaces, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(seq.selectAst(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(seq.children(), namespaces, blockBound, freeVars, targets);
                 }
                 case CopyOfInstruction co ->
-                        collectFreeVariablesInXPath(co.selectAst(), namespaces, blockBound, freeVars, calledFns);
+                        collectFreeVariablesInXPath(co.selectAst(), namespaces, blockBound, freeVars, targets);
                 case CopyInstruction c -> {
-                    collectFreeVariablesInXPath(c.selectAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(c.children(), namespaces, blockBound, freeVars, calledFns);
+                    GlobalVariableCallGraphHelper.addAttributeSetRefs(c.useAttributeSets(), namespaces, targets);
+                    collectFreeVariablesInXPath(c.selectAst(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(c.children(), namespaces, blockBound, freeVars, targets);
                 }
                 case IfInstruction ifInst -> {
-                    collectFreeVariablesInXPath(ifInst.testAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(ifInst.body(), namespaces, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(ifInst.testAst(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(ifInst.body(), namespaces, blockBound, freeVars, targets);
                 }
                 case ChooseInstruction ch -> {
                     if (ch.whenClauses() != null) {
                         for (ChooseInstruction.WhenClause wc : ch.whenClauses()) {
-                            collectFreeVariablesInXPath(wc.testAst(), namespaces, blockBound, freeVars, calledFns);
-                            collectFreeVariablesInInstructions(wc.body(), namespaces, blockBound, freeVars, calledFns);
+                            collectFreeVariablesInXPath(wc.testAst(), namespaces, blockBound, freeVars, targets);
+                            collectFreeVariablesInInstructions(wc.body(), namespaces, blockBound, freeVars, targets);
                         }
                     }
-                    collectFreeVariablesInInstructions(ch.otherwise(), namespaces, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInInstructions(ch.otherwise(), namespaces, blockBound, freeVars, targets);
                 }
                 case ForEachInstruction fe -> {
-                    collectFreeVariablesInXPath(fe.selectAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectSorts(fe.sorts(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(fe.body(), namespaces, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(fe.selectAst(), namespaces, blockBound, freeVars, targets);
+                    collectSorts(fe.sorts(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(fe.body(), namespaces, blockBound, freeVars, targets);
                 }
                 case ForEachGroupInstruction feg -> {
-                    collectFreeVariablesInXPath(feg.selectAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInXPath(feg.groupByAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInXPath(feg.groupAdjacentAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInXPath(feg.groupStartingWithAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInXPath(feg.groupEndingWithAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectAvt(feg.collationTemplate(), feg.collation(), namespaces, blockBound, freeVars, calledFns);
-                    collectSorts(feg.sorts(), namespaces, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(feg.selectAst(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInXPath(feg.groupByAst(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInXPath(feg.groupAdjacentAst(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInXPath(feg.groupStartingWithAst(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInXPath(feg.groupEndingWithAst(), namespaces, blockBound, freeVars, targets);
+                    collectAvt(feg.collationTemplate(), feg.collation(), namespaces, blockBound, freeVars, targets);
+                    collectSorts(feg.sorts(), namespaces, blockBound, freeVars, targets);
                     Set<StructuredQName> bodyBound = new HashSet<>(blockBound);
                     if (feg.bindGroup() != null && !feg.bindGroup().isBlank()) {
                         bodyBound.add(toStructuredQName(feg.bindGroup(), namespaces));
@@ -241,246 +211,252 @@ final class GlobalVariableDependencySorter {
                     if (feg.bindGroupingKey() != null && !feg.bindGroupingKey().isBlank()) {
                         bodyBound.add(toStructuredQName(feg.bindGroupingKey(), namespaces));
                     }
-                    collectFreeVariablesInInstructions(feg.body(), namespaces, bodyBound, freeVars, calledFns);
+                    collectFreeVariablesInInstructions(feg.body(), namespaces, bodyBound, freeVars, targets);
                 }
                 case SortInstruction s -> {
                     Map<String, String> sortNs = mergeNamespaces(namespaces, s.inScopeNamespaces());
-                    collectFreeVariablesInXPath(s.selectAst(), sortNs, blockBound, freeVars, calledFns);
-                    collectAvt(s.orderTemplate(), s.order(), sortNs, blockBound, freeVars, calledFns);
-                    collectAvt(s.dataTypeTemplate(), s.dataType(), sortNs, blockBound, freeVars, calledFns);
-                    collectAvt(s.caseOrderTemplate(), s.caseOrder(), sortNs, blockBound, freeVars, calledFns);
-                    collectAvt(s.langTemplate(), s.lang(), sortNs, blockBound, freeVars, calledFns);
-                    collectAvt(s.collationTemplate(), s.collation(), sortNs, blockBound, freeVars, calledFns);
-                    collectAvt(s.stableTemplate(), s.stable(), sortNs, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(s.body(), sortNs, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(s.selectAst(), sortNs, blockBound, freeVars, targets);
+                    collectAvt(s.orderTemplate(), s.order(), sortNs, blockBound, freeVars, targets);
+                    collectAvt(s.dataTypeTemplate(), s.dataType(), sortNs, blockBound, freeVars, targets);
+                    collectAvt(s.caseOrderTemplate(), s.caseOrder(), sortNs, blockBound, freeVars, targets);
+                    collectAvt(s.langTemplate(), s.lang(), sortNs, blockBound, freeVars, targets);
+                    collectAvt(s.collationTemplate(), s.collation(), sortNs, blockBound, freeVars, targets);
+                    collectAvt(s.stableTemplate(), s.stable(), sortNs, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(s.body(), sortNs, blockBound, freeVars, targets);
                 }
                 case ApplyTemplatesInstruction apply -> {
-                    collectFreeVariablesInXPath(apply.selectAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectWithParams(apply.withParams(), namespaces, blockBound, freeVars, calledFns);
-                    collectSorts(apply.sorts(), namespaces, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(apply.selectAst(), namespaces, blockBound, freeVars, targets);
+                    collectWithParams(apply.withParams(), namespaces, blockBound, freeVars, targets);
+                    collectSorts(apply.sorts(), namespaces, blockBound, freeVars, targets);
                 }
                 case ApplyImportsInstruction ai ->
-                        collectWithParams(ai.withParams(), namespaces, blockBound, freeVars, calledFns);
+                        collectWithParams(ai.withParams(), namespaces, blockBound, freeVars, targets);
                 case NextMatchInstruction nm -> {
-                    collectWithParams(nm.withParams(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(nm.fallbacks(), namespaces, blockBound, freeVars, calledFns);
+                    collectWithParams(nm.withParams(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(nm.fallbacks(), namespaces, blockBound, freeVars, targets);
                 }
-                case CallTemplateInstruction ct ->
-                        collectWithParams(ct.withParams(), namespaces, blockBound, freeVars, calledFns);
+                case CallTemplateInstruction ct -> {
+                    collectWithParams(ct.withParams(), namespaces, blockBound, freeVars, targets);
+                    if (targets != null && ct.name() != null && !ct.name().isBlank()) {
+                        targets.templates.add(toStructuredQName(ct.name(), namespaces));
+                    }
+                }
                 case LiteralResultElement lre -> {
                     Map<String, String> lreNs = mergeNamespaces(namespaces, lre.inScopeNamespaces());
+                    GlobalVariableCallGraphHelper.addAttributeSetRefs(lre.useAttributeSets(), lreNs, targets);
                     if (lre.attributes() != null) {
                         for (AttributeValueTemplate avt : lre.attributes().values()) {
-                            collectAvt(avt, lreNs, blockBound, freeVars, calledFns);
+                            collectAvt(avt, lreNs, blockBound, freeVars, targets);
                         }
                     }
-                    collectFreeVariablesInInstructions(lre.children(), lreNs, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInInstructions(lre.children(), lreNs, blockBound, freeVars, targets);
                 }
                 case ElementInstruction el -> {
                     Map<String, String> elNs = mergeNamespaces(namespaces, el.inScopeNamespaces());
-                    collectAvt(el.nameTemplate(), el.nameAvt(), elNs, blockBound, freeVars, calledFns);
-                    collectAvt(el.namespaceTemplate(), el.namespaceAvt(), elNs, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(el.children(), elNs, blockBound, freeVars, calledFns);
+                    GlobalVariableCallGraphHelper.addAttributeSetRefs(el.useAttributeSets(), elNs, targets);
+                    collectAvt(el.nameTemplate(), el.nameAvt(), elNs, blockBound, freeVars, targets);
+                    collectAvt(el.namespaceTemplate(), el.namespaceAvt(), elNs, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(el.children(), elNs, blockBound, freeVars, targets);
                 }
                 case AttributeInstruction attr -> {
                     Map<String, String> attrNs = mergeNamespaces(namespaces, attr.inScopeNamespaces());
-                    collectAvt(attr.nameTemplate(), attr.nameAvt(), attrNs, blockBound, freeVars, calledFns);
-                    collectAvt(attr.namespaceTemplate(), attr.namespaceAvt(), attrNs, blockBound, freeVars, calledFns);
-                    collectAvt(attr.separatorTemplate(), attr.separator(), attrNs, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInXPath(attr.selectAst(), attrNs, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(attr.children(), attrNs, blockBound, freeVars, calledFns);
+                    collectAvt(attr.nameTemplate(), attr.nameAvt(), attrNs, blockBound, freeVars, targets);
+                    collectAvt(attr.namespaceTemplate(), attr.namespaceAvt(), attrNs, blockBound, freeVars, targets);
+                    collectAvt(attr.separatorTemplate(), attr.separator(), attrNs, blockBound, freeVars, targets);
+                    collectFreeVariablesInXPath(attr.selectAst(), attrNs, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(attr.children(), attrNs, blockBound, freeVars, targets);
                 }
                 case NamespaceInstruction ns -> {
-                    collectAvt(ns.nameTemplate(), ns.nameAvt(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInXPath(ns.selectAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(ns.children(), namespaces, blockBound, freeVars, calledFns);
+                    collectAvt(ns.nameTemplate(), ns.nameAvt(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInXPath(ns.selectAst(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(ns.children(), namespaces, blockBound, freeVars, targets);
                 }
                 case CommentInstruction comm -> {
-                    collectFreeVariablesInXPath(comm.selectAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(comm.children(), namespaces, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(comm.selectAst(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(comm.children(), namespaces, blockBound, freeVars, targets);
                 }
                 case ProcessingInstructionInstruction pi -> {
-                    collectAvt(pi.nameTemplate(), pi.nameAvt(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInXPath(pi.selectAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(pi.children(), namespaces, blockBound, freeVars, calledFns);
+                    collectAvt(pi.nameTemplate(), pi.nameAvt(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInXPath(pi.selectAst(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(pi.children(), namespaces, blockBound, freeVars, targets);
                 }
                 case TextInstruction txt ->
-                        collectAvt(txt.avt(), namespaces, blockBound, freeVars, calledFns);
+                        collectAvt(txt.avt(), namespaces, blockBound, freeVars, targets);
                 case LiteralText ignored -> {}
                 case DocumentInstruction doc ->
-                        collectFreeVariablesInInstructions(doc.children(), namespaces, blockBound, freeVars, calledFns);
+                        collectFreeVariablesInInstructions(doc.children(), namespaces, blockBound, freeVars, targets);
                 case MessageInstruction msg -> {
-                    collectFreeVariablesInXPath(msg.selectAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectAvt(msg.terminateTemplate(), msg.terminateAvt(), namespaces, blockBound, freeVars, calledFns);
-                    collectAvt(msg.errorCodeTemplate(), msg.errorCodeAvt(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(msg.body(), namespaces, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(msg.selectAst(), namespaces, blockBound, freeVars, targets);
+                    collectAvt(msg.terminateTemplate(), msg.terminateAvt(), namespaces, blockBound, freeVars, targets);
+                    collectAvt(msg.errorCodeTemplate(), msg.errorCodeAvt(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(msg.body(), namespaces, blockBound, freeVars, targets);
                 }
                 case TryCatchInstruction tc -> {
-                    collectFreeVariablesInXPath(tc.selectAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(tc.tryBody(), namespaces, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(tc.selectAst(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(tc.tryBody(), namespaces, blockBound, freeVars, targets);
                     if (tc.catchClauses() != null) {
                         for (TryCatchInstruction.CatchClause cc : tc.catchClauses()) {
-                            collectFreeVariablesInXPath(cc.selectAst(), namespaces, blockBound, freeVars, calledFns);
-                            collectFreeVariablesInInstructions(cc.body(), namespaces, blockBound, freeVars, calledFns);
+                            collectFreeVariablesInXPath(cc.selectAst(), namespaces, blockBound, freeVars, targets);
+                            collectFreeVariablesInInstructions(cc.body(), namespaces, blockBound, freeVars, targets);
                         }
                     }
                 }
                 case IterateInstruction iter -> {
-                    collectFreeVariablesInXPath(iter.selectAst(), namespaces, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(iter.selectAst(), namespaces, blockBound, freeVars, targets);
                     Set<StructuredQName> iterBound = new HashSet<>(blockBound);
                     if (iter.params() != null) {
                         for (ParamInstruction p : iter.params()) {
-                            collectFreeVariablesInXPath(p.selectAst(), namespaces, iterBound, freeVars, calledFns);
-                            collectFreeVariablesInInstructions(p.body(), namespaces, iterBound, freeVars, calledFns);
+                            collectFreeVariablesInXPath(p.selectAst(), namespaces, iterBound, freeVars, targets);
+                            collectFreeVariablesInInstructions(p.body(), namespaces, iterBound, freeVars, targets);
                             if (p.name() != null) {
                                 iterBound.add(toStructuredQName(p.name(), namespaces));
                             }
                         }
                     }
-                    collectFreeVariablesInInstructions(iter.body(), namespaces, iterBound, freeVars, calledFns);
+                    collectFreeVariablesInInstructions(iter.body(), namespaces, iterBound, freeVars, targets);
                     if (iter.onCompletion() != null) {
-                        collectFreeVariablesInXPath(iter.onCompletion().selectAst(), namespaces, iterBound, freeVars, calledFns);
-                        collectFreeVariablesInInstructions(iter.onCompletion().body(), namespaces, iterBound, freeVars, calledFns);
+                        collectFreeVariablesInXPath(iter.onCompletion().selectAst(), namespaces, iterBound, freeVars, targets);
+                        collectFreeVariablesInInstructions(iter.onCompletion().body(), namespaces, iterBound, freeVars, targets);
                     }
                 }
                 case NextIterationInstruction ni ->
-                        collectWithParams(ni.withParams(), namespaces, blockBound, freeVars, calledFns);
+                        collectWithParams(ni.withParams(), namespaces, blockBound, freeVars, targets);
                 case BreakInstruction brk -> {
-                    collectFreeVariablesInXPath(brk.selectAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(brk.body(), namespaces, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(brk.selectAst(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(brk.body(), namespaces, blockBound, freeVars, targets);
                 }
                 case OnCompletionInstruction oc -> {
-                    collectFreeVariablesInXPath(oc.selectAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(oc.body(), namespaces, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(oc.selectAst(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(oc.body(), namespaces, blockBound, freeVars, targets);
                 }
                 case EvaluateInstruction eval -> {
                     Map<String, String> evalNs = mergeNamespaces(namespaces, eval.staticNamespaces());
-                    collectFreeVariablesInXPath(eval.xpathAst(), evalNs, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInXPath(eval.contextItemAst(), evalNs, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInXPath(eval.withParamsAst(), evalNs, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInXPath(eval.namespaceContextAst(), evalNs, blockBound, freeVars, calledFns);
-                    collectWithParams(eval.withParams(), evalNs, blockBound, freeVars, calledFns);
-                    collectAvt(eval.baseUriTemplate(), eval.baseUriAvt(), evalNs, blockBound, freeVars, calledFns);
-                    collectAvt(eval.schemaAwareTemplate(), eval.schemaAwareAvt(), evalNs, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(eval.xpathAst(), evalNs, blockBound, freeVars, targets);
+                    collectFreeVariablesInXPath(eval.contextItemAst(), evalNs, blockBound, freeVars, targets);
+                    collectFreeVariablesInXPath(eval.withParamsAst(), evalNs, blockBound, freeVars, targets);
+                    collectFreeVariablesInXPath(eval.namespaceContextAst(), evalNs, blockBound, freeVars, targets);
+                    collectWithParams(eval.withParams(), evalNs, blockBound, freeVars, targets);
+                    collectAvt(eval.baseUriTemplate(), eval.baseUriAvt(), evalNs, blockBound, freeVars, targets);
+                    collectAvt(eval.schemaAwareTemplate(), eval.schemaAwareAvt(), evalNs, blockBound, freeVars, targets);
                 }
                 case ResultDocumentInstruction rd -> {
                     Map<String, String> rdNs = mergeNamespaces(namespaces, rd.inScopeNamespaces());
-                    collectAvt(rd.hrefTemplate(), rd.hrefAvt(), rdNs, blockBound, freeVars, calledFns);
+                    collectAvt(rd.hrefTemplate(), rd.hrefAvt(), rdNs, blockBound, freeVars, targets);
                     if (rd.optionTemplates() != null) {
                         for (AttributeValueTemplate optAvt : rd.optionTemplates().values()) {
-                            collectAvt(optAvt, rdNs, blockBound, freeVars, calledFns);
+                            collectAvt(optAvt, rdNs, blockBound, freeVars, targets);
                         }
                     }
-                    collectFreeVariablesInInstructions(rd.children(), rdNs, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInInstructions(rd.children(), rdNs, blockBound, freeVars, targets);
                 }
                 case FallbackInstruction fb ->
-                        collectFreeVariablesInInstructions(fb.instructions(), namespaces, blockBound, freeVars, calledFns);
+                        collectFreeVariablesInInstructions(fb.instructions(), namespaces, blockBound, freeVars, targets);
                 case UnsupportedInstruction ignored -> {}
                 case OnEmptyInstruction oe -> {
-                    collectFreeVariablesInXPath(oe.selectAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(oe.children(), namespaces, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(oe.selectAst(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(oe.children(), namespaces, blockBound, freeVars, targets);
                 }
                 case OnNonEmptyInstruction one -> {
-                    collectFreeVariablesInXPath(one.selectAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(one.children(), namespaces, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(one.selectAst(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(one.children(), namespaces, blockBound, freeVars, targets);
                 }
                 case ConditionalSequenceInstruction cs ->
-                        collectFreeVariablesInInstructions(cs.instructions(), namespaces, blockBound, freeVars, calledFns);
+                        collectFreeVariablesInInstructions(cs.instructions(), namespaces, blockBound, freeVars, targets);
                 case WherePopulatedInstruction wp ->
-                        collectFreeVariablesInInstructions(wp.children(), namespaces, blockBound, freeVars, calledFns);
+                        collectFreeVariablesInInstructions(wp.children(), namespaces, blockBound, freeVars, targets);
                 case AssertInstruction ai -> {
-                    collectFreeVariablesInXPath(ai.testAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInXPath(ai.selectAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectAvt(ai.errorCodeTemplate(), ai.errorCodeAvt(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(ai.children(), namespaces, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(ai.testAst(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInXPath(ai.selectAst(), namespaces, blockBound, freeVars, targets);
+                    collectAvt(ai.errorCodeTemplate(), ai.errorCodeAvt(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(ai.children(), namespaces, blockBound, freeVars, targets);
                 }
                 case NumberInstruction num -> {
-                    collectFreeVariablesInXPath(num.valueAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInXPath(num.selectAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInXPath(num.countAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInXPath(num.fromAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectAvt(num.formatTemplate(), num.formatAvt(), namespaces, blockBound, freeVars, calledFns);
-                    collectAvt(num.langTemplate(), num.langAvt(), namespaces, blockBound, freeVars, calledFns);
-                    collectAvt(num.letterValueTemplate(), num.letterValueAvt(), namespaces, blockBound, freeVars, calledFns);
-                    collectAvt(num.ordinalTemplate(), num.ordinalAvt(), namespaces, blockBound, freeVars, calledFns);
-                    collectAvt(num.startAtTemplate(), num.startAtAvt(), namespaces, blockBound, freeVars, calledFns);
-                    collectAvt(num.groupingSeparatorTemplate(), num.groupingSeparatorAvt(), namespaces, blockBound, freeVars, calledFns);
-                    collectAvt(num.groupingSizeTemplate(), num.groupingSizeAvt(), namespaces, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(num.valueAst(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInXPath(num.selectAst(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInXPath(num.countAst(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInXPath(num.fromAst(), namespaces, blockBound, freeVars, targets);
+                    collectAvt(num.formatTemplate(), num.formatAvt(), namespaces, blockBound, freeVars, targets);
+                    collectAvt(num.langTemplate(), num.langAvt(), namespaces, blockBound, freeVars, targets);
+                    collectAvt(num.letterValueTemplate(), num.letterValueAvt(), namespaces, blockBound, freeVars, targets);
+                    collectAvt(num.ordinalTemplate(), num.ordinalAvt(), namespaces, blockBound, freeVars, targets);
+                    collectAvt(num.startAtTemplate(), num.startAtAvt(), namespaces, blockBound, freeVars, targets);
+                    collectAvt(num.groupingSeparatorTemplate(), num.groupingSeparatorAvt(), namespaces, blockBound, freeVars, targets);
+                    collectAvt(num.groupingSizeTemplate(), num.groupingSizeAvt(), namespaces, blockBound, freeVars, targets);
                 }
                 case MapInstruction m ->
-                        collectFreeVariablesInInstructions(m.children(), namespaces, blockBound, freeVars, calledFns);
+                        collectFreeVariablesInInstructions(m.children(), namespaces, blockBound, freeVars, targets);
                 case MapEntryInstruction me -> {
-                    collectFreeVariablesInXPath(me.keyAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInXPath(me.selectAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(me.children(), namespaces, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(me.keyAst(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInXPath(me.selectAst(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(me.children(), namespaces, blockBound, freeVars, targets);
                 }
                 case AnalyzeStringInstruction asi -> {
-                    collectFreeVariablesInXPath(asi.selectAst(), namespaces, blockBound, freeVars, calledFns);
-                    collectAvt(asi.regexTemplate(), asi.regexAvt(), namespaces, blockBound, freeVars, calledFns);
-                    collectAvt(asi.flagsTemplate(), asi.flagsAvt(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(asi.matchingSubstring(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(asi.nonMatchingSubstring(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(asi.fallbacks(), namespaces, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(asi.selectAst(), namespaces, blockBound, freeVars, targets);
+                    collectAvt(asi.regexTemplate(), asi.regexAvt(), namespaces, blockBound, freeVars, targets);
+                    collectAvt(asi.flagsTemplate(), asi.flagsAvt(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(asi.matchingSubstring(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(asi.nonMatchingSubstring(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(asi.fallbacks(), namespaces, blockBound, freeVars, targets);
                 }
                 case MergeInstruction mi -> {
                     if (mi.sources() != null) {
                         for (MergeSourceDefinition src : mi.sources()) {
-                            collectFreeVariablesInXPath(src.forEachItemAst(), namespaces, blockBound, freeVars, calledFns);
-                            collectFreeVariablesInXPath(src.forEachSourceAst(), namespaces, blockBound, freeVars, calledFns);
-                            collectFreeVariablesInXPath(src.selectAst(), namespaces, blockBound, freeVars, calledFns);
+                            collectFreeVariablesInXPath(src.forEachItemAst(), namespaces, blockBound, freeVars, targets);
+                            collectFreeVariablesInXPath(src.forEachSourceAst(), namespaces, blockBound, freeVars, targets);
+                            collectFreeVariablesInXPath(src.selectAst(), namespaces, blockBound, freeVars, targets);
                             if (src.mergeKeys() != null) {
                                 for (MergeKeyDefinition mk : src.mergeKeys()) {
-                                    collectFreeVariablesInXPath(mk.selectAst(), namespaces, blockBound, freeVars, calledFns);
-                                    collectAvt(mk.langTemplate(), mk.lang(), namespaces, blockBound, freeVars, calledFns);
-                                    collectAvt(mk.orderTemplate(), mk.order(), namespaces, blockBound, freeVars, calledFns);
-                                    collectAvt(mk.collationTemplate(), mk.collation(), namespaces, blockBound, freeVars, calledFns);
-                                    collectAvt(mk.dataTypeTemplate(), mk.dataType(), namespaces, blockBound, freeVars, calledFns);
-                                    collectAvt(mk.caseOrderTemplate(), mk.caseOrder(), namespaces, blockBound, freeVars, calledFns);
-                                    collectFreeVariablesInInstructions(mk.children(), namespaces, blockBound, freeVars, calledFns);
+                                    collectFreeVariablesInXPath(mk.selectAst(), namespaces, blockBound, freeVars, targets);
+                                    collectAvt(mk.langTemplate(), mk.lang(), namespaces, blockBound, freeVars, targets);
+                                    collectAvt(mk.orderTemplate(), mk.order(), namespaces, blockBound, freeVars, targets);
+                                    collectAvt(mk.collationTemplate(), mk.collation(), namespaces, blockBound, freeVars, targets);
+                                    collectAvt(mk.dataTypeTemplate(), mk.dataType(), namespaces, blockBound, freeVars, targets);
+                                    collectAvt(mk.caseOrderTemplate(), mk.caseOrder(), namespaces, blockBound, freeVars, targets);
+                                    collectFreeVariablesInInstructions(mk.children(), namespaces, blockBound, freeVars, targets);
                                 }
                             }
                         }
                     }
-                    collectFreeVariablesInInstructions(mi.actionChildren(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(mi.fallbacks(), namespaces, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInInstructions(mi.actionChildren(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(mi.fallbacks(), namespaces, blockBound, freeVars, targets);
                 }
                 case SourceDocumentInstruction sdi -> {
-                    collectAvt(sdi.hrefTemplate(), sdi.hrefAvt(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(sdi.children(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(sdi.fallbacks(), namespaces, blockBound, freeVars, calledFns);
+                    collectAvt(sdi.hrefTemplate(), sdi.hrefAvt(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(sdi.children(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(sdi.fallbacks(), namespaces, blockBound, freeVars, targets);
                 }
                 case ForkInstruction fork -> {
-                    collectFreeVariablesInInstructions(fork.children(), namespaces, blockBound, freeVars, calledFns);
-                    collectFreeVariablesInInstructions(fork.fallbacks(), namespaces, blockBound, freeVars, calledFns);
+                    collectFreeVariablesInInstructions(fork.children(), namespaces, blockBound, freeVars, targets);
+                    collectFreeVariablesInInstructions(fork.fallbacks(), namespaces, blockBound, freeVars, targets);
                 }
             }
         }
     }
 
-    private static void collectSorts(List<SortInstruction> sorts, Map<String, String> namespaces, Set<StructuredQName> boundVars, Set<StructuredQName> freeVars, Set<FuncKey> calledFns) {
+    private static void collectSorts(List<SortInstruction> sorts, Map<String, String> namespaces, Set<StructuredQName> boundVars, Set<StructuredQName> freeVars, GlobalVariableCallGraphHelper.CallTargets targets) {
         if (sorts == null) return;
         for (SortInstruction s : sorts) {
             Map<String, String> sortNs = mergeNamespaces(namespaces, s.inScopeNamespaces());
-            collectFreeVariablesInXPath(s.selectAst(), sortNs, boundVars, freeVars, calledFns);
-            collectAvt(s.orderTemplate(), s.order(), sortNs, boundVars, freeVars, calledFns);
-            collectAvt(s.dataTypeTemplate(), s.dataType(), sortNs, boundVars, freeVars, calledFns);
-            collectAvt(s.caseOrderTemplate(), s.caseOrder(), sortNs, boundVars, freeVars, calledFns);
-            collectAvt(s.langTemplate(), s.lang(), sortNs, boundVars, freeVars, calledFns);
-            collectAvt(s.collationTemplate(), s.collation(), sortNs, boundVars, freeVars, calledFns);
-            collectAvt(s.stableTemplate(), s.stable(), sortNs, boundVars, freeVars, calledFns);
-            collectFreeVariablesInInstructions(s.body(), sortNs, boundVars, freeVars, calledFns);
+            collectFreeVariablesInXPath(s.selectAst(), sortNs, boundVars, freeVars, targets);
+            collectAvt(s.orderTemplate(), s.order(), sortNs, boundVars, freeVars, targets);
+            collectAvt(s.dataTypeTemplate(), s.dataType(), sortNs, boundVars, freeVars, targets);
+            collectAvt(s.caseOrderTemplate(), s.caseOrder(), sortNs, boundVars, freeVars, targets);
+            collectAvt(s.langTemplate(), s.lang(), sortNs, boundVars, freeVars, targets);
+            collectAvt(s.collationTemplate(), s.collation(), sortNs, boundVars, freeVars, targets);
+            collectAvt(s.stableTemplate(), s.stable(), sortNs, boundVars, freeVars, targets);
+            collectFreeVariablesInInstructions(s.body(), sortNs, boundVars, freeVars, targets);
         }
     }
 
-    private static void collectWithParams(List<WithParamInstruction> withParams, Map<String, String> namespaces, Set<StructuredQName> boundVars, Set<StructuredQName> freeVars, Set<FuncKey> calledFns) {
+    private static void collectWithParams(List<WithParamInstruction> withParams, Map<String, String> namespaces, Set<StructuredQName> boundVars, Set<StructuredQName> freeVars, GlobalVariableCallGraphHelper.CallTargets targets) {
         if (withParams == null) return;
         for (WithParamInstruction wp : withParams) {
-            collectFreeVariablesInXPath(wp.selectAst(), namespaces, boundVars, freeVars, calledFns);
-            collectFreeVariablesInInstructions(wp.body(), namespaces, boundVars, freeVars, calledFns);
+            collectFreeVariablesInXPath(wp.selectAst(), namespaces, boundVars, freeVars, targets);
+            collectFreeVariablesInInstructions(wp.body(), namespaces, boundVars, freeVars, targets);
         }
     }
 
-    private static void collectAvt(AttributeValueTemplate avt, Map<String, String> namespaces, Set<StructuredQName> boundVars, Set<StructuredQName> freeVars, Set<FuncKey> calledFns) {
+    private static void collectAvt(AttributeValueTemplate avt, Map<String, String> namespaces, Set<StructuredQName> boundVars, Set<StructuredQName> freeVars, GlobalVariableCallGraphHelper.CallTargets targets) {
         if (avt == null) return;
         for (AttributeValueTemplate.AvtPart part : avt.parts()) {
             if (part instanceof AttributeValueTemplate.ExpressionPart ep) {
@@ -488,24 +464,24 @@ final class GlobalVariableDependencySorter {
                 if (ast == null && ep.expr() != null && !ep.expr().isBlank()) {
                     ast = safeParse(ep.expr(), null, namespaces);
                 }
-                collectFreeVariablesInXPath(ast, namespaces, boundVars, freeVars, calledFns);
+                collectFreeVariablesInXPath(ast, namespaces, boundVars, freeVars, targets);
             }
         }
     }
 
-    private static void collectAvt(AttributeValueTemplate avt, String rawFallback, Map<String, String> namespaces, Set<StructuredQName> boundVars, Set<StructuredQName> freeVars, Set<FuncKey> calledFns) {
+    private static void collectAvt(AttributeValueTemplate avt, String rawFallback, Map<String, String> namespaces, Set<StructuredQName> boundVars, Set<StructuredQName> freeVars, GlobalVariableCallGraphHelper.CallTargets targets) {
         if (avt != null) {
-            collectAvt(avt, namespaces, boundVars, freeVars, calledFns);
+            collectAvt(avt, namespaces, boundVars, freeVars, targets);
         } else {
-            collectAvtString(rawFallback, namespaces, boundVars, freeVars, calledFns);
+            collectAvtString(rawFallback, namespaces, boundVars, freeVars, targets);
         }
     }
 
-    private static void collectAvtString(String rawAvt, Map<String, String> namespaces, Set<StructuredQName> boundVars, Set<StructuredQName> freeVars, Set<FuncKey> calledFns) {
+    private static void collectAvtString(String rawAvt, Map<String, String> namespaces, Set<StructuredQName> boundVars, Set<StructuredQName> freeVars, GlobalVariableCallGraphHelper.CallTargets targets) {
         if (rawAvt == null || !rawAvt.contains("{")) return;
         try {
             AttributeValueTemplate avt = AttributeValueTemplate.parse(rawAvt, null, namespaces);
-            collectAvt(avt, namespaces, boundVars, freeVars, calledFns);
+            collectAvt(avt, namespaces, boundVars, freeVars, targets);
         } catch (Exception ignored) {
         }
     }
@@ -524,7 +500,7 @@ final class GlobalVariableDependencySorter {
             Map<String, String> namespaces,
             Set<StructuredQName> boundVars,
             Set<StructuredQName> freeVars,
-            Set<FuncKey> calledFns
+            GlobalVariableCallGraphHelper.CallTargets targets
     ) {
         if (node == null) return;
         switch (node) {
@@ -534,10 +510,10 @@ final class GlobalVariableDependencySorter {
             case EmptySequenceExpr ignored -> {}
             case WildcardExpr ignored -> {}
             case NamedFunctionRefExpr nfr -> {
-                if (calledFns != null && nfr.functionName() != null) {
+                if (targets != null && nfr.functionName() != null) {
                     Map<String, String> nfrNs = mergeNamespaces(namespaces, nfr.inScopeNamespaces());
                     StructuredQName qn = toStructuredQName(nfr.functionName(), nfrNs);
-                    calledFns.add(new FuncKey(qn.uri(), qn.localName(), nfr.arity()));
+                    targets.funcs.add(new GlobalVariableCallGraphHelper.FuncKey(qn.uri(), qn.localName(), nfr.arity()));
                 }
             }
             case VariableRefExpr vr -> {
@@ -548,141 +524,135 @@ final class GlobalVariableDependencySorter {
             }
             case FunctionCallExpr fn -> {
                 Map<String, String> fnNs = mergeNamespaces(namespaces, fn.inScopeNamespaces());
-                if (calledFns != null) {
-                    calledFns.add(resolveCallKey(fn, fn.arguments().size(), fnNs));
+                if (targets != null) {
+                    targets.funcs.add(resolveCallKey(fn, fn.arguments().size(), fnNs));
                 }
                 for (XPathNode arg : fn.arguments()) {
-                    collectFreeVariablesInXPath(arg, fnNs, boundVars, freeVars, calledFns);
+                    collectFreeVariablesInXPath(arg, fnNs, boundVars, freeVars, targets);
                 }
             }
             case ArrowExpr ae -> {
-                collectFreeVariablesInXPath(ae.target(), namespaces, boundVars, freeVars, calledFns);
+                collectFreeVariablesInXPath(ae.target(), namespaces, boundVars, freeVars, targets);
                 FunctionCallExpr fn = ae.functionCall();
                 if (fn != null) {
                     Map<String, String> fnNs = mergeNamespaces(namespaces, fn.inScopeNamespaces());
-                    if (calledFns != null) {
-                        calledFns.add(resolveCallKey(fn, fn.arguments().size() + 1, fnNs));
+                    if (targets != null) {
+                        targets.funcs.add(resolveCallKey(fn, fn.arguments().size() + 1, fnNs));
                     }
                     for (XPathNode arg : fn.arguments()) {
-                        collectFreeVariablesInXPath(arg, fnNs, boundVars, freeVars, calledFns);
+                        collectFreeVariablesInXPath(arg, fnNs, boundVars, freeVars, targets);
                     }
                 }
             }
             case ForExpr fe -> {
                 Set<StructuredQName> childBound = new HashSet<>(boundVars);
                 for (ForExpr.ForBinding b : fe.bindings()) {
-                    collectFreeVariablesInXPath(b.inExpr(), namespaces, childBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(b.inExpr(), namespaces, childBound, freeVars, targets);
                     StructuredQName bQn = b.varQName() != null ? b.varQName() : toStructuredQName(b.varName(), namespaces);
                     childBound.add(bQn);
                 }
-                collectFreeVariablesInXPath(fe.returnExpr(), namespaces, childBound, freeVars, calledFns);
+                collectFreeVariablesInXPath(fe.returnExpr(), namespaces, childBound, freeVars, targets);
             }
             case LetExpr le -> {
                 Set<StructuredQName> childBound = new HashSet<>(boundVars);
                 for (LetExpr.LetBinding b : le.bindings()) {
-                    collectFreeVariablesInXPath(b.assignExpr(), namespaces, childBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(b.assignExpr(), namespaces, childBound, freeVars, targets);
                     StructuredQName bQn = b.varQName() != null ? b.varQName() : toStructuredQName(b.varName(), namespaces);
                     childBound.add(bQn);
                 }
-                collectFreeVariablesInXPath(le.returnExpr(), namespaces, childBound, freeVars, calledFns);
+                collectFreeVariablesInXPath(le.returnExpr(), namespaces, childBound, freeVars, targets);
             }
             case QuantifiedExpr qe -> {
                 Set<StructuredQName> childBound = new HashSet<>(boundVars);
                 for (QuantifiedExpr.QuantBinding b : qe.bindings()) {
-                    collectFreeVariablesInXPath(b.inExpr(), namespaces, childBound, freeVars, calledFns);
+                    collectFreeVariablesInXPath(b.inExpr(), namespaces, childBound, freeVars, targets);
                     StructuredQName bQn = b.varQName() != null ? b.varQName() : toStructuredQName(b.varName(), namespaces);
                     childBound.add(bQn);
                 }
-                collectFreeVariablesInXPath(qe.satisfiesExpr(), namespaces, childBound, freeVars, calledFns);
+                collectFreeVariablesInXPath(qe.satisfiesExpr(), namespaces, childBound, freeVars, targets);
             }
             case InlineFunctionExpr ife -> {
                 Set<StructuredQName> childBound = new HashSet<>(boundVars);
                 for (String param : ife.paramNames()) {
                     childBound.add(toStructuredQName(param, namespaces));
                 }
-                collectFreeVariablesInXPath(ife.body(), namespaces, childBound, freeVars, calledFns);
+                collectFreeVariablesInXPath(ife.body(), namespaces, childBound, freeVars, targets);
             }
             case BinaryExpr bin -> {
-                collectFreeVariablesInXPath(bin.left(), namespaces, boundVars, freeVars, calledFns);
-                collectFreeVariablesInXPath(bin.right(), namespaces, boundVars, freeVars, calledFns);
+                collectFreeVariablesInXPath(bin.left(), namespaces, boundVars, freeVars, targets);
+                collectFreeVariablesInXPath(bin.right(), namespaces, boundVars, freeVars, targets);
             }
             case UnaryExpr un ->
-                    collectFreeVariablesInXPath(un.operand(), namespaces, boundVars, freeVars, calledFns);
+                    collectFreeVariablesInXPath(un.operand(), namespaces, boundVars, freeVars, targets);
             case IfExpr ife -> {
-                collectFreeVariablesInXPath(ife.condition(), namespaces, boundVars, freeVars, calledFns);
-                collectFreeVariablesInXPath(ife.thenExpr(), namespaces, boundVars, freeVars, calledFns);
-                collectFreeVariablesInXPath(ife.elseExpr(), namespaces, boundVars, freeVars, calledFns);
+                collectFreeVariablesInXPath(ife.condition(), namespaces, boundVars, freeVars, targets);
+                collectFreeVariablesInXPath(ife.thenExpr(), namespaces, boundVars, freeVars, targets);
+                collectFreeVariablesInXPath(ife.elseExpr(), namespaces, boundVars, freeVars, targets);
             }
             case PathExpr pe -> {
-                collectFreeVariablesInXPath(pe.initialExpr(), namespaces, boundVars, freeVars, calledFns);
+                collectFreeVariablesInXPath(pe.initialExpr(), namespaces, boundVars, freeVars, targets);
                 for (StepExpr step : pe.steps()) {
-                    collectFreeVariablesInXPath(step, namespaces, boundVars, freeVars, calledFns);
+                    collectFreeVariablesInXPath(step, namespaces, boundVars, freeVars, targets);
                 }
             }
             case StepExpr se -> {
                 for (XPathNode pred : se.predicates()) {
-                    collectFreeVariablesInXPath(pred, namespaces, boundVars, freeVars, calledFns);
+                    collectFreeVariablesInXPath(pred, namespaces, boundVars, freeVars, targets);
                 }
             }
             case FilterExpr fe -> {
-                collectFreeVariablesInXPath(fe.expr(), namespaces, boundVars, freeVars, calledFns);
+                collectFreeVariablesInXPath(fe.expr(), namespaces, boundVars, freeVars, targets);
                 for (XPathNode pred : fe.predicates()) {
-                    collectFreeVariablesInXPath(pred, namespaces, boundVars, freeVars, calledFns);
+                    collectFreeVariablesInXPath(pred, namespaces, boundVars, freeVars, targets);
                 }
             }
             case DynamicFunctionCallExpr dfc -> {
-                collectFreeVariablesInXPath(dfc.functionExpr(), namespaces, boundVars, freeVars, calledFns);
+                collectFreeVariablesInXPath(dfc.functionExpr(), namespaces, boundVars, freeVars, targets);
                 for (XPathNode arg : dfc.arguments()) {
-                    collectFreeVariablesInXPath(arg, namespaces, boundVars, freeVars, calledFns);
+                    collectFreeVariablesInXPath(arg, namespaces, boundVars, freeVars, targets);
                 }
             }
             case MapConstructorExpr mce -> {
                 for (MapEntry entry : mce.entries()) {
-                    collectFreeVariablesInXPath(entry.key(), namespaces, boundVars, freeVars, calledFns);
-                    collectFreeVariablesInXPath(entry.value(), namespaces, boundVars, freeVars, calledFns);
+                    collectFreeVariablesInXPath(entry.key(), namespaces, boundVars, freeVars, targets);
+                    collectFreeVariablesInXPath(entry.value(), namespaces, boundVars, freeVars, targets);
                 }
             }
             case ArrayConstructorExpr ace -> {
                 for (XPathNode item : ace.items()) {
-                    collectFreeVariablesInXPath(item, namespaces, boundVars, freeVars, calledFns);
+                    collectFreeVariablesInXPath(item, namespaces, boundVars, freeVars, targets);
                 }
             }
             case SequenceConstructorExpr sce -> {
                 for (XPathNode item : sce.items()) {
-                    collectFreeVariablesInXPath(item, namespaces, boundVars, freeVars, calledFns);
+                    collectFreeVariablesInXPath(item, namespaces, boundVars, freeVars, targets);
                 }
             }
             case SimpleMapExpr sme -> {
-                collectFreeVariablesInXPath(sme.left(), namespaces, boundVars, freeVars, calledFns);
-                collectFreeVariablesInXPath(sme.right(), namespaces, boundVars, freeVars, calledFns);
+                collectFreeVariablesInXPath(sme.left(), namespaces, boundVars, freeVars, targets);
+                collectFreeVariablesInXPath(sme.right(), namespaces, boundVars, freeVars, targets);
             }
             case CastExpr ce ->
-                    collectFreeVariablesInXPath(ce.expr(), namespaces, boundVars, freeVars, calledFns);
+                    collectFreeVariablesInXPath(ce.expr(), namespaces, boundVars, freeVars, targets);
             case CastableExpr ce ->
-                    collectFreeVariablesInXPath(ce.expr(), namespaces, boundVars, freeVars, calledFns);
+                    collectFreeVariablesInXPath(ce.expr(), namespaces, boundVars, freeVars, targets);
             case TreatExpr te ->
-                    collectFreeVariablesInXPath(te.expr(), namespaces, boundVars, freeVars, calledFns);
+                    collectFreeVariablesInXPath(te.expr(), namespaces, boundVars, freeVars, targets);
             case InstanceOfExpr ioe ->
-                    collectFreeVariablesInXPath(ioe.expr(), namespaces, boundVars, freeVars, calledFns);
+                    collectFreeVariablesInXPath(ioe.expr(), namespaces, boundVars, freeVars, targets);
             case LookupExpr lke -> {
-                collectFreeVariablesInXPath(lke.target(), namespaces, boundVars, freeVars, calledFns);
-                collectFreeVariablesInXPath(lke.keySpecifier(), namespaces, boundVars, freeVars, calledFns);
+                collectFreeVariablesInXPath(lke.target(), namespaces, boundVars, freeVars, targets);
+                collectFreeVariablesInXPath(lke.keySpecifier(), namespaces, boundVars, freeVars, targets);
             }
         }
     }
 
-    private static FuncKey toFuncKey(FunctionDefinition fn, Map<String, String> ns) {
-        StructuredQName qn = toStructuredQName(fn.name(), ns);
-        String uri = (fn.namespaceUri() != null && !fn.namespaceUri().isEmpty()) ? fn.namespaceUri() : qn.uri();
-        return new FuncKey(uri != null ? uri : "", qn.localName(), fn.arity());
-    }
-
-    private static FuncKey resolveCallKey(FunctionCallExpr fn, int arity, Map<String, String> namespaces) {
+    private static GlobalVariableCallGraphHelper.FuncKey resolveCallKey(FunctionCallExpr fn, int arity, Map<String, String> namespaces) {
         String uri = fn.namespaceUri();
         if ((uri == null || uri.isEmpty()) && fn.prefix() != null && !fn.prefix().isEmpty()) {
             uri = resolvePrefix(fn.prefix(), namespaces);
         }
-        return new FuncKey(uri != null ? uri : "", fn.localName(), arity);
+        return new GlobalVariableCallGraphHelper.FuncKey(uri != null ? uri : "", fn.localName(), arity);
     }
 
     private static StructuredQName resolveVarRef(VariableRefExpr vr, Map<String, String> namespaces) {
@@ -725,7 +695,7 @@ final class GlobalVariableDependencySorter {
         return StructuredQName.of("", "", name);
     }
 
-    private static String resolvePrefix(String prefix, Map<String, String> namespaces) {
+    static String resolvePrefix(String prefix, Map<String, String> namespaces) {
         if (namespaces != null) {
             String uri = namespaces.get(prefix);
             if (uri != null) {

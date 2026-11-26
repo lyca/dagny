@@ -30,6 +30,7 @@ import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -240,6 +241,20 @@ final class StylesheetMetadataBytecodeCompiler {
             }
         }
 
+        Map<Object, List<de.lyca.dagny.runtime.transform.KeyDefinition>> packageKeys = new IdentityHashMap<>();
+        Map<Object, List<de.lyca.dagny.runtime.transform.AccumulatorDefinition>> packageAccumulators = new IdentityHashMap<>();
+        for (Stylesheet pkg : AuxBodyBytecodeCompiler.collectUsedPackageStylesheets(stylesheet)) {
+            List<de.lyca.dagny.runtime.transform.KeyDefinition> pkgKeyList = new ArrayList<>();
+            if (pkg.keys() != null) {
+                for (var k : pkg.keys()) {
+                    int bodyIdx = auxBodies.keyBodyIndex(k);
+                    pkgKeyList.add(bodyIdx >= 0 ? new ExecutableKeyDefinition(bodyIdx, k) : k);
+                }
+            }
+            packageKeys.put(pkg, List.copyOf(pkgKeyList));
+            packageAccumulators.put(pkg, pkg.accumulators() != null ? List.copyOf(pkg.accumulators()) : List.of());
+        }
+
         return new Executable(
                 staticContext,
                 functions,
@@ -257,7 +272,9 @@ final class StylesheetMetadataBytecodeCompiler {
                 namePool,
                 templatePackages,
                 functionPackages,
-                stylesheet.stylesheetStore()
+                stylesheet.stylesheetStore(),
+                packageKeys,
+                packageAccumulators
         );
     }
 

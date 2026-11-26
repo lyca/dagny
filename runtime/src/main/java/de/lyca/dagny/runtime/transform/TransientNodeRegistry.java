@@ -14,9 +14,17 @@ import java.util.Map;
 public final class TransientNodeRegistry {
 
     public static final int SYNTHETIC_ID_START = 1_000_000_000;
+    private static final int VIRTUAL_NS_BIT = 0x4000_0000;
 
     private int counter = SYNTHETIC_ID_START;
     private final Map<Integer, Item> items = new HashMap<>();
+
+    /**
+     * Checks whether the given ID falls into the non-virtual synthetic ID range.
+     */
+    public static boolean isSyntheticId(int id) {
+        return id >= SYNTHETIC_ID_START && (id & VIRTUAL_NS_BIT) == 0;
+    }
 
     /**
      * Registers an Item and returns a unique synthetic ID for this transformation.
@@ -26,13 +34,13 @@ public final class TransientNodeRegistry {
      */
     public int register(Item item) {
         int id = ++counter;
-        if (id < SYNTHETIC_ID_START) {
+        if (!isSyntheticId(id)) {
             counter = SYNTHETIC_ID_START;
             id = ++counter;
         }
         while (items.containsKey(id)) {
             id = ++counter;
-            if (id < SYNTHETIC_ID_START) {
+            if (!isSyntheticId(id)) {
                 counter = SYNTHETIC_ID_START;
                 id = ++counter;
             }
@@ -74,7 +82,7 @@ public final class TransientNodeRegistry {
      * Checks whether the given node ID falls into the synthetic ID range.
      */
     public boolean isSynthetic(int id) {
-        return id >= SYNTHETIC_ID_START;
+        return isSyntheticId(id);
     }
 
     /**

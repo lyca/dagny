@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xslt.eval;
 
+import de.lyca.dagny.runtime.transform.TransientNodeRegistry;
+
 import de.lyca.dagny.compiler.xpath.ast.Axis;
 import de.lyca.dagny.compiler.xpath.ast.BinaryExpr;
 import de.lyca.dagny.compiler.xpath.ast.BinaryOp;
@@ -45,7 +47,7 @@ final class XPathOperatorEvaluator {
 
     static DynamicContext groundContextIfStreaming(DynamicContext ctx) {
         Item cItem = ctx.contextItem();
-        if (cItem == null && ctx.contextNode() >= 1_000_000_000 && ctx.controller() != null) {
+        if (cItem == null && TransientNodeRegistry.isSyntheticId(ctx.contextNode()) && ctx.controller() != null) {
             cItem = ctx.controller().getSyntheticItem(ctx.contextNode());
         }
         if (cItem == null && ctx.controller() != null && ctx.controller().hasStreamContext()) {

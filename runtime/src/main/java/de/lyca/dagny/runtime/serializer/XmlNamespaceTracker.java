@@ -20,9 +20,21 @@ final class XmlNamespaceTracker {
     final Deque<Map<String, String>> nsScopeStack = new ArrayDeque<>();
     final Deque<Map<String, String>> explicitNsStack = new ArrayDeque<>();
     final Deque<Map<String, String>> suppressedHtml5NsStack = new ArrayDeque<>();
+    final Deque<Boolean> inheritNamespacesStack = new ArrayDeque<>();
 
     boolean isCurrentElementInNoNamespace() {
         return elementUriStack.isEmpty() || elementUriStack.peek().isEmpty();
+    }
+
+    void setCurrentElementInheritNamespaces(boolean inherit) {
+        if (!inheritNamespacesStack.isEmpty()) {
+            inheritNamespacesStack.pop();
+            inheritNamespacesStack.push(inherit);
+        }
+    }
+
+    boolean isCurrentElementInheritNamespaces() {
+        return inheritNamespacesStack.isEmpty() || Boolean.TRUE.equals(inheritNamespacesStack.peek());
     }
 
     boolean hasActiveDefaultNamespace() {
@@ -107,12 +119,14 @@ final class XmlNamespaceTracker {
         nsScopeStack.push(new HashMap<>());
         explicitNsStack.push(new HashMap<>());
         suppressedHtml5NsStack.push(new HashMap<>());
+        inheritNamespacesStack.push(Boolean.TRUE);
     }
 
     String popElement(String prefix, String localName) {
         if (!nsScopeStack.isEmpty()) nsScopeStack.pop();
         if (!explicitNsStack.isEmpty()) explicitNsStack.pop();
         if (!suppressedHtml5NsStack.isEmpty()) suppressedHtml5NsStack.pop();
+        if (!inheritNamespacesStack.isEmpty()) inheritNamespacesStack.pop();
         String currentElem = !elementStack.isEmpty() ? elementStack.pop()
                 : (prefix != null && !prefix.isEmpty() ? prefix + ":" + localName : localName);
         if (!elementPrefixStack.isEmpty()) {
@@ -162,7 +176,15 @@ final class XmlNamespaceTracker {
 
         Map<String, String> currentScope = nsScopeStack.peek();
         Map<String, String> explicitNs = explicitNsStack.peek();
-
+        if (explicitNs != null && explicitNs.containsKey(p)) {
+            String existingUri = explicitNs.get(p);
+            if (!existingUri.equals(u)) {
+                throw new XsltDynamicError("XTDE0430",
+                        "Cannot add namespace with prefix '" + p + "' and URI '" + u
+                                + "' because prefix is already bound to '" + existingUri + "' on this element");
+            }
+            return;
+        }
         if (!elementPrefixStack.isEmpty() && p.equals(elementPrefixStack.peek())) {
             if (!elementUriStack.isEmpty() && elementUriStack.peek().isEmpty() && !u.isEmpty()) {
                 elementUriStack.pop();
@@ -188,15 +210,6 @@ final class XmlNamespaceTracker {
             }
         }
 
-        if (explicitNs != null && explicitNs.containsKey(p)) {
-            String existingUri = explicitNs.get(p);
-            if (!existingUri.equals(u)) {
-                throw new XsltDynamicError("XTDE0430",
-                        "Cannot add namespace with prefix '" + p + "' and URI '" + u
-                                + "' because prefix is already bound to '" + existingUri + "' on this element");
-            }
-            return;
-        }
         if (explicitNs != null) {
             explicitNs.put(p, u);
         }
@@ -249,7 +262,7 @@ final class XmlNamespaceTracker {
         }
     }
 
-    void undeclareMissingNamespaces(Map<String, String> inScope, Map<String, String> pendingAttributes) {
+    void undeclareMissingNamespaces(Map<String, String> inScope, boolean undeclarePrefixes, Map<String, String> pendingAttributes) {
         if (nsScopeStack.size() <= 1) return;
         Map<String, String> parentActive = new HashMap<>();
         var it = nsScopeStack.iterator();
@@ -261,11 +274,16 @@ final class XmlNamespaceTracker {
         Map<String, String> exp = explicitNsStack.peek();
         for (var e : parentActive.entrySet()) {
             String p = e.getKey(), u = e.getValue();
-            if (p.isEmpty() || "xml".equals(p) || u == null || u.isEmpty()) continue;
+            if ("xml".equals(p) || u == null || u.isEmpty()) continue;
+            if (!p.isEmpty() && !undeclarePrefixes) continue;
+            if (p.isEmpty() && !elementPrefixStack.isEmpty() && elementPrefixStack.peek().isEmpty()
+                    && !elementUriStack.isEmpty() && !elementUriStack.peek().isEmpty()) {
+                continue;
+            }
             if (inScope != null && inScope.containsKey(p) && !inScope.get(p).isEmpty()) continue;
             if (exp != null && exp.containsKey(p)) continue;
             if (cur != null) cur.put(p, "");
-            pendingAttributes.put("xmlns:" + p, "");
+            pendingAttributes.put(p.isEmpty() ? "xmlns" : "xmlns:" + p, "");
         }
     }
 

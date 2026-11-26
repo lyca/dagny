@@ -251,7 +251,7 @@ public final class CopyRuntime {
             }
         }
 
-        if (contextNode >= 1_000_000_000 && ctrl != null) {
+        if (TransientNodeRegistry.isSyntheticId(contextNode) && ctrl != null) {
             Item item = ctrl.getSyntheticItem(contextNode);
             if (item instanceof StreamedNodeItem sni) {
                 return copyStartStreamed(ctrl, sni, copyNamespaces, serializer);
@@ -611,112 +611,7 @@ public final class CopyRuntime {
     }
 
     public static void serializeNodeSubtree(NodeStore store, int nodeId, boolean copyNamespaces, XmlSerializer serializer) {
-        if (nodeId >= 1_000_000_000) {
-            Controller ctrl = Controller.current();
-            if (ctrl != null) {
-                Item item = ctrl.getSyntheticItem(nodeId);
-                if (item instanceof NodeItem ni) {
-                    store = ni.nodeStore();
-                    nodeId = ni.nodeId();
-                } else if (item instanceof StreamedNodeItem sni) {
-                    serializeStreamedNode(sni, copyNamespaces, serializer);
-                    return;
-                }
-            }
-        }
-        if (store == null || nodeId < 0) {
-            Controller ctrl = Controller.current();
-            if (ctrl != null && ctrl.hasStreamContext()) {
-                StreamedNodeItem sni = ctrl.currentStreamedNode();
-                if (sni != null) {
-                    serializeStreamedNode(sni, copyNamespaces, serializer);
-                    return;
-                }
-            }
-            return;
-        }
-        byte kind = store.getNodeKind(nodeId);
-        switch (kind) {
-            case NodeKind.DOCUMENT -> {
-                serializer.propagateUnparsedEntities(store.getDtdMetadata());
-                for (int c = store.getFirstChild(nodeId); c != -1; c = store.getNextSibling(c)) {
-                    serializeNodeSubtree(store, c, copyNamespaces, serializer);
-                }
-            }
-            case NodeKind.ELEMENT -> {
-                int code = store.getNameCode(nodeId);
-                String local = store.getNamePool().getLocalName(code);
-                String prefix = store.getNamePool().getPrefix(code);
-                String elemUri = store.getNamePool().getUri(code);
-                serializer.startElement(prefix, local, elemUri);
-
-                Map<String, String> inScope = store.getInScopeNamespaces(nodeId);
-                if (copyNamespaces) {
-                    if (inScope != null) {
-                        for (var entry : inScope.entrySet()) {
-                            if (!"xml".equals(entry.getKey())) serializer.namespace(entry.getKey(), entry.getValue());
-                        }
-                    }
-                    serializer.undeclareMissingNamespaces(inScope);
-                } else {
-                    String uri = store.getNamePool().getUri(code);
-                    if (uri != null && !uri.isEmpty()) {
-                        serializer.namespace(prefix, uri);
-                    } else if (prefix != null && inScope.containsKey(prefix)) {
-                        serializer.namespace(prefix, inScope.get(prefix));
-                    } else if ((prefix == null || prefix.isEmpty()) && (uri == null || uri.isEmpty())) {
-                        if (serializer.hasActiveDefaultNamespace()) {
-                            serializer.namespace("", "");
-                        }
-                    }
-                }
-
-                for (int a = store.getFirstAttribute(nodeId); a != -1; a = store.getNextAttribute(a)) {
-                    int aCode = store.getNameCode(a);
-                    String aLocal = store.getNamePool().getLocalName(aCode);
-                    String aPrefix = store.getNamePool().getPrefix(aCode);
-                    String aUri = store.getNamePool().getUri(aCode);
-                    if (!copyNamespaces && aPrefix != null && !aPrefix.isEmpty() && !"xml".equals(aPrefix)) {
-                        if (aUri != null && !aUri.isEmpty()) {
-                            serializer.namespace(aPrefix, aUri);
-                        }
-                    }
-                    String aName = (aPrefix != null && !aPrefix.isEmpty()) ? aPrefix + ":" + aLocal : aLocal;
-                    serializer.attribute(aName, store.getRawValue(a).toString());
-                }
-
-                for (int c = store.getFirstChild(nodeId); c != -1; c = store.getNextSibling(c)) {
-                    serializeNodeSubtree(store, c, copyNamespaces, serializer);
-                }
-
-                serializer.endElement(prefix, local);
-            }
-            case NodeKind.ATTRIBUTE -> {
-                int aCode = store.getNameCode(nodeId);
-                String aLocal = store.getNamePool().getLocalName(aCode);
-                String aPrefix = store.getNamePool().getPrefix(aCode);
-                String aName = (aPrefix != null && !aPrefix.isEmpty()) ? aPrefix + ":" + aLocal : aLocal;
-                serializer.attribute(aName, store.getRawValue(nodeId).toString());
-            }
-            case NodeKind.TEXT -> {
-                serializer.characters(store.getRawValue(nodeId), false);
-            }
-            case NodeKind.COMMENT -> {
-                serializer.comment(store.getRawValue(nodeId));
-            }
-            case NodeKind.PROCESSING_INSTRUCTION -> {
-                int code = store.getNameCode(nodeId);
-                String target = store.getNamePool().getLocalName(code);
-                serializer.processingInstruction(target, store.getRawValue(nodeId));
-            }
-            case NodeKind.NAMESPACE -> {
-                int code = store.getNameCode(nodeId);
-                String prefix = store.getNamePool().getLocalName(code);
-                String uri = store.getRawValue(nodeId).toString();
-                serializer.namespace(prefix, uri);
-            }
-            default -> {}
-        }
+        RuntimeCopyAndAttributeHelper.serializeNodeSubtree(store, nodeId, copyNamespaces, serializer, true);
     }
 
     public static NodeStore createRootlessElementStore(NodeStore src, int elemNodeId) {

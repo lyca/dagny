@@ -141,7 +141,7 @@ final class StylesheetInstructionAnalyzer {
                         ei.id(), ei.nameAvt(), ei.namespaceAvt(), ei.inScopeNamespaces(), ei.defaultNamespace(), ei.useAttributeSets(),
                         analyzeInstructions(ei.children(), scope.createChildScope(), elemCtx, state),
                         analyzeAvt(ei.nameTemplate(), scope, elemCtx, state),
-                        analyzeAvt(ei.namespaceTemplate(), scope, elemCtx, state));
+                        analyzeAvt(ei.namespaceTemplate(), scope, elemCtx, state), ei.inheritNamespaces());
             }
             case AttributeInstruction ai -> {
                 StaticContext attrCtx = new StaticContext(
@@ -309,7 +309,7 @@ final class StylesheetInstructionAnalyzer {
         return new LiteralResultElement(
                 lre.prefix(), lre.localName(), lre.uri(), lre.useAttributeSets(), attrs, lre.inScopeNamespaces(),
                 analyzeInstructions(lre.children(), scope.createChildScope(), lreCtx, state),
-                lre.defaultCollation(), lre.baseUri(), lre.backwardsCompatible());
+                lre.defaultCollation(), lre.baseUri(), lre.backwardsCompatible(), lre.inheritNamespaces());
     }
 
     private ChooseInstruction analyzeChoose(ChooseInstruction ci, StaticVariableScope scope, StaticContext ctx, AnalysisState state) {

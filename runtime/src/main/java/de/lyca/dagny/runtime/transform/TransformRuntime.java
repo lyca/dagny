@@ -397,7 +397,13 @@ public final class TransformRuntime {
     // --- Collation, Base URI, Backwards Compatibility & Stylesheet State ---
     public static void pushDefaultCollation(String uri) { getController().pushDefaultCollation(uri); }
     public static void popDefaultCollation() { getController().popDefaultCollation(); }
-    public static void pushBackwardsCompatible(boolean bc) { getController().backwardsCompatibleStack().push(bc); }
+    public static void pushBackwardsCompatible(boolean bc) {
+        Controller ctrl = getController();
+        if (bc && !ctrl.isBackwardsCompatibilityEnabled()) {
+            throw new XsltDynamicError("XTDE0160", "Backwards-compatible behavior is not enabled in this processor configuration");
+        }
+        ctrl.backwardsCompatibleStack().push(bc);
+    }
     public static void popBackwardsCompatible() { if (!getController().backwardsCompatibleStack().isEmpty()) getController().backwardsCompatibleStack().pop(); }
     public static void setInstructionBackwardsCompatible(boolean bc) { pushBackwardsCompatible(bc); }
     public static void clearInstructionBackwardsCompatible() { popBackwardsCompatible(); }

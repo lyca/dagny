@@ -153,6 +153,8 @@ public final class Controller {
     private final Set<String> currentlyEvaluatingKeys = new HashSet<>();
     private boolean dynamicEvaluation;
     private boolean dynamicEvaluationEnabled = true;
+    private boolean streamingEnabled = true;
+    private boolean backwardsCompatibilityEnabled = true;
 
     private final Map<String, FunctionDefinition> activeFunctions = new HashMap<>();
     private Sequence rawResultSequence;
@@ -358,7 +360,13 @@ public final class Controller {
     public AccumulatorValues getAccumulatorValues(NodeStore store, String qname) { return accumulators.getAccumulatorValues(store, qname); }
     public Map<String, AccumulatorValues> getAllAccumulatorValues(NodeStore store) { return accumulators.getAllAccumulatorValues(store); }
     public void putAccumulatorValues(NodeStore store, String qname, AccumulatorValues values) { accumulators.putAccumulatorValues(store, qname, values); }
-    public List<AccumulatorDefinition> currentAccumulators() { return accumulators.currentAccumulators(exec); }
+    public List<AccumulatorDefinition> currentAccumulators() {
+        Object pkg = currentPackageStylesheet();
+        if (pkg != null && exec != null && exec.hasPackageAccumulators(pkg)) {
+            return exec.getPackageAccumulators(pkg);
+        }
+        return accumulators.currentAccumulators(exec);
+    }
     public void setCurrentAccumulators(List<? extends AccumulatorDefinition> accs) { accumulators.setCurrentAccumulators(accs); }
     public Set<String> currentlyEvaluatingAccumulators() { return accumulators.currentlyEvaluatingAccumulators(); }
     public String currentlyEvaluatingPostDescentAccumulator() { return accumulators.currentlyEvaluatingPostDescentAccumulator(); }
@@ -382,6 +390,12 @@ public final class Controller {
     public boolean dynamicEvaluationEnabled() { return dynamicEvaluationEnabled; }
     public boolean isDynamicEvaluationEnabled() { return dynamicEvaluationEnabled; }
     public void setDynamicEvaluationEnabled(boolean enabled) { this.dynamicEvaluationEnabled = enabled; }
+    public boolean streamingEnabled() { return streamingEnabled; }
+    public boolean isStreamingEnabled() { return streamingEnabled; }
+    public void setStreamingEnabled(boolean enabled) { this.streamingEnabled = enabled; }
+    public boolean backwardsCompatibilityEnabled() { return backwardsCompatibilityEnabled; }
+    public boolean isBackwardsCompatibilityEnabled() { return backwardsCompatibilityEnabled; }
+    public void setBackwardsCompatibilityEnabled(boolean enabled) { this.backwardsCompatibilityEnabled = enabled; }
 
     // --- Function & Result State ---
     public Map<String, FunctionDefinition> activeFunctions() {
@@ -483,6 +497,10 @@ public final class Controller {
     public void setAttachment(Object key, Object value) { if (value == null) attachments.remove(key); else attachments.put(key, value); }
 
     public List<KeyDefinition> currentKeys() {
+        Object pkg = currentPackageStylesheet();
+        if (pkg != null && exec != null && exec.hasPackageKeys(pkg)) {
+            return exec.getPackageKeys(pkg);
+        }
         if (currentKeys.isEmpty() && exec != null && !exec.keys().isEmpty()) {
             currentKeys.addAll(exec.keys().values());
         }
@@ -629,6 +647,8 @@ public final class Controller {
         documentCache.clear();
         dynamicEvaluation = false;
         dynamicEvaluationEnabled = true;
+        streamingEnabled = true;
+        backwardsCompatibilityEnabled = true;
         activeFunctions.clear();
         rawResultSequence = null;
         lastCapturedSequence = null;

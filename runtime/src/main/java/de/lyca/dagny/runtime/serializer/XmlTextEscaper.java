@@ -223,7 +223,7 @@ final class XmlTextEscaper {
                 case '<' -> out.append("&lt;");
                 case '>' -> out.append("&gt;");
                 case '&' -> out.append("&amp;");
-                case 13 -> out.append("&#xd;");
+                case 13 -> out.append("&#xD;");
                 default -> {
                     if (!canEncode(cp)) {
                         out.append("&#x").append(Integer.toHexString(cp).toUpperCase()).append(';');
@@ -258,8 +258,8 @@ final class XmlTextEscaper {
                 case '>' -> out.append("&gt;");
                 case '&' -> out.append("&amp;");
                 case '"' -> out.append(isHtmlOrXhtml ? "&#34;" : "&quot;");
-                case 13 -> out.append("&#xd;");
-                case 10 -> out.append("&#xa;");
+                case 13 -> out.append("&#xD;");
+                case 10 -> out.append("&#xA;");
                 case 9 -> out.append("&#x9;");
                 default -> {
                     if (!canEncode(cp)) {

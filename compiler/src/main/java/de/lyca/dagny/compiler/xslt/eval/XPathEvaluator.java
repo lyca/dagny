@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xslt.eval;
 
+import de.lyca.dagny.runtime.transform.TransientNodeRegistry;
+
 import de.lyca.dagny.compiler.xpath.ast.*;
 import de.lyca.dagny.runtime.collation.CollationContext;
 import de.lyca.dagny.runtime.error.SourceLocation;
@@ -114,7 +116,7 @@ public final class XPathEvaluator {
 
         private static Item resolveItem(Controller controller, NodeStore store, int contextNode, Item contextItem) {
             if (contextItem != null) return contextItem;
-            if (contextNode >= 1_000_000_000) {
+            if (TransientNodeRegistry.isSyntheticId(contextNode)) {
                 return controller != null ? controller.getSyntheticItem(contextNode) : TransformRuntime.getSyntheticItem(contextNode);
             }
             if (contextNode != NodeStore.NULL_NODE && store != null) {
@@ -470,7 +472,7 @@ public final class XPathEvaluator {
             }
             throw new XsltDynamicError("XPDY0002", "Context item is absent");
         }
-        if (ctx.contextNode() >= 1_000_000_000) {
+        if (TransientNodeRegistry.isSyntheticId(ctx.contextNode())) {
             Item synth = TransformRuntime.getSyntheticItem(ctx.contextNode());
             if (synth != null) return synth;
         }

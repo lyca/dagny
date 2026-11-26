@@ -83,7 +83,11 @@ final class XPathFunctionEvaluator {
         boolean isFnNs = (prefix == null || prefix.isEmpty() || "fn".equals(prefix) || FunctionRegistry.FN_URI.equals(uri))
                 && (uri == null || uri.isEmpty() || FunctionRegistry.FN_URI.equals(uri));
         if (isFnNs && "system-property".equals(fn.localName()) && allArgs.size() == 1) {
-            return BuiltInFunctions.systemProperty(allArgs.get(0), resolveInScopeNamespaces(fn.inScopeNamespaces(), ctx));
+            if (ctx.isDynamicEvaluation()) {
+                throw new XsltDynamicError("XTDE3160", "fn:system-property() is not allowed in dynamic XPath evaluation");
+            }
+            return de.lyca.dagny.runtime.transform.ContextFunctionRuntimeHelper.fnSystemProperty(
+                    ctx.controller(), allArgs.get(0), resolveInScopeNamespaces(fn.inScopeNamespaces(), ctx));
         }
         if (isFnNs && "function-available".equals(fn.localName()) && (allArgs.size() == 1 || allArgs.size() == 2)) {
             if (ctx.isDynamicEvaluation()) {

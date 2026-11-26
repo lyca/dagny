@@ -33,7 +33,7 @@ public final class ControllerGroupingHelper {
         if (g == null || g.length == 0) return Sequence.empty();
         boolean hasSynthetic = false;
         for (int n : g) {
-            if (n >= 1_000_000_000) {
+            if (TransientNodeRegistry.isSyntheticId(n)) {
                 hasSynthetic = true;
                 break;
             }
@@ -43,7 +43,7 @@ public final class ControllerGroupingHelper {
         }
         Item[] items = new Item[g.length];
         for (int i = 0; i < g.length; i++) {
-            items[i] = g[i] >= 1_000_000_000 ? ctrl.getSyntheticItem(g[i]) : NodeItem.of(s, g[i]);
+            items[i] = TransientNodeRegistry.isSyntheticId(g[i]) ? ctrl.getSyntheticItem(g[i]) : NodeItem.of(s, g[i]);
         }
         return Sequence.of(items);
     }

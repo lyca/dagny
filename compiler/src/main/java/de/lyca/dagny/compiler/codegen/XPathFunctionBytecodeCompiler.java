@@ -79,7 +79,8 @@ final class XPathFunctionBytecodeCompiler {
         }
         if (FunctionRegistry.MATH_URI.equals(effUri)
                 || FunctionRegistry.MAP_URI.equals(effUri)
-                || FunctionRegistry.ARRAY_URI.equals(effUri)) {
+                || FunctionRegistry.ARRAY_URI.equals(effUri)
+                || FunctionRegistry.EXSL_COMMON_URI.equals(effUri)) {
             return STANDARD_FUNCTIONS.contains(effUri, localName, arity);
         }
         return false;
@@ -320,6 +321,7 @@ final class XPathFunctionBytecodeCompiler {
                 || FunctionRegistry.MAP_URI.equals(uri)
                 || FunctionRegistry.ARRAY_URI.equals(uri)
                 || FunctionRegistry.XS_URI.equals(uri)
+                || FunctionRegistry.EXSL_COMMON_URI.equals(uri)
                 || XPathSpecialFunctionBytecodeHelper.XSL_URI.equals(uri);
     }
 

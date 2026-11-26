@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xslt.dispatch;
 
+import de.lyca.dagny.runtime.transform.TransientNodeRegistry;
+
 import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.compiler.xslt.model.ModeDeclaration;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
@@ -78,7 +80,7 @@ public final class TemplateDispatcher {
             modeRuleSet = ruleBook.getModeRuleSet(mode);
         }
 
-        if (nodeId >= 1_000_000_000) {
+        if (TransientNodeRegistry.isSyntheticId(nodeId)) {
             Controller controller = Controller.current();
             Item synth = controller != null ? controller.getSyntheticItem(nodeId) : TransformRuntime.getSyntheticItem(nodeId);
             if (synth instanceof NodeItem ni) {
@@ -125,7 +127,7 @@ public final class TemplateDispatcher {
             modeRuleSet = ruleBook.getModeRuleSet(mode);
         }
 
-        if (nodeId >= 1_000_000_000) {
+        if (TransientNodeRegistry.isSyntheticId(nodeId)) {
             Controller controller = Controller.current();
             Item synth = controller != null ? controller.getSyntheticItem(nodeId) : TransformRuntime.getSyntheticItem(nodeId);
             if (synth instanceof NodeItem ni) {
@@ -172,7 +174,7 @@ public final class TemplateDispatcher {
             modeRuleSet = ruleBook.getModeRuleSet(mode);
         }
 
-        if (nodeId >= 1_000_000_000) {
+        if (TransientNodeRegistry.isSyntheticId(nodeId)) {
             Controller controller = Controller.current();
             Item synth = controller != null ? controller.getSyntheticItem(nodeId) : TransformRuntime.getSyntheticItem(nodeId);
             if (synth instanceof NodeItem ni) {

@@ -109,7 +109,7 @@ public final class StylesheetStaticAnalyzer {
                 tr.importPrecedence(), tr.minImportPrecedence(), tr.declarationId(), tr.asType(),
                 tr.xpathDefaultNamespace(), tr.visibility(), tr.contextItemAbsent(), tr.contextItemUse(),
                 tr.contextItemAs(), tr.defaultCollation(), tr.baseUri(), tr.backwardsCompatible(),
-                tr.declaringStylesheet(), tr.explicitPriority(), tr.inScopeNamespaces()
+                tr.declaringStylesheet(), tr.explicitPriority(), tr.inScopeNamespaces(), tr.elementDeclarationId()
         );
     }
 

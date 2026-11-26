@@ -29,7 +29,7 @@ public final class ControllerEvaluationHelper {
         int curSz = ctrl.currentSize();
         int pos = curPos > 0 ? curPos : 1;
         int sz = curSz > 0 ? curSz : 1;
-        if (contextNode >= 1_000_000_000) {
+        if (TransientNodeRegistry.isSyntheticId(contextNode)) {
             Item item = ctrl.getSyntheticItem(contextNode);
             if (item != null) return evalSequenceWithFocus(ctrl, item, pos, sz, ast);
         }
@@ -53,7 +53,7 @@ public final class ControllerEvaluationHelper {
 
     public static Sequence evalSequenceWithFocus(Controller ctrl, NodeStore store, int contextNode, int position, int last, Object ast) {
         if (ast == null) return Sequence.empty();
-        if (contextNode >= 1_000_000_000) {
+        if (TransientNodeRegistry.isSyntheticId(contextNode)) {
             Item item = ctrl.getSyntheticItem(contextNode);
             if (item != null) return evalSequenceWithFocus(ctrl, item, position, last, ast);
         }
@@ -116,7 +116,7 @@ public final class ControllerEvaluationHelper {
 
     public static boolean matchesPattern(Controller ctrl, NodeStore store, int contextNode, Object patternAst, Item current) {
         if (patternAst == null) return false;
-        if (contextNode >= 1_000_000_000) {
+        if (TransientNodeRegistry.isSyntheticId(contextNode)) {
             Item item = ctrl.getSyntheticItem(contextNode);
             if (item != null) return matchesPattern(ctrl, item, patternAst);
         }
@@ -150,7 +150,7 @@ public final class ControllerEvaluationHelper {
     public static String evaluateAvt(Controller ctrl, NodeStore store, int contextNode, Object avt) {
         if (avt == null) return "";
         if (avt instanceof String s && !s.contains("{")) return s;
-        if (contextNode >= 1_000_000_000) {
+        if (TransientNodeRegistry.isSyntheticId(contextNode)) {
             Item item = ctrl.getSyntheticItem(contextNode);
             if (item != null) return evaluateAvt(ctrl, item, avt);
         }

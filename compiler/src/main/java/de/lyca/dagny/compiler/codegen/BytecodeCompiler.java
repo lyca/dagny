@@ -461,6 +461,16 @@ public final class BytecodeCompiler {
         return GlobalVariableDependencySorter.sort(vars, functions, stylesheetNamespaces);
     }
 
+    static List<VariableInstruction> sortGlobalVariables(
+            List<VariableInstruction> vars,
+            List<FunctionDefinition> functions,
+            List<TemplateRule> templates,
+            List<AttributeSetDefinition> attributeSets,
+            Map<String, String> stylesheetNamespaces
+    ) {
+        return GlobalVariableDependencySorter.sort(vars, functions, templates, attributeSets, stylesheetNamespaces);
+    }
+
     public static Executable buildExecutable(Stylesheet stylesheet) {
         return StylesheetMetadataBytecodeCompiler.buildExecutable(stylesheet, null);
     }

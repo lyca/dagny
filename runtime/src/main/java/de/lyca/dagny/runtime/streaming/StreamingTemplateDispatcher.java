@@ -1,5 +1,7 @@
 package de.lyca.dagny.runtime.streaming;
 
+import de.lyca.dagny.runtime.transform.TransientNodeRegistry;
+
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
@@ -21,7 +23,7 @@ public final class StreamingTemplateDispatcher {
      * Determines whether execution is currently active on an unbuffered streaming cursor.
      */
     public static boolean isStreaming(Controller controller, NodeStore store, int contextNode) {
-        if (contextNode >= 1_000_000_000) {
+        if (TransientNodeRegistry.isSyntheticId(contextNode)) {
             if (controller != null && controller.hasStreamContext()) {
                 Item item = controller.getSyntheticItem(contextNode);
                 return item instanceof StreamedNodeItem;

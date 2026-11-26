@@ -26,6 +26,7 @@ public final class FunctionRegistry {
     public static final String MAP_URI = "http://www.w3.org/2005/xpath-functions/map";
     public static final String ARRAY_URI = "http://www.w3.org/2005/xpath-functions/array";
     public static final String XS_URI = "http://www.w3.org/2001/XMLSchema";
+    public static final String EXSL_COMMON_URI = "http://exslt.org/common";
 
     private final Map<FunctionKey, XPathFunction> functions = new ConcurrentHashMap<>();
     private final Map<FunctionKey, SequenceType> returnTypes = new ConcurrentHashMap<>();
@@ -491,6 +492,7 @@ public final class FunctionRegistry {
         register(FN_URI, "element-available", 1, args -> BuiltInFunctions.elementAvailable(args[0]));
         register(FN_URI, "type-available", 1, args -> BuiltInFunctions.typeAvailable(args[0]));
         register(FN_URI, "regex-group", 1, args -> BuiltInFunctions.regexGroup(args[0]));
+        register(EXSL_COMMON_URI, "node-set", 1, args -> args[0] != null ? args[0] : Sequence.empty());
 
         // Math functions
         register(MATH_URI, "pi", 0, args -> DoubleValue.of(Math.PI));

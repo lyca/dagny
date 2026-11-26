@@ -139,6 +139,11 @@ public record AttributeValueTemplate(List<AvtPart> parts) {
                         try {
                             XPathNode ast = XPathParser.parse(expr, defaultNamespace, namespaces != null ? namespaces : Map.of());
                             parts.add(new ExpressionPart(expr, ast));
+                        } catch (de.lyca.dagny.runtime.error.XsltException e) {
+                            if ("XPST0003".equals(e.getErrorCode())) {
+                                throw new XsltStaticError("XTSE0350", "Invalid XPath expression in AVT: {" + expr + "}", e);
+                            }
+                            throw e;
                         } catch (Exception e) {
                             throw new XsltStaticError("XTSE0350", "Invalid XPath expression in AVT: {" + expr + "}", e);
                         }

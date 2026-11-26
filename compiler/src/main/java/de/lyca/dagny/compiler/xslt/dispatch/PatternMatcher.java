@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.xslt.dispatch;
 
+import de.lyca.dagny.runtime.transform.TransientNodeRegistry;
+
 import de.lyca.dagny.runtime.transform.Controller;
 
 import de.lyca.dagny.compiler.xpath.ast.*;
@@ -55,7 +57,7 @@ public final class PatternMatcher {
             vars = Collections.emptyMap();
         }
         Item current = null;
-        if (nodeId >= 1_000_000_000) {
+        if (TransientNodeRegistry.isSyntheticId(nodeId)) {
             Item synth = controller != null ? controller.getSyntheticItem(nodeId) : TransformRuntime.getSyntheticItem(nodeId);
             if (synth instanceof NodeItem ni) {
                 current = ni;
@@ -83,7 +85,7 @@ public final class PatternMatcher {
             return matchesStreamedPattern(patternAst, controller, sni, vars);
         }
 
-        if (current == null && nodeId >= 1_000_000_000) {
+        if (current == null && TransientNodeRegistry.isSyntheticId(nodeId)) {
             Item synth = controller != null ? controller.getSyntheticItem(nodeId) : TransformRuntime.getSyntheticItem(nodeId);
             if (synth instanceof NodeItem ni) {
                 current = ni;
@@ -94,7 +96,7 @@ public final class PatternMatcher {
             current = NodeItem.of(store, nodeId);
         }
 
-        if (nodeId >= 1_000_000_000) {
+        if (TransientNodeRegistry.isSyntheticId(nodeId)) {
             Item synth = controller != null ? controller.getSyntheticItem(nodeId) : TransformRuntime.getSyntheticItem(nodeId);
             if (synth instanceof NodeItem ni) {
                 store = ni.nodeStore();

@@ -1,5 +1,7 @@
 package de.lyca.dagny.runtime.accumulator;
 
+import de.lyca.dagny.runtime.transform.TransientNodeRegistry;
+
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -68,7 +70,7 @@ public final class AccumulatorRuntime {
     }
 
     public static Sequence getAccumulatorValue(Controller controller, NodeStore store, int contextNode, String accName, boolean isAfter) {
-        if (controller != null && contextNode >= 1_000_000_000) {
+        if (controller != null && TransientNodeRegistry.isSyntheticId(contextNode)) {
             Item synth = controller.getSyntheticItem(contextNode);
             if (synth instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem) {
                 return controller.hasStreamContext() ? controller.streamContext().getAccumulatorValue(accName, isAfter) : Sequence.empty();
@@ -123,13 +125,14 @@ public final class AccumulatorRuntime {
             }
         }
 
+        String accCacheKey = System.identityHashCode(matchedDef) + "#" + matchedDef.qnameKey();
         if (controller != null) {
             String postDescentAcc = controller.currentlyEvaluatingPostDescentAccumulator();
-            if (isAfter && postDescentAcc != null && (postDescentAcc.equals(matchedDef.name()) || postDescentAcc.equals(matchedDef.qnameKey()))) {
+            if (isAfter && postDescentAcc != null && (postDescentAcc.equals(accCacheKey) || postDescentAcc.equals(matchedDef.name()) || postDescentAcc.equals(matchedDef.qnameKey()))) {
                 throw new XsltDynamicError("XTDE3400", "Accumulator cannot invoke accumulator-after for itself during its own post-descent evaluation: " + accName);
             }
 
-            AccumulatorValues cached = controller.getAccumulatorValues(store, matchedDef.qnameKey());
+            AccumulatorValues cached = controller.getAccumulatorValues(store, accCacheKey);
             if (cached != null) {
                 if (isAfter && cached.after().containsKey(contextNode)) {
                     return cached.after().get(contextNode);
@@ -139,11 +142,11 @@ public final class AccumulatorRuntime {
                 }
             }
 
-            if (controller.currentlyEvaluatingAccumulators().contains(matchedDef.qnameKey())) {
+            if (controller.currentlyEvaluatingAccumulators().contains(accCacheKey)) {
                 throw new XsltDynamicError("XTDE3400", "Circular dependency detected for accumulator: " + accName);
             }
 
-            controller.currentlyEvaluatingAccumulators().add(matchedDef.qnameKey());
+            controller.currentlyEvaluatingAccumulators().add(accCacheKey);
         }
 
         try {
@@ -151,7 +154,7 @@ public final class AccumulatorRuntime {
             Map<Integer, Sequence> after = new HashMap<>();
             AccumulatorValues av = new AccumulatorValues(before, after);
             if (controller != null) {
-                controller.putAccumulatorValues(store, matchedDef.qnameKey(), av);
+                controller.putAccumulatorValues(store, accCacheKey, av);
             }
 
             int docNode = store.getDocumentNode();
@@ -168,7 +171,7 @@ public final class AccumulatorRuntime {
             return res != null ? res : Sequence.empty();
         } finally {
             if (controller != null) {
-                controller.currentlyEvaluatingAccumulators().remove(matchedDef.qnameKey());
+                controller.currentlyEvaluatingAccumulators().remove(accCacheKey);
             }
         }
     }
@@ -226,7 +229,7 @@ public final class AccumulatorRuntime {
 
         // 3. End-tag phase
         if (controller != null) {
-            controller.setCurrentlyEvaluatingPostDescentAccumulator(def.name());
+            controller.setCurrentlyEvaluatingPostDescentAccumulator(System.identityHashCode(def) + "#" + def.qnameKey());
         }
         de.lyca.dagny.runtime.transform.TransformRuntime.enterTemporaryOutputState();
         try {

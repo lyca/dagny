@@ -3,6 +3,8 @@ package de.lyca.dagny.jaxp;
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
+import de.lyca.dagny.runtime.fn.FunctionIntrospectionHelper;
+import de.lyca.dagny.runtime.fn.FunctionIntrospectionHelper.ProcessorCapabilities;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.xdm.Sequence;
@@ -11,11 +13,7 @@ import org.xml.sax.InputSource;
 import javax.xml.transform.*;
 import javax.xml.transform.stream.StreamSource;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.InputStreamReader;
 import java.io.Reader;
-import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -33,6 +31,9 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     private volatile URIResolver uriResolver;
     private volatile ErrorListener errorListener;
     private volatile boolean streamingFallback;
+    private volatile boolean supportsStreaming = true;
+    private volatile boolean supportsDynamicEvaluation = true;
+    private volatile boolean supportsBackwardsCompatibility = true;
 
     public DagnyTransformerFactory() {
         this(NamePool.getDefault().createChildPool());
@@ -69,7 +70,6 @@ public final class DagnyTransformerFactory extends TransformerFactory {
 
     @Override
     public Transformer newTransformer() throws TransformerConfigurationException {
-        // Identity transformer
         String identityXslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
                     <xsl:template match="@*|node()">
@@ -101,11 +101,18 @@ public final class DagnyTransformerFactory extends TransformerFactory {
             }
             URIResolver resolver = this.uriResolver;
             boolean fallback = this.streamingFallback;
-            Stylesheet stylesheet = xsltLoader.load(inputSource, systemId, staticParamsSnapshot, resolver, fallback, false);
-            CompiledStylesheet compiled = bytecodeCompiler.compile(stylesheet);
+            ProcessorCapabilities caps = new ProcessorCapabilities(
+                    this.supportsStreaming,
+                    this.supportsDynamicEvaluation,
+                    this.supportsBackwardsCompatibility
+            );
+            Stylesheet stylesheet = ScopedValue.where(FunctionIntrospectionHelper.CURRENT_CAPABILITIES, caps)
+                    .call(() -> xsltLoader.load(inputSource, systemId, staticParamsSnapshot, resolver, fallback, false));
+            CompiledStylesheet compiled = ScopedValue.where(FunctionIntrospectionHelper.CURRENT_CAPABILITIES, caps)
+                    .call(() -> bytecodeCompiler.compile(stylesheet));
             de.lyca.dagny.runtime.serializer.OutputProperties defaultProps = stylesheet.effectiveOutputProperties(null);
             Properties jaxpProps = toProperties(defaultProps);
-            return new DagnyTemplates(compiled, stylesheet, jaxpProps, staticParamsSnapshot, namePool);
+            return new DagnyTemplates(compiled, stylesheet, jaxpProps, staticParamsSnapshot, namePool, caps);
         } catch (Exception e) {
             if (errorListener != null) {
                 try {
@@ -173,6 +180,12 @@ public final class DagnyTransformerFactory extends TransformerFactory {
         return false;
     }
 
+    private static boolean parseBooleanAttribute(Object value) {
+        if (value instanceof Boolean b) return b;
+        String s = String.valueOf(value);
+        return "true".equalsIgnoreCase(s) || "yes".equalsIgnoreCase(s) || "1".equals(s);
+    }
+
     @Override
     public void setAttribute(String name, Object value) throws IllegalArgumentException {
         if ("static-parameters".equals(name) && value instanceof Map<?, ?> map) {
@@ -185,7 +198,13 @@ public final class DagnyTransformerFactory extends TransformerFactory {
                 }
             }
         } else if ("streaming-fallback".equals(name)) {
-            this.streamingFallback = Boolean.TRUE.equals(value) || "true".equalsIgnoreCase(String.valueOf(value));
+            this.streamingFallback = parseBooleanAttribute(value);
+        } else if ("supports-streaming".equals(name)) {
+            this.supportsStreaming = parseBooleanAttribute(value);
+        } else if ("supports-dynamic-evaluation".equals(name)) {
+            this.supportsDynamicEvaluation = parseBooleanAttribute(value);
+        } else if ("supports-backwards-compatibility".equals(name)) {
+            this.supportsBackwardsCompatibility = parseBooleanAttribute(value);
         }
     }
 
@@ -197,6 +216,12 @@ public final class DagnyTransformerFactory extends TransformerFactory {
             }
         } else if ("streaming-fallback".equals(name)) {
             return streamingFallback;
+        } else if ("supports-streaming".equals(name)) {
+            return supportsStreaming;
+        } else if ("supports-dynamic-evaluation".equals(name)) {
+            return supportsDynamicEvaluation;
+        } else if ("supports-backwards-compatibility".equals(name)) {
+            return supportsBackwardsCompatibility;
         }
         return null;
     }

@@ -284,6 +284,9 @@ public class InstructionBuilder {
     }
 
     public XsltInstruction handleExtensionInstruction(FlatNodeStore store, int elemId, ParseContext context) {
+        if ("http://exslt.org/common".equals(store.getUri(elemId)) && "document".equals(store.getLocalName(elemId))) {
+            return outputBuilder.parseResultDocument(store, elemId, context);
+        }
         if (hasFallbackChildren(store, elemId, context)) {
             List<XsltInstruction> fallbacks = extractFallbacks(store, elemId, context);
             return new FallbackInstruction(fallbacks);
@@ -464,12 +467,12 @@ public class InstructionBuilder {
         if (required && (select != null || !body.isEmpty())) {
             throw new XsltStaticError("XTSE0010", "xsl:param with required='yes' cannot have a select attribute or content");
         }
-        if (select == null && body != null && body.size() == 1 && body.get(0) instanceof SequenceInstruction seq && seq.select() != null && (seq.children() == null || seq.children().isEmpty())) {
+        SequenceType asType = paramContext.hasAttribute(store, elemId, "as") ? LoaderUtils.parseSequenceType(paramContext.getAttribute(store, elemId, "as").trim(), store, elemId, paramContext.xpathDefaultNamespace()) : null;
+        if (select == null && asType != null && body != null && body.size() == 1 && body.get(0) instanceof SequenceInstruction seq && seq.select() != null && (seq.children() == null || seq.children().isEmpty())) {
             select = seq.select();
             selectAst = seq.selectAst() != null ? seq.selectAst() : LoaderUtils.parseXPath(select, paramContext.xpathDefaultNamespace(), paramContext.namespaces());
             body = List.of();
         }
-        SequenceType asType = paramContext.hasAttribute(store, elemId, "as") ? LoaderUtils.parseSequenceType(paramContext.getAttribute(store, elemId, "as").trim(), store, elemId, paramContext.xpathDefaultNamespace()) : null;
         LoaderUtils.validateStaticSequenceType(name, asType, select, selectAst, body, "XTTE0600");
         return new ParamInstruction(name, select, selectAst, tunnel, required, body, asType);
     }
@@ -517,12 +520,12 @@ public class InstructionBuilder {
         if (select != null && !body.isEmpty()) {
             throw new XsltStaticError("XTSE0620", LoaderUtils.getSourceLocation(store, elemId), "xsl:with-param cannot have both select attribute and non-empty content");
         }
-        if (select == null && body != null && body.size() == 1 && body.get(0) instanceof SequenceInstruction seq && seq.select() != null && (seq.children() == null || seq.children().isEmpty())) {
+        SequenceType asType = withParamContext.hasAttribute(store, elemId, "as") ? LoaderUtils.parseSequenceType(withParamContext.getAttribute(store, elemId, "as").trim(), store, elemId, withParamContext.xpathDefaultNamespace()) : null;
+        if (select == null && asType != null && body != null && body.size() == 1 && body.get(0) instanceof SequenceInstruction seq && seq.select() != null && (seq.children() == null || seq.children().isEmpty())) {
             select = seq.select();
             selectAst = seq.selectAst() != null ? seq.selectAst() : LoaderUtils.parseXPath(select, withParamContext.xpathDefaultNamespace(), withParamContext.namespaces());
             body = List.of();
         }
-        SequenceType asType = withParamContext.hasAttribute(store, elemId, "as") ? LoaderUtils.parseSequenceType(withParamContext.getAttribute(store, elemId, "as").trim(), store, elemId, withParamContext.xpathDefaultNamespace()) : null;
         LoaderUtils.validateStaticSequenceType(name, asType, select, selectAst, body, "XTTE0590");
         return new WithParamInstruction(name, select, selectAst, tunnel, body, asType);
     }
@@ -612,13 +615,13 @@ public class InstructionBuilder {
         if (select != null && !body.isEmpty()) {
             throw new XsltStaticError("XTSE0620", LoaderUtils.getSourceLocation(store, elemId), "xsl:" + store.getLocalName(elemId) + " cannot have both select attribute and non-empty content");
         }
-        if (select == null && body != null && body.size() == 1 && body.get(0) instanceof SequenceInstruction seq && seq.select() != null && (seq.children() == null || seq.children().isEmpty())) {
+        boolean isParam = "param".equals(store.getLocalName(elemId)) || "with-param".equals(store.getLocalName(elemId));
+        SequenceType asType = varContext.hasAttribute(store, elemId, "as") ? LoaderUtils.parseSequenceType(varContext.getAttribute(store, elemId, "as").trim(), store, elemId, varContext.xpathDefaultNamespace()) : null;
+        if (select == null && asType != null && body != null && body.size() == 1 && body.get(0) instanceof SequenceInstruction seq && seq.select() != null && (seq.children() == null || seq.children().isEmpty())) {
             select = seq.select();
             selectAst = seq.selectAst() != null ? seq.selectAst() : LoaderUtils.parseXPath(select, varContext.xpathDefaultNamespace(), varContext.namespaces());
             body = List.of();
         }
-        boolean isParam = "param".equals(store.getLocalName(elemId)) || "with-param".equals(store.getLocalName(elemId));
-        SequenceType asType = varContext.hasAttribute(store, elemId, "as") ? LoaderUtils.parseSequenceType(varContext.getAttribute(store, elemId, "as").trim(), store, elemId, varContext.xpathDefaultNamespace()) : null;
         String asTypeStr = varContext.hasAttribute(store, elemId, "as") ? varContext.getAttribute(store, elemId, "as").trim() : null;
         String visibility = varContext.hasAttribute(store, elemId, "visibility") ? varContext.getAttribute(store, elemId, "visibility").trim() : null;
         if (visibility == null && varContext.isPackage() && isParam && !"with-param".equals(store.getLocalName(elemId))) {

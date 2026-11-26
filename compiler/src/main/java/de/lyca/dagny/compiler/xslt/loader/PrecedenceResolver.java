@@ -579,7 +579,7 @@ public final class PrecedenceResolver {
                 String fEq = (!fUri.isEmpty() ? "Q{" + fUri + "}" : "") + fLocal;
                 String fKey = fEq + "#" + func.arity();
                 if (st.overriddenFunctions.contains(fKey) || st.overriddenFunctions.contains(func.name() + "#" + func.arity())) {
-                    throw new XsltStaticError("XTSE3055", "Declared function collides with overridden function in xsl:override: " + fKey);
+                    throw new XsltStaticError("XTSE3050", "Declared function collides with overridden function in xsl:override: " + fKey);
                 }
                 if (st.acceptedFunctions.contains(fKey)) {
                     throw new XsltStaticError("XTSE3050", "Declared function collides with accepted function from used package: " + fKey);

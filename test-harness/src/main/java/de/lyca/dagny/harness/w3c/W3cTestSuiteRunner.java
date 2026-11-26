@@ -39,7 +39,10 @@ public final class W3cTestSuiteRunner {
     private record TemplatesCacheKey(
         String stylesheetKey,
         Map<String, String> staticParams,
-        List<SecondaryPackageRef> secondaryPackages
+        List<SecondaryPackageRef> secondaryPackages,
+        boolean streamingEnabled,
+        boolean dynamicEvaluationEnabled,
+        boolean backwardsCompatibilityEnabled
     ) {
         public static TemplatesCacheKey of(W3cTestCase tc) {
             String key;
@@ -53,7 +56,8 @@ public final class W3cTestSuiteRunner {
             }
             Map<String, String> sp = tc.staticParams() != null && !tc.staticParams().isEmpty() ? tc.staticParams() : Map.of();
             List<SecondaryPackageRef> pkgs = tc.secondaryPackages() != null && !tc.secondaryPackages().isEmpty() ? tc.secondaryPackages() : List.of();
-            return new TemplatesCacheKey(key, sp, pkgs);
+            return new TemplatesCacheKey(key, sp, pkgs,
+                    tc.streamingEnabled(), tc.dynamicEvaluationEnabled(), tc.backwardsCompatibilityEnabled());
         }
     }
 
@@ -106,6 +110,9 @@ public final class W3cTestSuiteRunner {
             Templates templates = cacheKey != null ? templatesCache.get(cacheKey) : null;
             if (templates == null) {
                 DagnyTransformerFactory factory = new DagnyTransformerFactory();
+                factory.setAttribute("supports-streaming", tc.streamingEnabled());
+                factory.setAttribute("supports-dynamic-evaluation", tc.dynamicEvaluationEnabled());
+                factory.setAttribute("supports-backwards-compatibility", tc.backwardsCompatibilityEnabled());
                 if (isFallback) {
                     factory.setAttribute("streaming-fallback", true);
                 }
@@ -175,6 +182,38 @@ public final class W3cTestSuiteRunner {
                     transformer.setParameter(entry.getKey(), val);
                 }
             }
+            if (tc.initialTemplateParams() != null && !tc.initialTemplateParams().isEmpty()) {
+                Map<String, Object> regular = new HashMap<>();
+                Map<String, Object> tunnel = new HashMap<>();
+                NodeStore dummyStore = FlatNodeStore.builder().build();
+                for (var p : tc.initialTemplateParams()) {
+                    XPathNode ast = XPathParser.parse(p.select());
+                    Sequence val = XPathEvaluator.eval(ast, dummyStore, -1, Map.of());
+                    if (p.tunnel()) {
+                        tunnel.put(p.name(), val);
+                    } else {
+                        regular.put(p.name(), val);
+                    }
+                }
+                if (!regular.isEmpty()) transformer.setParameter("initial-template-params", regular);
+                if (!tunnel.isEmpty()) transformer.setParameter("initial-template-tunnel-params", tunnel);
+            }
+            if (tc.initialModeParams() != null && !tc.initialModeParams().isEmpty()) {
+                Map<String, Object> regular = new HashMap<>();
+                Map<String, Object> tunnel = new HashMap<>();
+                NodeStore dummyStore = FlatNodeStore.builder().build();
+                for (var p : tc.initialModeParams()) {
+                    XPathNode ast = XPathParser.parse(p.select());
+                    Sequence val = XPathEvaluator.eval(ast, dummyStore, -1, Map.of());
+                    if (p.tunnel()) {
+                        tunnel.put(p.name(), val);
+                    } else {
+                        regular.put(p.name(), val);
+                    }
+                }
+                if (!regular.isEmpty()) transformer.setParameter("initial-mode-params", regular);
+                if (!tunnel.isEmpty()) transformer.setParameter("initial-mode-tunnel-params", tunnel);
+            }
             if (tc.sourceParams() != null && !tc.sourceParams().isEmpty()) {
                 XmlTreeLoader paramLoader = (transformer instanceof DagnyTransformer dt)
                         ? new XmlTreeLoader(dt.namePool())
@@ -220,7 +259,12 @@ public final class W3cTestSuiteRunner {
             if (transformer instanceof DagnyTransformer dt) {
                 dt.setResultDocumentHandler(resultDocHandler);
                 dt.setAssertionsEnabled(tc.assertionsEnabled());
+                dt.setStreamingEnabled(tc.streamingEnabled());
                 dt.setDynamicEvaluationEnabled(tc.dynamicEvaluationEnabled());
+                dt.setBackwardsCompatibilityEnabled(tc.backwardsCompatibilityEnabled());
+                if (tc.rawDelivery()) {
+                    dt.setRawDeliveryFormat(true);
+                }
             }
             if (tc.assertion() != null && tc.assertion().requiresXml()) {
                 transformer.setOutputProperty(javax.xml.transform.OutputKeys.METHOD, "xml");

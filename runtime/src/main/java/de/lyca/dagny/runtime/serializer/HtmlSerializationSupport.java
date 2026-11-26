@@ -33,6 +33,15 @@ final class HtmlSerializationSupport {
             "poster", "archive", "classid"
     );
 
+    private static final Set<String> BOOLEAN_HTML_ATTRIBUTES = Set.of(
+            "allowfullscreen", "async", "autofocus", "autoplay", "checked", "compact",
+            "controls", "declare", "default", "defer", "disabled", "formnovalidate",
+            "hidden", "inert", "ismap", "itemscope", "loop", "multiple", "muted",
+            "nohref", "nomodule", "noresize", "noshade", "novalidate", "nowrap",
+            "open", "playsinline", "readonly", "required", "reversed", "scoped",
+            "seamless", "selected", "truespeed", "typemustmatch"
+    );
+
     private HtmlSerializationSupport() {}
 
     static boolean isNormalizedHtml5Uri(String uri) {
@@ -81,6 +90,11 @@ final class HtmlSerializationSupport {
         int colon = attrName.indexOf(':');
         String local = colon >= 0 ? attrName.substring(colon + 1) : attrName;
         return URI_ATTRIBUTES.contains(local.toLowerCase());
+    }
+
+    static boolean isBooleanHtmlAttribute(String attrName) {
+        if (attrName == null) return false;
+        return BOOLEAN_HTML_ATTRIBUTES.contains(attrName.toLowerCase());
     }
 
     static OutputProperties detectImpliedMethodIfNeeded(OutputProperties properties, String rootQName,
@@ -235,8 +249,8 @@ final class HtmlSerializationSupport {
                     case '>' -> out.append("&gt;");
                     case '&' -> out.append("&amp;");
                     case '"' -> out.append("&#34;");
-                    case 13 -> out.append("&#xd;");
-                    case 10 -> out.append("&#xa;");
+                    case 13 -> out.append("&#xD;");
+                    case 10 -> out.append("&#xA;");
                     case 9 -> out.append("&#x9;");
                     default -> {
                         if (c < 0x20) {

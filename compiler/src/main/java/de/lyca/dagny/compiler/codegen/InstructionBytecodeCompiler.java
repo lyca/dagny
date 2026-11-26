@@ -268,6 +268,9 @@ final class InstructionBytecodeCompiler {
         cob.loadConstant(elem.uri() != null ? elem.uri() : "");
         cob.invokevirtual(ctx.cdXmlSerializer(), "startElement",
                 MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+        if (!elem.inheritNamespaces()) {
+            cob.aload(4).iconst_0().invokevirtual(ctx.cdXmlSerializer(), "setCurrentElementInheritNamespaces", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_boolean));
+        }
 
         if (elem.uri() != null && !elem.uri().isEmpty() && elem.inScopeNamespaces() == null) {
             cob.aload(4);
@@ -388,6 +391,9 @@ final class InstructionBytecodeCompiler {
             cob.ifeq(skipCopyChildrenLabel);
         }
 
+        if (!copyInst.inheritNamespaces()) {
+            cob.aload(4).iconst_0().invokevirtual(ctx.cdXmlSerializer(), "setCurrentElementInheritNamespaces", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_boolean));
+        }
         if (copyInst.useAttributeSets() != null && !copyInst.useAttributeSets().isEmpty()) {
             ClassDesc tc = ctx.thisClass();
             cob.loadConstant(tc.packageName().isEmpty() ? tc.displayName() : tc.packageName() + "." + tc.displayName());
@@ -475,6 +481,11 @@ final class InstructionBytecodeCompiler {
 
             cob.aload(4);
             cob.aload(textSlot);
+            cob.loadConstant(val.disableOutputEscaping() ? 1 : 0);
+            cob.invokestatic(ctx.cdHelper(), "emitText", MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdXmlSerializer(), ctx.cdCharSequence(), ConstantDescs.CD_boolean));
+        } else if (val.select() == null && val.selectAst() == null) {
+            cob.aload(4);
+            cob.loadConstant("");
             cob.loadConstant(val.disableOutputEscaping() ? 1 : 0);
             cob.invokestatic(ctx.cdHelper(), "emitText", MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdXmlSerializer(), ctx.cdCharSequence(), ConstantDescs.CD_boolean));
         } else {

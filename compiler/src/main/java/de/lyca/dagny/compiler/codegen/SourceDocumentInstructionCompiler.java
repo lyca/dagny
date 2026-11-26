@@ -24,6 +24,9 @@ import static de.lyca.dagny.compiler.codegen.InstructionBytecodeCompiler.emitIns
  */
 final class SourceDocumentInstructionCompiler {
 
+    private static final ClassDesc CD_FRAGMENT_HELPER =
+            ClassDesc.of("de.lyca.dagny.runtime.transform.SourceDocumentFragmentHelper");
+
     private SourceDocumentInstructionCompiler() {}
 
     static void emitSourceDocumentMethods(
@@ -137,13 +140,15 @@ final class SourceDocumentInstructionCompiler {
                     cob.aload(2); // store
                     cob.aload(hrefSlot);
                     cob.loadConstant(sdi.baseUri() != null ? sdi.baseUri() : "");
-                    cob.invokestatic(cdDocumentRuntime, "loadSourceDocumentResolved",
+                    cob.invokestatic(CD_FRAGMENT_HELPER, "loadSourceDocumentResolved",
                             MethodTypeDesc.of(cdNodeStore, cdController, cdNodeStore, ConstantDescs.CD_String, ConstantDescs.CD_String));
                     cob.astore(loadedStoreSlot);
 
                     if (sdi.children() != null && !sdi.children().isEmpty()) {
                         cob.aload(loadedStoreSlot);
-                        cob.invokeinterface(cdNodeStore, "getDocumentNode", MethodTypeDesc.of(ConstantDescs.CD_int));
+                        cob.aload(hrefSlot);
+                        cob.invokestatic(CD_FRAGMENT_HELPER, "resolveStartNode",
+                                MethodTypeDesc.of(ConstantDescs.CD_int, cdNodeStore, ConstantDescs.CD_String));
                         cob.istore(docNodeSlot);
 
                         cob.iconst_1();

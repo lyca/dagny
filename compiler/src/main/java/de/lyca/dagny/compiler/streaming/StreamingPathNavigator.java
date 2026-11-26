@@ -1,5 +1,7 @@
 package de.lyca.dagny.compiler.streaming;
 
+import de.lyca.dagny.runtime.transform.TransientNodeRegistry;
+
 import de.lyca.dagny.compiler.xpath.ast.Axis;
 import de.lyca.dagny.compiler.xpath.ast.ContextItemExpr;
 import de.lyca.dagny.compiler.xpath.ast.FilterExpr;
@@ -76,7 +78,7 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
                     val = item.stringValue();
                 } else if (store != null && contextNode >= 0) {
                     val = store.getStringValue(contextNode);
-                } else if (contextNode >= 1_000_000_000 && controller != null) {
+                } else if (TransientNodeRegistry.isSyntheticId(contextNode) && controller != null) {
                     Item syn = controller.getSyntheticItem(contextNode);
                     if (syn != null) val = syn.stringValue();
                 }
@@ -85,7 +87,7 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
                     try {
                         consumer.accept(null, null, synthId, depth);
                     } finally {
-                        if (controller != null && synthId >= 1_000_000_000) {
+                        if (controller != null && TransientNodeRegistry.isSyntheticId(synthId)) {
                             controller.removeSyntheticItem(synthId);
                         }
                     }
@@ -116,7 +118,7 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
                             try {
                                 consumer.accept(null, null, synthId, depth);
                             } finally {
-                                if (controller != null && synthId >= 1_000_000_000) {
+                                if (controller != null && TransientNodeRegistry.isSyntheticId(synthId)) {
                                     controller.removeSyntheticItem(synthId);
                                 }
                             }
@@ -479,7 +481,7 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
                 try {
                     consumer.accept(null, null, synthId, 0);
                 } finally {
-                    if (controller != null && synthId >= 1_000_000_000) {
+                    if (controller != null && TransientNodeRegistry.isSyntheticId(synthId)) {
                         controller.removeSyntheticItem(synthId);
                     }
                 }

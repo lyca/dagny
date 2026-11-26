@@ -140,6 +140,9 @@ final class InstructionAvtCompiler {
         cob.invokestatic(ctx.cdHelper(), "startElementDynamicResolved",
                 MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdXmlSerializer(), ctx.cdNodeStore(), ConstantDescs.CD_int,
                         ConstantDescs.CD_String, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
+        if (!dynElem.inheritNamespaces()) {
+            cob.aload(4).iconst_0().invokevirtual(ctx.cdXmlSerializer(), "setCurrentElementInheritNamespaces", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_boolean));
+        }
 
         if (dynElem.useAttributeSets() != null && !dynElem.useAttributeSets().isEmpty()) {
             cob.loadConstant(ctx.thisClass().packageName().isEmpty() ? ctx.thisClass().displayName() : ctx.thisClass().packageName() + "." + ctx.thisClass().displayName());

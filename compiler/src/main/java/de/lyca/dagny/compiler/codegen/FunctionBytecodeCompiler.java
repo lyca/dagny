@@ -58,6 +58,7 @@ final class FunctionBytecodeCompiler {
             CompilationContext ctx,
             ChunkManager chunkManager
     ) {
+        boolean stylesheetHasPackages = TemplateBodyBytecodeCompiler.hasPackageComponents(stylesheet);
         List<FunctionDefinition> functions = stylesheet.functions();
         for (int i = 0; i < functions.size(); i++) {
             final int fnIdx = i;
@@ -81,7 +82,7 @@ final class FunctionBytecodeCompiler {
             }
 
             clb.withMethodBody("function_" + fnIdx, MethodDescriptors.MTD_FUNCTION, ClassFile.ACC_PUBLIC, cob ->
-                    emitFunctionMethodBody(cob, thisClass, cdHelper, constantPool, stylesheet, fn, fnIdx, isSingleSelectSequence));
+                    emitFunctionMethodBody(cob, thisClass, cdHelper, constantPool, stylesheet, fn, fnIdx, isSingleSelectSequence, stylesheetHasPackages));
         }
     }
 
@@ -174,7 +175,8 @@ final class FunctionBytecodeCompiler {
             Stylesheet stylesheet,
             FunctionDefinition fn,
             int fnIdx,
-            boolean isSingleSelectSequence
+            boolean isSingleSelectSequence,
+            boolean stylesheetHasPackages
     ) {
         String fnName = fn.name() != null ? fn.name() : "";
         if ("abstract".equals(fn.visibility())) {
@@ -219,7 +221,7 @@ final class FunctionBytecodeCompiler {
             cob.pop();
         }
 
-        boolean hasPackage = fn.declaringStylesheet() != null;
+        boolean hasPackage = fn.declaringStylesheet() != null || stylesheetHasPackages;
         int paramCount = fn.params() != null ? fn.params().size() : 0;
         int prevDynEvalSlot = cob.allocateLocal(TypeKind.INT);
         int resultSlot = cob.allocateLocal(TypeKind.REFERENCE);

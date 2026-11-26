@@ -45,6 +45,8 @@ public final class DagnyTransformer extends Transformer {
     private ResultDocumentHandler configuredResultDocumentHandler;
     private Boolean configuredAssertionsEnabled;
     private Boolean configuredDynamicEvaluationEnabled;
+    private Boolean configuredStreamingEnabled;
+    private Boolean configuredBackwardsCompatibilityEnabled;
     private Integer configuredInitialContextNode;
     private NodeStore configuredInitialSourceStore;
     private int configuredInitialSourceNode = -1;
@@ -61,6 +63,14 @@ public final class DagnyTransformer extends Transformer {
 
     public void setDynamicEvaluationEnabled(boolean enabled) {
         this.configuredDynamicEvaluationEnabled = enabled;
+    }
+
+    public void setStreamingEnabled(boolean enabled) {
+        this.configuredStreamingEnabled = enabled;
+    }
+
+    public void setBackwardsCompatibilityEnabled(boolean enabled) {
+        this.configuredBackwardsCompatibilityEnabled = enabled;
     }
 
     public void setInitialContextNode(int nodeId) {
@@ -204,6 +214,12 @@ public final class DagnyTransformer extends Transformer {
         }
         if (configuredDynamicEvaluationEnabled != null) {
             controller.setDynamicEvaluationEnabled(configuredDynamicEvaluationEnabled);
+        }
+        if (configuredStreamingEnabled != null) {
+            controller.setStreamingEnabled(configuredStreamingEnabled);
+        }
+        if (configuredBackwardsCompatibilityEnabled != null) {
+            controller.setBackwardsCompatibilityEnabled(configuredBackwardsCompatibilityEnabled);
         }
         Writer writer = getResultWriter(xmlResult);
         de.lyca.dagny.runtime.serializer.OutputProperties baseProps = stylesheet != null ? stylesheet.effectiveOutputProperties(null) : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;

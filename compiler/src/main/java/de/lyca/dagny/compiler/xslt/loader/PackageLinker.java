@@ -346,7 +346,7 @@ public final class PackageLinker {
                 precedence, minImportPrecedence, LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(),
                 tr.xpathDefaultNamespace(), visibility, tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs(),
                 tr.defaultCollation(), tr.baseUri(), tr.backwardsCompatible(), declaringStylesheet,
-                tr.explicitPriority(), tr.inScopeNamespaces());
+                tr.explicitPriority(), tr.inScopeNamespaces(), tr.elementDeclarationId());
     }
 
     private void importGlobalVariables(FlatNodeStore store, int elemId, Stylesheet usedPkg, List<AcceptDeclaration> accepts,

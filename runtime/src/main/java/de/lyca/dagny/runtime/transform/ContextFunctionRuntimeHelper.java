@@ -4,6 +4,7 @@ import de.lyca.dagny.runtime.accumulator.AccumulatorRuntime;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
+import de.lyca.dagny.runtime.fn.FunctionIntrospectionHelper;
 import de.lyca.dagny.runtime.fn.NodePathFunctions;
 import de.lyca.dagny.runtime.key.KeyRuntime;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
@@ -70,7 +71,7 @@ public final class ContextFunctionRuntimeHelper {
 
     public static Item resolveFocusItemOrNull(Controller ctrl, NodeStore store, int contextNode) {
         Controller eff = effCtrl(ctrl);
-        if (contextNode >= 1_000_000_000) {
+        if (TransientNodeRegistry.isSyntheticId(contextNode)) {
             Item synth = eff != null ? eff.getSyntheticItem(contextNode) : null;
             if (synth != null) {
                 return synth;
@@ -599,7 +600,8 @@ public final class ContextFunctionRuntimeHelper {
 
     public static Sequence fnSystemProperty(Controller ctrl, Sequence propSeq, Map<String, String> nsMap) {
         Controller eff = effCtrl(ctrl);
-        return BuiltInFunctions.systemProperty(propSeq, effectiveNamespaces(eff, nsMap));
+        checkNotDynamicEvaluation(eff, "fn:system-property()");
+        return FunctionIntrospectionHelper.systemProperty(propSeq, effectiveNamespaces(eff, nsMap), eff);
     }
 
     public static Sequence fnFunctionAvailable1(Controller ctrl, Sequence nameSeq, Map<String, String> nsMap) {

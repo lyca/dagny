@@ -481,13 +481,17 @@ public final class StaticNameResolver {
                 return uri;
             }
         }
-        if ("fn".equals(prefix)) return FunctionRegistry.FN_URI;
-        if ("math".equals(prefix)) return FunctionRegistry.MATH_URI;
-        if ("map".equals(prefix)) return FunctionRegistry.MAP_URI;
-        if ("array".equals(prefix)) return FunctionRegistry.ARRAY_URI;
-        if ("xs".equals(prefix) || "xsd".equals(prefix)) return FunctionRegistry.XS_URI;
         if ("xml".equals(prefix)) return "http://www.w3.org/XML/1998/namespace";
-        if ("xsl".equals(prefix)) return "http://www.w3.org/1999/XSL/Transform";
+        boolean inXslt = staticContext.namespaces() != null
+                && staticContext.namespaces().containsValue("http://www.w3.org/1999/XSL/Transform");
+        if (!inXslt) {
+            if ("fn".equals(prefix)) return FunctionRegistry.FN_URI;
+            if ("math".equals(prefix)) return FunctionRegistry.MATH_URI;
+            if ("map".equals(prefix)) return FunctionRegistry.MAP_URI;
+            if ("array".equals(prefix)) return FunctionRegistry.ARRAY_URI;
+            if ("xs".equals(prefix) || "xsd".equals(prefix)) return FunctionRegistry.XS_URI;
+            if ("xsl".equals(prefix)) return "http://www.w3.org/1999/XSL/Transform";
+        }
         throw new StaticError(StaticError.XPST0081, location, "Undeclared namespace prefix: " + prefix);
     }
 

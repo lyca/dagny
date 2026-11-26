@@ -59,11 +59,12 @@ public record AccumulatorDefinition(
     @Override
     public Sequence evaluateInitialValue(Controller ctrl) {
         if (initialValueAst == null) return Sequence.empty();
+        String evalKey = System.identityHashCode(this) + "#" + qnameKey;
         if (ctrl != null) {
-            if (ctrl.currentlyEvaluatingAccumulators().contains(qnameKey)) {
+            if (ctrl.currentlyEvaluatingAccumulators().contains(evalKey)) {
                 throw new XsltDynamicError("XTDE0640", "Circular dependency detected for accumulator: " + name);
             }
-            ctrl.currentlyEvaluatingAccumulators().add(qnameKey);
+            ctrl.currentlyEvaluatingAccumulators().add(evalKey);
         }
         try {
             XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, null, 1, 1, Map.of());
@@ -74,7 +75,7 @@ public record AccumulatorDefinition(
             return res;
         } finally {
             if (ctrl != null) {
-                ctrl.currentlyEvaluatingAccumulators().remove(qnameKey);
+                ctrl.currentlyEvaluatingAccumulators().remove(evalKey);
             }
         }
     }
@@ -183,17 +184,18 @@ public record AccumulatorDefinition(
     }
 
     private Sequence evaluateStreamedRule(StreamedNodeItem node, AccumulatorRule rule, Sequence currentVal, Controller ctrl, boolean isEndTag) {
+        String evalKey = System.identityHashCode(this) + "#" + qnameKey;
         if (ctrl != null) {
             String postDescentAcc = ctrl.currentlyEvaluatingPostDescentAccumulator();
-            if (isEndTag && postDescentAcc != null && (postDescentAcc.equals(name) || postDescentAcc.equals(qnameKey))) {
+            if (isEndTag && postDescentAcc != null && (postDescentAcc.equals(evalKey) || postDescentAcc.equals(name) || postDescentAcc.equals(qnameKey))) {
                 throw new XsltDynamicError("XTDE3400", "Accumulator cannot invoke accumulator-after for itself during its own post-descent evaluation: " + name);
             }
-            if (ctrl.currentlyEvaluatingAccumulators().contains(qnameKey)) {
+            if (ctrl.currentlyEvaluatingAccumulators().contains(evalKey)) {
                 throw new XsltDynamicError("XTDE0640", "Circular dependency detected for accumulator: " + name);
             }
-            ctrl.currentlyEvaluatingAccumulators().add(qnameKey);
+            ctrl.currentlyEvaluatingAccumulators().add(evalKey);
             if (isEndTag) {
-                ctrl.setCurrentlyEvaluatingPostDescentAccumulator(name);
+                ctrl.setCurrentlyEvaluatingPostDescentAccumulator(evalKey);
             }
         }
         try {
@@ -240,7 +242,7 @@ public record AccumulatorDefinition(
             return res;
         } finally {
             if (ctrl != null) {
-                ctrl.currentlyEvaluatingAccumulators().remove(qnameKey);
+                ctrl.currentlyEvaluatingAccumulators().remove(evalKey);
                 if (isEndTag) {
                     ctrl.setCurrentlyEvaluatingPostDescentAccumulator(null);
                 }

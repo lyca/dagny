@@ -61,7 +61,7 @@ public final class PathRuntimeHelper {
 
     private static NodeItem resolveSingleContextNode(Controller ctrl, NodeStore store, int contextNode, boolean isAbsolute) {
         Controller effective = ctrl != null ? ctrl : Controller.current();
-        if (contextNode >= 1_000_000_000 && effective != null) {
+        if (TransientNodeRegistry.isSyntheticId(contextNode) && effective != null) {
             Item synth = effective.getSyntheticItem(contextNode);
             if (synth instanceof NodeItem ni) {
                 return ni;

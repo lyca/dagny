@@ -55,6 +55,20 @@ final class DynamicContextRegistrar {
                 }
             }
         }
+        for (Stylesheet pkg : AuxBodyBytecodeCompiler.collectUsedPackageStylesheets(stylesheet)) {
+            if (pkg.keys() != null) {
+                for (KeyDefinition kd : pkg.keys()) {
+                    collectDynamicContextsInInstructions(kd.body(), elemMap, attrMap);
+                }
+            }
+            if (pkg.accumulators() != null) {
+                for (AccumulatorDefinition acc : pkg.accumulators()) {
+                    for (AccumulatorRule rule : acc.rules()) {
+                        collectDynamicContextsInInstructions(rule.body(), elemMap, attrMap);
+                    }
+                }
+            }
+        }
         return new DynamicContexts(elemMap, attrMap);
     }
 
