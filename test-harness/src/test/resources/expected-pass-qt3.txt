@@ -1,6 +1,6 @@
 # Dágny QT3 Test Conformance - Expected Pass List
-# Generated: 2026-11-22T11:50:19.926589134Z
-# Total passing test cases: 19766
+# Generated: 2026-11-27T07:23:19.810732935Z
+# Total passing test cases: 19850
 # ----------------------------------------------------------------------------------
 ArrayTest-001
 ArrayTest-002
@@ -223,6 +223,8 @@ Axes084-1
 Axes084-2
 Axes084-3
 Axes084-4
+Axes088
+Axes113
 Axes114
 Axes115
 Axes116
@@ -1597,8 +1599,18 @@ Count012
 Count013
 Count014
 Count015
+ExpandedQNameConstructFunc005
+ExpandedQNameConstructFunc006
+ExpandedQNameConstructFunc007
+ExpandedQNameConstructFunc008
+ExpandedQNameConstructFunc009
+ExpandedQNameConstructFunc010
+ExpandedQNameConstructFunc011
+ExpandedQNameConstructFunc012
 ExpandedQNameConstructFunc013
 ExpandedQNameConstructFunc014
+ExpandedQNameConstructFunc015
+ExpandedQNameConstructFunc016
 ForExpr001
 ForExpr005
 ForExpr007
@@ -2143,6 +2155,10 @@ K-ExpandedQNameConstructFunc-10
 K-ExpandedQNameConstructFunc-2
 K-ExpandedQNameConstructFunc-3
 K-ExpandedQNameConstructFunc-4
+K-ExpandedQNameConstructFunc-5
+K-ExpandedQNameConstructFunc-6
+K-ExpandedQNameConstructFunc-7
+K-ExpandedQNameConstructFunc-8
 K-ExpandedQNameConstructFunc-9
 K-FalseFunc-1
 K-FalseFunc-2
@@ -3037,6 +3053,9 @@ K-NumericMultiply-21
 K-NumericMultiply-22
 K-NumericMultiply-23
 K-NumericMultiply-24
+K-NumericMultiply-25
+K-NumericMultiply-26
+K-NumericMultiply-27
 K-NumericMultiply-28
 K-NumericMultiply-29
 K-NumericMultiply-3
@@ -5861,6 +5880,13 @@ K2-AnyURILtGt-5
 K2-AnyURILtGt-6
 K2-AnyURILtGt-7
 K2-AnyURILtGt-8
+K2-Axes-10
+K2-Axes-11
+K2-Axes-12
+K2-Axes-13
+K2-Axes-14
+K2-Axes-15
+K2-Axes-16
 K2-Axes-17
 K2-Axes-29
 K2-Axes-34
@@ -5872,11 +5898,16 @@ K2-Axes-43
 K2-Axes-44
 K2-Axes-45
 K2-Axes-46
+K2-Axes-5
 K2-Axes-50
 K2-Axes-53
 K2-Axes-55
 K2-Axes-56
+K2-Axes-6
+K2-Axes-7
 K2-Axes-77
+K2-Axes-8
+K2-Axes-9
 K2-Axes-90
 K2-Axes-91
 K2-Axes-94
@@ -5944,6 +5975,7 @@ K2-EndsWithFunc-5
 K2-EndsWithFunc-6
 K2-ErrorFunc-1
 K2-ErrorFunc-3
+K2-ExpandedQNameConstructFunc-1
 K2-FilterExpr-3
 K2-FloorFunc-1
 K2-FloorFunc-10
@@ -6016,8 +6048,11 @@ K2-MatchesFunc-9
 K2-NameTest-1
 K2-NameTest-10
 K2-NameTest-11
+K2-NameTest-2
+K2-NameTest-3
 K2-NameTest-33
 K2-NameTest-34
+K2-NameTest-4
 K2-NameTest-41
 K2-NameTest-42
 K2-NameTest-43
@@ -7139,6 +7174,7 @@ Literals013
 Literals014
 Literals015
 Literals016
+Literals017
 Literals018
 Literals019
 Literals020
@@ -7146,8 +7182,10 @@ Literals021
 Literals022
 Literals023
 Literals024
+Literals025
 Literals026
 Literals027
+Literals028
 Literals029
 Literals030
 Literals031
@@ -7328,6 +7366,7 @@ PathExpr-1
 PathExpr-15
 PathExpr-16
 PathExpr-2
+PathExpr-3
 PathExpr-4
 PathExpr-5p
 PathExpr-6
@@ -8510,6 +8549,7 @@ cbcl-one-or-more-005
 cbcl-one-or-more-006
 cbcl-one-or-more-007
 cbcl-promotion-001
+cbcl-qname-001
 cbcl-reverse-1
 cbcl-round-half-to-even-001
 cbcl-round-half-to-even-002
@@ -10454,9 +10494,13 @@ fn-function-lookup-014
 fn-function-lookup-015
 fn-function-lookup-016
 fn-function-lookup-017
+fn-function-lookup-018
 fn-function-lookup-019
+fn-function-lookup-020
 fn-function-lookup-021
+fn-function-lookup-022
 fn-function-lookup-023
+fn-function-lookup-024
 fn-function-lookup-025
 fn-function-lookup-026
 fn-function-lookup-027
@@ -10709,6 +10753,8 @@ fn-function-lookup-273
 fn-function-lookup-274
 fn-function-lookup-275
 fn-function-lookup-276
+fn-function-lookup-277
+fn-function-lookup-278
 fn-function-lookup-279
 fn-function-lookup-280
 fn-function-lookup-281
@@ -10781,10 +10827,16 @@ fn-function-lookup-347
 fn-function-lookup-348
 fn-function-lookup-349
 fn-function-lookup-350
+fn-function-lookup-351
+fn-function-lookup-352
 fn-function-lookup-353
 fn-function-lookup-354
+fn-function-lookup-355
+fn-function-lookup-356
 fn-function-lookup-357
 fn-function-lookup-358
+fn-function-lookup-359
+fn-function-lookup-360
 fn-function-lookup-361
 fn-function-lookup-362
 fn-function-lookup-363
@@ -10959,6 +11011,7 @@ fn-function-lookup-602
 fn-function-lookup-603
 fn-function-lookup-604
 fn-function-lookup-607
+fn-function-lookup-608
 fn-function-lookup-609
 fn-function-lookup-612
 fn-function-lookup-701
@@ -10967,6 +11020,8 @@ fn-function-lookup-703
 fn-function-lookup-704
 fn-function-lookup-705
 fn-function-lookup-706
+fn-function-lookup-707
+fn-function-lookup-708
 fn-function-lookup-709
 fn-function-lookup-710
 fn-function-lookup-712
@@ -13304,6 +13359,7 @@ fn-transform-36
 fn-transform-36a
 fn-transform-40
 fn-transform-41
+fn-transform-42
 fn-transform-43
 fn-transform-45
 fn-transform-46
@@ -14121,9 +14177,13 @@ function-literal-014
 function-literal-015
 function-literal-016
 function-literal-017
+function-literal-018
 function-literal-019
+function-literal-020
 function-literal-021
+function-literal-022
 function-literal-023
+function-literal-024
 function-literal-025
 function-literal-026
 function-literal-027
@@ -14380,6 +14440,8 @@ function-literal-273
 function-literal-274
 function-literal-275
 function-literal-276
+function-literal-277
+function-literal-278
 function-literal-279
 function-literal-280
 function-literal-281
@@ -14452,10 +14514,16 @@ function-literal-347
 function-literal-348
 function-literal-349
 function-literal-350
+function-literal-351
+function-literal-352
 function-literal-353
 function-literal-354
+function-literal-355
+function-literal-356
 function-literal-357
 function-literal-358
+function-literal-359
+function-literal-360
 function-literal-361
 function-literal-362
 function-literal-363
@@ -15996,6 +16064,22 @@ math-tan-008
 math-tan-009
 math-tan-010
 math-tan-011
+named-function-ref-reserved-function-names-001
+named-function-ref-reserved-function-names-002
+named-function-ref-reserved-function-names-003
+named-function-ref-reserved-function-names-004
+named-function-ref-reserved-function-names-005
+named-function-ref-reserved-function-names-006
+named-function-ref-reserved-function-names-007
+named-function-ref-reserved-function-names-008
+named-function-ref-reserved-function-names-009
+named-function-ref-reserved-function-names-010
+named-function-ref-reserved-function-names-011
+named-function-ref-reserved-function-names-012
+named-function-ref-reserved-function-names-013
+named-function-ref-reserved-function-names-014
+named-function-ref-reserved-function-names-017
+named-function-ref-reserved-function-names-018
 nametest-12
 nametest-13
 nametest-14

@@ -1,6 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-11-22T11:46:26.875419953Z
-# Total passing test cases: 10811
+# Generated: 2026-11-27T07:20:11.077805609Z
+# Total passing test cases: 10885
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -392,13 +392,18 @@ attribute-0005
 attribute-0301
 attribute-0401
 attribute-0501
+attribute-0601
+attribute-0701
 attribute-0801
 attribute-0802
 attribute-0803
 attribute-0804
 attribute-0805
+attribute-0806
+attribute-0807
 attribute-0901
 attribute-0902
+attribute-1101
 attribute-1301
 attribute-1302
 attribute-1401
@@ -1041,6 +1046,9 @@ call-template-0703
 call-template-0801
 call-template-0802
 call-template-0901
+call-template-1001
+call-template-1002
+call-template-1003
 call-template-1101
 call-template-1102
 call-template-1201
@@ -1279,16 +1287,19 @@ construct-node-018
 construct-node-019
 construct-node-020
 construct-node-021
+construct-node-022
 construct-node-023
 construct-node-024
 construct-node-025
 construct-node-026
+construct-node-027
 construct-node-028
 construct-node-029
 construct-node-030
 construct-node-031
 construct-node-032
 construct-node-033
+construct-node-034
 context-item-001
 context-item-002
 context-item-003
@@ -1800,6 +1811,10 @@ declared-modes-013
 declared-modes-014
 deep-equal-001
 deep-equal-002
+docbook-001
+docbook-002
+docbook-003
+docbook-004
 document-0105
 document-0106
 document-0107
@@ -2023,11 +2038,13 @@ error-0110a
 error-0120a
 error-0120b
 error-0125a
+error-0130a
 error-0150a
 error-0150b
 error-0150c
 error-0150d
 error-0150e
+error-0160a
 error-0165a
 error-0165b
 error-0165c
@@ -2057,6 +2074,7 @@ error-0260a
 error-0260b
 error-0260c
 error-0260d
+error-0265a
 error-0270a
 error-0280a
 error-0280b
@@ -2154,6 +2172,7 @@ error-0720a
 error-0720b
 error-0720c
 error-0720d
+error-0730a
 error-0740a
 error-0740b
 error-0760a
@@ -2204,6 +2223,7 @@ error-1000a
 error-1001a
 error-1015a
 error-1017a
+error-1020a
 error-1030a
 error-1035a
 error-1040a
@@ -2273,6 +2293,7 @@ error-1400b
 error-1400c
 error-1420a
 error-1425a
+error-1428a
 error-1430a
 error-1440a
 error-1440b
@@ -2288,6 +2309,7 @@ error-1490a
 error-1490b
 error-1490c
 error-1495a
+error-1500a
 error-1535b
 error-1560a
 error-1560b
@@ -2318,9 +2340,11 @@ error-3052a
 error-3055a
 error-3058a
 error-3060a
+error-3070a
 error-3080a
 error-3085a
 error-3090a
+error-3120a
 error-3125a
 error-3125b
 error-3130a
@@ -2988,6 +3012,7 @@ function-available-1011
 function-available-1015
 function-available-1016
 function-available-1017
+function-available-1018
 function-lookup-001
 function-lookup-002
 function-lookup-003
@@ -3218,9 +3243,14 @@ initial-function-905
 initial-mode-001
 initial-mode-002
 initial-mode-003
+initial-mode-004
 initial-mode-005
 initial-template-001
+initial-template-002
+initial-template-003
+initial-template-004
 initial-template-080
+initial-template-081
 initial-template-901
 initial-template-902
 innermost-001
@@ -3403,9 +3433,13 @@ key-081
 key-082
 key-083
 key-084
+key-085a
+key-085b
 key-086
+key-087
 key-088
 key-089
+key-090
 key-091
 key-092
 key-093
@@ -3732,6 +3766,8 @@ math-1517
 math-1518
 math-1519
 math-1601
+math-1701
+math-1801
 math-1901
 math-1902
 math-1903
@@ -3839,6 +3875,7 @@ math-3402
 math-3501
 math-3601
 math-3701
+math-3702
 math-3801
 math-3901
 merge-001
@@ -4167,7 +4204,9 @@ namespace-0602
 namespace-0603
 namespace-0701
 namespace-0801
+namespace-0802
 namespace-0901
+namespace-0902
 namespace-0903
 namespace-0904
 namespace-0905
@@ -4177,7 +4216,9 @@ namespace-0908
 namespace-0909
 namespace-0910
 namespace-0911
+namespace-0912
 namespace-0913
+namespace-0914
 namespace-1101
 namespace-1102
 namespace-1103
@@ -4221,6 +4262,7 @@ namespace-2614
 namespace-2615
 namespace-2616
 namespace-2617
+namespace-2618
 namespace-2621
 namespace-2622
 namespace-2623
@@ -4372,6 +4414,7 @@ namespace-6002
 namespace-6003
 namespace-6101
 namespace-6201
+namespace-6202
 namespace-alias-0901
 namespace-alias-0902
 namespace-alias-0903
@@ -4464,6 +4507,7 @@ node-1902
 node-1903
 node-1904
 node-1905
+node-1906
 node-2001
 node-2002
 node-2003
@@ -4965,6 +5009,8 @@ output-0308
 output-0309
 output-0310
 output-0311
+output-0312
+output-0313
 output-0501
 output-0601
 output-0602a
@@ -4987,6 +5033,7 @@ output-0709
 output-0710
 output-0711
 output-0712
+output-0713
 output-0714
 output-0715
 output-0716
@@ -5024,6 +5071,7 @@ override-f-016
 override-f-017
 override-f-018
 override-f-019
+override-f-020
 override-f-021
 override-f-022
 override-f-023
@@ -5063,7 +5111,10 @@ override-m-021
 override-misc-001
 override-misc-002
 override-misc-003
+override-misc-004
+override-misc-005
 override-misc-006
+override-misc-007
 override-t-001
 override-t-002
 override-t-003
@@ -6900,6 +6951,7 @@ select-2001
 select-2002
 select-2003
 select-2004
+select-2005
 select-2006
 select-2007
 select-2008
@@ -6946,6 +6998,7 @@ select-2302
 select-2303
 select-2304
 select-2305
+select-2401
 select-2402
 select-2501
 select-2502
@@ -6997,6 +7050,7 @@ select-5701
 select-5801
 select-5901
 select-6001
+select-6101
 select-6201
 select-6301
 select-6401
@@ -7010,6 +7064,7 @@ select-7101
 select-7201
 select-7301
 select-7401
+select-7501
 select-7502b
 seqtor-001
 seqtor-002
@@ -9949,19 +10004,23 @@ sx-treat-903
 sx-union-002
 sx-union-010
 sx-union-011
+sx-union-012
 sx-union-013
 sx-union-014
 sx-union-015
 sx-union-016
+sx-union-017
 sx-union-018
 sx-union-020
 sx-union-021
+sx-union-022
 sx-union-023
 sx-union-030
 sx-union-031
 sx-union-032
 sx-union-033
 sx-union-034
+sx-union-035
 sx-union-036
 sx-union-040
 sx-union-041
@@ -9996,6 +10055,8 @@ sx-union-140
 sx-union-141
 sx-union-142
 sx-union-143
+sx-union-201
+sx-union-202
 sx-union-302
 sx-union-310
 sx-union-311
@@ -10025,14 +10086,19 @@ system-property-008
 system-property-009
 system-property-010
 system-property-011
+system-property-012
 system-property-013
 system-property-014a
+system-property-014b
 system-property-015
 system-property-016
 system-property-017
+system-property-018
 system-property-019
+system-property-019a
 system-property-020
 system-property-021
+system-property-022
 system-property-023
 system-property-024
 system-property-025
@@ -10177,6 +10243,8 @@ type-0151
 type-0152
 type-0153
 type-0154
+type-0155
+type-0156
 type-0157
 type-0158
 type-0160
@@ -10199,6 +10267,7 @@ type-0202
 type-0203
 type-0303
 type-0401
+type-0501
 type-available-0146
 type-available-0150
 type-available-0151a
@@ -10386,6 +10455,7 @@ variable-0103
 variable-0104
 variable-0105
 variable-0106
+variable-0108
 variable-0109
 variable-0110
 variable-0111
@@ -10516,6 +10586,7 @@ version-027
 version-028
 version-029
 version-030
+version-031
 version-032
 version-033
 whitespace-001
@@ -10761,10 +10832,13 @@ xpath-compat-0701
 xpath-default-namespace-0101
 xpath-default-namespace-0102
 xpath-default-namespace-0103
+xpath-default-namespace-0104
 xpath-default-namespace-0105
 xpath-default-namespace-0106
 xpath-default-namespace-0107
 xpath-default-namespace-0108
+xpath-default-namespace-0201
+xpath-default-namespace-0202
 xpath-default-namespace-0301
 xpath-default-namespace-0401
 xpath-default-namespace-0601
