@@ -626,8 +626,13 @@ public final class ContextFunctionRuntimeHelper {
     }
 
     public static Sequence fnTypeAvailable(Controller ctrl, Sequence nameSeq) {
-        checkNotDynamicEvaluation(ctrl, "fn:type-available()");
-        return BuiltInFunctions.typeAvailable(nameSeq);
+        return fnTypeAvailable(ctrl, nameSeq, null);
+    }
+
+    public static Sequence fnTypeAvailable(Controller ctrl, Sequence nameSeq, Map<String, String> nsMap) {
+        Controller eff = effCtrl(ctrl);
+        checkNotDynamicEvaluation(eff, "fn:type-available()");
+        return BuiltInFunctions.typeAvailable(nameSeq, effectiveNamespaces(eff, nsMap));
     }
 
     public static Sequence fnFunctionLookup(Controller ctrl, NodeStore store, int contextNode,

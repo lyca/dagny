@@ -239,10 +239,24 @@ final class XPathStreamabilityAnalyzer {
         StreamabilityType curr = path.isAbsolute()
                 ? (contextType.isGrounded() ? StreamabilityType.GROUNDED_MOTIONLESS : StreamabilityType.STRIDING_MOTIONLESS)
                 : (path.initialExpr() != null ? analyzeExpr(path.initialExpr(), contextType, inStreamableContext, inStreamableMode, postDescent) : contextType);
+        boolean mixedOrDoubleUngroundedUnion = false;
+        if (!path.isAbsolute() && !path.steps().isEmpty() && path.initialExpr() instanceof BinaryExpr bin && isSetOp(bin.op())) {
+            StreamabilityType lt = analyzeExpr(bin.left(), contextType, inStreamableContext, inStreamableMode, postDescent);
+            StreamabilityType rt = analyzeExpr(bin.right(), contextType, inStreamableContext, inStreamableMode, postDescent);
+            mixedOrDoubleUngroundedUnion = curr.isCrawling() || (!lt.isGrounded() && !rt.isGrounded());
+        }
         for (StepExpr step : path.steps()) {
+            if (mixedOrDoubleUngroundedUnion && (step.axis() == Axis.CHILD || step.axis() == Axis.DESCENDANT || step.axis() == Axis.DESCENDANT_OR_SELF)) {
+                curr = StreamabilityType.ROAMING;
+                continue;
+            }
             curr = transitionStep(curr, step, inStreamableContext, inStreamableMode);
         }
         return curr;
+    }
+
+    private static boolean isSetOp(BinaryOp op) {
+        return op == BinaryOp.UNION || op == BinaryOp.INTERSECT || op == BinaryOp.EXCEPT;
     }
 
     private StreamabilityType analyzeFilterExpr(FilterExpr filter, StreamabilityType contextType, boolean inStreamableContext,

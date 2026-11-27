@@ -45,9 +45,7 @@ public final class DocumentRuntime {
     }
 
     public static void pushBaseUri(Controller ctrl, String uri) {
-        if (ctrl != null && uri != null && !uri.isEmpty()) {
-            ctrl.pushBaseUri(uri);
-        }
+        if (ctrl != null && uri != null && !uri.isEmpty()) ctrl.pushBaseUri(uri);
     }
 
     public static void popBaseUri(String uri) {
@@ -55,9 +53,7 @@ public final class DocumentRuntime {
     }
 
     public static void popBaseUri(Controller ctrl, String uri) {
-        if (ctrl != null && uri != null && !uri.isEmpty()) {
-            ctrl.popBaseUri(uri);
-        }
+        if (ctrl != null && uri != null && !uri.isEmpty()) ctrl.popBaseUri(uri);
     }
 
     public static String currentBaseUri() {
@@ -65,18 +61,12 @@ public final class DocumentRuntime {
     }
 
     public static String currentBaseUri(Controller ctrl) {
-        if (ctrl == null) {
-            ctrl = Controller.current();
-        }
+        if (ctrl == null) ctrl = Controller.current();
         if (ctrl != null) {
             String base = ctrl.currentBaseUri();
-            if (base != null && !base.isEmpty()) {
-                return base;
-            }
+            if (base != null && !base.isEmpty()) return base;
             CompiledStylesheet sheet = ctrl.activeCompiledStylesheet();
-            if (sheet != null && sheet.baseUri() != null && !sheet.baseUri().isEmpty()) {
-                return sheet.baseUri();
-            }
+            if (sheet != null && sheet.baseUri() != null && !sheet.baseUri().isEmpty()) return sheet.baseUri();
         }
         return null;
     }
@@ -92,9 +82,7 @@ public final class DocumentRuntime {
     }
 
     public static NodeStore loadSourceDocument(Controller ctrl, NodeStore currentStore, int currentContextNode, String hrefAvt, String baseUri) {
-        if (ctrl == null) {
-            ctrl = Controller.current();
-        }
+        if (ctrl == null) ctrl = Controller.current();
         String href = ctrl != null ? ctrl.evaluateAvt(currentStore, currentContextNode, hrefAvt) : hrefAvt;
         return doLoadSourceDocument(ctrl, currentStore, href, baseUri);
     }
@@ -158,8 +146,10 @@ public final class DocumentRuntime {
                 }
             }
             if (earlyCachedDoc != null) {
+                ctrl.recordReadUri(earlyUriKey);
                 return earlyCachedDoc;
             }
+            ctrl.checkReadUriAllowed(earlyUriKey);
         }
 
         Path filePath = null;
@@ -192,6 +182,7 @@ public final class DocumentRuntime {
         if (ctrl != null) {
             NodeStore cachedDoc = ctrl.documentCache().get(uriKey);
             if (cachedDoc != null) {
+                ctrl.recordReadUri(uriKey);
                 return cachedDoc;
             }
         }
@@ -218,7 +209,7 @@ public final class DocumentRuntime {
                 }
             }
             if (ctrl != null) {
-                ctrl.documentCache().put(uriKey, loadedDoc);
+                ctrl.documentCache().put(uriKey, loadedDoc); ctrl.recordReadUri(uriKey);
             }
             return loadedDoc;
         } catch (Exception e) {
@@ -236,9 +227,7 @@ public final class DocumentRuntime {
 
     public static Sequence doc(Controller ctrl, String uri, NodeStore currentStore, String explicitBaseUri) {
         if (uri == null) return Sequence.empty();
-        if (ctrl == null) {
-            ctrl = Controller.current();
-        }
+        if (ctrl == null) ctrl = Controller.current();
         try {
             URI baseUri = null;
             String curBase = (explicitBaseUri != null && !explicitBaseUri.isEmpty()) ? explicitBaseUri : currentBaseUri(ctrl);
@@ -270,10 +259,12 @@ public final class DocumentRuntime {
             }
             if (currentStore instanceof FlatNodeStore fns && fns.getDocumentUri() != null) {
                 if (targetUri.toString().equals(fns.getDocumentUri()) || targetUri.toASCIIString().equals(fns.getDocumentUri())) {
+                    if (ctrl != null) ctrl.recordReadUri(targetUri.toString());
                     return NodeItem.of(fns, fns.getDocumentNode());
                 }
                 try {
                     if (Paths.get(targetUri).equals(Paths.get(new URI(fns.getDocumentUri())))) {
+                        if (ctrl != null) ctrl.recordReadUri(targetUri.toString());
                         return NodeItem.of(fns, fns.getDocumentNode());
                     }
                 } catch (Exception ignored) {}
@@ -295,8 +286,10 @@ public final class DocumentRuntime {
                     }
                 }
                 if (cached instanceof FlatNodeStore fns) {
+                    ctrl.recordReadUri(cacheKey);
                     return NodeItem.of(fns, fns.getDocumentNode());
                 }
+                ctrl.checkReadUriAllowed(cacheKey);
             }
 
             Path path;
@@ -338,7 +331,7 @@ public final class DocumentRuntime {
                 loaded = loader.load(targetUri.toURL().openStream(), filter, targetUri.toString());
             }
             if (ctrl != null) {
-                ctrl.documentCache().put(cacheKey, loaded);
+                ctrl.documentCache().put(cacheKey, loaded); ctrl.recordReadUri(cacheKey);
             }
             return NodeItem.of(loaded, loaded.getDocumentNode());
         } catch (Exception e) {
@@ -781,32 +774,21 @@ public final class DocumentRuntime {
         if (ctrl != null) {
             ctrl.serializerStack().push(currentSerializer);
         }
-
         if (href == null || href.isEmpty()) {
             XmlSerializer primary = ctrl != null ? ctrl.serializer() : null;
-            if (primary == null) {
-                primary = currentSerializer;
-            }
+            if (primary == null) primary = currentSerializer;
             if ((ctrl != null && ctrl.primaryWrittenByResultDoc()) || (primary != null && primary.hasWrittenContent())) {
                 throw new XsltDynamicError("XTDE1490", "Primary result destination has already received output or an xsl:result-document instruction has already written to it");
             }
-            if (ctrl != null) {
-                ctrl.setPrimaryWrittenByResultDoc(true);
-            }
-            if (primary != null) {
-                primary.setProperties(effectiveProps);
-            }
-            if (ctrl != null) {
-                ctrl.resultDocUriStack().push("");
-            }
+            if (ctrl != null) ctrl.setPrimaryWrittenByResultDoc(true);
+            if (primary != null) primary.setProperties(effectiveProps);
+            if (ctrl != null) ctrl.resultDocUriStack().push("");
             return primary;
         } else {
             ResultDocumentHandler handler = ctrl != null ? ctrl.resultDocumentHandler() : null;
             if (handler == null) {
                 handler = new InMemoryResultDocumentHandler();
-                if (ctrl != null) {
-                    ctrl.setResultDocumentHandler(handler);
-                }
+                if (ctrl != null) ctrl.setResultDocumentHandler(handler);
             }
             try {
                 String effectiveUri = href;
@@ -820,12 +802,11 @@ public final class DocumentRuntime {
                     }
                 } catch (Exception ignored) {}
 
+                if (ctrl != null) ctrl.recordWriteUri(effectiveUri);
                 XmlSerializer secondary = handler.openResultDocument(effectiveUri, effectiveProps);
                 if (ctrl != null) {
                     ctrl.resultDocUriStack().push(effectiveUri);
-                    if (ctrl.currentTryScope() != null) {
-                        ctrl.currentTryScope().recordOpenedResultDocument(effectiveUri);
-                    }
+                    if (ctrl.currentTryScope() != null) ctrl.currentTryScope().recordOpenedResultDocument(effectiveUri);
                 }
                 return secondary;
             } catch (java.io.IOException e) {
@@ -839,9 +820,7 @@ public final class DocumentRuntime {
     }
 
     public static XmlSerializer popResultDocument(Controller ctrl, XmlSerializer currentSerializer, NodeStore store, int contextNode, Object hrefAvt) {
-        if (ctrl == null) {
-            ctrl = Controller.current();
-        }
+        if (ctrl == null) ctrl = Controller.current();
         String uri = (ctrl != null && !ctrl.resultDocUriStack().isEmpty()) ? ctrl.resultDocUriStack().pop() : "";
         if (uri != null && !uri.isEmpty()) {
             ResultDocumentHandler handler = ctrl != null ? ctrl.resultDocumentHandler() : null;
@@ -866,9 +845,7 @@ public final class DocumentRuntime {
     }
 
     public static XmlSerializer openResultDocument(Controller ctrl, NodeStore store, int contextNode, String hrefAvt, String format, String method, String indent, String omitXmlDecl, String encoding) {
-        if (ctrl == null) {
-            ctrl = Controller.current();
-        }
+        if (ctrl == null) ctrl = Controller.current();
         String href = ctrl != null ? ctrl.evaluateAvt(store, contextNode, hrefAvt) : hrefAvt;
         OutputProperties baseProps = ctrl != null
                 ? ctrl.resolveOutputProperties(format, Map.of(), null)
@@ -882,12 +859,18 @@ public final class DocumentRuntime {
         ResultDocumentHandler handler = ctrl != null ? ctrl.resultDocumentHandler() : null;
         if (handler == null) {
             handler = new InMemoryResultDocumentHandler();
-            if (ctrl != null) {
-                ctrl.setResultDocumentHandler(handler);
-            }
+            if (ctrl != null) ctrl.setResultDocumentHandler(handler);
         }
-        if (ctrl != null && ctrl.currentTryScope() != null) {
-            ctrl.currentTryScope().recordOpenedResultDocument(href);
+        String effectiveUri = href;
+        try {
+            URI u = URI.create(href);
+            if (!u.isAbsolute() && ctrl != null && ctrl.baseOutputUri() != null && !ctrl.baseOutputUri().isEmpty()) {
+                effectiveUri = URI.create(ctrl.baseOutputUri()).resolve(u).toString();
+            }
+        } catch (Exception ignored) {}
+        if (ctrl != null) {
+            ctrl.recordWriteUri(effectiveUri);
+            if (ctrl.currentTryScope() != null) ctrl.currentTryScope().recordOpenedResultDocument(href);
         }
         try {
             return handler.openResultDocument(href, effectiveProps);

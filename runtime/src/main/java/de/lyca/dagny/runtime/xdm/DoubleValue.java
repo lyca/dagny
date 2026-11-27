@@ -40,8 +40,7 @@ public record DoubleValue(double value) implements NumericItem {
         return BigDecimal.valueOf(value);
     }
 
-    @Override
-    public String stringValue() {
+    public static String format(double value) {
         if (Double.isNaN(value)) {
             return "NaN";
         }
@@ -61,7 +60,16 @@ public record DoubleValue(double value) implements NumericItem {
             }
             return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
         }
-        return Double.toString(value);
+        BigDecimal bd = BigDecimal.valueOf(abs).stripTrailingZeros();
+        String digits = bd.unscaledValue().toString();
+        int exp = bd.precision() - bd.scale() - 1;
+        String frac = digits.length() > 1 ? digits.substring(1) : "0";
+        return (value < 0 ? "-" : "") + digits.charAt(0) + "." + frac + "E" + exp;
+    }
+
+    @Override
+    public String stringValue() {
+        return format(value);
     }
 
     @Override

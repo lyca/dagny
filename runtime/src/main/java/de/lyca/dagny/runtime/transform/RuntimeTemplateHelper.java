@@ -127,16 +127,18 @@ public final class RuntimeTemplateHelper {
                 itemsToPropagate.add(it.next());
             }
             boolean propagated = false;
-            Deque<TemplateFrame> frameStack = ctrl.templateFrameStack();
-            if (!frameStack.isEmpty()) {
-                for (TemplateFrame parentFrame : frameStack) {
-                    if (parentFrame != null) {
-                        if (parentFrame.barrier()) break;
-                        if (parentFrame.outputItems() != null) {
-                            parentFrame.outputItems().addAll(itemsToPropagate);
-                            if (frame.hasDoe()) parentFrame.setHasDoe(true);
-                            propagated = true;
-                            break;
+            if (!(serializer instanceof CaptureSerializer)) {
+                Deque<TemplateFrame> frameStack = ctrl.templateFrameStack();
+                if (!frameStack.isEmpty()) {
+                    for (TemplateFrame parentFrame : frameStack) {
+                        if (parentFrame != null) {
+                            if (parentFrame.barrier()) break;
+                            if (parentFrame.outputItems() != null) {
+                                parentFrame.outputItems().addAll(itemsToPropagate);
+                                if (frame.hasDoe()) parentFrame.setHasDoe(true);
+                                propagated = true;
+                                break;
+                            }
                         }
                     }
                 }

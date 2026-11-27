@@ -154,6 +154,9 @@ public final class StreamingSourceRuntime {
             if (fragment != null) {
                 SourceDocumentFragmentHelper.advanceToFragment(cursor, fragment);
             }
+            if (controller != null) {
+                controller.recordReadUri(systemId);
+            }
             return cursor;
         } catch (XsltDynamicError e) {
             closeCursor(cursor);

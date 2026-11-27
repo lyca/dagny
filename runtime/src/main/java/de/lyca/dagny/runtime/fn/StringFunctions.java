@@ -58,25 +58,11 @@ public final class StringFunctions {
     }
 
     public static String formatDoubleForXPath(double value) {
-        if (Double.isNaN(value)) return "NaN";
-        if (value == Double.POSITIVE_INFINITY) return "INF";
-        if (value == Double.NEGATIVE_INFINITY) return "-INF";
-        if (value == 0.0) return (1.0 / value < 0) ? "-0" : "0";
-        if (value == (long) value && Math.abs(value) >= 0.000_001 && Math.abs(value) < 1_000_000) {
-            return Long.toString((long) value);
-        }
-        return Double.toString(value);
+        return DoubleValue.format(value);
     }
 
     public static String formatFloatForXPath(float value) {
-        if (Float.isNaN(value)) return "NaN";
-        if (value == Float.POSITIVE_INFINITY) return "INF";
-        if (value == Float.NEGATIVE_INFINITY) return "-INF";
-        if (value == 0.0f) return (1.0f / value < 0) ? "-0" : "0";
-        if (value == (long) value && Math.abs(value) >= 0.000_001f && Math.abs(value) < 1_000_000f) {
-            return Long.toString((long) value);
-        }
-        return Float.toString(value);
+        return FloatValue.format(value);
     }
 
     public static Sequence concat(Sequence... seqs) {

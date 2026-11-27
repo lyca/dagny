@@ -179,8 +179,6 @@ public final class LoaderUtils {
             if (v != null) return v.trim();
             v = getAttribute(store, elemId, "xsl:xpath-default-namespace", overrides);
             if (v != null) return v.trim();
-            v = getAttribute(store, elemId, "xpath-default-namespace", overrides);
-            if (v != null) return v.trim();
         }
         return null;
     }
@@ -384,20 +382,7 @@ public final class LoaderUtils {
     }
 
     public static String extractXpathDefaultNamespace(FlatNodeStore store, int elemId) {
-        if (store == null || elemId < 0) return null;
-        boolean isXslt = XSLT_NS.equals(store.getUri(elemId));
-        if (isXslt) {
-            String v = getAttribute(store, elemId, "xpath-default-namespace");
-            if (v != null) return v.trim();
-        } else {
-            String v = getAttribute(store, elemId, XSLT_NS, "xpath-default-namespace");
-            if (v != null) return v.trim();
-            v = getAttribute(store, elemId, "xsl:xpath-default-namespace");
-            if (v != null) return v.trim();
-            v = getAttribute(store, elemId, "xpath-default-namespace");
-            if (v != null) return v.trim();
-        }
-        return null;
+        return extractXpathDefaultNamespace(store, elemId, null);
     }
 
     public static String extractExpandText(FlatNodeStore store, int elemId) {
@@ -554,37 +539,7 @@ public final class LoaderUtils {
     }
 
     public static Set<String> parseExtensionPrefixes(FlatNodeStore store, int elemId, Set<String> current) {
-        if (store == null || elemId < 0) return current;
-        String extPrefixes = getAttribute(store, elemId, "extension-element-prefixes");
-        if (extPrefixes == null) {
-            extPrefixes = getAttribute(store, elemId, XSLT_NS, "extension-element-prefixes");
-        }
-        if (extPrefixes == null) {
-            extPrefixes = getAttribute(store, elemId, "xsl:extension-element-prefixes");
-        }
-
-        if (extPrefixes == null || extPrefixes.isBlank()) {
-            return current;
-        }
-
-        Set<String> next = new HashSet<>(current);
-        String[] prefixes = extPrefixes.trim().split("\\s+");
-        for (String prefix : prefixes) {
-            String uri;
-            if ("#default".equals(prefix)) {
-                uri = lookupNamespaceUri(store, elemId, "");
-            } else {
-                uri = lookupNamespaceUri(store, elemId, prefix);
-            }
-            if (uri == null) {
-                throw new XsltStaticError("XTSE1430", getSourceLocation(store, elemId), "Undeclared prefix in extension-element-prefixes: " + prefix);
-            }
-            if (RESERVED_EXTENSION_NAMESPACES.contains(uri)) {
-                throw new XsltStaticError("XTSE0800", getSourceLocation(store, elemId), "Reserved namespace cannot be used as an extension namespace: " + uri);
-            }
-            next.add(uri);
-        }
-        return Collections.unmodifiableSet(next);
+        return parseExtensionPrefixes(store, elemId, current, null);
     }
 
     public static Map<String, String> getInScopeNamespaces(FlatNodeStore store, int elemId) {

@@ -233,18 +233,31 @@ final class DeclarationStaticChecker {
     static void validateAttributeSetReferences(List<AttributeSetDefinition> attributeSets, List<TemplateRule> templates, List<FunctionDefinition> functions, List<VariableInstruction> variables) {
         if (attributeSets == null) return;
         Set<String> defined = new HashSet<>();
+        Map<String, Boolean> streamableByName = new HashMap<>();
         for (AttributeSetDefinition asd : attributeSets) {
             defined.add(asd.name());
+            streamableByName.merge(asd.name(), asd.streamable(), Boolean::logicalAnd);
             if (asd.name().contains("}")) {
-                defined.add(asd.name().substring(asd.name().indexOf('}') + 1));
+                String local = asd.name().substring(asd.name().indexOf('}') + 1);
+                defined.add(local);
+                streamableByName.putIfAbsent(local, asd.streamable());
             } else if (asd.name().contains(":")) {
-                defined.add(asd.name().substring(asd.name().indexOf(':') + 1));
+                String local = asd.name().substring(asd.name().indexOf(':') + 1);
+                defined.add(local);
+                streamableByName.putIfAbsent(local, asd.streamable());
             }
         }
         for (AttributeSetDefinition asd : attributeSets) {
             for (String use : asd.useAttributeSets()) {
                 if (!isAttributeSetDefined(use, defined)) {
                     throw new XsltStaticError("XTSE0710", "Attribute set not found: " + use);
+                }
+                if (asd.streamable()) {
+                    String local = use.contains("}") ? use.substring(use.indexOf('}') + 1) : (use.contains(":") ? use.substring(use.indexOf(':') + 1) : use);
+                    Boolean targetStreamable = streamableByName.containsKey(use) ? streamableByName.get(use) : streamableByName.get(local);
+                    if (Boolean.FALSE.equals(targetStreamable)) {
+                        throw new XsltStaticError("XTSE0730", "Streamable attribute set '" + asd.name() + "' cannot reference non-streamable attribute set '" + use + "'");
+                    }
                 }
             }
         }

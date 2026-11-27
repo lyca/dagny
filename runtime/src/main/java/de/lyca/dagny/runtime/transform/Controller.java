@@ -127,6 +127,7 @@ public final class Controller {
     private final ControllerExecutionStacks stacks = new ControllerExecutionStacks();
     private final AccumulatorStateManager accumulators = new AccumulatorStateManager();
     private final TransientNodeRegistry transientNodes = new TransientNodeRegistry();
+    private final ResourceConflictTracker resourceConflicts = new ResourceConflictTracker();
 
     private Executable exec;
     private DynamicContext dynamicContext;
@@ -638,10 +639,15 @@ public final class Controller {
     public int resolveNodeId(int contextNode) { return transientNodes.resolveNodeId(contextNode); }
     public int toContextNode(NodeStore store, Item item) { return transientNodes.toContextNode(store, item); }
 
+    public void checkReadUriAllowed(String uri) { resourceConflicts.checkReadAllowed(uri); }
+    public void recordReadUri(String uri) { resourceConflicts.recordRead(uri); }
+    public void recordWriteUri(String uri) { resourceConflicts.recordWrite(uri); }
+
     public void reset() {
         frameManager.reset();
         stacks.reset();
         accumulators.reset();
+        resourceConflicts.reset();
         baseOutputUri = null;
         currentlyEvaluatingKeys.clear();
         documentCache.clear();

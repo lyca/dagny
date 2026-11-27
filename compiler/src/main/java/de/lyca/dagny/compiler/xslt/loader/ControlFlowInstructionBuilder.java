@@ -229,6 +229,18 @@ final class ControlFlowInstructionBuilder {
         List<XsltInstruction> tryBody = new ArrayList<>();
         List<TryCatchInstruction.CatchClause> catchClauses = new ArrayList<>();
 
+        int lastTryNodeId = NodeStore.NULL_NODE;
+        for (int c = store.getFirstChild(elemId); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
+            if (context.isExcluded(c)) continue;
+            byte kind = store.getNodeKind(c);
+            if (kind == NodeKind.ELEMENT) {
+                if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && ("catch".equals(store.getLocalName(c)) || "fallback".equals(store.getLocalName(c)))) continue;
+                lastTryNodeId = c;
+            } else if (kind == NodeKind.TEXT) {
+                String t = context.getText(store, c);
+                if (t != null && !t.isBlank()) lastTryNodeId = c;
+            }
+        }
         boolean inCatch = false;
         for (int c = store.getFirstChild(elemId); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
             if (context.isExcluded(c)) continue;
@@ -255,7 +267,7 @@ final class ControlFlowInstructionBuilder {
                     if (select != null) {
                         throw new XsltStaticError("XTSE3140", LoaderUtils.getSourceLocation(store, elemId), "xsl:try with select attribute must only contain xsl:catch and xsl:fallback");
                     }
-                    tryBody.add(instructionBuilder.parseInstruction(store, c, context));
+                    tryBody.add(instructionBuilder.parseInstruction(store, c, context.withInIterate(context.inIterate() && c == lastTryNodeId)));
                 }
             } else if (!inCatch && kind == NodeKind.TEXT) {
                 if (select != null) {
@@ -328,6 +340,19 @@ final class ControlFlowInstructionBuilder {
         }
 
         ParseContext bodyContext = iterContext.pushIterateParams(iterParams);
+        int lastBodyNodeId = NodeStore.NULL_NODE;
+        for (int c = store.getFirstChild(elemId); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
+            if (bodyContext.isExcluded(c)) continue;
+            byte kind = store.getNodeKind(c);
+            if (kind == NodeKind.ELEMENT) {
+                if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && Set.of("param", "on-completion", "fallback").contains(store.getLocalName(c))) continue;
+                lastBodyNodeId = c;
+            } else if (kind == NodeKind.TEXT) {
+                String text = bodyContext.getText(store, c);
+                if (text != null && !text.isBlank()) lastBodyNodeId = c;
+            }
+        }
+        XsltStaticError deferredTailError = null;
         for (int c = store.getFirstChild(elemId); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
             if (bodyContext.isExcluded(c)) continue;
             byte kind = store.getNodeKind(c);
@@ -341,7 +366,15 @@ final class ControlFlowInstructionBuilder {
                     }
                     onCompletion = parseOnCompletion(store, c, bodyContext.withInIterate(false));
                 } else {
-                    body.add(instructionBuilder.parseInstruction(store, c, bodyContext));
+                    try {
+                        body.add(instructionBuilder.parseInstruction(store, c, bodyContext.withInIterate(c == lastBodyNodeId)));
+                    } catch (XsltStaticError e) {
+                        if ("XTSE3120".equals(e.getErrorCode())) {
+                            if (deferredTailError == null) deferredTailError = e;
+                        } else {
+                            throw e;
+                        }
+                    }
                 }
             } else if (kind == NodeKind.TEXT) {
                 String text = bodyContext.getText(store, c);
@@ -350,6 +383,7 @@ final class ControlFlowInstructionBuilder {
                 }
             }
         }
+        if (deferredTailError != null) throw deferredTailError;
 
         for (int i = 0; i < body.size(); i++) {
             XsltInstruction inst = body.get(i);

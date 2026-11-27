@@ -388,6 +388,11 @@ public final class ModuleReader {
                     otherElements.add(child);
                 }
             } else {
+                String childUri = store.getUri(child);
+                if (childUri == null || childUri.isEmpty()) {
+                    throw new XsltStaticError("XTSE0130", LoaderUtils.getSourceLocation(store, child),
+                            "Top-level element <" + store.getQName(child) + "> must be in a non-null namespace");
+                }
                 seenNonImport = true;
                 otherElements.add(child);
             }

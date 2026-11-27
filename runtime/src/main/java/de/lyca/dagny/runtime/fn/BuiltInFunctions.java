@@ -775,24 +775,13 @@ public final class BuiltInFunctions {
     public static Sequence systemProperty(Sequence propSeq, Map<String, String> inScopeNamespaces) {
         return FunctionIntrospectionHelper.systemProperty(propSeq, inScopeNamespaces);
     }
-    public static Sequence functionAvailable(Sequence nameSeq) {
-        return functionAvailable(nameSeq, null, null);
-    }
-    public static Sequence functionAvailable(Sequence nameSeq, Sequence aritySeq) {
-        return functionAvailable(nameSeq, aritySeq, null);
-    }
-    public static Sequence functionAvailable(Sequence nameSeq, Sequence aritySeq, Map<String, String> inScopeNamespaces) {
-        return FunctionIntrospectionHelper.functionAvailable(nameSeq, aritySeq, inScopeNamespaces, STANDARD_REGISTRY);
-    }
-    public static Sequence elementAvailable(Sequence nameSeq) {
-        return elementAvailable(nameSeq, null);
-    }
-    public static Sequence elementAvailable(Sequence nameSeq, Map<String, String> inScopeNamespaces) {
-        return FunctionIntrospectionHelper.elementAvailable(nameSeq, inScopeNamespaces);
-    }
-    public static Sequence typeAvailable(Sequence nameSeq) {
-        return FunctionIntrospectionHelper.typeAvailable(nameSeq);
-    }
+    public static Sequence functionAvailable(Sequence nameSeq) { return functionAvailable(nameSeq, null, null); }
+    public static Sequence functionAvailable(Sequence nameSeq, Sequence aritySeq) { return functionAvailable(nameSeq, aritySeq, null); }
+    public static Sequence functionAvailable(Sequence nameSeq, Sequence aritySeq, Map<String, String> inScopeNamespaces) { return FunctionIntrospectionHelper.functionAvailable(nameSeq, aritySeq, inScopeNamespaces, STANDARD_REGISTRY); }
+    public static Sequence elementAvailable(Sequence nameSeq) { return elementAvailable(nameSeq, null); }
+    public static Sequence elementAvailable(Sequence nameSeq, Map<String, String> inScopeNamespaces) { return FunctionIntrospectionHelper.elementAvailable(nameSeq, inScopeNamespaces); }
+    public static Sequence typeAvailable(Sequence nameSeq) { return typeAvailable(nameSeq, null); }
+    public static Sequence typeAvailable(Sequence nameSeq, Map<String, String> inScopeNamespaces) { return FunctionIntrospectionHelper.typeAvailable(nameSeq, inScopeNamespaces); }
 
     public static Sequence apply(Sequence fnSeq, Sequence arraySeq) {
         if (fnSeq == null || fnSeq.size() != 1 || !(fnSeq.head() instanceof FunctionItem fn)) {

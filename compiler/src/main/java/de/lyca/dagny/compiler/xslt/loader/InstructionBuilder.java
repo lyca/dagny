@@ -79,6 +79,20 @@ public class InstructionBuilder {
         boolean seenInstruction = false;
         boolean seenParam = false;
         Set<String> declaredParamNames = new HashSet<>();
+        int lastTailNodeId = NodeStore.NULL_NODE;
+        if (preserveIterate) {
+            for (int c = store.getFirstChild(parent); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
+                if (childContext.isExcluded(c)) continue;
+                byte kind = store.getNodeKind(c);
+                if (kind == NodeKind.ELEMENT) {
+                    if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && Set.of("param", "context-item", "fallback").contains(store.getLocalName(c))) continue;
+                    lastTailNodeId = c;
+                } else if (kind == NodeKind.TEXT) {
+                    String val = childContext.getText(store, c);
+                    if (!val.trim().isEmpty()) lastTailNodeId = c;
+                }
+            }
+        }
         for (int c = store.getFirstChild(parent); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
             if (childContext.isExcluded(c)) continue;
             byte kind = store.getNodeKind(c);
@@ -111,7 +125,7 @@ public class InstructionBuilder {
                     continue;
                 } else {
                     seenInstruction = true;
-                    instructions.add(parseInstruction(store, c, childContext));
+                    instructions.add(parseInstruction(store, c, childContext.withInIterate(preserveIterate && c == lastTailNodeId)));
                 }
             } else if (kind == NodeKind.TEXT) {
                 String val = childContext.getText(store, c);
@@ -165,7 +179,7 @@ public class InstructionBuilder {
         String elemVer = LoaderUtils.extractVersion(store, elemId, context.attributeOverrides());
         String activeVer = elemVer != null ? elemVer : context.version();
 
-        Set<String> activeExtPrefixes = LoaderUtils.parseExtensionPrefixes(store, elemId, context.extensionNamespaces());
+        Set<String> activeExtPrefixes = ModuleIncludeHelper.collectExtensionPrefixes(store, elemId, context.extensionNamespaces(), context.attributeOverrides(), null);
 
         Boolean currentExpand = context.expandText();
         String expVal = LoaderUtils.extractExpandText(store, elemId, context.attributeOverrides());
@@ -284,6 +298,10 @@ public class InstructionBuilder {
     }
 
     public XsltInstruction handleExtensionInstruction(FlatNodeStore store, int elemId, ParseContext context) {
+        if (LoaderUtils.RESERVED_EXTENSION_NAMESPACES.contains(store.getUri(elemId))) {
+            throw new XsltStaticError("XTSE0800", LoaderUtils.getSourceLocation(store, elemId),
+                    "Reserved namespace cannot be used for an extension instruction: " + store.getUri(elemId));
+        }
         if ("http://exslt.org/common".equals(store.getUri(elemId)) && "document".equals(store.getLocalName(elemId))) {
             return outputBuilder.parseResultDocument(store, elemId, context);
         }

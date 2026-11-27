@@ -45,8 +45,7 @@ public record FloatValue(float value) implements NumericItem {
         return BigDecimal.valueOf(value);
     }
 
-    @Override
-    public String stringValue() {
+    public static String format(float value) {
         if (Float.isNaN(value)) {
             return "NaN";
         }
@@ -66,7 +65,16 @@ public record FloatValue(float value) implements NumericItem {
             }
             return new BigDecimal(Float.toString(value)).stripTrailingZeros().toPlainString();
         }
-        return Float.toString(value);
+        BigDecimal bd = new BigDecimal(Float.toString(abs)).stripTrailingZeros();
+        String digits = bd.unscaledValue().toString();
+        int exp = bd.precision() - bd.scale() - 1;
+        String frac = digits.length() > 1 ? digits.substring(1) : "0";
+        return (value < 0 ? "-" : "") + digits.charAt(0) + "." + frac + "E" + exp;
+    }
+
+    @Override
+    public String stringValue() {
+        return format(value);
     }
 
     @Override

@@ -208,7 +208,7 @@ public final class TransformNodeSetAndTypeHelper {
         }
         if (ln instanceof NodeItem lni && rn instanceof NodeItem rni) {
             if (lni.nodeStore() != rni.nodeStore()) {
-                return BooleanValue.of(lni.nodeStore().documentId() < rni.nodeStore().documentId());
+                return BooleanValue.of(compareStores(lni.nodeStore(), rni.nodeStore()) < 0);
             }
             return BooleanValue.of(lni.nodeStore().compareDocumentOrder(lni.nodeId(), rni.nodeId()) < 0);
         }
@@ -230,7 +230,7 @@ public final class TransformNodeSetAndTypeHelper {
         }
         if (ln instanceof NodeItem lni && rn instanceof NodeItem rni) {
             if (lni.nodeStore() != rni.nodeStore()) {
-                return BooleanValue.of(lni.nodeStore().documentId() > rni.nodeStore().documentId());
+                return BooleanValue.of(compareStores(lni.nodeStore(), rni.nodeStore()) > 0);
             }
             return BooleanValue.of(lni.nodeStore().compareDocumentOrder(lni.nodeId(), rni.nodeId()) > 0);
         }
@@ -266,9 +266,7 @@ public final class TransformNodeSetAndTypeHelper {
         for (NodeItem ni : nodes) {
             if (seen.add(ni)) distinct.add(ni);
         }
-        distinct.sort((a, b) -> a.nodeStore() == b.nodeStore()
-                ? a.nodeStore().compareDocumentOrder(a.nodeId(), b.nodeId())
-                : Long.compare(a.nodeStore().documentId(), b.nodeStore().documentId()));
+        distinct.sort((a, b) -> a.nodeStore() == b.nodeStore() ? a.nodeStore().compareDocumentOrder(a.nodeId(), b.nodeId()) : compareStores(a.nodeStore(), b.nodeStore()));
         return distinct;
     }
 
@@ -354,7 +352,7 @@ public final class TransformNodeSetAndTypeHelper {
             if (na.nodeStore() == nb.nodeStore()) {
                 return na.nodeStore().compareDocumentOrder(na.nodeId(), nb.nodeId());
             }
-            return Long.compare(na.nodeStore().documentId(), nb.nodeStore().documentId());
+            return compareStores(na.nodeStore(), nb.nodeStore());
         }
         int depthA = getNodeDepth(a);
         int depthB = getNodeDepth(b);
@@ -364,6 +362,17 @@ public final class TransformNodeSetAndTypeHelper {
             if (b.nodeKind() == NodeKind.ELEMENT) return 1;
         }
         return 0;
+    }
+
+    private static int compareStores(NodeStore a, NodeStore b) {
+        String ua = a.getDocumentUri();
+        String ub = b.getDocumentUri();
+        boolean hasA = ua != null && !ua.isEmpty();
+        boolean hasB = ub != null && !ub.isEmpty();
+        if (hasA != hasB) {
+            return hasA ? -1 : 1;
+        }
+        return Long.compare(a.documentId(), b.documentId());
     }
 
     private static List<XdmNode> toNodeList(Sequence seq) {

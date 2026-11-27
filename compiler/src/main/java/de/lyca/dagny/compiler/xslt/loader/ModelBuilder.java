@@ -30,7 +30,7 @@ public class ModelBuilder {
         String tmplVer = LoaderUtils.extractVersion(store, elemId, context.attributeOverrides());
         String activeVer = tmplVer != null ? tmplVer : context.version();
 
-        Set<String> activeExtPrefixes = LoaderUtils.parseExtensionPrefixes(store, elemId, context.extensionNamespaces(), context.attributeOverrides());
+        Set<String> activeExtPrefixes = ModuleIncludeHelper.collectExtensionPrefixes(store, elemId, context.extensionNamespaces(), context.attributeOverrides(), null);
 
         String instXmlBase = context.getAttribute(store, elemId, "xml:base");
         if (instXmlBase == null || instXmlBase.isEmpty()) {

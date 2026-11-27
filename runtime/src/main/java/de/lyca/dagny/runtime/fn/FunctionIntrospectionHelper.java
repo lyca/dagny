@@ -324,27 +324,45 @@ public final class FunctionIntrospectionHelper {
     }
 
     public static Sequence typeAvailable(Sequence nameSeq) {
+        return typeAvailable(nameSeq, null);
+    }
+
+    public static Sequence typeAvailable(Sequence nameSeq, Map<String, String> inScopeNamespaces) {
         if (nameSeq == null || nameSeq.isEmpty()) {
             return BooleanValue.FALSE;
         }
         String name = nameSeq.head().stringValue().trim();
-        String uri = "";
-        String local = name;
-        if (name.startsWith("Q{") && name.contains("}")) {
+        if (!TypeValidator.isValidEQNameOrQName(name)) {
+            throw new XsltDynamicError("XTDE1428", "Argument to type-available() is not a valid EQName or lexical QName: " + name);
+        }
+        String uri;
+        String local;
+        if (name.startsWith("Q{")) {
             int closeIdx = name.indexOf('}');
             uri = name.substring(2, closeIdx);
+            if (uri.contains("{")) {
+                throw new XsltDynamicError("XTDE1428", "Argument to type-available() is not a valid EQName: " + name);
+            }
             local = name.substring(closeIdx + 1);
         } else if (name.contains(":")) {
             int colon = name.indexOf(':');
             String prefix = name.substring(0, colon);
             local = name.substring(colon + 1);
-            if ("xs".equals(prefix) || "xsd".equals(prefix)) {
+            if ("xml".equals(prefix)) {
+                uri = XML_NS;
+            } else if (inScopeNamespaces != null) {
+                uri = inScopeNamespaces.get(prefix);
+                if (uri == null) {
+                    throw new XsltDynamicError("XTDE1428", "Prefix in type-available() is not declared: " + prefix);
+                }
+            } else if ("xs".equals(prefix) || "xsd".equals(prefix)) {
                 uri = XS_NS;
             } else {
-                return BooleanValue.FALSE;
+                throw new XsltDynamicError("XTDE1428", "Prefix in type-available() is not declared: " + prefix);
             }
         } else {
-            return BooleanValue.FALSE;
+            uri = inScopeNamespaces != null ? inScopeNamespaces.getOrDefault("", "") : "";
+            local = name;
         }
 
         if (XS_NS.equals(uri)) {

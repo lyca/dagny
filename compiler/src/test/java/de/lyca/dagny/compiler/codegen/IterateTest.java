@@ -139,10 +139,14 @@ class IterateTest {
                     <xsl:template match="/">
                         <out>
                             <xsl:iterate select="items/item">
-                                <xsl:if test=". = 'Target'">
-                                    <xsl:break select="concat('Found target with ID: ', @id)"/>
-                                </xsl:if>
-                                <seen><xsl:value-of select="."/></seen>
+                                <xsl:choose>
+                                    <xsl:when test=". = 'Target'">
+                                        <xsl:break select="concat('Found target with ID: ', @id)"/>
+                                    </xsl:when>
+                                    <xsl:otherwise>
+                                        <seen><xsl:value-of select="."/></seen>
+                                    </xsl:otherwise>
+                                </xsl:choose>
                             </xsl:iterate>
                         </out>
                     </xsl:template>

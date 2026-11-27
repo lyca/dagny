@@ -132,11 +132,11 @@ public final class NodePathFunctions {
             prefix = qname.substring(0, colon);
             local = qname.substring(colon + 1);
             if (prefix.isEmpty() || local.isEmpty() || local.indexOf(':') >= 0 || !isValidNCName(prefix) || !isValidNCName(local)) {
-                throw new XsltDynamicError("FORG0001", "Invalid lexical QName: " + qname);
+                throw new XsltDynamicError("FOCA0002", "Invalid lexical QName: " + qname);
             }
         } else {
             if (qname.isEmpty() || !isValidNCName(qname)) {
-                throw new XsltDynamicError("FORG0001", "Invalid lexical QName: " + qname);
+                throw new XsltDynamicError("FOCA0002", "Invalid lexical QName: " + qname);
             }
         }
         String uri;

@@ -305,6 +305,7 @@ final class TopLevelDeclarationBuilder {
     }
 
     static void parseStripOrPreserveSpace(FlatNodeStore store, int elemId, boolean strip, List<WhitespaceRule> whitespaceRules, int precedence, int declOrder, ParseContext context) {
+        context = context.withElementScope(store, elemId);
         LoaderUtils.validateEmptyElement(store, elemId, "xsl:" + store.getLocalName(elemId));
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("elements"), context.version(), context.attributeOverrides());
         if (!context.hasAttribute(store, elemId, "elements")) {

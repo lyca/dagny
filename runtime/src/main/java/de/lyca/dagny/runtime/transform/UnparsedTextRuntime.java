@@ -135,7 +135,9 @@ public final class UnparsedTextRuntime {
             }
         }
 
+        if (ctrl != null) ctrl.checkReadUriAllowed(uri.toString());
         LoadedResource loaded = loadBytes(ctrl, href, uri);
+        if (ctrl != null) ctrl.recordReadUri(uri.toString());
         Charset charset = explicitCharset != null ? explicitCharset : detectCharset(loaded.bytes(), loaded.externalEncoding());
 
         CharsetDecoder decoder = charset.newDecoder()

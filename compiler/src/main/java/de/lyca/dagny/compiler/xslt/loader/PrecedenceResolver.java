@@ -58,7 +58,8 @@ public final class PrecedenceResolver {
         AtomicInteger precedenceCounter = new AtomicInteger(0);
         Map<String, String> globalContextItemDeclaration = new HashMap<>();
         List<RawModeDeclaration> allRawModes = new ArrayList<>();
-        return resolveModule(source, systemId, visitedUris, precedenceCounter, allRawModes, globalContextItemDeclaration, false);
+        Set<String> seenInputTypeAnnotations = new HashSet<>();
+        return resolveModule(source, systemId, visitedUris, precedenceCounter, allRawModes, globalContextItemDeclaration, seenInputTypeAnnotations, false);
     }
 
     private Stylesheet resolveModule(
@@ -68,6 +69,7 @@ public final class PrecedenceResolver {
             AtomicInteger precedenceCounter,
             List<RawModeDeclaration> allRawModes,
             Map<String, String> globalContextItemDeclaration,
+            Set<String> seenInputTypeAnnotations,
             boolean isImported) throws Exception {
 
         String visitKey = systemId != null && !systemId.isEmpty() ? systemId : (source != null && source.getSystemId() != null ? source.getSystemId() : "");
@@ -77,6 +79,7 @@ public final class PrecedenceResolver {
 
         try {
             ModuleReader.LoadedModule loaded = moduleReader.read(source, visitKey, isImported);
+            ModuleIncludeHelper.validateInputTypeAnnotations(loaded, seenInputTypeAnnotations);
             String canonicalUri = loaded.systemId();
 
             if (isImported) {
@@ -99,7 +102,7 @@ public final class PrecedenceResolver {
                 }
                 String effBase = ModuleIncludeHelper.resolveEffectiveBase(loaded.store(), importElemId, loaded.attributeOverrides(), canonicalUri);
                 InputSource importSource = resolveSource(href, effBase);
-                Stylesheet imported = resolveModule(importSource, importSource.getSystemId(), visitedUris, precedenceCounter, allRawModes, globalContextItemDeclaration, true);
+                Stylesheet imported = resolveModule(importSource, importSource.getSystemId(), visitedUris, precedenceCounter, allRawModes, globalContextItemDeclaration, seenInputTypeAnnotations, true);
                 mergeIntoState(imported, st);
             }
 
@@ -108,7 +111,7 @@ public final class PrecedenceResolver {
             Set<String> visitedIncludes = new HashSet<>();
             for (int elemId : loaded.otherElements()) {
                 if (LoaderUtils.XSLT_NS.equals(loaded.store().getUri(elemId)) && "include".equals(loaded.store().getLocalName(elemId))) {
-                    preloadIncludedImports(loaded.store(), elemId, loaded.attributeOverrides(), canonicalUri, visitedIncludes, visitedUris, precedenceCounter, allRawModes, parsedIncludeModules, includedImports, globalContextItemDeclaration);
+                    preloadIncludedImports(loaded.store(), elemId, loaded.attributeOverrides(), canonicalUri, visitedIncludes, visitedUris, precedenceCounter, allRawModes, parsedIncludeModules, includedImports, globalContextItemDeclaration, seenInputTypeAnnotations);
                 }
             }
             for (Stylesheet imported : includedImports) {
@@ -129,7 +132,7 @@ public final class PrecedenceResolver {
             }
 
             // Pass 1: collect all modes, accumulators, and namespace-aliases across this module and all included modules
-            collectPass1Declarations(loaded, canonicalUri, thisPrecedence, minImportPrecedence, st, parsedIncludeModules, new HashSet<>(), false);
+            collectPass1Declarations(loaded, canonicalUri, thisPrecedence, minImportPrecedence, st, parsedIncludeModules, new HashSet<>(), seenInputTypeAnnotations, false);
 
             context = context.withDeclaredModes(loaded.declaredModesRequired(), st.declaredModeNames)
                     .withDeclaredAccumulators(st.declaredAccumulators)
@@ -212,7 +215,8 @@ public final class PrecedenceResolver {
             List<RawModeDeclaration> allRawModes,
             Map<String, ModuleReader.LoadedModule> parsedModules,
             List<Stylesheet> collectedImports,
-            Map<String, String> globalContextItemDeclaration) throws Exception {
+            Map<String, String> globalContextItemDeclaration,
+            Set<String> seenInputTypeAnnotations) throws Exception {
 
         LoaderUtils.validateAllowedAttributes(store, includeElemId, Set.of("href"), "3.0", attrOverrides);
         String href = ModuleIncludeHelper.requireHref(store, includeElemId, attrOverrides, "xsl:include");
@@ -252,14 +256,14 @@ public final class PrecedenceResolver {
                 }
                 String impEffBase = ModuleIncludeHelper.resolveEffectiveBase(loadedMod.store(), impElemId, loadedMod.attributeOverrides(), loadedMod.systemId());
                 InputSource impSource = resolveSource(impHref, impEffBase);
-                Stylesheet imported = resolveModule(impSource, impSource.getSystemId(), visitedUris, precedenceCounter, allRawModes, globalContextItemDeclaration, true);
+                Stylesheet imported = resolveModule(impSource, impSource.getSystemId(), visitedUris, precedenceCounter, allRawModes, globalContextItemDeclaration, seenInputTypeAnnotations, true);
                 collectedImports.add(imported);
             }
 
             for (int elemId : loadedMod.otherElements()) {
                 if (LoaderUtils.XSLT_NS.equals(loadedMod.store().getUri(elemId)) && "include".equals(loadedMod.store().getLocalName(elemId))) {
                     LoaderUtils.validateAllowedAttributes(loadedMod.store(), elemId, Set.of("href"), loadedMod.version().isEmpty() ? "3.0" : loadedMod.version(), loadedMod.attributeOverrides());
-                    preloadIncludedImports(loadedMod.store(), elemId, loadedMod.attributeOverrides(), loadedMod.systemId(), visitedIncludes, visitedUris, precedenceCounter, allRawModes, parsedModules, collectedImports, globalContextItemDeclaration);
+                    preloadIncludedImports(loadedMod.store(), elemId, loadedMod.attributeOverrides(), loadedMod.systemId(), visitedIncludes, visitedUris, precedenceCounter, allRawModes, parsedModules, collectedImports, globalContextItemDeclaration, seenInputTypeAnnotations);
                 }
             }
         } finally {
@@ -277,6 +281,7 @@ public final class PrecedenceResolver {
             ModuleState st,
             Map<String, ModuleReader.LoadedModule> parsedModules,
             Set<String> visitedPass1,
+            Set<String> seenInputTypeAnnotations,
             boolean isIncluded) throws Exception {
         ParseContext modContext = createModuleContext(loaded, canonicalUri, precedence, minImportPrecedence, st, loaded.namespaces());
         boolean seenNonImport = false;
@@ -319,7 +324,8 @@ public final class PrecedenceResolver {
                         ModuleReader.LoadedModule preLoaded = parsedModules != null ? parsedModules.get(incKey) : null;
                         ModuleReader.LoadedModule incMod = moduleReader.readIncluded(incSource, incKey, preLoaded);
                         if (parsedModules != null) parsedModules.putIfAbsent(incKey, incMod);
-                        collectPass1Declarations(incMod, incMod.systemId(), precedence, minImportPrecedence, st, parsedModules, visitedPass1, true);
+                        ModuleIncludeHelper.validateInputTypeAnnotations(incMod, seenInputTypeAnnotations);
+                        collectPass1Declarations(incMod, incMod.systemId(), precedence, minImportPrecedence, st, parsedModules, visitedPass1, seenInputTypeAnnotations, true);
                     } finally {
                         if (!incKey.isEmpty()) visitedPass1.remove(incKey);
                     }
@@ -439,7 +445,8 @@ public final class PrecedenceResolver {
 
     private ParseContext createModuleContext(
             ModuleReader.LoadedModule loaded, String canonicalUri, int precedence, int minImportPrecedence, ModuleState st, Map<String, String> namespaces) {
-        Set<String> extPrefixes = LoaderUtils.parseExtensionPrefixes(loaded.store(), loaded.rootId(), Set.of());
+        Set<String> extPrefixes = ModuleIncludeHelper.collectExtensionPrefixes(
+                loaded.store(), loaded.rootId(), Set.of(), loaded.attributeOverrides(), st.reservedExtensionNamespaces);
         return new ParseContext(
                 canonicalUri,
                 namespaces,
@@ -690,6 +697,10 @@ public final class PrecedenceResolver {
             staticChecker.validateDuplicateAccumulators(st.accumulators);
             staticChecker.validateDecimalFormats(st.decimalFormats);
         }
+        if (!st.reservedExtensionNamespaces.isEmpty()) {
+            throw new XsltStaticError("XTSE0085", LoaderUtils.getSourceLocation(loaded.store(), loaded.rootId()),
+                    "Reserved namespace cannot be used in extension-element-prefixes: " + st.reservedExtensionNamespaces.iterator().next());
+        }
     }
 
     private static void mergeIntoState(Stylesheet source, ModuleState st) {
@@ -739,6 +750,7 @@ public final class PrecedenceResolver {
         final Set<String> overriddenFunctions = new HashSet<>();
         final Set<String> overriddenVariables = new HashSet<>();
         final Set<String> overriddenAttributeSets = new HashSet<>();
+        final Set<String> reservedExtensionNamespaces;
         int declarationOrder = 0;
         int globalContextItemCount = 0;
 
@@ -761,6 +773,7 @@ public final class PrecedenceResolver {
             this.acceptedModeNames = new HashSet<>();
             this.declaredModeNames = new HashSet<>(initialModes);
             this.usedPackagePrivates = new UsedPackagePrivates();
+            this.reservedExtensionNamespaces = new HashSet<>();
         }
 
         private ModuleState(Map<String, String> initialNs, ModuleState parent) {
@@ -781,6 +794,7 @@ public final class PrecedenceResolver {
             this.acceptedModeNames = parent.acceptedModeNames;
             this.declaredModeNames = parent.declaredModeNames;
             this.usedPackagePrivates = parent.usedPackagePrivates;
+            this.reservedExtensionNamespaces = parent.reservedExtensionNamespaces;
         }
 
         static ModuleState forInclude(Map<String, String> initialNs, ModuleState parent) {

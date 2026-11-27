@@ -5,8 +5,11 @@ import java.util.Arrays;
 import de.lyca.dagny.runtime.collation.Collation;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
+import de.lyca.dagny.runtime.xdm.NumericOperations;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.xdm.XdmCoercion;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.AtomicType;
 import de.lyca.dagny.runtime.xdm.DateTimeValue;
@@ -133,17 +136,27 @@ final class NodeSorter {
                 } else {
                     seq = ctrl.evalSequenceWithFocus(TransformRuntime.resolveStore(store, nodeId), TransformRuntime.resolveNodeId(nodeId), i + 1, n, ast);
                 }
-                Item head = seq.head();
+                Item head;
                 String rawStr;
-                if ((ast instanceof CompiledBodyRef || ast instanceof java.util.List<?>) && seq.size() > 1) {
-                    StringBuilder sb = new StringBuilder();
-                    SequenceIterator sit = seq.iterate();
-                    while (sit.hasNext()) {
-                        sb.append(sit.next().stringValue());
+                if (ast instanceof CompiledBodyRef || ast instanceof java.util.List<?>) {
+                    head = seq.head();
+                    if (seq.size() > 1) {
+                        StringBuilder sb = new StringBuilder();
+                        SequenceIterator sit = seq.iterate();
+                        while (sit.hasNext()) {
+                            sb.append(sit.next().stringValue());
+                        }
+                        rawStr = sb.toString();
+                        head = StringValue.of(rawStr);
+                    } else {
+                        rawStr = head != null ? head.stringValue() : "";
                     }
-                    rawStr = sb.toString();
-                    head = StringValue.of(rawStr);
                 } else {
+                    Sequence atomized = XdmCoercion.atomize(seq);
+                    if (atomized.size() > 1 && !NumericOperations.isBackwardsCompatible()) {
+                        throw new XsltTypeError("XTTE1020", "Sort key select expression evaluated to a sequence of more than one item");
+                    }
+                    head = atomized.head();
                     rawStr = head != null ? head.stringValue() : "";
                 }
 

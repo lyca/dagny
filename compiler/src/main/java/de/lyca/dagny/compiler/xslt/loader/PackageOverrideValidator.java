@@ -319,6 +319,11 @@ final class PackageOverrideValidator {
     }
 
     private static void validateTemplateOverrideSignature(TemplateRule target, TemplateRule ovTmpl, String tName) {
+        SequenceType targetAs = target.asType() != null ? target.asType() : SequenceType.ANY;
+        SequenceType ovAs = ovTmpl.asType() != null ? ovTmpl.asType() : SequenceType.ANY;
+        if (!Objects.equals(targetAs, ovAs)) {
+            throw new XsltStaticError("XTSE3070", "Return type of overriding template does not match overridden template: " + tName);
+        }
         if (!Objects.equals(target.contextItemUse(), ovTmpl.contextItemUse())
                 || !Objects.equals(target.contextItemAs(), ovTmpl.contextItemAs())) {
             throw new XsltStaticError("XTSE3070", "Context item declaration in overriding template does not match overridden template: " + tName);

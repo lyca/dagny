@@ -345,4 +345,56 @@ final class ModuleIncludeHelper {
         String href = LoaderUtils.getAttribute(store, elemId, "href", attrOverrides);
         return href != null ? href.trim() : "";
     }
+
+    static Set<String> collectExtensionPrefixes(
+            FlatNodeStore store,
+            int elemId,
+            Set<String> current,
+            Map<Integer, Map<String, String>> overrides,
+            Set<String> reservedOut) {
+        if (store == null || elemId < 0) return current;
+        String extPrefixes = LoaderUtils.getAttribute(store, elemId, "extension-element-prefixes", overrides);
+        if (extPrefixes == null) {
+            extPrefixes = LoaderUtils.getAttribute(store, elemId, LoaderUtils.XSLT_NS, "extension-element-prefixes", overrides);
+        }
+        if (extPrefixes == null) {
+            extPrefixes = LoaderUtils.getAttribute(store, elemId, "xsl:extension-element-prefixes", overrides);
+        }
+        if (extPrefixes == null || extPrefixes.isBlank()) {
+            return current;
+        }
+        Set<String> next = new HashSet<>(current);
+        for (String prefix : extPrefixes.trim().split("\\s+")) {
+            String uri = "#default".equals(prefix)
+                    ? LoaderUtils.lookupNamespaceUri(store, elemId, "")
+                    : LoaderUtils.lookupNamespaceUri(store, elemId, prefix);
+            if (uri == null) {
+                throw new XsltStaticError("XTSE1430", LoaderUtils.getSourceLocation(store, elemId),
+                        "Undeclared prefix in extension-element-prefixes: " + prefix);
+            }
+            if (reservedOut != null && LoaderUtils.RESERVED_EXTENSION_NAMESPACES.contains(uri)) {
+                reservedOut.add(uri);
+            }
+            next.add(uri);
+        }
+        return Collections.unmodifiableSet(next);
+    }
+
+    static void validateInputTypeAnnotations(ModuleReader.LoadedModule loaded, Set<String> seenModes) {
+        if (loaded == null || loaded.isSimplified()) return;
+        String val = LoaderUtils.getAttribute(loaded.store(), loaded.rootId(), "input-type-annotations", loaded.attributeOverrides());
+        if (val == null) return;
+        String trimmed = val.trim();
+        if (!"strip".equals(trimmed) && !"preserve".equals(trimmed) && !"unspecified".equals(trimmed)) {
+            throw new XsltStaticError("XTSE0020", LoaderUtils.getSourceLocation(loaded.store(), loaded.rootId()),
+                    "Invalid input-type-annotations attribute value: " + trimmed);
+        }
+        if ("strip".equals(trimmed) || "preserve".equals(trimmed)) {
+            seenModes.add(trimmed);
+            if (seenModes.contains("strip") && seenModes.contains("preserve")) {
+                throw new XsltStaticError("XTSE0265", LoaderUtils.getSourceLocation(loaded.store(), loaded.rootId()),
+                        "Conflicting input-type-annotations ('strip' and 'preserve') across stylesheet modules");
+            }
+        }
+    }
 }

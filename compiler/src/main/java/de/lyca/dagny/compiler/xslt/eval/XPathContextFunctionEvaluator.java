@@ -145,8 +145,12 @@ final class XPathContextFunctionEvaluator {
                 yield arity == 1 ? ContextFunctionRuntimeHelper.fnElementAvailable(ctx.controller(), evalArg(fn, 0, ctx),
                         XPathFunctionEvaluator.resolveInScopeNamespaces(fn.inScopeNamespaces(), ctx)) : null;
             }
-            case "type-available" -> (isFn && ctx.isDynamicEvaluation())
-                    ? throwDynamicForbidden("fn:" + name + "()") : null;
+            case "type-available" -> {
+                if (!isFn) yield null;
+                if (ctx.isDynamicEvaluation()) yield throwDynamicForbidden("fn:type-available()");
+                yield arity == 1 ? ContextFunctionRuntimeHelper.fnTypeAvailable(ctx.controller(), evalArg(fn, 0, ctx),
+                        XPathFunctionEvaluator.resolveInScopeNamespaces(fn.inScopeNamespaces(), ctx)) : null;
+            }
             default -> null;
         };
     }

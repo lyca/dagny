@@ -83,7 +83,6 @@ record XmlAssertion(String expectedXml) implements ResultAssertion {
             docExpected.normalizeDocument();
 
             boolean eq = nodesEqual(docActual.getDocumentElement(), docExpected.getDocumentElement());
-            // if (!eq) debug
             return eq;
         } catch (Exception e) {
             try {
@@ -104,7 +103,6 @@ record XmlAssertion(String expectedXml) implements ResultAssertion {
                         )
                 );
             } catch (Exception ex) {
-                // debug
                 return false;
             }
         }
@@ -234,15 +232,14 @@ record ErrorAssertion(String expectedErrorCode) implements ResultAssertion {
     }
 }
 
-record StringValueAssertion(String expected, boolean normalizeSpace) implements ResultAssertion {
-    public StringValueAssertion(String expected) {
-        this(expected, false);
-    }
+record StringValueAssertion(String expected, boolean normalizeSpace, boolean xmlSerialization) implements ResultAssertion {
+    public StringValueAssertion(String expected) { this(expected, false, false); }
+    public StringValueAssertion(String expected, boolean normalizeSpace) { this(expected, normalizeSpace, false); }
 
     @Override
     public boolean matchesSuccess(String actualOutput) {
         if (actualOutput == null) return false;
-                String a = actualOutput.replaceAll("\\r\\n", "\n");
+        String a = actualOutput.replaceAll("\\r\\n", "\n");
         String e = expected.replaceAll("\\r\\n", "\n");
         if (a.startsWith("<?xml") && !e.startsWith("<?xml")) {
             int idx = a.indexOf("?>");
@@ -255,6 +252,10 @@ record StringValueAssertion(String expected, boolean normalizeSpace) implements 
             e = e.replaceAll("\\s+", " ").trim();
         }
         if (a.equals(e)) return true;
+        if (xmlSerialization) {
+            String normA = a.replaceAll("<([a-zA-Z0-9_:-]+)((?:[^>\"']|\"[^\"]*\"|'[^']*')*)></\\1>", "<$1$2/>");
+            if (normA.equals(e)) return true;
+        }
         if (a.startsWith("<")) {
             try {
                 DocumentBuilderFactory dbf = DocumentBuilderFactory.newInstance();
@@ -722,7 +723,6 @@ record AssertMessageAssertion(ResultAssertion delegate) implements ResultAsserti
         return "Message: " + (delegate != null ? delegate.expectedDescription() : "any");
     }
 }
-
 
 record NotAssertion(ResultAssertion assertion) implements ResultAssertion {
     @Override

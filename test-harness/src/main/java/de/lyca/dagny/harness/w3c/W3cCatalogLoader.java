@@ -484,6 +484,8 @@ public final class W3cCatalogLoader {
                         children.add(new StringValueAssertion(elem.getTextContent(), norm));
                     }
                     case "assert-serialization" -> {
+                        String method = elem.getAttribute("method");
+                        boolean xmlSer = method.isEmpty() || "xml".equalsIgnoreCase(method);
                         String fileAttr = elem.getAttribute("file");
                         if (!fileAttr.isEmpty() && baseDir != null) {
                             File f = new File(baseDir, fileAttr);
@@ -496,10 +498,10 @@ public final class W3cCatalogLoader {
                                         return "";
                                     }
                                 });
-                                children.add(new StringValueAssertion(content));
+                                children.add(new StringValueAssertion(content, false, xmlSer));
                             }
                         } else {
-                            children.add(new StringValueAssertion(elem.getTextContent().trim()));
+                            children.add(new StringValueAssertion(elem.getTextContent().trim(), false, xmlSer));
                         }
                     }
                     case "serialization-matches" -> {
