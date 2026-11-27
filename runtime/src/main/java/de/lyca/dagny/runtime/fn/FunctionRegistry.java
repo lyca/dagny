@@ -1,6 +1,9 @@
 package de.lyca.dagny.runtime.fn;
 
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.transform.ContextFunctionRuntimeHelper;
 import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.TypeValidator;
 
 import de.lyca.dagny.runtime.xdm.*;
 import de.lyca.dagny.runtime.error.DynamicError;
@@ -266,6 +269,13 @@ public final class FunctionRegistry {
         // Node / Identifier functions
         register(FN_URI, "generate-id", 0, args -> BuiltInFunctions.generateId(null));
         register(FN_URI, "generate-id", 1, args -> BuiltInFunctions.generateId(args[0]));
+        register(FN_URI, "lang", 2, args -> ContextFunctionRuntimeHelper.fnLang2(args[0], args[1]));
+        register(FN_URI, "id", 2, args -> ContextFunctionRuntimeHelper.fnId2(
+                Controller.current(), null, NodeStore.NULL_NODE, args[0], args[1] != null ? args[1] : Sequence.empty()));
+        register(FN_URI, "element-with-id", 2, args -> ContextFunctionRuntimeHelper.fnElementWithId2(
+                Controller.current(), null, NodeStore.NULL_NODE, args[0], args[1] != null ? args[1] : Sequence.empty()));
+        register(FN_URI, "idref", 2, args -> ContextFunctionRuntimeHelper.fnIdref2(
+                Controller.current(), null, NodeStore.NULL_NODE, args[0], args[1] != null ? args[1] : Sequence.empty()));
 
         // String functions
         register(FN_URI, "string", 0, args -> BuiltInFunctions.string(null));
@@ -286,18 +296,7 @@ public final class FunctionRegistry {
         register(FN_URI, "substring-after", 2, args -> BuiltInFunctions.substringAfter(args[0], args[1]));
         register(FN_URI, "substring-after", 3, args -> BuiltInFunctions.substringAfter(args[0], args[1], args[2]));
         register(FN_URI, "translate", 3, args -> BuiltInFunctions.translate(args[0], args[1], args[2]));
-        register(FN_URI, "QName", 2, args -> {
-            String uri = args[0].isEmpty() ? "" : args[0].head().stringValue();
-            String qname = args[1].isEmpty() ? "" : args[1].head().stringValue();
-            String prefix = "";
-            String local = qname;
-            int colon = qname.indexOf(':');
-            if (colon > 0) {
-                prefix = qname.substring(0, colon);
-                local = qname.substring(colon + 1);
-            }
-            return QNameValue.of(prefix, uri, local);
-        });
+        register(FN_URI, "QName", 2, args -> constructQName(args[0], args[1]));
         register(FN_URI, "string-length", 0, args -> BuiltInFunctions.stringLength(null));
         register(FN_URI, "string-length", 1, args -> BuiltInFunctions.stringLength(args[0]));
         register(FN_URI, "normalize-space", 0, args -> BuiltInFunctions.normalizeSpace(null));
@@ -646,6 +645,46 @@ public final class FunctionRegistry {
             Sequence errObj = (args[2] != null) ? args[2] : EmptySequence.INSTANCE;
             throw new DynamicError(code, SourceLocation.UNKNOWN, desc, errObj, null);
         });
+    }
+
+    private static Sequence constructQName(Sequence uriArg, Sequence qnameArg) {
+        Sequence uriAtom = uriArg != null ? XdmCoercion.atomize(uriArg) : Sequence.empty();
+        String uri = "";
+        if (!uriAtom.isEmpty()) {
+            if (uriAtom.size() != 1) {
+                throw new XsltTypeError("XPTY0004", "First argument to fn:QName must be zero or one xs:string");
+            }
+            Item uHead = uriAtom.head();
+            if (!(uHead instanceof StringValue || uHead instanceof UntypedAtomic || uHead instanceof AnyUriValue)) {
+                throw new XsltTypeError("XPTY0004", "First argument to fn:QName must be xs:string?, found: " + uHead);
+            }
+            uri = uHead.stringValue();
+        }
+        Sequence qAtom = qnameArg != null ? XdmCoercion.atomize(qnameArg) : Sequence.empty();
+        if (qAtom.size() != 1) {
+            throw new XsltTypeError("XPTY0004", "Second argument to fn:QName must be a single xs:string");
+        }
+        Item qHead = qAtom.head();
+        if (!(qHead instanceof StringValue || qHead instanceof UntypedAtomic || qHead instanceof AnyUriValue)) {
+            throw new XsltTypeError("XPTY0004", "Second argument to fn:QName must be xs:string, found: " + qHead);
+        }
+        String qname = qHead.stringValue();
+        int colon = qname.indexOf(':');
+        String prefix = "";
+        String local = qname;
+        if (colon >= 0) {
+            prefix = qname.substring(0, colon);
+            local = qname.substring(colon + 1);
+            if (!TypeValidator.isValidNCName(prefix) || !TypeValidator.isValidNCName(local)) {
+                throw new XsltDynamicError("FOCA0002", "Invalid lexical QName: '" + qname + "'");
+            }
+            if (uri.isEmpty()) {
+                throw new XsltDynamicError("FOCA0002", "Prefixed QName requires non-empty namespace URI: '" + qname + "'");
+            }
+        } else if (!TypeValidator.isValidNCName(local)) {
+            throw new XsltDynamicError("FOCA0002", "Invalid lexical QName: '" + qname + "'");
+        }
+        return QNameValue.of(prefix, uri, local);
     }
 
     private static StructuredQName extractErrorCode(Sequence arg) {

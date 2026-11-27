@@ -9,6 +9,7 @@ import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
+import java.net.URI;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -208,7 +209,23 @@ public final class W3cEnvironmentResolver {
         String fileAttr = src.getAttribute("file");
         if (!fileAttr.isEmpty() && baseDir != null) {
             File f = new File(baseDir, fileAttr);
-            if (f.exists()) return new SourceRef(f, null, f.toURI().toASCIIString(), selectAttr);
+            if (f.exists()) {
+                String sysId = f.toURI().toASCIIString();
+                String uriAttr = src.hasAttribute("uri") ? src.getAttribute("uri").trim() : "";
+                if (!uriAttr.isEmpty()) {
+                    try {
+                        URI u = URI.create(uriAttr);
+                        if (u.isAbsolute()) {
+                            sysId = uriAttr;
+                        } else if (sourceXmlFile != null) {
+                            sysId = sourceXmlFile.toURI().resolve(u).toASCIIString();
+                        } else {
+                            sysId = baseDir.toURI().resolve(u).toASCIIString();
+                        }
+                    } catch (Exception ignored) {}
+                }
+                return new SourceRef(f, null, sysId, selectAttr);
+            }
         }
 
         NodeList contents = src.getElementsByTagName("content");

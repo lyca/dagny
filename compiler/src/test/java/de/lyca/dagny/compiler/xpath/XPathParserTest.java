@@ -2,6 +2,7 @@ package de.lyca.dagny.compiler.xpath;
 
 import de.lyca.dagny.compiler.xpath.ast.*;
 import de.lyca.dagny.runtime.error.SourceLocation;
+import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.AtomicType;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class XPathParserTest {
 
@@ -298,5 +300,37 @@ class XPathParserTest {
             case VariableRefExpr _ -> "VariableRefExpr";
             case WildcardExpr _ -> "WildcardExpr";
         };
+    }
+
+    @Test
+    void testReservedFunctionNamesInNamedFunctionRef() {
+        for (String expr : List.of("attribute#0", "array#0", "map#0", "switch#0", "node#0", "if#1")) {
+            assertThatThrownBy(() -> XPathParser.parse(expr))
+                    .isInstanceOf(XsltStaticError.class)
+                    .hasMessageContaining("XPST0003");
+        }
+        assertThat(XPathParser.parse("fn:node#0")).isInstanceOf(NamedFunctionRefExpr.class);
+        assertThat(XPathParser.parse("Q{http://www.w3.org/2005/xpath-functions}node#0"))
+                .isInstanceOf(NamedFunctionRefExpr.class);
+    }
+
+    @Test
+    void testTrailingSlashBeforeMultiplicationRejected() {
+        assertThatThrownBy(() -> XPathParser.parse("/*/"))
+                .isInstanceOf(XsltStaticError.class)
+                .hasMessageContaining("XPST0003");
+        assertThat(XPathParser.parse("(/) * 2")).isInstanceOf(BinaryExpr.class);
+        assertThat(XPathParser.parse("/*")).isInstanceOf(PathExpr.class);
+    }
+
+    @Test
+    void testWildcardInternalWhitespaceAndCommentsRejected() {
+        for (String expr : List.of("*: foo", "foo :*", "*:(:hey:)ncname", "(:hey:)* :ncname")) {
+            assertThatThrownBy(() -> XPathParser.parse(expr))
+                    .isInstanceOf(XsltStaticError.class)
+                    .hasMessageContaining("XPST0003");
+        }
+        assertThat(XPathParser.parse("*:foo")).isInstanceOf(PathExpr.class);
+        assertThat(XPathParser.parse("Q{http://example.com}*")).isInstanceOf(PathExpr.class);
     }
 }

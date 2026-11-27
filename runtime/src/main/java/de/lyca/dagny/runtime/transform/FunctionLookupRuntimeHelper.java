@@ -17,15 +17,18 @@ import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.DynamicCallContext;
 import de.lyca.dagny.runtime.xdm.FunctionItem;
+import de.lyca.dagny.runtime.xdm.IntegerItem;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.QNameValue;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
+import de.lyca.dagny.runtime.xdm.UntypedAtomic;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 import de.lyca.dagny.runtime.xdm.XdmNode;
 
+import java.math.BigInteger;
 import java.util.List;
 import java.util.Map;
 
@@ -92,68 +95,67 @@ public final class FunctionLookupRuntimeHelper {
 
     public static Sequence lookup(FocusSnapshot focus, Sequence qnameArg, Sequence arityArg,
                                   Map<String, String> inScopeNs) {
-        if (qnameArg == null || qnameArg.isEmpty() || arityArg == null || arityArg.isEmpty()) {
-            return Sequence.empty();
+        Sequence qAtom = qnameArg != null ? XdmCoercion.atomize(qnameArg) : Sequence.empty();
+        if (qAtom.size() != 1 || !(qAtom.head() instanceof QNameValue qnv)) {
+            throw new XsltTypeError("XPTY0004", "First argument to fn:function-lookup() must be a single xs:QName");
         }
-        String prefix = "";
-        String uri = "";
-        String local = "";
-        if (qnameArg.head() instanceof QNameValue qnv) {
-            prefix = qnv.prefix();
-            uri = qnv.namespaceUri() != null ? qnv.namespaceUri() : "";
-            local = qnv.localName();
-        } else {
-            String s = qnameArg.head().stringValue().trim();
-            if (s.startsWith("Q{") && s.contains("}")) {
-                int c = s.indexOf('}');
-                uri = s.substring(2, c);
-                local = s.substring(c + 1);
-            } else if (s.contains(":")) {
-                int c = s.indexOf(':');
-                prefix = s.substring(0, c);
-                local = s.substring(c + 1);
-                uri = resolvePrefix(prefix, inScopeNs, null);
-                if (uri == null) uri = "";
-            } else {
-                local = s;
-                uri = FunctionRegistry.FN_URI;
+        Sequence aAtom = arityArg != null ? XdmCoercion.atomize(arityArg) : Sequence.empty();
+        if (aAtom.size() != 1) {
+            throw new XsltTypeError("XPTY0004", "Second argument to fn:function-lookup() must be a single xs:integer");
+        }
+        long arityLong;
+        Item aItem = aAtom.head();
+        if (aItem instanceof IntegerValue iv) {
+            arityLong = iv.asLong();
+        } else if (aItem instanceof IntegerItem ii) {
+            BigInteger bi = ii.asBigInteger();
+            if (bi.signum() < 0 || bi.compareTo(BigInteger.valueOf(Integer.MAX_VALUE)) > 0) {
+                return Sequence.empty();
             }
+            arityLong = bi.longValue();
+        } else if (aItem instanceof UntypedAtomic ua) {
+            try {
+                arityLong = Long.parseLong(ua.stringValue().trim());
+            } catch (NumberFormatException e) {
+                throw new XsltTypeError("XPTY0004", "Second argument to fn:function-lookup() must be xs:integer: " + ua);
+            }
+        } else {
+            throw new XsltTypeError("XPTY0004", "Second argument to fn:function-lookup() must be xs:integer, found: " + aItem);
         }
-        if (uri.isEmpty() && prefix != null && !prefix.isEmpty()) {
-            String resolved = resolvePrefix(prefix, inScopeNs, null);
-            uri = resolved != null ? resolved : "";
-        }
-        int arity = (int) BuiltInFunctions.toDouble(arityArg);
-        if (arity < 0) {
+        if (arityLong < 0 || arityLong > Integer.MAX_VALUE) {
             return Sequence.empty();
         }
+        int arity = (int) arityLong;
+        String prefix = qnv.prefix() != null ? qnv.prefix() : "";
+        String uri = qnv.namespaceUri() != null ? qnv.namespaceUri() : "";
+        String local = qnv.localName();
         if (XSL_URI.equals(uri) && "original".equals(local)) {
             return Sequence.empty();
         }
-        if (focus != null && focus.dynamicEvaluation() && "document".equals(local)
-                && (uri.isEmpty() || FunctionRegistry.FN_URI.equals(uri))) {
-            return namedItem("fn", FunctionRegistry.FN_URI, "document", 1,
-                    (args, cc) -> { throw new XsltDynamicError("XTDE3160", "Dynamic call to fn:document() not allowed in xsl:evaluate"); });
-        }
-        if (isContextDependentFunction(uri, local, arity)) {
-            String finalUri = !uri.isEmpty() ? uri : FunctionRegistry.FN_URI;
-            String finalPrefix = (prefix != null && !prefix.isEmpty()) ? prefix : "fn";
-            String finalLocal = local;
-            return namedItem(finalPrefix, finalUri, finalLocal, arity,
-                    (args, cc) -> evalContextDependent(finalLocal, args, focus, inScopeNs));
-        }
+        if (!uri.isEmpty()) {
+            if (focus != null && focus.dynamicEvaluation() && "document".equals(local)
+                    && FunctionRegistry.FN_URI.equals(uri)) {
+                return namedItem("fn", FunctionRegistry.FN_URI, "document", 1,
+                        (args, cc) -> { throw new XsltDynamicError("XTDE3160", "Dynamic call to fn:document() not allowed in xsl:evaluate"); });
+            }
+            if (isContextDependentFunction(uri, local, arity)) {
+                String finalPrefix = !prefix.isEmpty() ? prefix : "fn";
+                return namedItem(finalPrefix, uri, local, arity,
+                        (args, cc) -> evalContextDependent(local, args, focus, inScopeNs));
+            }
 
-        FunctionItem extra = resolveExtraFnFunction(uri, prefix, local, arity, inScopeNs, focus, true);
-        if (extra != null) {
-            return extra;
-        }
+            FunctionItem extra = resolveExtraFnFunction(uri, prefix, local, arity, inScopeNs, focus, true);
+            if (extra != null) {
+                return extra;
+            }
 
-        String lookupUri = canonicalStandardUri(uri, prefix);
-        XPathFunction builtin = STANDARD_FUNCTIONS.lookup(lookupUri, local, arity);
-        if (builtin != null) {
-            String finalPrefix = (prefix != null && !prefix.isEmpty()) ? prefix : "fn";
-            Controller effCtrl = focus != null ? focus.controller() : null;
-            return wrapBuiltin(finalPrefix, lookupUri, local, arity, builtin, effCtrl);
+            String lookupUri = canonicalStandardUri(uri, prefix);
+            XPathFunction builtin = STANDARD_FUNCTIONS.lookup(lookupUri, local, arity);
+            if (builtin != null) {
+                String finalPrefix = !prefix.isEmpty() ? prefix : "fn";
+                Controller effCtrl = focus != null ? focus.controller() : null;
+                return wrapBuiltin(finalPrefix, lookupUri, local, arity, builtin, effCtrl);
+            }
         }
 
         FunctionDefinition fDef = findUserFunction(focus != null ? focus.controller() : Controller.current(), uri, local, null, arity);
@@ -173,11 +175,13 @@ public final class FunctionLookupRuntimeHelper {
         String prefix = null;
         String local = functionName;
         String uri = null;
+        boolean explicitEmptyUri = false;
         if (functionName.startsWith("Q{")) {
             int close = functionName.indexOf('}');
             if (close != -1) {
                 uri = functionName.substring(2, close);
                 local = functionName.substring(close + 1);
+                explicitEmptyUri = uri.isEmpty();
             }
         } else {
             int colon = functionName.indexOf(':');
@@ -191,10 +195,10 @@ public final class FunctionLookupRuntimeHelper {
             uri = resolveStandardPrefix(prefix);
         }
         String fPrefix = prefix != null && !prefix.isEmpty() ? prefix : (uri != null && !uri.isEmpty() ? "" : "fn");
-        boolean isFnNs = FunctionRegistry.FN_URI.equals(uri)
-                || ((uri == null || uri.isEmpty()) && (prefix == null || prefix.isEmpty() || "fn".equals(prefix)));
-        boolean isFnOrXpathNs = FunctionRegistry.FN_URI.equals(uri)
-                || ((uri == null || uri.isEmpty()) && (prefix == null || prefix.isEmpty() || "fn".equals(prefix) || "xpath".equals(prefix)));
+        boolean isFnNs = !explicitEmptyUri && (FunctionRegistry.FN_URI.equals(uri)
+                || ((uri == null || uri.isEmpty()) && (prefix == null || prefix.isEmpty() || "fn".equals(prefix))));
+        boolean isFnOrXpathNs = !explicitEmptyUri && (FunctionRegistry.FN_URI.equals(uri)
+                || ((uri == null || uri.isEmpty()) && (prefix == null || prefix.isEmpty() || "fn".equals(prefix) || "xpath".equals(prefix))));
 
         if (isFnNs && "current".equals(local) && arity == 0) {
             return namedItem("fn", FunctionRegistry.FN_URI, "current", 0, (args, cc) -> {
@@ -218,30 +222,32 @@ public final class FunctionLookupRuntimeHelper {
             return namedItem("fn", FunctionRegistry.FN_URI, "regex-group", 1, (args, cc) -> StringValue.EMPTY);
         }
 
-        if (isContextDependentFunction(uri, local, arity)) {
+        if (!explicitEmptyUri && isContextDependentFunction(uri, local, arity)) {
             String finalUri = (uri != null && !uri.isEmpty()) ? uri : FunctionRegistry.FN_URI;
             String finalLocal = local;
             return namedItem(fPrefix, finalUri, finalLocal, arity,
                     (args, cc) -> evalContextDependent(finalLocal, args, resolveEffectiveFocusForContextDependent(cc, focus), inScopeNs));
         }
 
-        String effUri = isFnOrXpathNs ? FunctionRegistry.FN_URI : uri;
-        FunctionItem extra = resolveExtraFnFunction(effUri, prefix, local, arity, inScopeNs, focus, false);
-        if (extra != null) {
-            return extra;
-        }
+        if (!explicitEmptyUri) {
+            String effUri = isFnOrXpathNs ? FunctionRegistry.FN_URI : uri;
+            FunctionItem extra = resolveExtraFnFunction(effUri, prefix, local, arity, inScopeNs, focus, false);
+            if (extra != null) {
+                return extra;
+            }
 
-        XPathFunction builtin = uri != null ? STANDARD_FUNCTIONS.lookup(uri, local, arity) : null;
-        if (builtin == null && prefix != null && !prefix.isEmpty()) {
-            builtin = STANDARD_FUNCTIONS.lookup(prefix, local, arity);
-        }
-        if (builtin == null && isFnOrXpathNs) {
-            builtin = STANDARD_FUNCTIONS.lookup(FunctionRegistry.FN_URI, local, arity);
-        }
-        if (builtin != null) {
-            String bUri = (uri != null && !uri.isEmpty()) ? uri : canonicalStandardUri(uri, prefix);
-            Controller effCtrl = focus != null ? focus.controller() : null;
-            return wrapBuiltin(fPrefix, bUri, local, arity, builtin, effCtrl);
+            XPathFunction builtin = uri != null ? STANDARD_FUNCTIONS.lookup(uri, local, arity) : null;
+            if (builtin == null && prefix != null && !prefix.isEmpty()) {
+                builtin = STANDARD_FUNCTIONS.lookup(prefix, local, arity);
+            }
+            if (builtin == null && isFnOrXpathNs) {
+                builtin = STANDARD_FUNCTIONS.lookup(FunctionRegistry.FN_URI, local, arity);
+            }
+            if (builtin != null) {
+                String bUri = (uri != null && !uri.isEmpty()) ? uri : canonicalStandardUri(uri, prefix);
+                Controller effCtrl = focus != null ? focus.controller() : null;
+                return wrapBuiltin(fPrefix, bUri, local, arity, builtin, effCtrl);
+            }
         }
 
         Controller effCtrl = focus != null ? focus.controller() : Controller.current();

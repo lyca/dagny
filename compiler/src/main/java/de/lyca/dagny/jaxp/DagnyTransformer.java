@@ -50,6 +50,7 @@ public final class DagnyTransformer extends Transformer {
     private Integer configuredInitialContextNode;
     private NodeStore configuredInitialSourceStore;
     private int configuredInitialSourceNode = -1;
+    private String configuredInitialDocumentUri;
     private boolean rawDeliveryFormat;
     private boolean primaryOutputWritten;
 
@@ -80,6 +81,10 @@ public final class DagnyTransformer extends Transformer {
     public void setInitialSourceNode(NodeStore store, int nodeId) {
         this.configuredInitialSourceStore = store;
         this.configuredInitialSourceNode = nodeId;
+    }
+
+    public void setInitialDocumentUri(String documentUri) {
+        this.configuredInitialDocumentUri = documentUri;
     }
 
     public void setRawDeliveryFormat(boolean raw) {
@@ -454,7 +459,9 @@ public final class DagnyTransformer extends Transformer {
             if (streamSource.getSystemId() != null) {
                 String sysId = streamSource.getSystemId();
                 java.nio.file.Path path = sysId.startsWith("file:") ? java.nio.file.Path.of(java.net.URI.create(sysId)) : java.nio.file.Path.of(sysId);
-                return xmlLoader.load(path, filter);
+                return configuredInitialDocumentUri != null
+                        ? xmlLoader.load(path, filter, configuredInitialDocumentUri)
+                        : xmlLoader.load(path, filter);
             }
             return FlatNodeStore.builder(namePool).build();
         }

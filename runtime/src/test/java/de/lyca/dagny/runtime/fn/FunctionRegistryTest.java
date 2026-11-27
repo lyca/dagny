@@ -1,6 +1,9 @@
 package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.transform.FunctionLookupRuntimeHelper;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.*;
 import org.junit.jupiter.api.Test;
@@ -65,5 +68,65 @@ class FunctionRegistryTest {
         assertThatThrownBy(() -> numericFn.call(new Sequence[]{StringValue.of("12.5f2")}))
                 .isInstanceOf(XsltDynamicError.class)
                 .hasMessageContaining("FORG0001");
+    }
+
+    @Test
+    void testFnQNameValidation() {
+        FunctionRegistry registry = FunctionRegistry.standard();
+        XPathFunction qnameFn = registry.lookup(FunctionRegistry.FN_URI, "QName", 2);
+        assertThat(qnameFn).isNotNull();
+
+        assertThat(qnameFn.call(new Sequence[]{StringValue.of(""), StringValue.of("foo")}))
+                .isEqualTo(QNameValue.of("", "", "foo"));
+        assertThat(qnameFn.call(new Sequence[]{StringValue.of("http://example.com"), StringValue.of("p:foo")}))
+                .isEqualTo(QNameValue.of("p", "http://example.com", "foo"));
+
+        for (Sequence[] badTypes : new Sequence[][]{
+                {Sequence.empty(), Sequence.empty()},
+                {IntegerValue.of(100), StringValue.of("a")},
+                {StringValue.of("http://example.com"), IntegerValue.of(100)}
+        }) {
+            assertThatThrownBy(() -> qnameFn.call(badTypes))
+                    .isInstanceOf(XsltTypeError.class)
+                    .hasMessageContaining("XPTY0004");
+        }
+
+        for (String[] badLexical : new String[][]{
+                {"", "p:a"},
+                {"http://example.com", "1a"},
+                {"http://example.com", " "},
+                {"http://example.com", ":a"},
+                {"my:qName", "http://example.com"}
+        }) {
+            assertThatThrownBy(() -> qnameFn.call(new Sequence[]{
+                    StringValue.of(badLexical[0]), StringValue.of(badLexical[1])}))
+                    .isInstanceOf(XsltDynamicError.class)
+                    .hasMessageContaining("FOCA0002");
+        }
+    }
+
+    @Test
+    void testFunctionLookupEmptyUriAndContextFunctions() {
+        assertThat(FunctionLookupRuntimeHelper.lookup((FunctionLookupRuntimeHelper.FocusSnapshot) null,
+                QNameValue.of("", "", "round"), IntegerValue.of(1), null)).isEqualTo(Sequence.empty());
+        assertThatThrownBy(() -> FunctionLookupRuntimeHelper.resolveNamedRef(
+                (FunctionLookupRuntimeHelper.FocusSnapshot) null, "Q{}round", 1, null))
+                .isInstanceOf(XsltStaticError.class)
+                .hasMessageContaining("XPST0017");
+        assertThat(FunctionLookupRuntimeHelper.resolveNamedRef(
+                (FunctionLookupRuntimeHelper.FocusSnapshot) null, "fn:round", 1, null)).isNotNull();
+        assertThat(FunctionLookupRuntimeHelper.lookup((FunctionLookupRuntimeHelper.FocusSnapshot) null,
+                QNameValue.of("fn", FunctionRegistry.FN_URI, "round"), IntegerValue.of(-1), null))
+                .isEqualTo(Sequence.empty());
+        assertThatThrownBy(() -> FunctionLookupRuntimeHelper.lookup((FunctionLookupRuntimeHelper.FocusSnapshot) null,
+                Sequence.empty(), IntegerValue.of(1), null))
+                .isInstanceOf(XsltTypeError.class)
+                .hasMessageContaining("XPTY0004");
+
+        FunctionRegistry registry = FunctionRegistry.standard();
+        assertThat(registry.lookup(FunctionRegistry.FN_URI, "lang", 2)).isNotNull();
+        assertThat(registry.lookup(FunctionRegistry.FN_URI, "id", 2)).isNotNull();
+        assertThat(registry.lookup(FunctionRegistry.FN_URI, "element-with-id", 2)).isNotNull();
+        assertThat(registry.lookup(FunctionRegistry.FN_URI, "idref", 2)).isNotNull();
     }
 }

@@ -546,6 +546,7 @@ public final class XPathParser {
                     case "mod" -> BinaryOp.MOD;
                     default -> BinaryOp.MULTIPLY;
                 };
+                XPathSyntaxValidator.validateMultiplicativeLeft(op, ctx.unionExpr(i - 1));
                 node = new BinaryExpr(op, node, visit(ctx.unionExpr(i)), node.location());
             }
             return node;
@@ -806,7 +807,7 @@ public final class XPathParser {
                     }
                     return new NameTest(parts[0], parts[1], uri);
                 }
-                String wildText = nt.wildcard().getText();
+                String wildText = XPathSyntaxValidator.validatedWildcardText(nt.wildcard());
                 if (wildText.startsWith("Q{") && wildText.endsWith("*")) {
                     int close = wildText.indexOf('}');
                     String uri = wildText.substring(2, close);
@@ -957,7 +958,7 @@ public final class XPathParser {
 
         @Override
         public XPathNode visitNamedFunctionRef(XPath31Parser.NamedFunctionRefContext ctx) {
-            String name = ctx.eqName().getText();
+            String name = XPathSyntaxValidator.validatedNamedFunctionRefName(ctx);
             int arity = Integer.parseInt(ctx.IntegerLiteral().getText());
             return new NamedFunctionRefExpr(name, arity, loc(ctx), null, namespaces);
         }
@@ -991,12 +992,8 @@ public final class XPathParser {
 
         @Override
         public XPathNode visitFunctionItemExpr(XPath31Parser.FunctionItemExprContext ctx) {
-            if (ctx.namedFunctionRef() != null) {
-                return visit(ctx.namedFunctionRef());
-            }
-            if (ctx.inlineFunctionExpr() != null) {
-                return visit(ctx.inlineFunctionExpr());
-            }
+            if (ctx.namedFunctionRef() != null) return visit(ctx.namedFunctionRef());
+            if (ctx.inlineFunctionExpr() != null) return visit(ctx.inlineFunctionExpr());
             return super.visitFunctionItemExpr(ctx);
         }
 

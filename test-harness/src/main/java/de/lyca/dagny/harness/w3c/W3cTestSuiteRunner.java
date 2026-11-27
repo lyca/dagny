@@ -226,7 +226,7 @@ public final class W3cTestSuiteRunner {
                     W3cEnvironmentResolver.SourceRef sref = entry.getValue();
                     FlatNodeStore docStore = null;
                     if (sref.file() != null && sref.file().exists()) {
-                        docStore = paramLoader.load(sref.file().toPath(), filter);
+                        docStore = paramLoader.load(sref.file().toPath(), filter, sref.systemId());
                     } else if (sref.content() != null) {
                         docStore = paramLoader.load(new StringReader(sref.content()), filter, sref.systemId());
                     }
@@ -247,8 +247,8 @@ public final class W3cTestSuiteRunner {
             StreamSource src = null;
             if (tc.inputFile() != null && tc.inputFile().exists()) {
                 src = new StreamSource(tc.inputFile());
-                if (tc.inputSystemId() != null) {
-                    src.setSystemId(tc.inputSystemId());
+                if (tc.inputSystemId() != null && transformer instanceof DagnyTransformer dt) {
+                    dt.setInitialDocumentUri(tc.inputSystemId());
                 }
             } else if (tc.inputXml() != null && !tc.inputXml().isEmpty()) {
                 src = tc.inputSystemId() != null
@@ -299,7 +299,7 @@ public final class W3cTestSuiteRunner {
                                     ? dt.compiledStylesheet().getWhitespaceFilter()
                                     : null;
                     if (tc.inputFile() != null) {
-                        docStore = loader.load(tc.inputFile().toPath(), filter);
+                        docStore = loader.load(tc.inputFile().toPath(), filter, tc.inputSystemId());
                     } else if (tc.inputXml() != null) {
                         docStore = loader.load(new StringReader(tc.inputXml()), filter, tc.inputSystemId());
                     }

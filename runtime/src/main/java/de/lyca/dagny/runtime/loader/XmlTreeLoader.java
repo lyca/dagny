@@ -130,8 +130,15 @@ public final class XmlTreeLoader {
     }
 
     public FlatNodeStore load(Path path, WhitespaceFilter filter) throws IOException, XMLStreamException {
+        return load(path, filter, null);
+    }
+
+    public FlatNodeStore load(Path path, WhitespaceFilter filter, String documentUri) throws IOException, XMLStreamException {
         try (InputStream in = new BufferedInputStream(Files.newInputStream(path))) {
-            return load(in, filter, path.toUri().toASCIIString());
+            String fileUri = path.toUri().toASCIIString();
+            XMLStreamReader2 sr = (XMLStreamReader2) inputFactory.createXMLStreamReader(fileUri, in);
+            String effUri = (documentUri != null && !documentUri.isEmpty()) ? documentUri : fileUri;
+            return load(sr, filter, effUri, effUri, fileUri);
         }
     }
 
@@ -148,6 +155,10 @@ public final class XmlTreeLoader {
     }
 
     public FlatNodeStore load(XMLStreamReader reader, WhitespaceFilter filter, String documentUri, String baseUri) throws XMLStreamException {
+        return load(reader, filter, documentUri, baseUri, baseUri != null ? baseUri : documentUri);
+    }
+
+    public FlatNodeStore load(XMLStreamReader reader, WhitespaceFilter filter, String documentUri, String baseUri, String parserSystemId) throws XMLStreamException {
         FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(namePool);
         if (trackSourceLocations) {
             builder.trackSourceLocations(true);
@@ -166,7 +177,7 @@ public final class XmlTreeLoader {
         int textCol = -1;
         boolean hasRegularText = false;
         boolean hasCdata = false;
-        String rootNormSysId = normalizeFileUri(baseUri != null ? baseUri : documentUri);
+        String rootNormSysId = normalizeFileUri(parserSystemId != null ? parserSystemId : (baseUri != null ? baseUri : documentUri));
         Map<Integer, String> entityBaseUris = null;
         DtdMetadata dtdMetadata = null;
 
