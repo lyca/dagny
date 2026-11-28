@@ -1,6 +1,6 @@
 # Dágny QT3 Test Conformance - Expected Pass List
-# Generated: 2026-11-28T20:35:44.955997339Z
-# Total passing test cases: 19995
+# Generated: 2026-11-28T21:48:01.740679287Z
+# Total passing test cases: 20066
 # ----------------------------------------------------------------------------------
 ArrayTest-001
 ArrayTest-002
@@ -40,8 +40,37 @@ ArrayTest-043
 ArrayTest-044
 ArrayTest-045
 ArrayTest-046
+ArrowPostfix-001
+ArrowPostfix-002
+ArrowPostfix-003
+ArrowPostfix-004
+ArrowPostfix-005
+ArrowPostfix-006
+ArrowPostfix-007
+ArrowPostfix-008
+ArrowPostfix-009
+ArrowPostfix-010
+ArrowPostfix-011
+ArrowPostfix-012
+ArrowPostfix-013
 ArrowPostfix-014
+ArrowPostfix-015
+ArrowPostfix-016
+ArrowPostfix-017
+ArrowPostfix-018
+ArrowPostfix-019
+ArrowPostfix-020
+ArrowPostfix-021
+ArrowPostfix-022
+ArrowPostfix-023
+ArrowPostfix-024
+ArrowPostfix-025
+ArrowPostfix-027
+ArrowPostfix-028
+ArrowPostfix-029
+ArrowPostfix-030
 ArrowPostfix-031
+ArrowPostfix-032
 Axes001-1
 Axes001-2
 Axes001-3
@@ -1734,6 +1763,7 @@ K-CeilingFunc-2
 K-CeilingFunc-3
 K-CeilingFunc-4
 K-CeilingFunc-5
+K-CeilingFunc-6
 K-CodepointToStringFunc-1
 K-CodepointToStringFunc-10
 K-CodepointToStringFunc-11
@@ -2271,6 +2301,7 @@ K-FloorFunc-2
 K-FloorFunc-3
 K-FloorFunc-4
 K-FloorFunc-5
+K-FloorFunc-6
 K-ForExprWithout-1
 K-ForExprWithout-10
 K-ForExprWithout-11
@@ -2664,6 +2695,9 @@ K-NameTest-10
 K-NameTest-11
 K-NameTest-2
 K-NameTest-3
+K-NameTest-4
+K-NameTest-5
+K-NameTest-6
 K-NameTest-7
 K-NameTest-8
 K-NameTest-9
@@ -6085,6 +6119,10 @@ K2-NameTest-2
 K2-NameTest-3
 K2-NameTest-33
 K2-NameTest-34
+K2-NameTest-35
+K2-NameTest-36
+K2-NameTest-37
+K2-NameTest-38
 K2-NameTest-4
 K2-NameTest-41
 K2-NameTest-42
@@ -6116,6 +6154,13 @@ K2-NodeTest-15
 K2-NodeTest-16
 K2-NodeTest-17
 K2-NodeTest-18
+K2-NodeTest-19
+K2-NodeTest-22
+K2-NodeTest-23
+K2-NodeTest-24
+K2-NodeTest-25
+K2-NodeTest-26
+K2-NodeTest-27
 K2-NodeTest-29
 K2-NodeTest-3
 K2-NodeTest-30
@@ -7400,6 +7445,10 @@ Parenexpr-7
 Parenexpr-8
 Parenexpr-9
 PathExpr-1
+PathExpr-10
+PathExpr-11
+PathExpr-12
+PathExpr-13
 PathExpr-15
 PathExpr-16
 PathExpr-2
@@ -9070,6 +9119,7 @@ fn-apply-07
 fn-apply-08
 fn-apply-09
 fn-apply-10
+fn-apply-11
 fn-apply-12
 fn-apply-13
 fn-apply-16
@@ -12339,11 +12389,13 @@ fn-parse-json-054
 fn-parse-json-055
 fn-parse-json-056
 fn-parse-json-057
+fn-parse-json-058
 fn-parse-json-059
 fn-parse-json-060
 fn-parse-json-061
 fn-parse-json-062
 fn-parse-json-063
+fn-parse-json-064
 fn-parse-json-065
 fn-parse-json-066
 fn-parse-json-101
@@ -12415,6 +12467,9 @@ fn-parse-json-937
 fn-parse-json-938
 fn-parse-json-939
 fn-parse-json-940
+fn-parse-json-941
+fn-parse-json-942
+fn-parse-json-944
 fn-parse-json-945
 fn-prefix-from-qname-1
 fn-prefix-from-qname-10
@@ -12449,6 +12504,7 @@ fn-random-number-generator-17
 fn-random-number-generator-18
 fn-random-number-generator-19
 fn-random-number-generator-2
+fn-random-number-generator-20
 fn-random-number-generator-23
 fn-random-number-generator-24
 fn-random-number-generator-25
@@ -13422,6 +13478,7 @@ fn-trace-7
 fn-trace-8
 fn-trace-9
 fn-transform-1
+fn-transform-14
 fn-transform-16
 fn-transform-17
 fn-transform-1a
@@ -13438,6 +13495,8 @@ fn-transform-34
 fn-transform-35
 fn-transform-36
 fn-transform-36a
+fn-transform-38
+fn-transform-39
 fn-transform-40
 fn-transform-41
 fn-transform-42
@@ -13446,6 +13505,7 @@ fn-transform-45
 fn-transform-46
 fn-transform-47
 fn-transform-err-1
+fn-transform-err-10
 fn-transform-err-13
 fn-transform-err-14
 fn-transform-err-7
@@ -13463,6 +13523,8 @@ fn-translate-18
 fn-translate-19
 fn-translate-2
 fn-translate-20
+fn-translate-21
+fn-translate-22
 fn-translate-3
 fn-translate-4
 fn-translate-5
@@ -15808,6 +15870,7 @@ json-to-xml-012
 json-to-xml-023
 json-to-xml-024
 json-to-xml-026
+json-to-xml-027
 json-to-xml-028
 json-to-xml-029
 json-to-xml-030
@@ -15817,6 +15880,9 @@ json-to-xml-033
 json-to-xml-034
 json-to-xml-035
 json-to-xml-039
+json-to-xml-041
+json-to-xml-048
+json-to-xml-049
 json-to-xml-error-001
 json-to-xml-error-029
 json-to-xml-error-030
@@ -15990,7 +16056,9 @@ map-put-017
 map-put-018
 map-put-019
 map-put-020
+map-put-021
 map-put-022
+map-put-023
 map-remove-001
 map-remove-002
 map-remove-003
@@ -16003,6 +16071,8 @@ map-remove-010
 map-remove-011
 map-remove-012
 map-remove-013
+map-remove-015
+map-remove-016
 map-size-001
 map-size-002
 map-size-003
@@ -19921,6 +19991,7 @@ xml-to-json-013
 xml-to-json-014
 xml-to-json-015
 xml-to-json-016
+xml-to-json-017
 xml-to-json-066
 xml-to-json-067
 xqhof10
