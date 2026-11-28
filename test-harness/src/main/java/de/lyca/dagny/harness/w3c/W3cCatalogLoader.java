@@ -311,15 +311,6 @@ public final class W3cCatalogLoader {
                     initialModeSelect = imElem.getAttribute("select").trim();
                 }
             }
-            if (inputFile == null && (inputXml == null || inputXml.isBlank()) && initialTemplate == null) {
-                if (initialModeSelect != null && !initialModeSelect.isEmpty()) {
-                    String raw = initialModeSelect;
-                    if ((raw.startsWith("'") && raw.endsWith("'")) || (raw.startsWith("\"") && raw.endsWith("\""))) {
-                        raw = raw.substring(1, raw.length() - 1);
-                    }
-                    inputXml = "<dummy>" + raw + "</dummy>";
-                }
-            }
 
             Map<String, String> staticParams = new HashMap<>();
             Map<String, String> dynamicParams = new HashMap<>();
@@ -373,12 +364,12 @@ public final class W3cCatalogLoader {
             }
 
             if (stylesheetFile != null || (stylesheetXml != null && !stylesheetXml.isBlank())) {
-                String finalSourceSelect = srcRef != null && srcRef.select() != null ? srcRef.select() : initialModeSelect;
+                String finalSourceSelect = srcRef != null ? srcRef.select() : null;
                 Map<String, List<String>> tcCollections = W3cEnvironmentResolver.extractCollections(tcElem, baseDir, environments);
                 Map<String, W3cEnvironmentResolver.ResourceRef> tcResources = W3cEnvironmentResolver.extractResources(tcElem, baseDir, environments);
                 cases.add(new W3cTestCase(id, desc, stylesheetXml, stylesheetFile, inputXml, inputFile,
                         assertion != null ? assertion.expectedDescription() : "", assertion,
-                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall, finalSourceSelect, dynamicEvaluationEnabled, initialTemplateParams, initialModeParams, tcCollections, sourceParams, tcResources, streamingEnabled, backwardsCompatibilityEnabled, rawDelivery));
+                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall, finalSourceSelect, dynamicEvaluationEnabled, initialTemplateParams, initialModeParams, tcCollections, sourceParams, tcResources, streamingEnabled, backwardsCompatibilityEnabled, rawDelivery, initialModeSelect));
             }
         }
 

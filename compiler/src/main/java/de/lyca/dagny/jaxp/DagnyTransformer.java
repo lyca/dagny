@@ -395,14 +395,24 @@ public final class DagnyTransformer extends Transformer {
 
         if (initMatchSel != null && initialTemplate == null) {
             compiledStylesheet.transform(controller, store, initialMode, "__dagny_init_globals_only__", serializer);
+            String effectiveMode = initialMode;
+            if (effectiveMode == null || "#default".equals(effectiveMode)) {
+                effectiveMode = (stylesheet != null && stylesheet.defaultMode() != null) ? stylesheet.defaultMode() : "#default";
+            } else if ("#unnamed".equals(effectiveMode)) {
+                effectiveMode = "#default";
+            }
             Sequence selSeq = toSequence(initMatchSel);
+            int total = selSeq.size();
+            int pos = 1;
             var it = selSeq.iterate();
             while (it.hasNext()) {
                 Item item = it.next();
                 int synthId = controller.registerSyntheticItem(item);
+                controller.pushIteration(pos++, total, item);
                 try {
-                    compiledStylesheet.applyTemplates(controller, store, synthId, initialMode, serializer);
+                    compiledStylesheet.applyTemplates(controller, store, synthId, effectiveMode, serializer);
                 } finally {
+                    controller.popIteration();
                     controller.removeSyntheticItem(synthId);
                 }
             }

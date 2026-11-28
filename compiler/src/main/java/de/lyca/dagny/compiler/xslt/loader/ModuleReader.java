@@ -696,7 +696,9 @@ public final class ModuleReader {
         }
         if (isParam) {
             if (hasEffectiveAttribute(store, elemId, attributeOverrides, "tunnel")) {
-                throw new XsltStaticError("XTSE0020", LoaderUtils.getSourceLocation(store, elemId), "tunnel attribute is not allowed on static param");
+                if (LoaderUtils.parseBooleanAttribute(getEffectiveAttribute(store, elemId, attributeOverrides, "tunnel"), "tunnel")) {
+                    throw new XsltStaticError("XTSE0020", LoaderUtils.getSourceLocation(store, elemId), "tunnel attribute is not allowed on static param");
+                }
             }
             if ("yes".equals(getEffectiveAttribute(store, elemId, attributeOverrides, "required"))) {
                 if (hasEffectiveAttribute(store, elemId, attributeOverrides, "select")) {

@@ -35,6 +35,7 @@ final class GroupingAndMergeInstructionBuilder {
             byte kind = store.getNodeKind(c);
             if (kind == NodeKind.ELEMENT) {
                 if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "sort".equals(store.getLocalName(c))) {
+                    body.removeIf(inst -> inst instanceof LiteralText lt && lt.text().trim().isEmpty());
                     if (!body.isEmpty()) {
                         throw new XsltStaticError("XTSE0010", "xsl:sort must precede any other content in xsl:" + store.getLocalName(elemId));
                     }
@@ -77,6 +78,7 @@ final class GroupingAndMergeInstructionBuilder {
             byte kind = store.getNodeKind(c);
             if (kind == NodeKind.ELEMENT) {
                 if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "sort".equals(store.getLocalName(c))) {
+                    body.removeIf(inst -> inst instanceof LiteralText lt && lt.text().trim().isEmpty());
                     if (!body.isEmpty()) {
                         throw new XsltStaticError("XTSE0010", "xsl:sort must precede any other content in xsl:" + store.getLocalName(elemId));
                     }
@@ -173,6 +175,7 @@ final class GroupingAndMergeInstructionBuilder {
             byte kind = store.getNodeKind(c);
             if (kind == NodeKind.ELEMENT) {
                 if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "sort".equals(store.getLocalName(c))) {
+                    body.removeIf(inst -> inst instanceof LiteralText lt && lt.text().trim().isEmpty());
                     if (!body.isEmpty()) {
                         throw new XsltStaticError("XTSE0010", "xsl:sort must precede any other content in xsl:" + store.getLocalName(elemId));
                     }

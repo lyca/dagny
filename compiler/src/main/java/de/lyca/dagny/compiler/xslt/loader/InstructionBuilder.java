@@ -95,6 +95,20 @@ public class InstructionBuilder {
         }
         for (int c = store.getFirstChild(parent); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
             if (childContext.isExcluded(c)) continue;
+            if (store.getNodeKind(c) == NodeKind.ELEMENT && LoaderUtils.XSLT_NS.equals(store.getUri(c))) {
+                switch (store.getLocalName(c)) {
+                    case "import" -> throw new XsltStaticError("XTSE0190", "xsl:import must be a top-level element");
+                    case "include" -> throw new XsltStaticError("XTSE0170", "xsl:include is only allowed as a top-level element");
+                    case "import-schema" -> throw new XsltStaticError("XTSE0200", "xsl:import-schema is only allowed as a top-level element");
+                    case "sort" -> throw new XsltStaticError("XTSE0010", "xsl:sort is not allowed in this context");
+                    case "with-param" -> throw new XsltStaticError("XTSE0010", "xsl:with-param is not allowed in this context");
+                    case "when", "otherwise" -> throw new XsltStaticError("XTSE0010", "xsl:" + store.getLocalName(c) + " is only allowed inside xsl:choose");
+                    case "on-completion" -> throw new XsltStaticError("XTSE0010", "xsl:on-completion is only allowed as a child of xsl:iterate");
+                }
+            }
+        }
+        for (int c = store.getFirstChild(parent); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
+            if (childContext.isExcluded(c)) continue;
             byte kind = store.getNodeKind(c);
             if (kind == NodeKind.ELEMENT) {
                 String uri = store.getUri(c);
@@ -621,7 +635,9 @@ public class InstructionBuilder {
                 (LoaderUtils.XSLT_NS.equals(store.getUri(parentNode)) &&
                         Set.of("stylesheet", "transform", "package").contains(store.getLocalName(parentNode)));
         if (isTopLevel && "param".equals(store.getLocalName(elemId)) && varContext.hasAttribute(store, elemId, "tunnel")) {
-            throw new XsltStaticError("XTSE0020", "xsl:param as stylesheet parameter cannot have tunnel attribute");
+            if (LoaderUtils.parseBooleanAttribute(varContext.getAttribute(store, elemId, "tunnel"), "tunnel")) {
+                throw new XsltStaticError("XTSE0020", "xsl:param as stylesheet parameter cannot have tunnel attribute");
+            }
         }
         String name = LoaderUtils.resolveQName(store, elemId, varContext.getAttribute(store, elemId, "name"));
         if (name != null && name.startsWith("Q{" + LoaderUtils.XSLT_NS + "}")) {

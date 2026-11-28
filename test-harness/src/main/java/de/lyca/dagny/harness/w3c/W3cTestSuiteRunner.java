@@ -288,6 +288,37 @@ public final class W3cTestSuiteRunner {
                 }
             }
 
+            if (tc.initialModeSelect() != null && !tc.initialModeSelect().isEmpty() && transformer instanceof DagnyTransformer dt && dt.controller() != null) {
+                var selAst = XPathParser.parse(tc.initialModeSelect());
+                var ctrl = dt.controller();
+                FlatNodeStore docStore;
+                int contextNode = -1;
+                de.lyca.dagny.runtime.loader.WhitespaceFilter filter = dt.compiledStylesheet() != null
+                        ? dt.compiledStylesheet().getWhitespaceFilter() : null;
+                XmlTreeLoader loader = new XmlTreeLoader(dt.namePool());
+                if (tc.inputFile() != null && tc.inputFile().exists()) {
+                    docStore = loader.load(tc.inputFile().toPath(), filter, tc.inputSystemId());
+                    contextNode = docStore.getDocumentNode();
+                } else if (tc.inputXml() != null && !tc.inputXml().isEmpty()) {
+                    docStore = loader.load(new StringReader(tc.inputXml()), filter, tc.inputSystemId());
+                    contextNode = docStore.getDocumentNode();
+                } else {
+                    docStore = FlatNodeStore.builder(dt.namePool()).build();
+                }
+                final FlatNodeStore evalStore = docStore;
+                final int evalNode = contextNode;
+                ctrl.setNamePool(dt.namePool());
+                ctrl.setActiveCompiledStylesheet(dt.compiledStylesheet());
+                if (tc.stylesheetSystemId() != null) ctrl.pushBaseUri(tc.stylesheetSystemId());
+                try {
+                    Sequence selSeq = ScopedValue.where(de.lyca.dagny.runtime.transform.Controller.CURRENT, ctrl).call(() ->
+                            XPathEvaluator.eval(selAst, evalStore, evalNode, Map.of()));
+                    transformer.setParameter("initial-match-selection", selSeq);
+                } finally {
+                    if (tc.stylesheetSystemId() != null) ctrl.popBaseUri(tc.stylesheetSystemId());
+                }
+            }
+
             if (tc.sourceSelect() != null && !tc.sourceSelect().isEmpty()) {
                 try {
                     FlatNodeStore docStore = null;

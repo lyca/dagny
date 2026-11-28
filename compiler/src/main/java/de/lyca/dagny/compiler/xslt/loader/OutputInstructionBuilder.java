@@ -405,6 +405,15 @@ public class OutputInstructionBuilder {
         }
 
         Map<String, String> result = new HashMap<>();
+        Set<String> aliasTargetUris = new HashSet<>();
+        if (context != null && context.namespaceAliases() != null) {
+            for (NamespaceAliasDefinition alias : context.namespaceAliases()) {
+                NamespaceAliasDefinition active = findApplicableAlias(context, null, alias.stylesheetUri());
+                if (active != null && active.resultUri() != null && !active.resultUri().isEmpty()) {
+                    aliasTargetUris.add(active.resultUri());
+                }
+            }
+        }
         Set<String> usedPrefixes = new HashSet<>();
         List<LoaderUtils.NodeAttribute> attrs = LoaderUtils.getEffectiveAttributes(store, elemId, context.attributeOverrides());
         for (LoaderUtils.NodeAttribute attr : attrs) {
@@ -424,10 +433,10 @@ public class OutputInstructionBuilder {
                 continue;
             }
 
-            if (LoaderUtils.XSLT_NS.equals(u)) {
+            if (LoaderUtils.XSLT_NS.equals(u) && !aliasTargetUris.contains(u)) {
                 continue;
             }
-            if (excludedPrefixes.contains(p) && !usedPrefixes.contains(p)) {
+            if (excludedPrefixes.contains(p) && !usedPrefixes.contains(p) && !aliasTargetUris.contains(u)) {
                 continue;
             }
             result.put(p, u);
