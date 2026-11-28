@@ -1,6 +1,6 @@
 # Dágny QT3 Test Conformance - Expected Pass List
-# Generated: 2026-11-27T07:23:19.810732935Z
-# Total passing test cases: 19850
+# Generated: 2026-11-28T20:35:44.955997339Z
+# Total passing test cases: 19995
 # ----------------------------------------------------------------------------------
 ArrayTest-001
 ArrayTest-002
@@ -1659,6 +1659,7 @@ K-ABSFunc-2
 K-ABSFunc-3
 K-ABSFunc-4
 K-ABSFunc-5
+K-ABSFunc-6
 K-AdjDateTimeToTimezoneFunc-1
 K-AdjDateTimeToTimezoneFunc-10
 K-AdjDateTimeToTimezoneFunc-11
@@ -1915,6 +1916,7 @@ K-DateLT-3
 K-DateLT-4
 K-DateLT-5
 K-DateLT-6
+K-DateSubtractDTD-1
 K-DateSubtractYMD-1
 K-DateTimeAddDTD-1
 K-DateTimeAddDTD-2
@@ -2010,9 +2012,12 @@ K-DayTimeDurationDivide-13
 K-DayTimeDurationDivide-14
 K-DayTimeDurationDivide-15
 K-DayTimeDurationDivide-16
+K-DayTimeDurationDivide-2
+K-DayTimeDurationDivide-3
 K-DayTimeDurationDivide-4
 K-DayTimeDurationDivide-5
 K-DayTimeDurationDivide-6
+K-DayTimeDurationDivide-7
 K-DayTimeDurationDivide-8
 K-DayTimeDurationDivide-9
 K-DayTimeDurationDivideDTD-1
@@ -2048,6 +2053,12 @@ K-DayTimeDurationMultiply-9
 K-DayTimeDurationSubtract-1
 K-DayTimeDurationSubtract-2
 K-DayTimeDurationSubtract-3
+K-DayTimeDurationSubtract-4
+K-DayTimeDurationSubtract-5
+K-DayTimeDurationSubtract-6
+K-DayTimeDurationSubtract-7
+K-DayTimeDurationSubtract-8
+K-DayTimeDurationSubtract-9
 K-DaysFromDurationFunc-1
 K-DaysFromDurationFunc-2
 K-DaysFromDurationFunc-3
@@ -3290,6 +3301,8 @@ K-ResolveQNameConstructFunc-1
 K-ResolveQNameConstructFunc-2
 K-ResolveQNameConstructFunc-3
 K-ResolveQNameConstructFunc-4
+K-ResolveURIFunc-1
+K-ResolveURIFunc-2
 K-ResolveURIFunc-3
 K-ResolveURIFunc-4
 K-ResolveURIFunc-5
@@ -5118,6 +5131,8 @@ K-SeqExprTreat-7
 K-SeqExprTreat-8
 K-SeqExprTreat-9
 K-SeqIndexOfFunc-1
+K-SeqIndexOfFunc-10
+K-SeqIndexOfFunc-11
 K-SeqIndexOfFunc-12
 K-SeqIndexOfFunc-13
 K-SeqIndexOfFunc-14
@@ -5133,9 +5148,13 @@ K-SeqIndexOfFunc-22
 K-SeqIndexOfFunc-23
 K-SeqIndexOfFunc-24
 K-SeqIndexOfFunc-25
+K-SeqIndexOfFunc-3
 K-SeqIndexOfFunc-4
 K-SeqIndexOfFunc-5
 K-SeqIndexOfFunc-6
+K-SeqIndexOfFunc-7
+K-SeqIndexOfFunc-8
+K-SeqIndexOfFunc-9
 K-SeqInsertBeforeFunc-1
 K-SeqInsertBeforeFunc-10
 K-SeqInsertBeforeFunc-11
@@ -5561,7 +5580,10 @@ K-TimeSubtract-6
 K-TimeSubtract-7
 K-TimeSubtract-8
 K-TimeSubtractDTD-1
+K-TimeSubtractDTD-2
+K-TimeSubtractDTD-3
 K-TimeSubtractDTD-4
+K-TimeSubtractDTD-5
 K-TimezoneFromDateFunc-1
 K-TimezoneFromDateFunc-2
 K-TimezoneFromDateFunc-3
@@ -5691,6 +5713,8 @@ K-YearMonthDurationAddDT-4
 K-YearMonthDurationAddDT-5
 K-YearMonthDurationAddDT-6
 K-YearMonthDurationDivide-1
+K-YearMonthDurationDivide-2
+K-YearMonthDurationDivide-3
 K-YearMonthDurationDivide-4
 K-YearMonthDurationDivide-5
 K-YearMonthDurationDivide-6
@@ -5725,9 +5749,17 @@ K-YearMonthDurationMultiply-4
 K-YearMonthDurationMultiply-5
 K-YearMonthDurationMultiply-6
 K-YearMonthDurationMultiply-7
+K-YearMonthDurationMultiply-8
+K-YearMonthDurationMultiply-9
 K-YearMonthDurationSubtract-1
 K-YearMonthDurationSubtract-2
 K-YearMonthDurationSubtract-3
+K-YearMonthDurationSubtract-4
+K-YearMonthDurationSubtract-5
+K-YearMonthDurationSubtract-6
+K-YearMonthDurationSubtract-7
+K-YearMonthDurationSubtract-8
+K-YearMonthDurationSubtract-9
 K-YearsFromDurationFunc-1
 K-YearsFromDurationFunc-2
 K-YearsFromDurationFunc-3
@@ -6001,6 +6033,7 @@ K2-IRIToURIfunc-10
 K2-IRIToURIfunc-2
 K2-IRIToURIfunc-5
 K2-IRIToURIfunc-6
+K2-IRIToURIfunc-7
 K2-IRIToURIfunc-8
 K2-IRIToURIfunc-9
 K2-LetExprWithout-19
@@ -6433,6 +6466,8 @@ K2-RoundFunc-99
 K2-SeqAVGFunc-1
 K2-SeqAVGFunc-2
 K2-SeqAVGFunc-3
+K2-SeqCollectionFunc-1
+K2-SeqCollectionFunc-2
 K2-SeqCountFunc-1
 K2-SeqDeepEqualFunc-1
 K2-SeqDeepEqualFunc-35
@@ -7124,6 +7159,8 @@ K2-SeqUnion-44
 K2-SeqUnion-46
 K2-SeqUnion-47
 K2-SeqUnion-5
+K2-SeqUriCollectionFunc-1
+K2-SeqUriCollectionFunc-2
 K2-StartsWithFunc-1
 K2-StartsWithFunc-2
 K2-StartsWithFunc-3
@@ -8227,6 +8264,7 @@ cbcl-codepoints-to-string-022
 cbcl-codepoints-to-string-023
 cbcl-codepoints-to-string-024
 cbcl-codepoints-to-string-025
+cbcl-collection-001
 cbcl-concat-001
 cbcl-condexpr-001
 cbcl-condexpr-002
@@ -8264,6 +8302,7 @@ cbcl-date-less-than-008
 cbcl-date-less-than-009
 cbcl-date-less-than-010
 cbcl-date-ne-001
+cbcl-dateTime-001
 cbcl-dateTime-002
 cbcl-dateTime-equal-002
 cbcl-dateTime-equal-003
@@ -8386,6 +8425,7 @@ cbcl-fn-format-number-034
 cbcl-fn-format-number-035
 cbcl-fn-format-number-036
 cbcl-fn-format-number-037
+cbcl-fn-indexof-006
 cbcl-fn-indexof-1
 cbcl-fn-indexof-2
 cbcl-fn-indexof-3
@@ -8697,9 +8737,15 @@ collection-002
 collection-003
 collection-004
 collection-005
+collection-006
 collection-007
 collection-008
 collection-009
+collection-010
+collection-900
+collection-901
+collection-902
+collection-903
 combiningnodeseqintersecthc2
 compare-001
 compare-002
@@ -8738,12 +8784,24 @@ constSeq-7
 constSeq-8
 constSeq-9
 context-item-1
+default-language-001
+default-language-002
+default-language-003
+default-language-004
+default-language-005
+default-language-006
 distinct-duration-equal-2
 environment-variable-001
 environment-variable-002
 environment-variable-003
 environment-variable-004
+environment-variable-005
+environment-variable-006
+environment-variable-007
 environment-variable-008
+environment-variable-009
+environment-variable-010
+environment-variable-011
 environment-variable-012
 eqname-014
 eqname-015
@@ -8883,6 +8941,16 @@ fn-abs-more-args-073
 fn-abs-more-args-074
 fn-abs-more-args-075
 fn-abs-more-args-076
+fn-abs-more-args-077
+fn-abs-more-args-078
+fn-abs-more-args-079
+fn-abs-more-args-080
+fn-abs-more-args-081
+fn-abs-more-args-082
+fn-abs-more-args-083
+fn-abs-more-args-084
+fn-abs-more-args-085
+fn-abs-more-args-086
 fn-absdbl1args-1
 fn-absdbl1args-2
 fn-absdbl1args-3
@@ -9014,6 +9082,7 @@ fn-available-environment-variables-006
 fn-available-environment-variables-007
 fn-available-environment-variables-008
 fn-available-environment-variables-010
+fn-available-environment-variables-011
 fn-avg-1
 fn-avg-10
 fn-avg-2
@@ -9395,6 +9464,8 @@ fn-codepoints-to-string1args-2
 fn-codepoints-to-string1args-3
 fn-codepoints-to-string1args-4
 fn-collection-1
+fn-collection-2
+fn-collection-3
 fn-collection-4
 fn-collection-4d
 fn-collection-5
@@ -10870,6 +10941,7 @@ fn-function-lookup-390
 fn-function-lookup-391
 fn-function-lookup-392
 fn-function-lookup-393
+fn-function-lookup-394
 fn-function-lookup-395
 fn-function-lookup-396
 fn-function-lookup-397
@@ -11231,9 +11303,12 @@ fn-indexof-mix-args-004
 fn-indexof-mix-args-005
 fn-indexof-mix-args-006
 fn-indexof-mix-args-007
+fn-indexof-mix-args-008
+fn-indexof-mix-args-009
 fn-indexof-mix-args-010
 fn-indexof-mix-args-011
 fn-indexof-mix-args-012
+fn-indexof-mix-args-013
 fn-indexof-mix-args-014
 fn-indexof-mix-args-015
 fn-indexof-mix-args-016
@@ -12376,6 +12451,7 @@ fn-random-number-generator-19
 fn-random-number-generator-2
 fn-random-number-generator-23
 fn-random-number-generator-24
+fn-random-number-generator-25
 fn-random-number-generator-26
 fn-random-number-generator-27
 fn-random-number-generator-28
@@ -12387,6 +12463,7 @@ fn-random-number-generator-6
 fn-random-number-generator-7
 fn-random-number-generator-8
 fn-random-number-generator-9
+fn-random-number-generator-err-1
 fn-remove-mix-args-001
 fn-remove-mix-args-002
 fn-remove-mix-args-003
@@ -12482,7 +12559,9 @@ fn-resolve-uri-22
 fn-resolve-uri-23
 fn-resolve-uri-24
 fn-resolve-uri-25
+fn-resolve-uri-26
 fn-resolve-uri-27
+fn-resolve-uri-28
 fn-resolve-uri-29
 fn-resolve-uri-3
 fn-resolve-uri-30
@@ -12761,6 +12840,7 @@ fn-sort-6
 fn-sort-7
 fn-sort-8
 fn-sort-9
+fn-sort-error-1
 fn-sort-frac-1
 fn-sort-str-1
 fn-starts-with-1
@@ -13313,6 +13393,7 @@ fn-tokenize-5
 fn-tokenize-50
 fn-tokenize-51
 fn-tokenize-52
+fn-tokenize-6
 fn-tokenize-7
 fn-tokenize-8
 fn-tokenize-9
@@ -13635,6 +13716,8 @@ fn-upper-case1args-1
 fn-upper-case1args-2
 fn-upper-case1args-3
 fn-uri-collection-1
+fn-uri-collection-2
+fn-uri-collection-3
 fn-year-from-date-1
 fn-year-from-date-10
 fn-year-from-date-11
@@ -14557,6 +14640,7 @@ function-literal-390
 function-literal-391
 function-literal-392
 function-literal-393
+function-literal-394
 function-literal-395
 function-literal-396
 function-literal-397
@@ -15793,10 +15877,16 @@ map-contains-013
 map-contains-014
 map-contains-015
 map-contains-016
+map-contains-017
 map-contains-018
 map-contains-019
 map-contains-020
+map-contains-901
 map-contains-902
+map-contains-903
+map-contains-904
+map-contains-905
+map-contains-906
 map-entry-001
 map-entry-002
 map-entry-003
@@ -15837,6 +15927,7 @@ map-get-013
 map-get-014
 map-get-015
 map-get-016
+map-get-017
 map-get-018
 map-get-019
 map-get-020
@@ -15844,7 +15935,12 @@ map-get-021
 map-get-022
 map-get-025
 map-get-100
+map-get-901
 map-get-902
+map-get-903
+map-get-904
+map-get-905
+map-get-906
 map-keys-001
 map-keys-002
 map-keys-003
@@ -16033,6 +16129,11 @@ math-pow-024
 math-pow-025
 math-pow-026
 math-pow-027
+math-pow-028
+math-pow-029
+math-pow-030
+math-pow-031
+math-pow-032
 math-pow-033
 math-pow-034
 math-sin-001
@@ -16325,6 +16426,7 @@ op-add-dayTimeDuration-to-date-4
 op-add-dayTimeDuration-to-date-5
 op-add-dayTimeDuration-to-date-6
 op-add-dayTimeDuration-to-date-7
+op-add-dayTimeDuration-to-date-8
 op-add-dayTimeDuration-to-date-9
 op-add-dayTimeDuration-to-date2args-1
 op-add-dayTimeDuration-to-date2args-2
@@ -16918,6 +17020,8 @@ op-divide-dayTimeDuration-by-dayTimeDuration2args-3
 op-divide-dayTimeDuration-by-dayTimeDuration2args-4
 op-divide-dayTimeDuration-by-dayTimeDuration2args-5
 op-divide-dayTimeDuration2args-1
+op-divide-dayTimeDuration2args-2
+op-divide-dayTimeDuration2args-3
 op-divide-dayTimeDuration2args-4
 op-divide-dayTimeDuration2args-5
 op-divide-yearMonthDuration-1
@@ -16958,8 +17062,11 @@ op-divide-yearMonthDuration-by-yearMonthDuration2args-2
 op-divide-yearMonthDuration-by-yearMonthDuration2args-3
 op-divide-yearMonthDuration-by-yearMonthDuration2args-4
 op-divide-yearMonthDuration-by-yearMonthDuration2args-5
+op-divide-yearMonthDuration2args-1
 op-divide-yearMonthDuration2args-2
 op-divide-yearMonthDuration2args-3
+op-divide-yearMonthDuration2args-4
+op-divide-yearMonthDuration2args-5
 op-duration-equal-1
 op-duration-equal-10
 op-duration-equal-11
@@ -17157,8 +17264,11 @@ op-multiply-yearMonthDuration-6
 op-multiply-yearMonthDuration-7
 op-multiply-yearMonthDuration-8
 op-multiply-yearMonthDuration-9
+op-multiply-yearMonthDuration2args-1
 op-multiply-yearMonthDuration2args-2
 op-multiply-yearMonthDuration2args-3
+op-multiply-yearMonthDuration2args-4
+op-multiply-yearMonthDuration2args-5
 op-numeric-add-derived-1
 op-numeric-add-derived-2
 op-numeric-add-derived-3
@@ -17937,6 +18047,7 @@ op-subtract-dates-yielding-DTD-6
 op-subtract-dates-yielding-DTD-7
 op-subtract-dates-yielding-DTD-8
 op-subtract-dates-yielding-DTD-9
+op-subtract-dayTimeDuration-from-date-1
 op-subtract-dayTimeDuration-from-date-10
 op-subtract-dayTimeDuration-from-date-12
 op-subtract-dayTimeDuration-from-date-13
@@ -17948,10 +18059,14 @@ op-subtract-dayTimeDuration-from-date-3
 op-subtract-dayTimeDuration-from-date-4
 op-subtract-dayTimeDuration-from-date-5
 op-subtract-dayTimeDuration-from-date-6
+op-subtract-dayTimeDuration-from-date-7
+op-subtract-dayTimeDuration-from-date-8
 op-subtract-dayTimeDuration-from-date-9
 op-subtract-dayTimeDuration-from-date2args-1
 op-subtract-dayTimeDuration-from-date2args-2
 op-subtract-dayTimeDuration-from-date2args-3
+op-subtract-dayTimeDuration-from-date2args-4
+op-subtract-dayTimeDuration-from-date2args-5
 op-subtract-dayTimeDuration-from-dateTime-1
 op-subtract-dayTimeDuration-from-dateTime-10
 op-subtract-dayTimeDuration-from-dateTime-12
@@ -18330,14 +18445,35 @@ parse-xml-001
 parse-xml-002
 parse-xml-003
 parse-xml-004
+parse-xml-005
+parse-xml-006
+parse-xml-007
+parse-xml-008
+parse-xml-009
+parse-xml-010
+parse-xml-011
+parse-xml-012
 parse-xml-013
+parse-xml-014
 parse-xml-fragment-001
 parse-xml-fragment-002
 parse-xml-fragment-003
+parse-xml-fragment-004
 parse-xml-fragment-005
 parse-xml-fragment-006
+parse-xml-fragment-007
+parse-xml-fragment-009
+parse-xml-fragment-010
 parse-xml-fragment-011
 parse-xml-fragment-012
+parse-xml-fragment-013
+parse-xml-fragment-014
+parse-xml-fragment-015
+parse-xml-fragment-016
+parse-xml-fragment-017
+parse-xml-fragment-018
+parse-xml-fragment-019
+parse-xml-fragment-020
 parse-xml-fragment-021
 parse-xml-fragment-023
 path001
@@ -18622,6 +18758,7 @@ re00072
 re00073
 re00074
 re00075
+re00076
 re00077
 re00078
 re00079
@@ -18706,7 +18843,9 @@ re00157
 re00158
 re00159
 re00160
+re00161
 re00162
+re00163
 re00164
 re00165
 re00166
@@ -18744,6 +18883,7 @@ re00197
 re00198
 re00199
 re00200
+re00201
 re00202
 re00203
 re00204
@@ -18760,6 +18900,7 @@ re00214
 re00215
 re00216
 re00217
+re00218
 re00219
 re00220
 re00221
@@ -18794,6 +18935,7 @@ re00249
 re00250
 re00251
 re00252
+re00253
 re00254
 re00255
 re00256
@@ -19541,6 +19683,7 @@ reverse-002
 reverse-003
 same-key-003
 same-key-007
+same-key-008
 same-key-009
 same-key-021
 seq-queries-results-q1
@@ -19709,6 +19852,8 @@ unabbreviatedSyntax-4
 unabbreviatedSyntax-5
 unabbreviatedSyntax-8
 unabbreviatedSyntax-9
+uri-collection-901
+uri-collection-903
 value-comp-eq-double-1
 value-comp-eq-double-2
 value-comp-eq-double-3
