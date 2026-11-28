@@ -4,6 +4,9 @@ import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.NamePool;
+import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.DocumentRuntime;
 import de.lyca.dagny.runtime.xdm.*;
 
 import javax.xml.stream.XMLStreamException;
@@ -84,13 +87,18 @@ public final class JsonToXmlConverter {
             }
         }
 
+        if (escape && fallback != null) {
+            throw new XsltDynamicError("FOJS0005", "Cannot specify both escape=true() and fallback in fn:json-to-xml");
+        }
+
         Parser parser = new Parser(json, liberal, duplicates, escape, fallback);
         String xml = parser.parse();
 
         try {
-            de.lyca.dagny.runtime.transform.Controller ctrl = de.lyca.dagny.runtime.transform.Controller.current();
-            de.lyca.dagny.runtime.nodestore.NamePool pool = ctrl != null ? ctrl.namePool() : de.lyca.dagny.runtime.nodestore.NamePool.getDefault();
-            FlatNodeStore store = new XmlTreeLoader(pool).load(new StringReader(xml));
+            Controller ctrl = Controller.current();
+            NamePool pool = ctrl != null ? ctrl.namePool() : NamePool.getDefault();
+            String baseUri = DocumentRuntime.currentBaseUri(ctrl);
+            FlatNodeStore store = new XmlTreeLoader(pool).load(new StringReader(xml), null, null, baseUri);
             return Sequence.of(NodeItem.of(store, store.getDocumentNode()));
         } catch (XMLStreamException e) {
             throw new XsltDynamicError("FOJS0001", "Internal error building XML from JSON: " + e.getMessage());
@@ -318,18 +326,24 @@ public final class JsonToXmlConverter {
                     char esc = input.charAt(pos++);
                     switch (esc) {
                         case '"' -> { content.append('"'); decoded.append('"'); }
-                        case '\\' -> { content.append('\\'); decoded.append('\\'); }
+                        case '\\' -> {
+                            if (escape) {
+                                content.append("\\\\");
+                                hasEscaped = true;
+                            } else {
+                                content.append('\\');
+                            }
+                            decoded.append('\\');
+                        }
                         case '/' -> { content.append('/'); decoded.append('/'); }
                         case 'b' -> {
                             if (escape) {
                                 content.append("\\b");
                                 hasEscaped = true;
+                            } else if (fallback != null) {
+                                content.append(callFallback("\\b"));
                             } else {
-                                if (fallback != null) {
-                                    content.append(callFallback("\\b"));
-                                } else {
-                                    content.append('\uFFFD');
-                                }
+                                content.append('\uFFFD');
                             }
                             decoded.append('\b');
                         }
@@ -337,18 +351,40 @@ public final class JsonToXmlConverter {
                             if (escape) {
                                 content.append("\\f");
                                 hasEscaped = true;
+                            } else if (fallback != null) {
+                                content.append(callFallback("\\f"));
                             } else {
-                                if (fallback != null) {
-                                    content.append(callFallback("\\f"));
-                                } else {
-                                    content.append('\uFFFD');
-                                }
+                                content.append('\uFFFD');
                             }
                             decoded.append('\f');
                         }
-                        case 'n' -> { content.append('\n'); decoded.append('\n'); }
-                        case 'r' -> { content.append('\r'); decoded.append('\r'); }
-                        case 't' -> { content.append('\t'); decoded.append('\t'); }
+                        case 'n' -> {
+                            if (escape) {
+                                content.append("\\n");
+                                hasEscaped = true;
+                            } else {
+                                content.append('\n');
+                            }
+                            decoded.append('\n');
+                        }
+                        case 'r' -> {
+                            if (escape) {
+                                content.append("\\r");
+                                hasEscaped = true;
+                            } else {
+                                content.append('\r');
+                            }
+                            decoded.append('\r');
+                        }
+                        case 't' -> {
+                            if (escape) {
+                                content.append("\\t");
+                                hasEscaped = true;
+                            } else {
+                                content.append('\t');
+                            }
+                            decoded.append('\t');
+                        }
                         case 'u' -> {
                             if (pos + 4 > length) {
                                 throw new XsltDynamicError("FOJS0001", "Short unicode escape sequence in JSON string");
@@ -387,14 +423,26 @@ public final class JsonToXmlConverter {
                             decoded.appendCodePoint(cp);
                             boolean validXml = isValidXml10(cp);
                             if (escape) {
-                                if (!validXml || isControlChar(cp)) {
-                                    if (cp == 12) {
-                                        content.append("\\f");
-                                    } else if (cp == 8) {
-                                        content.append("\\b");
-                                    } else {
-                                        content.append(String.format("\\u%04X", cp));
-                                    }
+                                if (cp == '\\') {
+                                    content.append("\\\\");
+                                    hasEscaped = true;
+                                } else if (cp == '\b') {
+                                    content.append("\\b");
+                                    hasEscaped = true;
+                                } else if (cp == '\f') {
+                                    content.append("\\f");
+                                    hasEscaped = true;
+                                } else if (cp == '\n') {
+                                    content.append("\\n");
+                                    hasEscaped = true;
+                                } else if (cp == '\r') {
+                                    content.append("\\r");
+                                    hasEscaped = true;
+                                } else if (cp == '\t') {
+                                    content.append("\\t");
+                                    hasEscaped = true;
+                                } else if (!validXml || isControlChar(cp)) {
+                                    content.append(String.format("\\u%04X", cp));
                                     hasEscaped = true;
                                 } else {
                                     content.appendCodePoint(cp);
@@ -535,6 +583,7 @@ public final class JsonToXmlConverter {
                     case '&' -> sb.append("&amp;");
                     case '<' -> sb.append("&lt;");
                     case '>' -> sb.append("&gt;");
+                    case '\r' -> sb.append("&#xD;");
                     default -> sb.append(c);
                 }
             }
@@ -550,6 +599,9 @@ public final class JsonToXmlConverter {
                     case '<' -> sb.append("&lt;");
                     case '>' -> sb.append("&gt;");
                     case '"' -> sb.append("&quot;");
+                    case '\r' -> sb.append("&#xD;");
+                    case '\n' -> sb.append("&#xA;");
+                    case '\t' -> sb.append("&#x9;");
                     default -> sb.append(c);
                 }
             }
