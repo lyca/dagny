@@ -114,7 +114,7 @@ arrowExpr
     ;
 
 arrowFunctionCall
-    : eqName argumentList
+    : (eqName | varRef | parenthesizedExpr) argumentList
     ;
 
 unaryExpr

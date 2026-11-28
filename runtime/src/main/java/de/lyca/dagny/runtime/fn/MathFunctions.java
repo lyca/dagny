@@ -144,31 +144,44 @@ public final class MathFunctions {
     }
 
     public static Sequence floor(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return NumericOperations.isBackwardsCompatible() ? DoubleValue.NaN : Sequence.empty();
-        Item head = seq.head();
-        if (head instanceof IntegerItem) return head;
-        if (head instanceof DecimalValue dv) {
-            return DecimalValue.of(dv.asBigDecimal().setScale(0, java.math.RoundingMode.FLOOR));
-        }
-        if (head instanceof FloatValue fv) {
-            return FloatValue.of((float) Math.floor(fv.value()));
-        }
-        double d = toDouble(seq);
-        return DoubleValue.of(Math.floor(d));
+        return floorOrCeiling(seq, true);
     }
 
     public static Sequence ceiling(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return NumericOperations.isBackwardsCompatible() ? DoubleValue.NaN : Sequence.empty();
-        Item head = seq.head();
+        return floorOrCeiling(seq, false);
+    }
+
+    private static Sequence floorOrCeiling(Sequence seq, boolean isFloor) {
+        if (seq == null || seq.isEmpty()) {
+            return NumericOperations.isBackwardsCompatible() ? DoubleValue.NaN : Sequence.empty();
+        }
+        Sequence atom = XdmCoercion.atomize(seq);
+        if (atom.isEmpty()) {
+            return NumericOperations.isBackwardsCompatible() ? DoubleValue.NaN : Sequence.empty();
+        }
+        if (atom.size() > 1 && !NumericOperations.isBackwardsCompatible()) {
+            throw new XsltTypeError("XPTY0004", "fn:" + (isFloor ? "floor" : "ceiling") + " argument cannot contain more than one item");
+        }
+        Item head = atom.head();
+        if (head instanceof UntypedAtomic ua) {
+            head = XdmCoercion.castAs(ua, AtomicType.DOUBLE);
+        }
         if (head instanceof IntegerItem) return head;
         if (head instanceof DecimalValue dv) {
-            return DecimalValue.of(dv.asBigDecimal().setScale(0, java.math.RoundingMode.CEILING));
+            return DecimalValue.of(dv.asBigDecimal().setScale(0, isFloor ? RoundingMode.FLOOR : RoundingMode.CEILING));
         }
         if (head instanceof FloatValue fv) {
-            return FloatValue.of((float) Math.ceil(fv.value()));
+            return FloatValue.of((float) (isFloor ? Math.floor(fv.value()) : Math.ceil(fv.value())));
         }
-        double d = toDouble(seq);
-        return DoubleValue.of(Math.ceil(d));
+        if (head instanceof DoubleValue dv) {
+            return DoubleValue.of(isFloor ? Math.floor(dv.value()) : Math.ceil(dv.value()));
+        }
+        if (NumericOperations.isBackwardsCompatible()) {
+            double d = toDouble(atom);
+            return DoubleValue.of(isFloor ? Math.floor(d) : Math.ceil(d));
+        }
+        throw new XsltTypeError("XPTY0004", "fn:" + (isFloor ? "floor" : "ceiling")
+                + " argument must be numeric, got " + head.getClass().getSimpleName());
     }
 
     public static Sequence avg(Sequence seq) {

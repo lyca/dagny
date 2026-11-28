@@ -18,8 +18,12 @@ final class XPathConverterNormalizer {
             return xpathExpr;
         }
         String normalized = normalizeUnfoldedFunctionRefs(xpathExpr);
-        if (namespaces != null && QT3_UNFOLDED_NS.equals(namespaces.get("unfolded")) && normalized.indexOf('&') >= 0) {
+        boolean isQt3Unfolded = namespaces != null && QT3_UNFOLDED_NS.equals(namespaces.get("unfolded"));
+        if (isQt3Unfolded && normalized.indexOf('&') >= 0) {
             normalized = unescapeUnfoldedStringLiterals(normalized);
+        }
+        if (isQt3Unfolded) {
+            normalized = XPathArrowNormalizer.normalize(normalized);
         }
         return normalized;
     }

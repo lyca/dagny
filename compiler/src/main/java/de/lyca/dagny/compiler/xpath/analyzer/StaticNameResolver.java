@@ -295,6 +295,11 @@ public final class StaticNameResolver {
                 String uri = resolvePrefix(wt.prefix(), se.location());
                 resolvedTest = new WildcardTest(wt.prefix(), wt.localName(), uri);
             }
+        } else if (se.nodeTest() instanceof KindTest kt) {
+            if (kt.isSchema() || (kt.elementTest() != null && kt.elementTest().isSchema())) {
+                throw new StaticError(StaticError.XPST0008, se.location(),
+                        "Unknown schema declaration: " + (kt.name() != null ? kt.name() : ""));
+            }
         }
         return new StepExpr(se.axis(), resolvedTest, resolvedPreds, se.location(), se.staticType(), resolvedName);
     }

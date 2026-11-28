@@ -354,7 +354,18 @@ class StaticNameResolverTest {
         assertThat(resolvedExt).isInstanceOf(FunctionCallExpr.class);
 
         StaticError errStd = assertThrows(StaticError.class, () ->
-                resolver.resolve(XPathParser.parse("fn:notARealFunction(1)")));
+                resolver.resolve(XPathParser.parse("fn:notARealFunction(1)"))
+        );
         assertEquals("XPST0017", errStd.errorCode());
+    }
+
+    @Test
+    void testSchemaElementAndAttributeInStepThrowXPST0008() {
+        StaticNameResolver resolver = new StaticNameResolver();
+        for (String expr : List.of("schema-element(book)", "attribute::schema-attribute(id)", "document-node(schema-element(book))")) {
+            XPathNode ast = XPathParser.parse(expr);
+            StaticError err = assertThrows(StaticError.class, () -> resolver.resolve(ast, new StaticVariableScope()));
+            assertEquals("XPST0008", err.errorCode());
+        }
     }
 }

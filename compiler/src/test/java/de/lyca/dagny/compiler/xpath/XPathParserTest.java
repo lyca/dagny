@@ -10,6 +10,7 @@ import de.lyca.dagny.runtime.xdm.StringValue;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -332,5 +333,45 @@ class XPathParserTest {
         }
         assertThat(XPathParser.parse("*:foo")).isInstanceOf(PathExpr.class);
         assertThat(XPathParser.parse("Q{http://example.com}*")).isInstanceOf(PathExpr.class);
+    }
+
+    @Test
+    void testArrowVariableParenthesizedSpecifiersAndPlaceholders() {
+        assertThat(XPathParser.parse("\"abc\" => $f()")).isInstanceOf(DynamicFunctionCallExpr.class);
+        assertThat(XPathParser.parse("4.54 => (ceiling#1)()")).isInstanceOf(DynamicFunctionCallExpr.class);
+        XPathNode partial = XPathParser.parse("\"a\" => fn:concat(?, \"b\")");
+        assertThat(partial).isInstanceOf(FunctionCallExpr.class);
+        FunctionCallExpr fn = (FunctionCallExpr) partial;
+        assertThat(fn.arguments()).hasSize(3);
+        assertThat(fn.arguments().get(1)).isInstanceOf(ArgumentPlaceholder.class);
+    }
+
+    @Test
+    void testArrowConverterNormalization() {
+        Map<String, String> ns = Map.of(
+                "unfolded", "http://www.w3.org/QT3/unfolded",
+                "map", "http://www.w3.org/2005/xpath-functions/map",
+                "fn", "http://www.w3.org/2005/xpath-functions"
+        );
+        assertThat(XPathParser.parse("unfolded:literal(4.54)ceiling", null, ns)).isInstanceOf(ArrowExpr.class);
+        assertThat(XPathParser.parse("unfolded:literal(\"a b\")tokenizeunfolded:literal(\"\\s+\")count", null, ns))
+                .isInstanceOf(ArrowExpr.class);
+        assertThat(XPathParser.parse("map { unfolded:literal(\"a\") : 1 } keys", null, ns)).isInstanceOf(ArrowExpr.class);
+        assertThat(XPathParser.parse("let $s := unfolded:literal(\"a\") return $supper-casenormalize-unicode", null, ns))
+                .isInstanceOf(LetExpr.class);
+    }
+
+    @Test
+    void testLeadingLoneSlashAndQNameWhitespaceValidation() {
+        for (String expr : List.of("[/ is .]", "let $x := / return $x", "if (true()) then / else /a", "a : b", "a: b", "a :b")) {
+            assertThatThrownBy(() -> XPathParser.parse(expr))
+                    .isInstanceOf(XsltStaticError.class)
+                    .hasMessageContaining("XPST0003");
+        }
+        assertThat(XPathParser.parse("[ / ]")).isInstanceOf(ArrayConstructorExpr.class);
+        Map<String, String> xsltNs = Map.of("xsl", "http://www.w3.org/1999/XSL/Transform");
+        assertThatThrownBy(() -> XPathParser.parse("element(unknown:a)", null, xsltNs))
+                .isInstanceOf(XsltStaticError.class)
+                .hasMessageContaining("XPST0081");
     }
 }
