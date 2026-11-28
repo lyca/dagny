@@ -23,6 +23,7 @@ import de.lyca.dagny.runtime.xdm.StringValue;
 
 import java.io.StringReader;
 import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -194,6 +195,9 @@ public final class UriCollectionAndMiscFunctions {
 
     public static Sequence resolveUri(Sequence relSeq, Sequence baseSeq) {
         if (relSeq == null || relSeq.isEmpty()) return Sequence.empty();
+        if (relSeq.size() > 1 || (baseSeq != null && baseSeq.size() > 1)) {
+            throw new XsltTypeError("XPTY0004", "fn:resolve-uri() arguments cannot contain more than one item");
+        }
         String rel = relSeq.head().stringValue();
         try {
             URI r = new URI(rel);
@@ -205,8 +209,11 @@ public final class UriCollectionAndMiscFunctions {
             }
             String base = baseSeq.head().stringValue();
             URI b = new URI(base);
-            if (!b.isAbsolute()) {
-                throw new XsltDynamicError("FORG0002", "Base URI must be absolute: " + base);
+            if (!b.isAbsolute() || b.getRawFragment() != null) {
+                throw new XsltDynamicError("FORG0002", "Base URI must be absolute and without fragment: " + base);
+            }
+            if (b.isOpaque() && !rel.isEmpty()) {
+                throw new XsltDynamicError("FORG0002", "Cannot resolve relative URI against non-hierarchical base URI: " + base);
             }
             if (rel.isEmpty()) {
                 return AnyUriValue.of(b.toString());
@@ -295,15 +302,21 @@ public final class UriCollectionAndMiscFunctions {
         if (arg == null || arg.isEmpty()) {
             return Sequence.empty();
         }
-        String xml = arg.head().stringValue();
+        if (arg.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "fn:parse-xml() argument cannot contain more than one item");
+        }
+        String xml = requireStringOrUntyped(arg);
         try {
             Controller ctrl = Controller.current();
             NamePool pool = ctrl != null ? ctrl.namePool() : NamePool.getDefault();
+            String baseUri = DocumentRuntime.currentBaseUri(ctrl);
             XmlTreeLoader loader = new XmlTreeLoader(pool);
-            FlatNodeStore store = loader.load(new StringReader(xml));
+            FlatNodeStore store = loader.load(new StringReader(xml), null, null, baseUri);
             return new NodeItem(store, 0);
+        } catch (XsltDynamicError e) {
+            throw e;
         } catch (Exception e) {
-            throw new XsltDynamicError("FODC0002", "Error parsing XML in parse-xml(): " + e.getMessage(), e);
+            throw new XsltDynamicError("FODC0006", "Invalid XML in fn:parse-xml(): " + e.getMessage(), e);
         }
     }
 
@@ -377,9 +390,32 @@ public final class UriCollectionAndMiscFunctions {
     }
 
     public static Sequence uriCollection(Sequence uriSeq) {
+        if (uriSeq != null && uriSeq.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "fn:uri-collection() argument cannot contain more than one item");
+        }
         Controller ctrl = Controller.current();
-        String uri = (uriSeq != null && !uriSeq.isEmpty()) ? uriSeq.head().stringValue() : "";
+        String uri = (uriSeq != null && !uriSeq.isEmpty()) ? requireStringOrUntyped(uriSeq) : "";
+        URI parsedUri = null;
+        if (!uri.isEmpty()) {
+            try {
+                parsedUri = new URI(uri);
+            } catch (URISyntaxException e) {
+                throw new XsltDynamicError("FODC0004", "Invalid collection URI: " + uri, e);
+            }
+        }
         List<String> list = ctrl != null ? ctrl.getCollectionUris(uri) : null;
+        if (list == null && parsedUri != null && ctrl != null) {
+            String baseUriStr = DocumentRuntime.currentBaseUri(ctrl);
+            if (baseUriStr != null && !baseUriStr.isEmpty()) {
+                try {
+                    URI base = new URI(baseUriStr);
+                    if (base.isAbsolute() && !base.isOpaque()) {
+                        String resolved = base.resolve(parsedUri).toString();
+                        list = ctrl.getCollectionUris(resolved);
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
         if (list != null) {
             List<Item> res = new ArrayList<>(list.size());
             for (String u : list) {
@@ -427,7 +463,7 @@ public final class UriCollectionAndMiscFunctions {
                 }
             } catch (Exception ignored) {}
         }
-        return Sequence.empty();
+        throw new XsltDynamicError("FODC0002", "Unknown collection URI: " + uri);
     }
 
     public static Sequence transform(Sequence optionsSeq) {

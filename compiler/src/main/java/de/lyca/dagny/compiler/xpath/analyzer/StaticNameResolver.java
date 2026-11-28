@@ -413,7 +413,7 @@ public final class StaticNameResolver {
             case "document", "unparsed-text", "unparsed-text-lines", "unparsed-text-available",
                  "unparsed-entity-uri", "unparsed-entity-public-id", "json-doc", "function-available",
                  "load-xquery-module", "parse-json", "json-to-xml", "xml-to-json", "id", "idref",
-                 "element-with-id", "lang", "serialize" -> arity == 1 || arity == 2;
+                 "element-with-id", "lang", "serialize", "resolve-uri" -> arity == 1 || arity == 2;
             case "key" -> arity == 2 || arity == 3;
             case "function-lookup" -> arity == 2;
             case "current-merge-group", "collection", "uri-collection" -> arity == 0 || arity == 1;

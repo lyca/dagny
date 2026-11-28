@@ -8,6 +8,7 @@ import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.DocumentRuntime;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import org.codehaus.stax2.XMLInputFactory2;
@@ -54,7 +55,7 @@ public final class ParseXmlFragmentFunction {
 
         Controller ctrl = Controller.current();
         NamePool pool = ctrl != null ? ctrl.namePool() : NamePool.getDefault();
-        String baseUri = ctrl != null ? ctrl.baseUri() : null;
+        String baseUri = DocumentRuntime.currentBaseUri(ctrl);
 
         FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(pool);
         if (baseUri != null && !baseUri.isEmpty()) {
@@ -118,6 +119,7 @@ public final class ParseXmlFragmentFunction {
         StringBuilder textBuffer = new StringBuilder();
         boolean hasRegularText = false;
         boolean hasCdata = false;
+        int depth = 0;
 
         try {
             while (reader.hasNext()) {
@@ -128,6 +130,7 @@ public final class ParseXmlFragmentFunction {
                         hasRegularText = false;
                         hasCdata = false;
 
+                        depth++;
                         int elemId = builder.startElement(reader.getPrefix(), reader.getNamespaceURI(), reader.getLocalName());
                         int nsCount = reader.getNamespaceCount();
                         for (int i = 0; i < nsCount; i++) {
@@ -151,6 +154,10 @@ public final class ParseXmlFragmentFunction {
                         flushText(builder, textBuffer, hasCdata && !hasRegularText);
                         hasRegularText = false;
                         hasCdata = false;
+                        if (depth <= 0) {
+                            throw new XsltDynamicError("FODC0006", "Unexpected closing element in fn:parse-xml-fragment()");
+                        }
+                        depth--;
                         builder.endElement();
                     }
                     case XMLStreamConstants.CHARACTERS, XMLStreamConstants.SPACE -> {
@@ -189,10 +196,16 @@ public final class ParseXmlFragmentFunction {
                         flushText(builder, textBuffer, hasCdata && !hasRegularText);
                         hasRegularText = false;
                         hasCdata = false;
+                        if (depth != 0) {
+                            throw new XsltDynamicError("FODC0006", "Unclosed element in fn:parse-xml-fragment()");
+                        }
                         builder.endDocument();
                     }
                     default -> {}
                 }
+            }
+            if (depth != 0) {
+                throw new XsltDynamicError("FODC0006", "Unclosed element in fn:parse-xml-fragment()");
             }
         } finally {
             try {
