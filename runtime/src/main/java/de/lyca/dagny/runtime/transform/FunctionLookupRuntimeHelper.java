@@ -31,6 +31,7 @@ import de.lyca.dagny.runtime.xdm.XdmNode;
 import java.math.BigInteger;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Shared runtime resolution for {@code fn:function-lookup} and named function references
@@ -158,7 +159,7 @@ public final class FunctionLookupRuntimeHelper {
             }
         }
 
-        FunctionDefinition fDef = findUserFunction(focus != null ? focus.controller() : Controller.current(), uri, local, null, arity);
+        FunctionDefinition fDef = findUserFunction(focus != null ? focus.controller() : Controller.current(), uri, local, null, arity, true);
         if (fDef != null) {
             return wrapUserFunction(fDef, prefix, arity, focus);
         }
@@ -640,16 +641,20 @@ public final class FunctionLookupRuntimeHelper {
     }
 
     public static FunctionDefinition findUserFunction(Controller ctrl, String uri, String local, String rawName, int arity) {
+        return findUserFunction(ctrl, uri, local, rawName, arity, false);
+    }
+
+    private static FunctionDefinition findUserFunction(Controller ctrl, String uri, String local, String rawName, int arity, boolean enforcePackageVisibility) {
         if (ctrl == null || local == null) {
             return null;
         }
         String effUri = uri != null ? uri : "";
         FunctionDefinition f = ctrl.activeFunctions().get("Q{" + effUri + "}" + local + "#" + arity);
-        if (f != null) return f;
+        if (f != null) return (!enforcePackageVisibility || isFunctionVisibleInPackage(ctrl, f)) ? f : null;
         f = ctrl.activeFunctions().get(local + "#" + arity);
         if (f != null) {
             String fUri = f.namespaceUri() != null ? f.namespaceUri() : "";
-            if (effUri.equals(fUri)) return f;
+            if (effUri.equals(fUri)) return (!enforcePackageVisibility || isFunctionVisibleInPackage(ctrl, f)) ? f : null;
         }
         if (rawName != null) {
             f = ctrl.activeFunctions().get(rawName + "#" + arity);
@@ -663,6 +668,20 @@ public final class FunctionLookupRuntimeHelper {
             }
         }
         return null;
+    }
+
+    private static boolean isFunctionVisibleInPackage(Controller ctrl, FunctionDefinition f) {
+        if (f instanceof ExecutableFunction ef && ctrl.exec() != null) {
+            Object fnPkg = ctrl.exec().getFunctionPackage(ef.index());
+            Object callerPkg = ctrl.currentPackageStylesheet();
+            if (fnPkg != null && !Objects.equals(callerPkg, fnPkg)) {
+                String vis = f.visibility();
+                String declVis = f.declaredVisibility();
+                if ("hidden".equals(vis) || "abstract".equals(vis)) return false;
+                if ("private".equals(vis) && "private".equals(declVis)) return false;
+            }
+        }
+        return true;
     }
 
     @FunctionalInterface

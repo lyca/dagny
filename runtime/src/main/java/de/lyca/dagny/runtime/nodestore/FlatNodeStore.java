@@ -337,15 +337,19 @@ public final class FlatNodeStore implements NodeStore {
             case NodeKind.DOCUMENT -> {
                 return baseUri != null ? baseUri : documentUri;
             }
-            case NodeKind.NAMESPACE -> {
-                return null;
-            }
-            case NodeKind.ATTRIBUTE, NodeKind.TEXT, NodeKind.COMMENT, NodeKind.PROCESSING_INSTRUCTION -> {
+            case NodeKind.NAMESPACE -> { return null; }
+            case NodeKind.PROCESSING_INSTRUCTION -> {
                 int p = parent[nodeId];
-                if (p != NULL_NODE) {
-                    return getBaseUri(p);
+                if (entityBaseUris != null) {
+                    String ent = entityBaseUris.get(nodeId);
+                    String pEnt = (p != NULL_NODE) ? entityBaseUris.get(p) : null;
+                    if (ent != null && (pEnt == null || !ent.equals(pEnt))) return ent;
                 }
-                return null;
+                return p != NULL_NODE ? getBaseUri(p) : null;
+            }
+            case NodeKind.ATTRIBUTE, NodeKind.TEXT, NodeKind.COMMENT -> {
+                int p = parent[nodeId];
+                return p != NULL_NODE ? getBaseUri(p) : null;
             }
             case NodeKind.ELEMENT -> {
                 String xmlBase = getXmlBaseAttribute(nodeId);
@@ -836,10 +840,7 @@ public final class FlatNodeStore implements NodeStore {
         return nodeCount;
     }
 
-    public char[] getTextBuffer() { return textBuffer; }
-    public boolean hasSourceLocations() { return lineNumbers != null && columnNumbers != null; }
-    public int[] getLineNumbers() { return lineNumbers; }
-    public int[] getColumnNumbers() { return columnNumbers; }
+    public char[] getTextBuffer() { return textBuffer; } public boolean hasSourceLocations() { return lineNumbers != null && columnNumbers != null; } public int[] getLineNumbers() { return lineNumbers; } public int[] getColumnNumbers() { return columnNumbers; }
     @Override public DtdMetadata getDtdMetadata() { return dtdMetadata; }
     public void setDtdMetadata(DtdMetadata dtdMetadata) { this.dtdMetadata = dtdMetadata; }
 

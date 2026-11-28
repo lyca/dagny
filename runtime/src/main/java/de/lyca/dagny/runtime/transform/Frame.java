@@ -148,9 +148,6 @@ public final class Frame {
     public Sequence getVariable(String name) {
         for (Frame curr = this; curr != null; curr = curr.parent) {
             Sequence val = curr.namedVariables.get(name);
-            if (val == null) {
-                val = curr.parameters.get(name);
-            }
             if (val != null) {
                 return val;
             }
@@ -162,12 +159,6 @@ public final class Frame {
                     val = curr.namedVariables.get("*:" + local);
                     if (val == null) {
                         val = curr.namedVariables.get(local);
-                    }
-                    if (val == null) {
-                        val = curr.parameters.get("*:" + local);
-                    }
-                    if (val == null) {
-                        val = curr.parameters.get(local);
                     }
                     if (val != null) {
                         return val;

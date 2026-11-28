@@ -218,6 +218,16 @@ public record OutputProperties(
         );
     }
 
+    public OutputProperties withOmitXmlDeclaration(boolean omitXmlDeclaration) {
+        return new OutputProperties(
+                method, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,
+                encoding, indent, mediaType, omitXmlDeclaration, standalone, version,
+                characterMaps, escapeUriAttributes, isMethodExplicit, includeContentType,
+                htmlVersion, allowDuplicateNames, undeclarePrefixes, normalizationForm,
+                itemSeparator, suppressIndentation, buildTree, jsonNodeOutputMethod
+        );
+    }
+
     public OutputProperties withMethod(String newMethod) {
         return new OutputProperties(
                 newMethod, byteOrderMark, cdataSectionElements, doctypePublic, doctypeSystem,

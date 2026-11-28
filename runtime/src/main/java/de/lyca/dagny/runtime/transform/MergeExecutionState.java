@@ -5,6 +5,7 @@ import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * State object controlling execution of {@code xsl:merge} groups.
@@ -12,10 +13,16 @@ import java.util.List;
 public final class MergeExecutionState {
     private final NodeStore fallbackStore;
     private final List<Controller.MergeGroup> groups;
+    private final Map<Integer, RuntimeException> groupErrors;
 
     public MergeExecutionState(NodeStore fallbackStore, List<Controller.MergeGroup> groups) {
+        this(fallbackStore, groups, Map.of());
+    }
+
+    public MergeExecutionState(NodeStore fallbackStore, List<Controller.MergeGroup> groups, Map<Integer, RuntimeException> groupErrors) {
         this.fallbackStore = fallbackStore;
         this.groups = groups != null ? groups : List.of();
+        this.groupErrors = groupErrors != null ? groupErrors : Map.of();
     }
 
     public int groupCount() {
@@ -45,6 +52,10 @@ public final class MergeExecutionState {
     }
 
     public void enterGroup(int index) {
+        RuntimeException err = groupErrors.get(index);
+        if (err != null) {
+            throw err;
+        }
         Controller.MergeGroup grp = groups.get(index);
         TransformRuntime.pushMergeContext(grp);
         TransformRuntime.pushIteration(index + 1, groups.size());

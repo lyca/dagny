@@ -351,6 +351,14 @@ public final class FlatNodeStoreBuilder {
         String uri = namePool.getUri(attrNameCode);
         String local = namePool.getLocalName(attrNameCode);
 
+        int dupIdx = FlatNodeStoreAttrHelper.findDuplicateAttr(elemId, uri, local, firstAttribute, nodeCount, parent, nodeKind, nameCode, namePool);
+        if (dupIdx >= 0) {
+            textLength = FlatNodeStoreAttrHelper.removeAttributeAt(
+                    dupIdx, elemId, firstAttribute, nodeCount, parent, prevSibling, nodeKind,
+                    nameCode, subtreeEnd, textOffset, textBuffer, textLength, lineNumbers, columnNumbers, cdataNodes);
+            nodeCount--;
+        }
+
         if (prefix != null && !prefix.isEmpty() && uri != null && !uri.isEmpty() && !"xml".equals(prefix)) {
             boolean conflict = false;
             int firstAttr = firstAttribute[elemId];
@@ -821,26 +829,9 @@ public final class FlatNodeStoreBuilder {
             finalColumnNumbers = Arrays.copyOf(columnNumbers, nodeCount);
         }
 
-        return new FlatNodeStore(
-                finalParent,
-                finalPrevSibling,
-                finalFirstAttribute,
-                finalNodeKind,
-                finalNameCode,
-                finalTextOffset,
-                finalSubtreeEnd,
-                finalNsDeclStart,
-                finalNsDeclCount,
-                finalNsPrefixCodes,
-                finalNsUriCodes,
-                finalTextBuffer,
-                namePool,
-                nodeCount,
-                documentUri,
-                baseUri,
-                finalLineNumbers,
-                finalColumnNumbers,
-                cdataNodes
-        );
+        return new FlatNodeStore(finalParent, finalPrevSibling, finalFirstAttribute, finalNodeKind,
+                finalNameCode, finalTextOffset, finalSubtreeEnd, finalNsDeclStart, finalNsDeclCount,
+                finalNsPrefixCodes, finalNsUriCodes, finalTextBuffer, namePool, nodeCount,
+                documentUri, baseUri, finalLineNumbers, finalColumnNumbers, cdataNodes);
     }
 }

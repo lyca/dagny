@@ -507,7 +507,8 @@ public class XmlSerializer {
 
             if (insideTag) {
                 boolean shouldSelfClose = ("xhtml".equalsIgnoreCase(method) && ((isVoid && isHtmlNs) || !isHtmlNs))
-                        || ("html".equalsIgnoreCase(method) && htmlVoidRule);
+                        || ("html".equalsIgnoreCase(method) && htmlVoidRule)
+                        || "adaptive".equalsIgnoreCase(method);
                 if (shouldSelfClose) {
                     closeTag(true);
                     nsTracker.popElement(prefix, localName);

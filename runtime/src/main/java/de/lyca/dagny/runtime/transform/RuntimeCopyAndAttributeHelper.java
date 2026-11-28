@@ -360,6 +360,14 @@ public final class RuntimeCopyAndAttributeHelper {
                 String prefix = store.getNamePool().getPrefix(code);
                 String elemUri = store.getNamePool().getUri(code);
                 serializer.startElement(prefix, local, elemUri);
+                if ((serializer.hasAsType() || serializer instanceof CaptureSerializer) && serializer.getElementDepth() == 1) {
+                    if (CopyNodeStoreHelper.findXmlBaseAttribute(store, nodeId) == null) {
+                        String base = store.getBaseUri(nodeId);
+                        if (base != null && !base.isEmpty()) {
+                            serializer.setBaseUri(base);
+                        }
+                    }
+                }
 
                 Map<String, String> inScope = store.getInScopeNamespaces(nodeId);
                 if (copyNamespaces) {

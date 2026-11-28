@@ -8,6 +8,7 @@ import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.DocumentRuntime;
+import de.lyca.dagny.runtime.transform.DocumentUriHelper;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.BinaryValue;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
@@ -30,6 +31,7 @@ import java.nio.file.Paths;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -351,13 +353,20 @@ public final class UriCollectionAndMiscFunctions {
             return Sequence.empty();
         }
         List<Item> docs = new ArrayList<>();
+        Set<String> seenKeys = new HashSet<>();
         SequenceIterator it = uris.iterate();
         while (it.hasNext()) {
             Item item = it.next();
             String u = item.stringValue();
-            Sequence doc = DocumentRuntime.doc(ctrl, u, null);
-            if (doc != null && !doc.isEmpty()) {
-                docs.add(doc.head());
+            if (u.contains("#")) {
+                List<NodeItem> resolved = new ArrayList<>();
+                DocumentUriHelper.appendResolvedDocumentNodes(ctrl, null, u, null, resolved, seenKeys);
+                docs.addAll(resolved);
+            } else {
+                Sequence doc = DocumentRuntime.doc(ctrl, u, null);
+                if (doc != null && !doc.isEmpty()) {
+                    docs.add(doc.head());
+                }
             }
         }
         return Sequence.of(docs.toArray(new Item[0]));

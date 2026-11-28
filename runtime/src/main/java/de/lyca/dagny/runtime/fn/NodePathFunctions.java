@@ -496,11 +496,6 @@ public final class NodePathFunctions {
         Item item = seq.head();
         if (item instanceof StreamedNodeItem sni) {
             if (sni.nodeKind() != NodeKind.ELEMENT) return Sequence.empty();
-            String val = sni.getAttributeValue("nil", "http://www.w3.org/2001/XMLSchema-instance");
-            if (val != null) {
-                val = val.trim();
-                return BooleanValue.of("true".equals(val) || "1".equals(val));
-            }
             return BooleanValue.FALSE;
         }
         if (!(item instanceof NodeItem ni)) throw new XsltDynamicError("XPTY0004", "Argument to fn:nilled must be a node");
@@ -508,15 +503,6 @@ public final class NodePathFunctions {
         int nodeId = ni.nodeId();
         if (store.getNodeKind(nodeId) != NodeKind.ELEMENT) {
             return Sequence.empty();
-        }
-        for (int attr = store.getFirstAttribute(nodeId); attr >= 0; attr = store.getNextAttribute(attr)) {
-            int nameCode = store.getNameCode(attr);
-            String local = store.getNamePool().getLocalName(nameCode);
-            String uri = store.getNamePool().getUri(nameCode);
-            if ("nil".equals(local) && "http://www.w3.org/2001/XMLSchema-instance".equals(uri)) {
-                String val = store.getStringValue(attr).trim();
-                return BooleanValue.of("true".equals(val) || "1".equals(val));
-            }
         }
         return BooleanValue.FALSE;
     }

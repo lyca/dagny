@@ -42,12 +42,15 @@ public final class PathRuntimeHelper {
         NodeItem ni = resolveSingleContextNode(ctrl, store, contextNode, true);
         NodeStore s = ni.nodeStore();
         int docNode = s.getDocumentNode();
-        if (docNode < 0) {
+        if (docNode < 0 || s.getNodeKind(docNode) != NodeKind.DOCUMENT) {
             int curr = ni.nodeId();
             while (true) {
                 int p = s.getParent(curr);
                 if (p < 0) break;
                 curr = p;
+            }
+            if (curr < 0 || s.getNodeKind(curr) != NodeKind.DOCUMENT) {
+                throw new XsltDynamicError("XPDY0050", "The root of the tree containing the context node is not a document node");
             }
             docNode = curr;
         }

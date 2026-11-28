@@ -277,6 +277,35 @@ public final class NodeCopyAndSnapshotFunctions {
             String target = src.getNamePool().getLocalName(code);
             targetNodeId = builder.addProcessingInstruction(target, src.getRawValue(srcId));
             nodeMap.put(srcId, targetNodeId);
+        } else if (nk == NodeKind.NAMESPACE) {
+            int code = src.getNameCode(srcId);
+            String nsPrefix = src.getNamePool().getLocalName(code);
+            if (nsPrefix == null) nsPrefix = "";
+            String nsUri = src.getStringValue(srcId);
+            if (ancestors.isEmpty()) {
+                targetNodeId = builder.addRootNamespace(nsPrefix, nsUri);
+            } else {
+                int parentElemId = nodeMap.getOrDefault(ancestors.get(ancestors.size() - 1), -1);
+                if (!"xml".equals(nsPrefix)) {
+                    builder.addNamespaceDeclaration(parentElemId, nsPrefix, nsUri);
+                }
+                for (int i = ancestors.size() - 1; i >= 0; i--) {
+                    int a = ancestors.get(i);
+                    byte ak = src.getNodeKind(a);
+                    if (ak == NodeKind.ELEMENT) builder.endElement();
+                    else if (ak == NodeKind.DOCUMENT) builder.endDocument();
+                }
+                FlatNodeStore store = builder.build();
+                if (hasDoc && src.getDtdMetadata() != null) store.setDtdMetadata(src.getDtdMetadata().copyEntitiesOnly());
+                propagateAccumulators(src, srcId, store, nodeMap);
+                int[] foundNsId = { parentElemId };
+                String targetPrefix = nsPrefix;
+                store.iterateNamespaces(parentElemId, id -> {
+                    String lp = store.getLocalName(id);
+                    if (targetPrefix.equals(lp != null ? lp : "")) foundNsId[0] = id;
+                });
+                return NodeItem.of(store, foundNsId[0]);
+            }
         } else {
             return ni;
         }

@@ -51,6 +51,7 @@ public final class MergePreparer {
         final String sourceName;
         final int anchorIndex;
         final List<MergeItem> items;
+        boolean sortBeforeMerge;
         int cursor = 0;
 
         MergeInputSequence(int sourceIndex, String sourceName, int anchorIndex, List<MergeItem> items) {
@@ -206,7 +207,14 @@ public final class MergePreparer {
 
         // 4. K-way merge algorithm
         List<MergeGroup> groups = new ArrayList<>();
+        Map<Integer, RuntimeException> groupErrors = new HashMap<>();
         while (true) {
+            RuntimeException sortErr = checkNextHeadOrder(inputSequences, keyProps);
+            if (sortErr != null) {
+                groupErrors.put(groups.size(), sortErr);
+                groups.add(new MergeGroup(List.of(), Map.of(), Sequence.empty(), validSourceNames));
+                break;
+            }
             MergeItem minItem = null;
             for (MergeInputSequence seq : inputSequences) {
                 if (seq.cursor < seq.items.size()) {
@@ -253,7 +261,7 @@ public final class MergePreparer {
             groups.add(new MergeGroup(groupAllItems, groupSourceItems, compKey, validSourceNames));
         }
 
-        return new MergeExecutionState(store, groups);
+        return new MergeExecutionState(store, groups, groupErrors);
     }
 
     private static Sequence evalSequenceWithFocus(NodeStore defaultStore, Item contextItem, int position, int size, XPathNode ast) {
@@ -321,22 +329,24 @@ public final class MergePreparer {
     }
 
     private static void processInputSequence(MergeInputSequence inSeq, boolean sortBeforeMerge, MergeKeyProperty[] keyProps) {
-        if (inSeq.items.size() <= 1) {
-            return;
-        }
-        if (sortBeforeMerge) {
+        inSeq.sortBeforeMerge = sortBeforeMerge;
+        if (sortBeforeMerge && inSeq.items.size() > 1) {
             inSeq.items.sort((m1, m2) -> compareCompositeKeys(m1.keys(), m2.keys(), keyProps));
-        } else {
-            int n = inSeq.items.size();
-            for (int j = 0; j < n - 1; j++) {
-                int cmp = compareCompositeKeys(inSeq.items.get(j).keys(), inSeq.items.get(j + 1).keys(), keyProps);
+        }
+    }
+
+    private static RuntimeException checkNextHeadOrder(List<MergeInputSequence> inputSequences, MergeKeyProperty[] keyProps) {
+        for (MergeInputSequence seq : inputSequences) {
+            if (!seq.sortBeforeMerge && seq.cursor > 0 && seq.cursor < seq.items.size()) {
+                int cmp = compareCompositeKeys(seq.items.get(seq.cursor - 1).keys(), seq.items.get(seq.cursor).keys(), keyProps);
                 if (cmp > 0) {
-                    throw new XsltDynamicError("XTDE2220", "Input sequence for xsl:merge-source "
-                            + (inSeq.sourceName != null ? "'" + inSeq.sourceName + "'" : "")
+                    return new XsltDynamicError("XTDE2220", "Input sequence for xsl:merge-source "
+                            + (seq.sourceName != null ? "'" + seq.sourceName + "'" : "")
                             + " is not sorted according to the merge keys");
                 }
             }
         }
+        return null;
     }
 
     private static int compareCompositeKeys(Sequence[] keys1, Sequence[] keys2, MergeKeyProperty[] props) {

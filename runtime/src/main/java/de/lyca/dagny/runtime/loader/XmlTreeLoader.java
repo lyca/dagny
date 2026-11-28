@@ -221,7 +221,9 @@ public final class XmlTreeLoader {
                             }
                         }
 
-                        boolean strip = !preserve && filter != null && filter.shouldStrip(uri != null ? uri : "", localName);
+                        String rawQName = (prefix != null && !prefix.isEmpty()) ? prefix + ":" + localName : localName;
+                        boolean dtdStrip = !preserve && dtdMetadata != null && dtdMetadata.isElementOnly(rawQName);
+                        boolean strip = (!preserve && filter != null && filter.shouldStrip(uri != null ? uri : "", localName)) || dtdStrip;
                         elementStack.push(new ElementContext(preserve, strip));
 
                         int elemId = builder.startElement(prefix, uri, localName, elemLine, elemCol);
@@ -332,16 +334,24 @@ public final class XmlTreeLoader {
                         hasCdata = false;
                         int piLine = -1;
                         int piCol = -1;
+                        Location piLoc = reader.getLocation();
+                        String piSysId = piLoc != null ? piLoc.getSystemId() : null;
                         if (trackSourceLocations) {
-                            Location loc = reader.getLocation();
-                            if (loc != null) {
-                                piLine = loc.getLineNumber();
-                                piCol = loc.getColumnNumber();
+                            if (piLoc != null) {
+                                piLine = piLoc.getLineNumber();
+                                piCol = piLoc.getColumnNumber();
                             }
                         }
                         String target = reader.getPITarget();
                         String data = reader.getPIData();
-                        builder.addProcessingInstruction(target, data, piLine, piCol);
+                        int piId = builder.addProcessingInstruction(target, data, piLine, piCol);
+                        if (piSysId != null && !piSysId.isEmpty() && rootNormSysId != null) {
+                            String norm = normalizeFileUri(piSysId);
+                            if (!norm.equals(rootNormSysId)) {
+                                if (entityBaseUris == null) entityBaseUris = new HashMap<>();
+                                entityBaseUris.put(piId, piSysId);
+                            }
+                        }
                     }
                     case XMLStreamConstants.END_DOCUMENT -> {
                         flushText(builder, textBuffer, elementStack, textLine, textCol, hasCdata && !hasRegularText);

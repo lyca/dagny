@@ -97,7 +97,7 @@ public final class SerializeFunctionSupport {
 
     public static OutputProperties parseParams(Sequence params) {
         if (params == null || params.isEmpty()) {
-            return OutputProperties.DEFAULT;
+            return OutputProperties.DEFAULT.withOmitXmlDeclaration(true);
         }
         if (params.size() > 1) {
             throw new XsltTypeError("XPTY0004", "Second argument to fn:serialize() must be empty or a single item");
@@ -138,12 +138,15 @@ public final class SerializeFunctionSupport {
         }
         SerializationParameterParser.ParsedParams parsed = SerializationParameterParser.parseElement(store, rootElem);
         OutputProperties props = SerializationParameterParser.fromParsedParams(parsed);
+        if (parsed.omitXmlDeclaration() == null) {
+            props = props.withOmitXmlDeclaration(true);
+        }
         props.validate();
         return props;
     }
 
     private static OutputProperties parseMapParams(MapItem map) {
-        OutputProperties def = OutputProperties.DEFAULT;
+        OutputProperties def = OutputProperties.DEFAULT.withOmitXmlDeclaration(true);
         String method = def.method();
         boolean methodExplicit = false;
         boolean bom = def.byteOrderMark();

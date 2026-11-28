@@ -14,8 +14,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ParseXmlFragmentAndAnalyzeStringTest {
 
-    private static final String XML_DECL = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>";
-
     private static String serialize(NodeItem node) {
         return ContextFunctionRuntimeHelper.fnSerialize1(node).head().stringValue();
     }
@@ -36,15 +34,15 @@ class ParseXmlFragmentAndAnalyzeStringTest {
         assertThat(spacesOnly.stringValue()).isEqualTo("  ");
 
         NodeItem multiElem = (NodeItem) ParseXmlFragmentFunction.parseXmlFragment(StringValue.of("<a/><b/><c/>"));
-        assertThat(serialize(multiElem)).isEqualTo(XML_DECL + "<a></a><b></b><c></c>");
+        assertThat(serialize(multiElem)).isEqualTo("<a></a><b></b><c></c>");
 
         NodeItem mixed = (NodeItem) ParseXmlFragmentFunction.parseXmlFragment(
                 StringValue.of("<a> </a><!--c--><?pi data?><b> </b>"));
-        assertThat(serialize(mixed)).isEqualTo(XML_DECL + "<a> </a><!--c--><?pi data?><b> </b>");
+        assertThat(serialize(mixed)).isEqualTo("<a> </a><!--c--><?pi data?><b> </b>");
 
         NodeItem withDecl = (NodeItem) ParseXmlFragmentFunction.parseXmlFragment(
                 StringValue.of("<?xml version='1.0' encoding='utf-8'?><a/>"));
-        assertThat(serialize(withDecl)).isEqualTo(XML_DECL + "<a></a>");
+        assertThat(serialize(withDecl)).isEqualTo("<a></a>");
 
         NodeItem declOnly = (NodeItem) ParseXmlFragmentFunction.parseXmlFragment(
                 StringValue.of("<?xml encoding='utf-8'?>"));
@@ -80,7 +78,7 @@ class ParseXmlFragmentAndAnalyzeStringTest {
                 StringValue.of("(b)(x?)"),
                 null);
         assertThat(serialize(res1)).isEqualTo(
-                XML_DECL + "<analyze-string-result xmlns=\"http://www.w3.org/2005/xpath-functions\">"
+                "<analyze-string-result xmlns=\"http://www.w3.org/2005/xpath-functions\">"
                         + "<match><group nr=\"1\">b</group><group nr=\"2\"></group></match>"
                         + "<non-match>anana</non-match>"
                         + "</analyze-string-result>");
@@ -90,7 +88,7 @@ class ParseXmlFragmentAndAnalyzeStringTest {
                 StringValue.of("(b(x?))"),
                 null);
         assertThat(serialize(res2)).isEqualTo(
-                XML_DECL + "<analyze-string-result xmlns=\"http://www.w3.org/2005/xpath-functions\">"
+                "<analyze-string-result xmlns=\"http://www.w3.org/2005/xpath-functions\">"
                         + "<match><group nr=\"1\">b<group nr=\"2\"></group></group></match>"
                         + "<non-match>anana</non-match>"
                         + "</analyze-string-result>");
@@ -100,14 +98,14 @@ class ParseXmlFragmentAndAnalyzeStringTest {
                 StringValue.of(".b+"),
                 StringValue.of("q"));
         assertThat(serialize(resLiteral)).isEqualTo(
-                XML_DECL + "<analyze-string-result xmlns=\"http://www.w3.org/2005/xpath-functions\">"
+                "<analyze-string-result xmlns=\"http://www.w3.org/2005/xpath-functions\">"
                         + "<non-match>a</non-match><match>.b+</match><non-match>c</non-match>"
                         + "</analyze-string-result>");
 
         NodeItem emptyInput = (NodeItem) AnalyzeStringFunction.analyzeString(
                 Sequence.empty(), StringValue.of("a+"), null);
         assertThat(serialize(emptyInput)).isEqualTo(
-                XML_DECL + "<analyze-string-result xmlns=\"http://www.w3.org/2005/xpath-functions\"></analyze-string-result>");
+                "<analyze-string-result xmlns=\"http://www.w3.org/2005/xpath-functions\"></analyze-string-result>");
     }
 
     @Test

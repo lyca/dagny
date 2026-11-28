@@ -618,8 +618,8 @@ final class TemplateDispatchCompiler {
                 cob.iload(7);
                 cob.iconst_0(); // DOCUMENT
                 cob.if_icmpne(scNotDoc);
-                cob.aload(5);
-                cob.invokevirtual(cdXmlSerializer, "startDocument", MethodTypeDesc.of(ConstantDescs.CD_void));
+                cob.aload(2); cob.iload(3); cob.aload(5);
+                cob.invokestatic(cdCopyRuntime, "startDocumentShallowCopy", MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer));
                 cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3); cob.aconst_null(); cob.aload(4); cob.aload(5);
                 cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
                 cob.aload(5);

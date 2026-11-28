@@ -325,7 +325,7 @@ public final class W3cEnvironmentResolver {
             if (srcNodes.getLength() > 0) {
                 for (int s = 0; s < srcNodes.getLength(); s++) {
                     String file = ((Element) srcNodes.item(s)).getAttribute("file");
-                    if (!file.isEmpty()) docUris.add(new File(baseDir, file).toURI().toString());
+                    if (!file.isEmpty()) docUris.add(resolveCollectionSourceUri(baseDir, file));
                 }
             } else {
                 NodeList parentSrcNodes = parent.getElementsByTagName("source");
@@ -333,7 +333,7 @@ public final class W3cEnvironmentResolver {
                     Element sEl = (Element) parentSrcNodes.item(s);
                     if (sEl.getParentNode() == parent) {
                         String file = sEl.getAttribute("file");
-                        if (!file.isEmpty()) docUris.add(new File(baseDir, file).toURI().toString());
+                        if (!file.isEmpty()) docUris.add(resolveCollectionSourceUri(baseDir, file));
                     }
                 }
             }
@@ -343,6 +343,13 @@ public final class W3cEnvironmentResolver {
             }
         }
         return result;
+    }
+
+    private static String resolveCollectionSourceUri(File baseDir, String file) {
+        int hashIdx = file.indexOf('#');
+        String pathPart = hashIdx >= 0 ? file.substring(0, hashIdx) : file;
+        String resolved = new File(baseDir, pathPart).toURI().toString();
+        return hashIdx >= 0 ? resolved + file.substring(hashIdx) : resolved;
     }
 
     public static Map<String, ResourceRef> extractResources(

@@ -8,6 +8,7 @@ import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.CaptureSerializer;
 import de.lyca.dagny.runtime.serializer.OutputProperties;
+import de.lyca.dagny.runtime.serializer.RecordingXmlSerializer;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.type.SequenceTypeParser;
@@ -543,6 +544,8 @@ public final class TransformInstructionHelper {
             NodeItem docNode = cs.constructComplexContentDocument();
             if (targetSerializer instanceof CaptureSerializer targetCs) {
                 targetCs.recordItem(docNode);
+            } else if (targetSerializer instanceof RecordingXmlSerializer targetRec) {
+                targetRec.recordItem(docNode);
             } else {
                 CopyRuntime.serializeNodeSubtree(docNode.nodeStore(), docNode.nodeId(), targetSerializer);
                 targetSerializer.resetAtomicState();

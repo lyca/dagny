@@ -20,7 +20,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 public sealed interface ResultAssertion
-        permits XmlAssertion, ErrorAssertion, StringValueAssertion, SerializationMatchesAssertion, AnyOfAssertion, AllOfAssertion, XPathAssertAssertion, ResultDocumentAssertion, AssertMessageAssertion, NotAssertion, AssertTypeAssertion, AssertCountAssertion, AssertDeepEqAssertion {
+        permits XmlAssertion, ErrorAssertion, StringValueAssertion, SerializationMatchesAssertion, AnyOfAssertion, AllOfAssertion, XPathAssertAssertion, ResultDocumentAssertion, AssertMessageAssertion, NotAssertion, AssertTypeAssertion, AssertCountAssertion, AssertDeepEqAssertion, AssertEqAssertion {
 
     boolean matchesSuccess(String actualOutput);
 
@@ -792,10 +792,11 @@ record AssertTypeAssertion(String expectedType) implements ResultAssertion {
 
     @Override
     public boolean matchesSuccess(String actualOutput, Sequence rawResult, Map<String, String> secondaryDocuments, List<String> messages) {
-        if (rawResult == null) return false;
+        Sequence target = rawResult != null ? rawResult : AssertEqAssertion.toDocumentSequence(actualOutput);
+        if (target == null) return false;
         try {
             de.lyca.dagny.runtime.type.SequenceType st = de.lyca.dagny.runtime.type.SequenceTypeParser.parse(expectedType);
-            return st.matches(rawResult);
+            return st.matches(target);
         } catch (Exception e) {
             return false;
         }

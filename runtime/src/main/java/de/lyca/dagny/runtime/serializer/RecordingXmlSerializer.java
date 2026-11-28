@@ -1,6 +1,8 @@
 package de.lyca.dagny.runtime.serializer;
 
 import de.lyca.dagny.runtime.nodestore.NodeKind;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.transform.CopyRuntime;
 import de.lyca.dagny.runtime.xdm.ArrayItem;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.Item;
@@ -26,7 +28,8 @@ public class RecordingXmlSerializer extends XmlSerializer {
         END_ELEMENT,
         COMMENT,
         PROCESSING_INSTRUCTION,
-        ATOMIC_VALUE
+        ATOMIC_VALUE,
+        ITEM
     }
 
     public record SerializerRecord(
@@ -35,10 +38,15 @@ public class RecordingXmlSerializer extends XmlSerializer {
             String value,
             CharSequence text,
             boolean disableEscaping,
-            int depth
+            int depth,
+            Item item
     ) {
         public SerializerRecord(EventType type, String name, String value, CharSequence text, boolean disableEscaping) {
-            this(type, name, value, text, disableEscaping, 0);
+            this(type, name, value, text, disableEscaping, 0, null);
+        }
+
+        public SerializerRecord(EventType type, String name, String value, CharSequence text, boolean disableEscaping, int depth) {
+            this(type, name, value, text, disableEscaping, depth, null);
         }
     }
 
@@ -158,9 +166,33 @@ public class RecordingXmlSerializer extends XmlSerializer {
     @Override
     public void item(Item item) {
         if (item != null) {
-            hasContent = true;
+            if (isNonEmptyContentItem(item)) {
+                hasContent = true;
+            }
             recordedItems.add(item);
+            records.add(new SerializerRecord(EventType.ITEM, null, null, null, false, elementDepth, item));
         }
+    }
+
+    private static boolean isNonEmptyContentItem(Item item) {
+        if (item instanceof AtomicItem ai) {
+            return !ai.stringValue().isEmpty();
+        }
+        if (item instanceof NodeItem ni) {
+            NodeStore ns = ni.nodeStore();
+            byte k = ns.getNodeKind(ni.nodeId());
+            if (k == NodeKind.DOCUMENT) {
+                for (int c = ns.getFirstChild(ni.nodeId()); c != NodeStore.NULL_NODE; c = ns.getNextSibling(c)) {
+                    if (ns.getNodeKind(c) != NodeKind.TEXT) return true;
+                    CharSequence raw = ns.getRawValue(c);
+                    if (raw != null && raw.length() > 0) return true;
+                }
+                return false;
+            } else if (k == NodeKind.TEXT) {
+                return !ni.stringValue().isEmpty();
+            }
+        }
+        return true;
     }
 
     public void recordItem(Item item) {
@@ -182,11 +214,6 @@ public class RecordingXmlSerializer extends XmlSerializer {
     }
 
     public boolean isPopulated() {
-        for (Item item : recordedItems) {
-            if (isItemPopulated(item)) {
-                return true;
-            }
-        }
         if (records.isEmpty()) {
             return false;
         }
@@ -194,6 +221,12 @@ public class RecordingXmlSerializer extends XmlSerializer {
         while (i < records.size()) {
             SerializerRecord r = records.get(i);
             switch (r.type()) {
+                case ITEM -> {
+                    if (isItemPopulated(r.item())) {
+                        return true;
+                    }
+                    i++;
+                }
                 case ATOMIC_VALUE -> {
                     if (r.value() != null && !r.value().isEmpty()) {
                         return true;
@@ -240,7 +273,10 @@ public class RecordingXmlSerializer extends XmlSerializer {
                             if (child.value() != null && !child.value().isEmpty()) {
                                 elemHasPopulatedChildren = true;
                             }
-
+                        } else if (child.type() == EventType.ITEM && depth == 1) {
+                            if (isItemPopulated(child.item())) {
+                                elemHasPopulatedChildren = true;
+                            }
                         } else if ((child.type() == EventType.COMMENT || child.type() == EventType.PROCESSING_INSTRUCTION) && depth == 1) {
                             if (child.text() != null && child.text().length() > 0) {
                                 elemHasPopulatedChildren = true;
@@ -271,9 +307,24 @@ public class RecordingXmlSerializer extends XmlSerializer {
             return !ai.stringValue().isEmpty();
         }
         if (item instanceof NodeItem ni) {
-            byte k = ni.nodeStore().getNodeKind(ni.nodeId());
+            NodeStore ns = ni.nodeStore();
+            byte k = ns.getNodeKind(ni.nodeId());
+            if (k == NodeKind.DOCUMENT) {
+                for (int c = ns.getFirstChild(ni.nodeId()); c != NodeStore.NULL_NODE; c = ns.getNextSibling(c)) {
+                    byte ck = ns.getNodeKind(c);
+                    if (ck == NodeKind.TEXT) {
+                        CharSequence raw = ns.getRawValue(c);
+                        if (raw != null && raw.length() > 0) {
+                            return true;
+                        }
+                    } else {
+                        return true;
+                    }
+                }
+                return false;
+            }
             if (k == NodeKind.ELEMENT) {
-                return ni.nodeStore().getFirstChild(ni.nodeId()) != -1;
+                return ns.getFirstChild(ni.nodeId()) != -1;
             } else if (k == NodeKind.ATTRIBUTE || k == NodeKind.TEXT) {
                 return !ni.stringValue().isEmpty();
             }
@@ -291,13 +342,18 @@ public class RecordingXmlSerializer extends XmlSerializer {
     }
 
     private void replay(XmlSerializer target, boolean filterUnpopulated) {
-        for (Item item : recordedItems) {
-            if (!filterUnpopulated || isItemPopulated(item)) {
-                target.item(item);
-            }
-        }
         for (SerializerRecord r : records) {
             switch (r.type()) {
+                case ITEM -> {
+                    if (!filterUnpopulated || isItemPopulated(r.item())) {
+                        if (target instanceof CaptureSerializer || target instanceof RecordingXmlSerializer) {
+                            target.recordItem(r.item());
+                        } else {
+                            CopyRuntime.emitSequenceItem(r.item(), target);
+                            target.resetAtomicState();
+                        }
+                    }
+                }
                 case ATOMIC_VALUE -> {
                     if (r.value() != null && (!filterUnpopulated || !r.value().isEmpty())) {
                         target.atomicValue(r.value());

@@ -166,7 +166,7 @@ final class XPathNodePathEvaluator {
 
     private static int findDocumentRoot(NodeStore s, int startNode) {
         int docNode = s.getDocumentNode();
-        if (docNode >= 0) {
+        if (docNode >= 0 && s.getNodeKind(docNode) == NodeKind.DOCUMENT) {
             return docNode;
         }
         int curr = startNode;
@@ -174,6 +174,9 @@ final class XPathNodePathEvaluator {
             int p = s.getParent(curr);
             if (p < 0) break;
             curr = p;
+        }
+        if (curr < 0 || s.getNodeKind(curr) != NodeKind.DOCUMENT) {
+            throw new XsltDynamicError("XPDY0050", "The root of the tree containing the context node is not a document node");
         }
         return curr;
     }

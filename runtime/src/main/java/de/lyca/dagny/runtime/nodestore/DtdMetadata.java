@@ -1,7 +1,9 @@
 package de.lyca.dagny.runtime.nodestore;
 
+import com.ctc.wstx.dtd.DTDElement;
 import com.ctc.wstx.dtd.DTDSubset;
 import com.ctc.wstx.ent.EntityDecl;
+import com.ctc.wstx.util.PrefixedName;
 import org.codehaus.stax2.DTDInfo;
 
 import javax.xml.stream.XMLResolver;
@@ -9,9 +11,11 @@ import javax.xml.stream.XMLStreamReader;
 import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.util.BitSet;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Optional DTD metadata captured when an XML document contains a DOCTYPE/DTD:
@@ -25,6 +29,7 @@ public final class DtdMetadata {
     private BitSet idAttributes;
     private BitSet idrefAttributes;
     private Map<String, UnparsedEntity> unparsedEntities;
+    private Set<String> elementOnlyNames;
 
     public void markIdAttribute(int attrNodeId) {
         if (attrNodeId >= 0) {
@@ -78,6 +83,16 @@ public final class DtdMetadata {
         return unparsedEntities != null && !unparsedEntities.isEmpty();
     }
 
+    public void addElementOnlyName(String qname) {
+        if (qname == null || qname.isEmpty()) return;
+        if (elementOnlyNames == null) elementOnlyNames = new HashSet<>();
+        elementOnlyNames.add(qname);
+    }
+
+    public boolean isElementOnly(String qname) {
+        return elementOnlyNames != null && qname != null && elementOnlyNames.contains(qname);
+    }
+
     public boolean isEmpty() {
         return !hasAttributeTypes() && !hasUnparsedEntities();
     }
@@ -122,6 +137,14 @@ public final class DtdMetadata {
                     }
                     String resolvedSys = resolveEntitySystemId(ent.getSystemId(), base);
                     dtd.addUnparsedEntity(ent.getName(), resolvedSys, ent.getPublicId());
+                }
+            }
+        }
+        Map<PrefixedName, DTDElement> elemMap = subset.getElementMap();
+        if (elemMap != null) {
+            for (DTDElement elem : elemMap.values()) {
+                if (elem != null && elem.isDefined() && (elem.getAllowedContent() == 0 || elem.getAllowedContent() == 1)) {
+                    dtd.addElementOnlyName(elem.getDisplayName());
                 }
             }
         }

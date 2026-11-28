@@ -35,6 +35,10 @@ public final class CopyRuntime {
 
     // --- Shallow Copy Methods ---
 
+    public static void startDocumentShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
+        CopyNodeStoreHelper.startDocumentShallowCopy(store, contextNode, serializer);
+    }
+
     public static void startElementShallowCopy(NodeStore store, int contextNode, XmlSerializer serializer) {
         if (store == null || contextNode < 0) {
             Controller ctrl = Controller.current();
@@ -54,6 +58,10 @@ public final class CopyRuntime {
         String prefix = store.getNamePool().getPrefix(code);
         String uri = store.getNamePool().getUri(code);
         serializer.startElement(prefix, local, uri);
+        String base = store.getBaseUri(contextNode);
+        if (base != null && !base.isEmpty()) {
+            serializer.setBaseUri(base);
+        }
         Map<String, String> inScope = store.getInScopeNamespaces(contextNode);
         if (inScope != null) {
             for (Map.Entry<String, String> entry : inScope.entrySet()) {
@@ -296,7 +304,7 @@ public final class CopyRuntime {
             String elemUri = store.getNamePool().getUri(code);
             serializer.startElement(prefix, local, elemUri);
 
-            if (serializer.hasAsType() && serializer.getElementDepth() == 1) {
+            if ((serializer.hasAsType() || serializer instanceof CaptureSerializer) && serializer.getElementDepth() == 1) {
                 String base = store.getBaseUri(contextNode);
                 if (base != null && !base.isEmpty()) {
                     serializer.setBaseUri(base);
@@ -327,6 +335,10 @@ public final class CopyRuntime {
             }
             serializer.startDocument();
             serializer.propagateUnparsedEntities(store.getDtdMetadata());
+            String base = store.getBaseUri(contextNode);
+            if (base != null && !base.isEmpty()) {
+                serializer.setBaseUri(base);
+            }
             return true;
         } else if (kind == NodeKind.TEXT) {
             serializer.characters(store.getRawValue(contextNode), false);
@@ -432,7 +444,7 @@ public final class CopyRuntime {
                         byte kind = ni.nodeStore().getNodeKind(ni.nodeId());
                         if (kind == NodeKind.ELEMENT) {
                             Map<Integer, Integer> nodeMap = new HashMap<>();
-                            NodeStore newStore = createRootlessElementStore(ctrl, ni.nodeStore(), ni.nodeId(), nodeMap);
+                            NodeStore newStore = CopyNodeStoreHelper.createRootlessElementStore(ctrl, ni.nodeStore(), ni.nodeId(), nodeMap, copyNamespaces);
                             if (ctrl != null && copyAccumulators) {
                                 Set<String> srcAccs = ctrl.getApplicableAccumulators(ni.nodeStore());
                                 if (srcAccs != null) {
@@ -444,7 +456,7 @@ public final class CopyRuntime {
                             copiedItems.add(NodeItem.of(newStore, 0));
                         } else if (kind == NodeKind.DOCUMENT) {
                             Map<Integer, Integer> nodeMap = new HashMap<>();
-                            NodeStore newStore = createDocumentCopyStore(ctrl, ni.nodeStore(), ni.nodeId(), nodeMap);
+                            NodeStore newStore = CopyNodeStoreHelper.createDocumentCopyStore(ctrl, ni.nodeStore(), ni.nodeId(), nodeMap, copyNamespaces);
                             if (ctrl != null && copyAccumulators) {
                                 Set<String> srcAccs = ctrl.getApplicableAccumulators(ni.nodeStore());
                                 if (srcAccs != null) {
@@ -623,33 +635,7 @@ public final class CopyRuntime {
     }
 
     public static NodeStore createRootlessElementStore(Controller ctrl, NodeStore src, int elemNodeId, Map<Integer, Integer> nodeMap) {
-        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(src.getNamePool());
-        String baseUri = (ctrl != null && ctrl.currentBaseUri() != null) ? ctrl.currentBaseUri() : src.getBaseUri(elemNodeId);
-        if (baseUri != null) {
-            builder.setBaseUri(baseUri);
-        }
-        int code = src.getNameCode(elemNodeId);
-        int rootElem = builder.startRootElement(code);
-        if (nodeMap != null) {
-            nodeMap.put(elemNodeId, rootElem);
-        }
-        Map<String, String> ns = src.getInScopeNamespaces(elemNodeId);
-        if (ns != null && !ns.isEmpty()) {
-            for (Map.Entry<String, String> entry : ns.entrySet()) {
-                builder.addNamespaceDeclaration(rootElem, entry.getKey(), entry.getValue());
-            }
-        }
-        for (int a = src.getFirstAttribute(elemNodeId); a != -1; a = src.getNextAttribute(a)) {
-            int aId = builder.addAttribute(src.getNameCode(a), src.getRawValue(a));
-            if (nodeMap != null) {
-                nodeMap.put(a, aId);
-            }
-        }
-        for (int c = src.getFirstChild(elemNodeId); c != -1; c = src.getNextSibling(c)) {
-            copyNodeToBuilder(src, c, builder, nodeMap);
-        }
-        builder.endElement();
-        return builder.build();
+        return CopyNodeStoreHelper.createRootlessElementStore(ctrl, src, elemNodeId, nodeMap);
     }
 
     public static NodeStore createDocumentCopyStore(NodeStore src, int docNodeId) {
@@ -661,24 +647,7 @@ public final class CopyRuntime {
     }
 
     public static NodeStore createDocumentCopyStore(Controller ctrl, NodeStore src, int docNodeId, Map<Integer, Integer> nodeMap) {
-        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(src.getNamePool());
-        String baseUri = (ctrl != null && ctrl.currentBaseUri() != null) ? ctrl.currentBaseUri() : src.getBaseUri(docNodeId);
-        if (baseUri != null) {
-            builder.setBaseUri(baseUri);
-        }
-        builder.startDocument();
-        if (nodeMap != null) {
-            nodeMap.put(docNodeId, 0);
-        }
-        for (int c = src.getFirstChild(docNodeId); c != -1; c = src.getNextSibling(c)) {
-            copyNodeToBuilder(src, c, builder, nodeMap);
-        }
-        builder.endDocument();
-        var store = builder.build();
-        if (src.getDtdMetadata() != null) {
-            store.setDtdMetadata(src.getDtdMetadata().copyEntitiesOnly());
-        }
-        return store;
+        return CopyNodeStoreHelper.createDocumentCopyStore(ctrl, src, docNodeId, nodeMap);
     }
 
     public static void copyNodeToBuilder(NodeStore src, int nodeId, FlatNodeStoreBuilder dst) {
@@ -686,78 +655,7 @@ public final class CopyRuntime {
     }
 
     public static void copyNodeToBuilder(NodeStore src, int nodeId, FlatNodeStoreBuilder dst, Map<Integer, Integer> nodeMap) {
-        byte kind = src.getNodeKind(nodeId);
-        switch (kind) {
-            case NodeKind.DOCUMENT -> {
-                if (nodeMap != null) {
-                    nodeMap.put(nodeId, 0);
-                }
-                for (int c = src.getFirstChild(nodeId); c != -1; c = src.getNextSibling(c)) {
-                    copyNodeToBuilder(src, c, dst, nodeMap);
-                }
-            }
-            case NodeKind.ELEMENT -> {
-                int code = allocateCodeInDst(src, src.getNameCode(nodeId), dst);
-                int elemId = dst.startElement(code);
-                if (nodeMap != null) {
-                    nodeMap.put(nodeId, elemId);
-                }
-                Map<String, String> ns = src.getInScopeNamespaces(nodeId);
-                if (ns != null && !ns.isEmpty()) {
-                    for (Map.Entry<String, String> entry : ns.entrySet()) {
-                        dst.addNamespaceDeclaration(elemId, entry.getKey(), entry.getValue());
-                    }
-                }
-                for (int a = src.getFirstAttribute(nodeId); a != -1; a = src.getNextAttribute(a)) {
-                    int aCode = allocateCodeInDst(src, src.getNameCode(a), dst);
-                    int aId = dst.addAttribute(aCode, src.getRawValue(a));
-                    if (nodeMap != null) {
-                        nodeMap.put(a, aId);
-                    }
-                }
-                for (int c = src.getFirstChild(nodeId); c != -1; c = src.getNextSibling(c)) {
-                    copyNodeToBuilder(src, c, dst, nodeMap);
-                }
-                dst.endElement();
-            }
-            case NodeKind.TEXT -> {
-                int tId = dst.addText(src.getRawValue(nodeId));
-                if (nodeMap != null) {
-                    nodeMap.put(nodeId, tId);
-                }
-            }
-            case NodeKind.COMMENT -> {
-                int cId = dst.addComment(src.getRawValue(nodeId));
-                if (nodeMap != null) {
-                    nodeMap.put(nodeId, cId);
-                }
-            }
-            case NodeKind.PROCESSING_INSTRUCTION -> {
-                int piCode = allocateCodeInDst(src, src.getNameCode(nodeId), dst);
-                int piId = dst.addProcessingInstruction(piCode, src.getRawValue(nodeId));
-                if (nodeMap != null) {
-                    nodeMap.put(nodeId, piId);
-                }
-            }
-            case NodeKind.ATTRIBUTE -> {
-                int aCode = allocateCodeInDst(src, src.getNameCode(nodeId), dst);
-                int aId = dst.addAttribute(aCode, src.getRawValue(nodeId));
-                if (nodeMap != null) {
-                    nodeMap.put(nodeId, aId);
-                }
-            }
-            case NodeKind.NAMESPACE -> dst.addNamespaceDeclaration(-1, src.getPrefix(nodeId), src.getUri(nodeId));
-        }
-    }
-
-    private static int allocateCodeInDst(NodeStore src, int nameCode, FlatNodeStoreBuilder dst) {
-        if (dst.getNamePool() == src.getNamePool() || nameCode < 0) {
-            return nameCode;
-        }
-        String local = src.getNamePool().getLocalName(nameCode);
-        String prefix = src.getNamePool().getPrefix(nameCode);
-        String uri = src.getNamePool().getUri(nameCode);
-        return dst.getNamePool().allocate(prefix != null ? prefix : "", uri != null ? uri : "", local != null ? local : "");
+        CopyNodeStoreHelper.copyNodeToBuilder(src, nodeId, dst, nodeMap);
     }
 
     public static String serializeJson(Item item) {

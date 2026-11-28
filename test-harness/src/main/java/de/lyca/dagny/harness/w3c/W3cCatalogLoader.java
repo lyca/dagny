@@ -525,7 +525,7 @@ public final class W3cCatalogLoader {
                             children.add(new AssertMessageAssertion(sub));
                         }
                     }
-                    case "assert-eq" -> children.add(new StringValueAssertion(elem.getTextContent().trim()));
+                    case "assert-eq" -> children.add(new AssertEqAssertion(elem.getTextContent().trim()));
                     case "assert-type" -> children.add(new AssertTypeAssertion(elem.getTextContent().trim()));
                     case "assert-count" -> {
                         try {
