@@ -58,7 +58,17 @@ public final class MathFunctions {
         if (seq == null || seq.isEmpty()) {
             return Sequence.empty();
         }
-        Item item = seq.head();
+        Sequence atom = XdmCoercion.atomize(seq);
+        if (atom.isEmpty()) {
+            return Sequence.empty();
+        }
+        if (atom.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "fn:abs argument cannot contain more than one item");
+        }
+        Item item = atom.head();
+        if (item instanceof UntypedAtomic ua) {
+            item = XdmCoercion.castAs(ua, AtomicType.DOUBLE);
+        }
         if (item instanceof IntegerValue iv) {
             long v = iv.asLong();
             if (v == Long.MIN_VALUE) {
@@ -78,8 +88,51 @@ public final class MathFunctions {
         if (item instanceof DoubleValue dv) {
             return DoubleValue.of(Math.abs(dv.value()));
         }
-        double d = toDouble(seq);
-        return DoubleValue.of(Math.abs(d));
+        throw new XsltTypeError("XPTY0004", "fn:abs argument must be numeric, got " + item.getClass().getSimpleName());
+    }
+
+    public static Sequence pow(Sequence xSeq, Sequence ySeq) {
+        double y = requireNumericAsDouble(ySeq, "math:pow", 2);
+        if (xSeq == null || xSeq.isEmpty()) {
+            return Sequence.empty();
+        }
+        Sequence atomX = XdmCoercion.atomize(xSeq);
+        if (atomX.isEmpty()) {
+            return Sequence.empty();
+        }
+        if (atomX.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "First argument of math:pow cannot contain more than one item");
+        }
+        Item xItem = atomX.head();
+        if (xItem instanceof UntypedAtomic ua) {
+            xItem = XdmCoercion.castAs(ua, AtomicType.DOUBLE);
+        }
+        if (!(xItem instanceof NumericItem nx)) {
+            throw new XsltTypeError("XPTY0004", "First argument of math:pow must be numeric, got " + xItem.getClass().getSimpleName());
+        }
+        double x = nx.asDouble();
+        if (x == 1.0 || (x == -1.0 && Double.isInfinite(y))) {
+            return DoubleValue.of(1.0);
+        }
+        return DoubleValue.of(Math.pow(x, y));
+    }
+
+    private static double requireNumericAsDouble(Sequence seq, String fnName, int argPos) {
+        if (seq == null || seq.isEmpty()) {
+            throw new XsltTypeError("XPTY0004", fnName + " argument " + argPos + " cannot be empty");
+        }
+        Sequence atom = XdmCoercion.atomize(seq);
+        if (atom.isEmpty() || atom.size() > 1) {
+            throw new XsltTypeError("XPTY0004", fnName + " argument " + argPos + " must be a single numeric item");
+        }
+        Item item = atom.head();
+        if (item instanceof UntypedAtomic ua) {
+            item = XdmCoercion.castAs(ua, AtomicType.DOUBLE);
+        }
+        if (item instanceof NumericItem ni) {
+            return ni.asDouble();
+        }
+        throw new XsltTypeError("XPTY0004", fnName + " argument " + argPos + " must be numeric, got " + item.getClass().getSimpleName());
     }
 
     public static Sequence round(Sequence seq) {

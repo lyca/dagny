@@ -3,10 +3,13 @@ package de.lyca.dagny.runtime.xdm;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.math.MathContext;
+import java.math.RoundingMode;
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -33,31 +36,38 @@ public record DurationValue(
     private static final Pattern DAY_TIME_DURATION_PATTERN = Pattern.compile(
             "^(-)?P(?=\\d|T\\d)(?:(\\d+)D)?(?:T(?=\\d)(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+(?:\\.\\d+)?)S)?)?$"
     );
+    private static final BigDecimal SECONDS_PER_DAY = BigDecimal.valueOf(86400);
+    private static final BigDecimal MAX_INT_BD = BigDecimal.valueOf(Integer.MAX_VALUE);
 
     public DurationValue {
         if (sign == 0) sign = 1;
         if (durationType == null) durationType = AtomicType.DURATION;
+        if (Double.isNaN(seconds) || Double.isInfinite(seconds)) {
+            throw new XsltDynamicError("FODT0002", "Seconds component overflow in duration");
+        }
 
         if (months >= 12) {
-            years += months / 12;
-            months %= 12;
+            try {
+                years = Math.addExact(years, months / 12);
+                months %= 12;
+            } catch (ArithmeticException e) {
+                throw new XsltDynamicError("FODT0002", "Year component overflow in duration", e);
+            }
         }
         if (hours >= 24 || minutes >= 60 || seconds >= 60.0 || (days > 0 && (hours != 0 || minutes != 0 || seconds != 0))) {
-            BigDecimal dSec = BigDecimal.valueOf(days).multiply(BigDecimal.valueOf(86400));
+            BigDecimal dSec = BigDecimal.valueOf(days).multiply(SECONDS_PER_DAY);
             BigDecimal hSec = BigDecimal.valueOf(hours).multiply(BigDecimal.valueOf(3600));
             BigDecimal mSec = BigDecimal.valueOf(minutes).multiply(BigDecimal.valueOf(60));
             BigDecimal sSec = BigDecimal.valueOf(seconds);
             BigDecimal totalSec = dSec.add(hSec).add(mSec).add(sSec);
 
-            long totalWholeSecs = totalSec.longValue();
-            BigDecimal frac = totalSec.subtract(BigDecimal.valueOf(totalWholeSecs));
-
-            long dLong = totalWholeSecs / 86400;
-            if (dLong > Integer.MAX_VALUE) {
-                throw new XsltDynamicError("FODT0002", "Day component overflow in duration: " + dLong);
+            BigDecimal[] divRem = totalSec.divideAndRemainder(SECONDS_PER_DAY);
+            if (divRem[0].compareTo(MAX_INT_BD) > 0) {
+                throw new XsltDynamicError("FODT0002", "Day component overflow in duration: " + divRem[0]);
             }
-            days = (int) dLong;
-            long rem = totalWholeSecs % 86400;
+            days = divRem[0].intValue();
+            long rem = divRem[1].longValue();
+            BigDecimal frac = divRem[1].subtract(BigDecimal.valueOf(rem));
             hours = (int) (rem / 3600);
             rem = rem % 3600;
             minutes = (int) (rem / 60);
@@ -81,23 +91,46 @@ public record DurationValue(
     }
 
     public static DurationValue ofMonths(int totalMonths) {
+        return ofMonths((long) totalMonths);
+    }
+
+    public static DurationValue ofMonths(long totalMonths) {
+        if (totalMonths == Long.MIN_VALUE) {
+            throw new XsltDynamicError("FODT0002", "Month component overflow in duration");
+        }
         int s = totalMonths < 0 ? -1 : 1;
-        int absMonths = Math.abs(totalMonths);
-        return new DurationValue(AtomicType.YEAR_MONTH_DURATION, s, absMonths / 12, absMonths % 12, 0, 0, 0, 0);
+        long absMonths = Math.abs(totalMonths);
+        long y = absMonths / 12;
+        if (y > Integer.MAX_VALUE) {
+            throw new XsltDynamicError("FODT0002", "Year component overflow in duration: " + y);
+        }
+        return new DurationValue(AtomicType.YEAR_MONTH_DURATION, s, (int) y, (int) (absMonths % 12), 0, 0, 0, 0);
     }
 
     public static DurationValue ofSeconds(double totalSecs) {
-        int s = totalSecs < 0 ? -1 : 1;
-        BigDecimal absSecs = BigDecimal.valueOf(Math.abs(totalSecs));
-        long totalWholeSecs = absSecs.longValue();
-        BigDecimal frac = absSecs.subtract(BigDecimal.valueOf(totalWholeSecs));
-
-        long dLong = totalWholeSecs / 86400;
-        if (dLong > Integer.MAX_VALUE) {
-            throw new XsltDynamicError("FODT0002", "Day component overflow in duration: " + dLong);
+        if (!Double.isFinite(totalSecs)) {
+            throw new XsltDynamicError("FODT0002", "Duration seconds overflow/NaN: " + totalSecs);
         }
-        int days = (int) dLong;
-        long rem = totalWholeSecs % 86400;
+        return ofSeconds(BigDecimal.valueOf(totalSecs));
+    }
+
+    public static DurationValue ofSeconds(BigDecimal totalSecs) {
+        if (totalSecs == null) {
+            return new DurationValue(AtomicType.DAY_TIME_DURATION, 1, 0, 0, 0, 0, 0, 0.0);
+        }
+        BigDecimal rounded = totalSecs.setScale(18, RoundingMode.HALF_UP).stripTrailingZeros();
+        if (rounded.signum() == 0) {
+            return new DurationValue(AtomicType.DAY_TIME_DURATION, 1, 0, 0, 0, 0, 0, 0.0);
+        }
+        int s = rounded.signum() < 0 ? -1 : 1;
+        BigDecimal absSecs = rounded.abs();
+        BigDecimal[] divRem = absSecs.divideAndRemainder(SECONDS_PER_DAY);
+        if (divRem[0].compareTo(MAX_INT_BD) > 0) {
+            throw new XsltDynamicError("FODT0002", "Day component overflow in duration: " + divRem[0]);
+        }
+        int days = divRem[0].intValue();
+        long rem = divRem[1].longValue();
+        BigDecimal frac = divRem[1].subtract(BigDecimal.valueOf(rem));
         int hours = (int) (rem / 3600);
         rem = rem % 3600;
         int minutes = (int) (rem / 60);
@@ -194,125 +227,200 @@ public record DurationValue(
         }
     }
 
+    public long totalMonthsLong() {
+        return (long) sign * ((long) years * 12L + months);
+    }
+
     public int totalMonths() {
-        return sign * (years * 12 + months);
+        try {
+            return Math.toIntExact(totalMonthsLong());
+        } catch (ArithmeticException e) {
+            throw new XsltDynamicError("FODT0002", "Month component overflow in duration", e);
+        }
+    }
+
+    public BigDecimal totalSecondsBigDecimal() {
+        BigDecimal total = BigDecimal.valueOf(days).multiply(SECONDS_PER_DAY)
+                .add(BigDecimal.valueOf(hours).multiply(BigDecimal.valueOf(3600)))
+                .add(BigDecimal.valueOf(minutes).multiply(BigDecimal.valueOf(60)))
+                .add(BigDecimal.valueOf(seconds));
+        return sign < 0 ? total.negate() : total;
     }
 
     public double totalSeconds() {
         return sign * (days * 86400.0 + hours * 3600.0 + minutes * 60.0 + seconds);
     }
 
+    public DurationValue negate() {
+        if (years == 0 && months == 0 && days == 0 && hours == 0 && minutes == 0 && seconds == 0.0) {
+            return this;
+        }
+        return new DurationValue(durationType, -sign, years, months, days, hours, minutes, seconds);
+    }
+
+    private static DurationValue roundMonthsToDuration(BigDecimal totalM) {
+        BigInteger monthsBi = totalM.add(new BigDecimal("0.5")).setScale(0, RoundingMode.FLOOR).toBigIntegerExact();
+        BigInteger absYears = monthsBi.abs().divide(BigInteger.valueOf(12));
+        if (absYears.compareTo(BigInteger.valueOf(Integer.MAX_VALUE)) > 0) {
+            throw new XsltDynamicError("FODT0002", "YearMonthDuration overflow: " + monthsBi);
+        }
+        return DurationValue.ofMonths(monthsBi.longValueExact());
+    }
+
     public DurationValue multiply(double factor) {
-        if (years != 0 || months != 0) {
-            BigDecimal totalM = BigDecimal.valueOf(totalMonths()).multiply(BigDecimal.valueOf(factor));
-            return DurationValue.ofMonths((int) Math.round(totalM.doubleValue()));
+        if (Double.isNaN(factor)) {
+            throw new XsltDynamicError("FOCA0005", "Cannot multiply duration by NaN");
+        }
+        if (durationType == AtomicType.YEAR_MONTH_DURATION || (years != 0 || months != 0)) {
+            long m = totalMonthsLong();
+            if (Double.isInfinite(factor)) {
+                if (m == 0) {
+                    throw new XsltDynamicError("FOCA0005", "Cannot multiply zero duration by INF");
+                }
+                throw new XsltDynamicError("FODT0002", "YearMonthDuration overflow on multiply by INF");
+            }
+            BigDecimal totalM = BigDecimal.valueOf(m).multiply(BigDecimal.valueOf(factor));
+            return roundMonthsToDuration(totalM);
         } else {
-            BigDecimal totalS = BigDecimal.valueOf(totalSeconds()).multiply(BigDecimal.valueOf(factor));
-            return DurationValue.ofSeconds(totalS.doubleValue());
+            BigDecimal sec = totalSecondsBigDecimal();
+            if (Double.isInfinite(factor)) {
+                if (sec.signum() == 0) {
+                    throw new XsltDynamicError("FOCA0005", "Cannot multiply zero duration by INF");
+                }
+                throw new XsltDynamicError("FODT0002", "DayTimeDuration overflow on multiply by INF");
+            }
+            return DurationValue.ofSeconds(sec.multiply(BigDecimal.valueOf(factor)));
         }
     }
 
     public DurationValue divide(double divisor) {
-        if (divisor == 0.0) {
-            throw new XsltDynamicError("FOAR0001", "Division by zero");
+        if (Double.isNaN(divisor)) {
+            throw new XsltDynamicError("FOCA0005", "Cannot divide duration by NaN");
         }
-        if (years != 0 || months != 0) {
-            BigDecimal totalM = BigDecimal.valueOf(totalMonths()).divide(BigDecimal.valueOf(divisor), java.math.MathContext.DECIMAL128);
-            return DurationValue.ofMonths((int) Math.round(totalM.doubleValue()));
+        if (divisor == 0.0) {
+            throw new XsltDynamicError("FODT0002", "Duration division by zero");
+        }
+        if (Double.isInfinite(divisor)) {
+            return durationType == AtomicType.YEAR_MONTH_DURATION ? DurationValue.ofMonths(0) : DurationValue.ofSeconds(0.0);
+        }
+        if (durationType == AtomicType.YEAR_MONTH_DURATION || (years != 0 || months != 0)) {
+            BigDecimal totalM = BigDecimal.valueOf(totalMonthsLong()).divide(BigDecimal.valueOf(divisor), MathContext.DECIMAL128);
+            return roundMonthsToDuration(totalM);
         } else {
-            BigDecimal totalS = BigDecimal.valueOf(totalSeconds()).divide(BigDecimal.valueOf(divisor), java.math.MathContext.DECIMAL128);
-            return DurationValue.ofSeconds(totalS.doubleValue());
+            BigDecimal totalS = totalSecondsBigDecimal().divide(BigDecimal.valueOf(divisor), MathContext.DECIMAL128);
+            return DurationValue.ofSeconds(totalS);
         }
     }
 
     public DurationValue add(DurationValue other) {
-        int m = totalMonths() + other.totalMonths();
-        BigDecimal s1 = BigDecimal.valueOf(totalSeconds());
-        BigDecimal s2 = BigDecimal.valueOf(other.totalSeconds());
-        BigDecimal sec = s1.add(s2);
-        AtomicType t = (durationType == other.durationType) ? durationType : AtomicType.DURATION;
-        if (m == 0 && sec.signum() == 0) {
-            return t == AtomicType.YEAR_MONTH_DURATION ? DurationValue.ofMonths(0) : DurationValue.ofSeconds(0.0);
+        long m;
+        try {
+            m = Math.addExact(totalMonthsLong(), other.totalMonthsLong());
+        } catch (ArithmeticException e) {
+            throw new XsltDynamicError("FODT0002", "YearMonthDuration overflow on addition", e);
         }
-        if (m != 0 && sec.signum() == 0) {
-            return DurationValue.ofMonths(m);
-        } else if (m == 0) {
-            return DurationValue.ofSeconds(sec.doubleValue());
-        } else {
-            int s = (m < 0 || sec.signum() < 0) ? -1 : 1;
-            int absM = Math.abs(m);
-            BigDecimal absSec = sec.abs();
-            long totalWholeSecs = absSec.longValue();
-            BigDecimal frac = absSec.subtract(BigDecimal.valueOf(totalWholeSecs));
-            int d = (int) (totalWholeSecs / 86400);
-            long rem = totalWholeSecs % 86400;
-            int h = (int) (rem / 3600);
-            rem = rem % 3600;
-            int min = (int) (rem / 60);
-            double sSec = (rem % 60) + frac.doubleValue();
-            return new DurationValue(t, s, absM / 12, absM % 12, d, h, min, sSec);
-        }
+        BigDecimal sec = totalSecondsBigDecimal().add(other.totalSecondsBigDecimal());
+        return combineDurationComponents(m, sec, (durationType == other.durationType) ? durationType : AtomicType.DURATION);
     }
 
     public DurationValue subtract(DurationValue other) {
-        int m = totalMonths() - other.totalMonths();
-        BigDecimal s1 = BigDecimal.valueOf(totalSeconds());
-        BigDecimal s2 = BigDecimal.valueOf(other.totalSeconds());
-        BigDecimal sec = s1.subtract(s2);
-        AtomicType t = (durationType == other.durationType) ? durationType : AtomicType.DURATION;
+        long m;
+        try {
+            m = Math.subtractExact(totalMonthsLong(), other.totalMonthsLong());
+        } catch (ArithmeticException e) {
+            throw new XsltDynamicError("FODT0002", "YearMonthDuration overflow on subtraction", e);
+        }
+        BigDecimal sec = totalSecondsBigDecimal().subtract(other.totalSecondsBigDecimal());
+        return combineDurationComponents(m, sec, (durationType == other.durationType) ? durationType : AtomicType.DURATION);
+    }
+
+    private static DurationValue combineDurationComponents(long m, BigDecimal sec, AtomicType t) {
         if (m == 0 && sec.signum() == 0) {
             return t == AtomicType.YEAR_MONTH_DURATION ? DurationValue.ofMonths(0) : DurationValue.ofSeconds(0.0);
         }
         if (m != 0 && sec.signum() == 0) {
             return DurationValue.ofMonths(m);
-        } else if (m == 0) {
-            return DurationValue.ofSeconds(sec.doubleValue());
-        } else {
-            int s = (m < 0 || sec.signum() < 0) ? -1 : 1;
-            int absM = Math.abs(m);
-            BigDecimal absSec = sec.abs();
-            long totalWholeSecs = absSec.longValue();
-            BigDecimal frac = absSec.subtract(BigDecimal.valueOf(totalWholeSecs));
-            int d = (int) (totalWholeSecs / 86400);
-            long rem = totalWholeSecs % 86400;
-            int h = (int) (rem / 3600);
-            rem = rem % 3600;
-            int min = (int) (rem / 60);
-            double sSec = (rem % 60) + frac.doubleValue();
-            return new DurationValue(t, s, absM / 12, absM % 12, d, h, min, sSec);
         }
+        if (m == 0) {
+            return DurationValue.ofSeconds(sec);
+        }
+        long absM = Math.abs(m);
+        long y = absM / 12;
+        if (y > Integer.MAX_VALUE) {
+            throw new XsltDynamicError("FODT0002", "Year component overflow in duration: " + y);
+        }
+        int s = (m < 0 || sec.signum() < 0) ? -1 : 1;
+        BigDecimal absSec = sec.abs();
+        BigDecimal[] divRem = absSec.divideAndRemainder(SECONDS_PER_DAY);
+        if (divRem[0].compareTo(MAX_INT_BD) > 0) {
+            throw new XsltDynamicError("FODT0002", "Day component overflow in duration: " + divRem[0]);
+        }
+        int d = divRem[0].intValue();
+        long rem = divRem[1].longValue();
+        BigDecimal frac = divRem[1].subtract(BigDecimal.valueOf(rem));
+        int h = (int) (rem / 3600);
+        rem = rem % 3600;
+        int min = (int) (rem / 60);
+        double sSec = (rem % 60) + frac.doubleValue();
+        return new DurationValue(t, s, (int) y, (int) (absM % 12), d, h, min, sSec);
     }
 
     public LocalDate addToDate(LocalDate date) {
-        if (totalMonths() != 0) {
-            date = date.plusMonths(totalMonths());
+        try {
+            long m = totalMonthsLong();
+            if (m != 0) {
+                date = date.plusMonths(m);
+            }
+            BigDecimal sec = totalSecondsBigDecimal();
+            if (sec.signum() != 0) {
+                date = addSecondsToDateTime(date.atStartOfDay(), sec).toLocalDate();
+            }
+            return date;
+        } catch (DateTimeException | ArithmeticException e) {
+            throw new XsltDynamicError("FODT0001", "Date arithmetic overflow/underflow", e);
         }
-        if (totalSeconds() != 0) {
-            long daysToAdd = (long) (totalSeconds() / 86400.0);
-            date = date.plusDays(daysToAdd);
-        }
-        return date;
     }
 
     public LocalDateTime addToDateTime(LocalDateTime dt) {
-        if (totalMonths() != 0) {
-            dt = dt.plusMonths(totalMonths());
+        try {
+            long m = totalMonthsLong();
+            if (m != 0) {
+                dt = dt.plusMonths(m);
+            }
+            BigDecimal sec = totalSecondsBigDecimal();
+            if (sec.signum() != 0) {
+                dt = addSecondsToDateTime(dt, sec);
+            }
+            return dt;
+        } catch (DateTimeException | ArithmeticException e) {
+            throw new XsltDynamicError("FODT0001", "DateTime arithmetic overflow/underflow", e);
         }
-        if (totalSeconds() != 0) {
-            long wholeSecs = (long) totalSeconds();
-            long nanos = Math.round((totalSeconds() - wholeSecs) * 1_000_000_000.0);
-            dt = dt.plusSeconds(wholeSecs).plusNanos(nanos);
-        }
-        return dt;
     }
 
     public LocalTime addToTime(LocalTime time) {
-        if (totalSeconds() != 0) {
-            long wholeSecs = (long) totalSeconds();
-            long nanos = Math.round((totalSeconds() - wholeSecs) * 1_000_000_000.0);
-            time = time.plusSeconds(wholeSecs).plusNanos(nanos);
+        try {
+            BigDecimal sec = totalSecondsBigDecimal();
+            if (sec.signum() != 0) {
+                long wholeSecs = sec.longValue();
+                long nanos = sec.subtract(BigDecimal.valueOf(wholeSecs))
+                        .multiply(BigDecimal.valueOf(1_000_000_000L))
+                        .setScale(0, RoundingMode.HALF_UP)
+                        .longValue();
+                time = time.plusSeconds(wholeSecs).plusNanos(nanos);
+            }
+            return time;
+        } catch (DateTimeException | ArithmeticException e) {
+            throw new XsltDynamicError("FODT0001", "Time arithmetic overflow/underflow", e);
         }
-        return time;
+    }
+
+    private static LocalDateTime addSecondsToDateTime(LocalDateTime dt, BigDecimal sec) {
+        long wholeSecs = sec.longValue();
+        long nanos = sec.subtract(BigDecimal.valueOf(wholeSecs))
+                .multiply(BigDecimal.valueOf(1_000_000_000L))
+                .setScale(0, RoundingMode.HALF_UP)
+                .longValue();
+        return dt.plusSeconds(wholeSecs).plusNanos(nanos);
     }
 
     @Override

@@ -24,6 +24,7 @@ import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
+import de.lyca.dagny.runtime.xdm.NumericItem;
 import de.lyca.dagny.runtime.xdm.NumericOperations;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
@@ -356,29 +357,40 @@ public final class TransformExpressionHelper {
         Item r = atomRight.head();
 
         // Duration / Date / Time arithmetic
-        if (l instanceof DurationValue dv && NumericOperations.isNumeric(r)) {
-            double factor = (r instanceof AtomicItem ai && NumericOperations.isNumeric(ai) ? ai.asDouble() : Double.parseDouble(r.stringValue()));
-            if (op == ArithmeticOp.MULTIPLY) return dv.multiply(factor);
-            if (op == ArithmeticOp.DIV) {
-                if (factor == 0.0) throw new XsltDynamicError("FOAR0001", "Division by zero");
-                return dv.divide(factor);
+        if (l instanceof DurationValue dv && (op == ArithmeticOp.MULTIPLY || op == ArithmeticOp.DIV)
+                && (r instanceof NumericItem || r instanceof UntypedAtomic)) {
+            if (dv.durationType() != AtomicType.YEAR_MONTH_DURATION && dv.durationType() != AtomicType.DAY_TIME_DURATION) {
+                throw new XsltTypeError("XPTY0004", "Cannot multiply/divide xs:duration: " + dv);
             }
+            double factor = toDurationFactor(r);
+            return op == ArithmeticOp.MULTIPLY ? dv.multiply(factor) : dv.divide(factor);
         }
-        if (r instanceof DurationValue dv && NumericOperations.isNumeric(l) && op == ArithmeticOp.MULTIPLY) {
-            double factor = (l instanceof AtomicItem ai && NumericOperations.isNumeric(ai) ? ai.asDouble() : Double.parseDouble(l.stringValue()));
+        if (r instanceof DurationValue dv && op == ArithmeticOp.MULTIPLY
+                && (l instanceof NumericItem || l instanceof UntypedAtomic)) {
+            if (dv.durationType() != AtomicType.YEAR_MONTH_DURATION && dv.durationType() != AtomicType.DAY_TIME_DURATION) {
+                throw new XsltTypeError("XPTY0004", "Cannot multiply xs:duration: " + dv);
+            }
+            double factor = toDurationFactor(l);
             return dv.multiply(factor);
         }
         if (l instanceof DurationValue dv1 && r instanceof DurationValue dv2) {
-            if (op == ArithmeticOp.MINUS) return dv1.subtract(dv2);
-            if (op == ArithmeticOp.PLUS) return dv1.add(dv2);
+            if (op == ArithmeticOp.MINUS || op == ArithmeticOp.PLUS) {
+                if (dv1.durationType() != dv2.durationType()
+                        || (dv1.durationType() != AtomicType.YEAR_MONTH_DURATION && dv1.durationType() != AtomicType.DAY_TIME_DURATION)) {
+                    throw new XsltTypeError("XPTY0004", "Cannot add/subtract durations of incompatible types: " + dv1.durationType() + " and " + dv2.durationType());
+                }
+                return op == ArithmeticOp.MINUS ? dv1.subtract(dv2) : dv1.add(dv2);
+            }
             if (op == ArithmeticOp.DIV) {
                 if (dv1.durationType() == AtomicType.YEAR_MONTH_DURATION && dv2.durationType() == AtomicType.YEAR_MONTH_DURATION) {
-                    if (dv2.totalMonths() == 0) throw new XsltDynamicError("FOAR0001", "Division by zero");
-                    return DecimalValue.of(BigDecimal.valueOf(dv1.totalMonths()).divide(BigDecimal.valueOf(dv2.totalMonths()), MathContext.DECIMAL128).stripTrailingZeros());
+                    long m2 = dv2.totalMonthsLong();
+                    if (m2 == 0) throw new XsltDynamicError("FOAR0001", "Division by zero");
+                    return DecimalValue.of(BigDecimal.valueOf(dv1.totalMonthsLong()).divide(BigDecimal.valueOf(m2), MathContext.DECIMAL128).stripTrailingZeros());
                 }
                 if (dv1.durationType() == AtomicType.DAY_TIME_DURATION && dv2.durationType() == AtomicType.DAY_TIME_DURATION) {
-                    if (dv2.totalSeconds() == 0.0) throw new XsltDynamicError("FOAR0001", "Division by zero");
-                    return DecimalValue.of(BigDecimal.valueOf(dv1.totalSeconds()).divide(BigDecimal.valueOf(dv2.totalSeconds()), MathContext.DECIMAL128).stripTrailingZeros());
+                    BigDecimal s2 = dv2.totalSecondsBigDecimal();
+                    if (s2.signum() == 0) throw new XsltDynamicError("FOAR0001", "Division by zero");
+                    return DecimalValue.of(dv1.totalSecondsBigDecimal().divide(s2, MathContext.DECIMAL128).stripTrailingZeros());
                 }
                 throw new XsltTypeError("XPTY0004", "Cannot divide durations of different types: " + dv1 + " div " + dv2);
             }
@@ -437,24 +449,34 @@ public final class TransformExpressionHelper {
             return DurationValue.ofSeconds(diffSecs);
         }
         if (l instanceof DateValue dateVal && r instanceof DurationValue durVal && (op == ArithmeticOp.PLUS || op == ArithmeticOp.MINUS)) {
-            DurationValue eff = (op == ArithmeticOp.MINUS) ? durVal.multiply(-1.0) : durVal;
+            requireDateOrDateTimeDuration(durVal, "xs:date");
+            DurationValue eff = (op == ArithmeticOp.MINUS) ? durVal.negate() : durVal;
             return DateValue.of(eff.addToDate(dateVal.asLocalDate()), dateVal.offset());
         }
         if (l instanceof DurationValue durVal && r instanceof DateValue dateVal && op == ArithmeticOp.PLUS) {
+            requireDateOrDateTimeDuration(durVal, "xs:date");
             return DateValue.of(durVal.addToDate(dateVal.asLocalDate()), dateVal.offset());
         }
         if (l instanceof TimeValue timeVal && r instanceof DurationValue durVal && (op == ArithmeticOp.PLUS || op == ArithmeticOp.MINUS)) {
-            DurationValue eff = (op == ArithmeticOp.MINUS) ? durVal.multiply(-1.0) : durVal;
+            if (durVal.durationType() != AtomicType.DAY_TIME_DURATION) {
+                throw new XsltTypeError("XPTY0004", "Cannot add/subtract " + durVal.durationType() + " to/from xs:time");
+            }
+            DurationValue eff = (op == ArithmeticOp.MINUS) ? durVal.negate() : durVal;
             return TimeValue.of(eff.addToTime(timeVal.asLocalTime()), timeVal.offset());
         }
         if (l instanceof DurationValue durVal && r instanceof TimeValue timeVal && op == ArithmeticOp.PLUS) {
+            if (durVal.durationType() != AtomicType.DAY_TIME_DURATION) {
+                throw new XsltTypeError("XPTY0004", "Cannot add " + durVal.durationType() + " to xs:time");
+            }
             return TimeValue.of(durVal.addToTime(timeVal.asLocalTime()), timeVal.offset());
         }
         if (l instanceof DateTimeValue dtVal && r instanceof DurationValue durVal && (op == ArithmeticOp.PLUS || op == ArithmeticOp.MINUS)) {
-            DurationValue eff = (op == ArithmeticOp.MINUS) ? durVal.multiply(-1.0) : durVal;
+            requireDateOrDateTimeDuration(durVal, "xs:dateTime");
+            DurationValue eff = (op == ArithmeticOp.MINUS) ? durVal.negate() : durVal;
             return DateTimeValue.of(eff.addToDateTime(dtVal.asLocalDateTime()), dtVal.offset());
         }
         if (l instanceof DurationValue durVal && r instanceof DateTimeValue dtVal && op == ArithmeticOp.PLUS) {
+            requireDateOrDateTimeDuration(durVal, "xs:dateTime");
             return DateTimeValue.of(durVal.addToDateTime(dtVal.asLocalDateTime()), dtVal.offset());
         }
 
@@ -482,6 +504,22 @@ public final class TransformExpressionHelper {
             };
         }
         throw new XsltTypeError("XPTY0004", "Unsupported operands for arithmetic: " + l + ", " + r);
+    }
+
+    private static double toDurationFactor(Item item) {
+        if (item instanceof NumericItem ni) {
+            return ni.asDouble();
+        }
+        if (item instanceof UntypedAtomic ua) {
+            return XdmCoercion.castAs(ua, AtomicType.DOUBLE).asDouble();
+        }
+        throw new XsltTypeError("XPTY0004", "Duration multiplier/divisor must be numeric, got " + item);
+    }
+
+    private static void requireDateOrDateTimeDuration(DurationValue durVal, String targetType) {
+        if (durVal.durationType() != AtomicType.YEAR_MONTH_DURATION && durVal.durationType() != AtomicType.DAY_TIME_DURATION) {
+            throw new XsltTypeError("XPTY0004", "Cannot add/subtract xs:duration to/from " + targetType);
+        }
     }
 
     // --- Comparisons (=, !=, <, <=, >, >=, eq, ne, lt, le, gt, ge) ---

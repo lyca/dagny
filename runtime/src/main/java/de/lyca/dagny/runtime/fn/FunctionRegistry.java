@@ -511,12 +511,7 @@ public final class FunctionRegistry {
             if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
             return DoubleValue.of(Math.log10(BuiltInFunctions.toDouble(args[0])));
         });
-        register(MATH_URI, "pow", 2, args -> {
-            if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
-            double x = BuiltInFunctions.toDouble(args[0]);
-            double y = BuiltInFunctions.toDouble(args[1]);
-            return DoubleValue.of(Math.pow(x, y));
-        });
+        register(MATH_URI, "pow", 2, args -> MathFunctions.pow(args[0], args[1]));
         register(MATH_URI, "sqrt", 1, args -> {
             if (args[0] == null || args[0].isEmpty()) return Sequence.empty();
             return DoubleValue.of(Math.sqrt(BuiltInFunctions.toDouble(args[0])));
