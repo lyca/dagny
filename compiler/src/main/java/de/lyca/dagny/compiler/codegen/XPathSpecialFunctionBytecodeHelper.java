@@ -385,6 +385,7 @@ final class XPathSpecialFunctionBytecodeHelper {
             case "current-output-uri", "current-result-document" -> "fnCurrentOutputUri";
             case "static-base-uri" -> "fnStaticBaseUri";
             case "default-collation" -> "fnDefaultCollation";
+            case "default-language" -> "fnDefaultLanguage";
             case "current-grouping-key" -> "fnCurrentGroupingKey";
             case "current-merge-group" -> "fnCurrentMergeGroup0";
             case "current-merge-key" -> "fnCurrentMergeKey";

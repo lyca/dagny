@@ -63,21 +63,21 @@ public final class MapArrayFunctions {
     }
 
     public static Sequence mapGet(Sequence mapSeq, Sequence keySeq) {
-        if (mapSeq == null || mapSeq.isEmpty() || !(mapSeq.head() instanceof MapItem mapItem)) {
-            return EmptySequence.INSTANCE;
+        if (mapSeq == null || mapSeq.size() != 1 || !(mapSeq.head() instanceof MapItem mapItem)) {
+            throw new XsltTypeError("XPTY0004", "First argument to map:get must be a single map item");
         }
         if (keySeq == null || keySeq.isEmpty()) {
-            return EmptySequence.INSTANCE;
+            throw new XsltTypeError("XPTY0004", "Key argument to map:get cannot be empty");
         }
         if (keySeq.size() > 1) {
             throw new XsltTypeError("XPTY0004", "Key argument to map:get cannot contain multiple items");
         }
-        if (keySeq.head() instanceof FunctionItem) {
+        if (keySeq.head() instanceof FunctionItem fi && !(fi instanceof ArrayItem)) {
             throw new XsltTypeError("XPTY0004", "Key argument to map:get cannot be a function item");
         }
         Sequence atomKey = XdmCoercion.atomize(keySeq);
-        if (atomKey.size() != 1) {
-            return EmptySequence.INSTANCE;
+        if (atomKey.size() != 1 || !(atomKey.head() instanceof AtomicItem)) {
+            throw new XsltTypeError("XPTY0004", "Key argument to map:get must atomize to a single atomic value");
         }
         return mapItem.get(atomKey.head());
     }
@@ -107,21 +107,21 @@ public final class MapArrayFunctions {
     }
 
     public static Sequence mapContains(Sequence mapSeq, Sequence keySeq) {
-        if (mapSeq == null || mapSeq.isEmpty() || !(mapSeq.head() instanceof MapItem mapItem)) {
-            return BooleanValue.FALSE;
+        if (mapSeq == null || mapSeq.size() != 1 || !(mapSeq.head() instanceof MapItem mapItem)) {
+            throw new XsltTypeError("XPTY0004", "First argument to map:contains must be a single map item");
         }
         if (keySeq == null || keySeq.isEmpty()) {
-            return BooleanValue.FALSE;
+            throw new XsltTypeError("XPTY0004", "Key argument to map:contains cannot be empty");
         }
         if (keySeq.size() > 1) {
             throw new XsltTypeError("XPTY0004", "Key argument to map:contains cannot contain multiple items");
         }
-        if (keySeq.head() instanceof FunctionItem) {
+        if (keySeq.head() instanceof FunctionItem fi && !(fi instanceof ArrayItem)) {
             throw new XsltTypeError("XPTY0004", "Key argument to map:contains cannot be a function item");
         }
         Sequence atomKey = XdmCoercion.atomize(keySeq);
-        if (atomKey.size() != 1) {
-            return BooleanValue.FALSE;
+        if (atomKey.size() != 1 || !(atomKey.head() instanceof AtomicItem)) {
+            throw new XsltTypeError("XPTY0004", "Key argument to map:contains must atomize to a single atomic value");
         }
         return BooleanValue.of(mapItem.contains(atomKey.head()));
     }

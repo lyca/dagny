@@ -262,6 +262,9 @@ public final class W3cTestSuiteRunner {
                 dt.setStreamingEnabled(tc.streamingEnabled());
                 dt.setDynamicEvaluationEnabled(tc.dynamicEvaluationEnabled());
                 dt.setBackwardsCompatibilityEnabled(tc.backwardsCompatibilityEnabled());
+                if (tc.defaultLanguage() != null) {
+                    dt.setDefaultLanguage(tc.defaultLanguage());
+                }
                 if (tc.rawDelivery()) {
                     dt.setRawDeliveryFormat(true);
                 }

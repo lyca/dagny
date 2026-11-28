@@ -213,6 +213,17 @@ public final class W3cCatalogLoader {
             }
             if (!dhvSupported) continue;
 
+            String defaultLanguage = null;
+            NodeList dlfnNodes = tcElem.getElementsByTagName("default_language_for_numbering");
+            for (int d = 0; d < dlfnNodes.getLength(); d++) {
+                Element dl = (Element) dlfnNodes.item(d);
+                String val = dl.getAttribute("value");
+                boolean wantSat = !"false".equals(dl.getAttribute("satisfied"));
+                if (wantSat && val != null && !val.isBlank()) {
+                    defaultLanguage = val.trim();
+                }
+            }
+
             boolean isCatalogSelfTest = false;
             NodeList keywordNodes = tcElem.getElementsByTagName("keywords");
             for (int k = 0; k < keywordNodes.getLength(); k++) {
@@ -369,7 +380,7 @@ public final class W3cCatalogLoader {
                 Map<String, W3cEnvironmentResolver.ResourceRef> tcResources = W3cEnvironmentResolver.extractResources(tcElem, baseDir, environments);
                 cases.add(new W3cTestCase(id, desc, stylesheetXml, stylesheetFile, inputXml, inputFile,
                         assertion != null ? assertion.expectedDescription() : "", assertion,
-                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall, finalSourceSelect, dynamicEvaluationEnabled, initialTemplateParams, initialModeParams, tcCollections, sourceParams, tcResources, streamingEnabled, backwardsCompatibilityEnabled, rawDelivery, initialModeSelect));
+                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall, finalSourceSelect, dynamicEvaluationEnabled, initialTemplateParams, initialModeParams, tcCollections, sourceParams, tcResources, streamingEnabled, backwardsCompatibilityEnabled, rawDelivery, initialModeSelect, defaultLanguage));
             }
         }
 

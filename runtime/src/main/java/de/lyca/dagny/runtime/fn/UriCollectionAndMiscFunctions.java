@@ -10,8 +10,11 @@ import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.DocumentRuntime;
 import de.lyca.dagny.runtime.transform.DocumentUriHelper;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
+import de.lyca.dagny.runtime.xdm.ArrayItem;
+import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.BinaryValue;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
+import de.lyca.dagny.runtime.xdm.DoeStringValue;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
 import de.lyca.dagny.runtime.xdm.FunctionItem;
 import de.lyca.dagny.runtime.xdm.Item;
@@ -20,6 +23,8 @@ import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
 import de.lyca.dagny.runtime.xdm.StringValue;
+import de.lyca.dagny.runtime.xdm.UntypedAtomic;
+import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
 import java.io.StringReader;
 import java.net.URI;
@@ -83,13 +88,24 @@ public final class UriCollectionAndMiscFunctions {
         return BinaryValue.ofBase64(bytes);
     }
 
+    public static Sequence randomNumberGenerator() {
+        Controller ctrl = Controller.current();
+        long seed = ctrl != null ? ctrl.randomSeed() : System.nanoTime();
+        return makeRngMap(seed);
+    }
+
     public static Sequence randomNumberGenerator(Sequence seedSeq) {
-        long seed;
         if (seedSeq == null || seedSeq.isEmpty()) {
-            seed = System.nanoTime();
-        } else {
-            seed = seedSeq.head().stringValue().hashCode();
+            throw new XsltTypeError("XPTY0004", "Seed argument to fn:random-number-generator cannot be empty");
         }
+        if (seedSeq.size() > 1 || (seedSeq.head() instanceof FunctionItem fi && !(fi instanceof ArrayItem))) {
+            throw new XsltTypeError("XPTY0004", "Seed argument to fn:random-number-generator must be a single atomic value");
+        }
+        Sequence atom = XdmCoercion.atomize(seedSeq);
+        if (atom.size() != 1 || !(atom.head() instanceof AtomicItem)) {
+            throw new XsltTypeError("XPTY0004", "Seed argument to fn:random-number-generator must be a single atomic value");
+        }
+        long seed = atom.head().stringValue().hashCode();
         return makeRngMap(seed);
     }
 
@@ -129,9 +145,21 @@ public final class UriCollectionAndMiscFunctions {
     }
 
     public static Sequence environmentVariable(Sequence nameSeq) {
-        if (nameSeq == null || nameSeq.isEmpty()) return Sequence.empty();
-        String name = nameSeq.head().stringValue();
-        String val = System.getenv(name);
+        if (nameSeq == null || nameSeq.isEmpty()) {
+            throw new XsltTypeError("XPTY0004", "Name argument to fn:environment-variable cannot be empty");
+        }
+        if (nameSeq.size() > 1 || (nameSeq.head() instanceof FunctionItem fi && !(fi instanceof ArrayItem))) {
+            throw new XsltTypeError("XPTY0004", "Name argument to fn:environment-variable must be a single xs:string");
+        }
+        Sequence atom = XdmCoercion.atomize(nameSeq);
+        if (atom.size() != 1) {
+            throw new XsltTypeError("XPTY0004", "Name argument to fn:environment-variable must be a single xs:string");
+        }
+        Item head = atom.head();
+        if (!(head instanceof StringValue || head instanceof UntypedAtomic || head instanceof AnyUriValue || head instanceof DoeStringValue)) {
+            throw new XsltTypeError("XPTY0004", "Name argument to fn:environment-variable must be xs:string, got: " + head.getClass().getSimpleName());
+        }
+        String val = System.getenv(head.stringValue());
         return val != null ? StringValue.of(val) : Sequence.empty();
     }
 

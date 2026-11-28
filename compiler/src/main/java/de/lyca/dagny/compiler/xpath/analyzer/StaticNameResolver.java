@@ -32,7 +32,7 @@ public final class StaticNameResolver {
             "current-merge-key", "resolve-uri", "json-doc", "stream-available", "copy-of",
             "snapshot", "has-children", "innermost", "outermost", "default-collation", "data",
             "base-uri", "static-base-uri", "system-property", "type-available", "function-available",
-            "element-available", "available-system-properties", "function-lookup", "load-xquery-module",
+            "element-available", "available-system-properties", "function-lookup", "load-xquery-module", "default-language",
             "random-number-generator", "parse-xml", "parse-xml-fragment", "parse-json", "json-to-xml",
             "xml-to-json", "transform", "lang", "position", "last", "collection", "uri-collection"
     );
@@ -423,7 +423,7 @@ public final class StaticNameResolver {
                  "string-length" -> arity == 0 || arity == 1;
             case "current", "current-result-document", "current-output-uri", "current-group",
                  "current-grouping-key", "current-merge-key", "default-collation", "static-base-uri",
-                 "available-system-properties", "position", "last", "true", "false" -> arity == 0;
+                 "available-system-properties", "default-language", "position", "last", "true", "false" -> arity == 0;
             case "boolean", "not" -> arity == 1;
             default -> true;
         };

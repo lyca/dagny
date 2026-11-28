@@ -159,6 +159,7 @@ public final class FunctionRegistry {
                      "lower-case", "generate-id", "name", "local-name", "system-property",
                      "regex-group", "default-collation", "normalize-unicode", "format-date",
                      "format-dateTime", "format-time", "format-number", "format-integer", "concat" -> SequenceType.STRING;
+                case "default-language" -> new SequenceType(AtomicItemType.LANGUAGE, Occurrence.EXACTLY_ONE);
                 case "local-name-from-QName", "prefix-from-QName", "xml-to-json" -> SequenceType.STRING_OPTIONAL;
                 case "tokenize" -> SequenceType.STRING_STAR;
                 case "string-to-codepoints", "index-of" -> SequenceType.INTEGER_STAR;
@@ -433,12 +434,13 @@ public final class FunctionRegistry {
         register(FN_URI, "collation-key", 1, args -> BuiltInFunctions.collationKey(args[0], null));
         register(FN_URI, "collation-key", 2, args -> BuiltInFunctions.collationKey(args[0], args[1]));
         register(FN_URI, "default-collation", 0, args -> BuiltInFunctions.defaultCollation());
+        register(FN_URI, "default-language", 0, args -> ContextFunctionRuntimeHelper.fnDefaultLanguage(Controller.current()));
 
         // Random / Environment / Modules
-        register(FN_URI, "random-number-generator", 0, args -> BuiltInFunctions.randomNumberGenerator(null));
-        register(FN_URI, "random-number-generator", 1, args -> BuiltInFunctions.randomNumberGenerator(args[0]));
-        register(FN_URI, "environment-variable", 1, args -> BuiltInFunctions.environmentVariable(args[0]));
-        register(FN_URI, "available-environment-variables", 0, args -> BuiltInFunctions.availableEnvironmentVariables());
+        register(FN_URI, "random-number-generator", 0, args -> UriCollectionAndMiscFunctions.randomNumberGenerator());
+        register(FN_URI, "random-number-generator", 1, args -> UriCollectionAndMiscFunctions.randomNumberGenerator(args[0]));
+        register(FN_URI, "environment-variable", 1, args -> UriCollectionAndMiscFunctions.environmentVariable(args[0]));
+        register(FN_URI, "available-environment-variables", 0, args -> UriCollectionAndMiscFunctions.availableEnvironmentVariables());
         register(FN_URI, "load-xquery-module", 1, args -> { throw new XsltDynamicError("FOQM0006", "No XQuery processor is available"); });
         register(FN_URI, "load-xquery-module", 2, args -> { throw new XsltDynamicError("FOQM0006", "No XQuery processor is available"); });
         register(FN_URI, "collection", 0, args -> BuiltInFunctions.collection());

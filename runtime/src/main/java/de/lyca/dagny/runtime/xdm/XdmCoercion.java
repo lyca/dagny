@@ -290,14 +290,14 @@ public final class XdmCoercion {
                         if (Float.isNaN(f) || Float.isInfinite(f)) {
                             throw new XdmException("FOCA0002", "Cannot cast NaN or Infinity to xs:decimal");
                         }
-                        yield f == 0.0f ? DecimalValue.ZERO : DecimalValue.of(new BigDecimal(Float.toString(f)));
+                        yield f == 0.0f ? DecimalValue.ZERO : DecimalValue.of(new BigDecimal((double) f));
                     }
                     if (item instanceof DoubleValue dv) {
                         double d = dv.value();
                         if (Double.isNaN(d) || Double.isInfinite(d)) {
                             throw new XdmException("FOCA0002", "Cannot cast NaN or Infinity to xs:decimal");
                         }
-                        yield d == 0.0 ? DecimalValue.ZERO : DecimalValue.of(BigDecimal.valueOf(d));
+                        yield d == 0.0 ? DecimalValue.ZERO : DecimalValue.of(new BigDecimal(d));
                     }
                     if (!XsCastHelper.isStringCompatible(sourceType)) {
                         throw new XsltTypeError("XPTY0004", "Cannot cast " + sourceType + " to xs:decimal");

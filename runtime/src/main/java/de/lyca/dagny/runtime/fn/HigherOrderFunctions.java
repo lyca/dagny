@@ -113,17 +113,27 @@ public final class HigherOrderFunctions {
     }
 
     public static Sequence sort(Sequence input) {
-        return sort(input, null, null);
+        return sortImpl(input, null, null, false);
     }
 
     public static Sequence sort(Sequence input, Sequence collationSeq) {
-        return sort(input, collationSeq, null);
+        return sortImpl(input, collationSeq, null, false);
     }
 
     public static Sequence sort(Sequence input, Sequence collationSeq, Sequence keySeq) {
+        return sortImpl(input, collationSeq, keySeq, true);
+    }
+
+    private static Sequence sortImpl(Sequence input, Sequence collationSeq, Sequence keySeq, boolean hasKey) {
+        Collation collation = resolveSortCollation(collationSeq);
+        FunctionItem keyFunc = null;
+        if (hasKey) {
+            if (keySeq == null || keySeq.size() != 1 || !(keySeq.head() instanceof FunctionItem fi) || fi.arity() != 1) {
+                throw new XsltTypeError("XPTY0004", "Key argument to fn:sort must be a function item of arity 1");
+            }
+            keyFunc = fi;
+        }
         if (input == null || input.isEmpty()) return Sequence.empty();
-        Collation collation = resolveCollation(collationSeq);
-        FunctionItem keyFunc = (keySeq != null && keySeq.head() instanceof FunctionItem fi) ? fi : null;
 
         List<Item> items = new ArrayList<>();
         SequenceIterator it = input.iterate();
@@ -134,36 +144,25 @@ public final class HigherOrderFunctions {
         int n = items.size();
         List<Sequence> keys = new ArrayList<>(n);
         for (Item item : items) {
-            if (keyFunc != null) {
-                keys.add(keyFunc.invoke(List.of(Sequence.of(item))));
-            } else {
-                keys.add(XdmCoercion.atomize(Sequence.of(item)));
+            Sequence rawKey = (keyFunc != null) ? keyFunc.invoke(List.of(Sequence.of(item))) : Sequence.of(item);
+            Sequence atomKey = XdmCoercion.atomize(rawKey);
+            for (int k = 0; k < atomKey.size(); k++) {
+                if (!(atomKey.itemAt(k) instanceof AtomicItem)) {
+                    throw new XsltTypeError("XPTY0004", "Sort keys must be atomic values");
+                }
             }
+            keys.add(atomKey);
+        }
+        if (n == 1) {
+            return input;
         }
 
         Integer[] indices = new Integer[n];
         for (int i = 0; i < n; i++) indices[i] = i;
 
         Arrays.sort(indices, (i1, i2) -> {
-            Sequence k1 = keys.get(i1);
-            Sequence k2 = keys.get(i2);
-            int len1 = k1.size(), len2 = k2.size();
-            int minLen = Math.min(len1, len2);
-            for (int k = 0; k < minLen; k++) {
-                Item it1 = k1.itemAt(k);
-                Item it2 = k2.itemAt(k);
-                int cmp;
-                if (MathFunctions.isNumeric(it1) && MathFunctions.isNumeric(it2)) {
-                    cmp = Double.compare(Double.parseDouble(it1.stringValue()), Double.parseDouble(it2.stringValue()));
-                } else {
-                    cmp = collation.compare(it1.stringValue(), it2.stringValue());
-                }
-                if (cmp != 0) return cmp;
-            }
-            if (len1 != len2) {
-                return Integer.compare(len1, len2);
-            }
-            return Integer.compare(i1, i2);
+            int cmp = compareSortKeys(keys.get(i1), keys.get(i2), collation);
+            return cmp != 0 ? cmp : Integer.compare(i1, i2);
         });
 
         Item[] sorted = new Item[n];
@@ -171,6 +170,35 @@ public final class HigherOrderFunctions {
             sorted[i] = items.get(indices[i]);
         }
         return Sequence.of(sorted);
+    }
+
+    private static Collation resolveSortCollation(Sequence collationSeq) {
+        if (collationSeq == null || collationSeq.isEmpty()) {
+            return resolveCollation(null);
+        }
+        Sequence atomColl = XdmCoercion.atomize(collationSeq);
+        if (atomColl.isEmpty()) {
+            return resolveCollation(null);
+        }
+        if (atomColl.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "Collation argument to fn:sort must be a single xs:string");
+        }
+        Item head = atomColl.head();
+        if (!(head instanceof StringValue || head instanceof UntypedAtomic || head instanceof AnyUriValue || head instanceof DoeStringValue)) {
+            throw new XsltTypeError("XPTY0004", "Collation argument to fn:sort must be xs:string, got: " + head.getClass().getSimpleName());
+        }
+        return CollationRegistry.getCollation(head.stringValue());
+    }
+
+    private static int compareSortKeys(Sequence k1, Sequence k2, Collation collation) {
+        int len1 = k1.size(), len2 = k2.size();
+        int minLen = Math.min(len1, len2);
+        for (int k = 0; k < minLen; k++) {
+            int cmp = TransformComparisonHelper.compareAtomicForSort(
+                    (AtomicItem) k1.itemAt(k), (AtomicItem) k2.itemAt(k), collation);
+            if (cmp != 0) return cmp;
+        }
+        return Integer.compare(len1, len2);
     }
 
     public static Sequence foldLeft(Sequence seq, Sequence zero, Sequence fnSeq) {

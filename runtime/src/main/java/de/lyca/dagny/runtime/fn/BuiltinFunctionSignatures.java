@@ -259,6 +259,7 @@ public final class BuiltinFunctionSignatures {
         put(m, fn, "format-number", SequenceType.STRING, SequenceType.NUMERIC_OPTIONAL, SequenceType.STRING);
         put(m, fn, "format-number", SequenceType.STRING, SequenceType.NUMERIC_OPTIONAL, SequenceType.STRING, SequenceType.STRING_OPTIONAL);
         put(m, fn, "default-collation", SequenceType.STRING);
+        put(m, fn, "default-language", new SequenceType(AtomicItemType.LANGUAGE, Occurrence.EXACTLY_ONE));
         put(m, fn, "implicit-timezone", SequenceType.DAY_TIME_DURATION);
         put(m, fn, "current-dateTime", SequenceType.DATE_TIME);
         put(m, fn, "current-date", SequenceType.DATE);

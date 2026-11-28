@@ -75,6 +75,11 @@ final class XPathContextFunctionEvaluator {
                         return ContextFunctionRuntimeHelper.fnDefaultCollation(ctx != null ? ctx.controller() : null);
                     }
                     break;
+                case "default-language":
+                    if (isFn) {
+                        return ContextFunctionRuntimeHelper.fnDefaultLanguage(ctx != null ? ctx.controller() : null);
+                    }
+                    break;
                 case "current":
                     if (isFnOrXsl) {
                         return evalCurrent(ctx);

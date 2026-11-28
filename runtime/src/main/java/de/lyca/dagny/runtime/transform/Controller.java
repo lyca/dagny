@@ -177,6 +177,8 @@ public final class Controller {
     private final Deque<TryScope> tryScopeStack = new ArrayDeque<>();
     private final Map<Object, Object> attachments = new HashMap<>();
     private SourceLocation currentLocation = SourceLocation.UNKNOWN;
+    private String defaultLanguage = "en";
+    private Long randomSeed;
 
     public Controller(Executable exec, DynamicContext dynamicContext) {
         this.exec = exec;
@@ -453,6 +455,14 @@ public final class Controller {
     public void popDefaultCollation() { stacks.popDefaultCollation(); }
     public String currentDefaultCollation() { return stacks.defaultCollation(); }
     public void setDefaultCollation(String defaultCollation) { stacks.setDefaultCollation(defaultCollation); }
+    public String defaultLanguage() { return defaultLanguage; }
+    public void setDefaultLanguage(String lang) { this.defaultLanguage = (lang != null && !lang.isBlank()) ? lang : "en"; }
+    public long randomSeed() {
+        if (randomSeed == null) {
+            randomSeed = System.nanoTime();
+        }
+        return randomSeed;
+    }
     public Deque<Boolean> backwardsCompatibleStack() { return stacks.backwardsCompatibleStack(); }
 
     public boolean isBackwardsCompatible() {
@@ -672,6 +682,8 @@ public final class Controller {
         attachments.clear();
         initialContextNode = -1;
         initialContextNodeSet = false;
+        defaultLanguage = "en";
+        randomSeed = null;
         if (this.exec != null && !this.exec.isEmpty()) bindExecutableInternal(this.exec);
     }
 

@@ -358,7 +358,8 @@ public final class MapItem implements FunctionItem {
                 }
 
                 if (a1 instanceof DurationValue dur1 && a2 instanceof DurationValue dur2) {
-                    return dur1.equals(dur2);
+                    return dur1.totalMonthsLong() == dur2.totalMonthsLong()
+                            && dur1.totalSecondsBigDecimal().compareTo(dur2.totalSecondsBigDecimal()) == 0;
                 }
 
                 if (a1.atomicType() == a2.atomicType()) {
@@ -471,6 +472,12 @@ public final class MapItem implements FunctionItem {
 
                 if (a instanceof BooleanValue b) {
                     return Boolean.hashCode(b.asBoolean());
+                }
+
+                if (a instanceof DurationValue dur) {
+                    BigDecimal sec = dur.totalSecondsBigDecimal();
+                    BigDecimal normSec = sec.signum() == 0 ? BigDecimal.ZERO : sec.stripTrailingZeros();
+                    return Objects.hash(dur.totalMonthsLong(), normSec);
                 }
 
                 return a.hashCode();

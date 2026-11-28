@@ -220,6 +220,13 @@ public final class ContextFunctionRuntimeHelper {
         return withController(eff, BuiltInFunctions::defaultCollation);
     }
 
+    public static Sequence fnDefaultLanguage(Controller ctrl) {
+        Controller eff = effCtrl(ctrl);
+        String lang = (eff != null && eff.defaultLanguage() != null && !eff.defaultLanguage().isBlank())
+                ? eff.defaultLanguage() : "en";
+        return StringValue.of(lang, "language");
+    }
+
     public static Sequence fnCurrentGroup(Controller ctrl, NodeStore store) {
         Controller eff = effCtrl(ctrl);
         checkNotDynamicEvaluation(eff, "fn:current-group()");

@@ -174,6 +174,9 @@ tasks.register<Test>("qt3Test") {
     filter {
         includeTestsMatching("de.lyca.dagny.harness.w3c.W3cConformanceTest")
     }
+    environment("QTTEST", "42")
+    environment("QTTEST2", "other")
+    environment("QTTESTEMPTY", "")
     maxHeapSize = "8g"
     jvmArgs("-XX:+UseParallelGC", "-Xss8m")
 }

@@ -51,8 +51,13 @@ public final class DagnyTransformer extends Transformer {
     private NodeStore configuredInitialSourceStore;
     private int configuredInitialSourceNode = -1;
     private String configuredInitialDocumentUri;
+    private String configuredDefaultLanguage;
     private boolean rawDeliveryFormat;
     private boolean primaryOutputWritten;
+
+    public void setDefaultLanguage(String lang) {
+        this.configuredDefaultLanguage = lang;
+    }
 
     public void setResultDocumentHandler(ResultDocumentHandler handler) {
         this.configuredResultDocumentHandler = handler;
@@ -190,6 +195,9 @@ public final class DagnyTransformer extends Transformer {
 
     private void transformInternal(Source xmlSource, Result xmlResult) throws Exception {
         controller.reset();
+        if (configuredDefaultLanguage != null) {
+            controller.setDefaultLanguage(configuredDefaultLanguage);
+        }
         controller.setNamePool(this.namePool);
         controller.setActiveCompiledStylesheet(this.compiledStylesheet);
         this.primaryOutputWritten = false;

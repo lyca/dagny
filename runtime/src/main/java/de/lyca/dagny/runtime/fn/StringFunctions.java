@@ -1,6 +1,7 @@
 package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.TransformComparisonHelper;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
@@ -163,35 +164,66 @@ public final class StringFunctions {
     }
 
     public static Sequence indexOf(Sequence seq, Sequence search) {
-        return indexOf(seq, search, null);
+        return indexOfImpl(seq, search, null, false);
     }
 
     public static Sequence indexOf(Sequence seq, Sequence search, Sequence collationSeq) {
-        if (seq == null || seq.isEmpty() || search == null || search.isEmpty()) {
+        return indexOfImpl(seq, search, collationSeq, true);
+    }
+
+    private static Sequence indexOfImpl(Sequence seq, Sequence search, Sequence collationSeq, boolean hasCollation) {
+        Collation collation;
+        if (hasCollation) {
+            if (collationSeq == null || collationSeq.isEmpty()) {
+                throw new XsltTypeError("XPTY0004", "Collation argument to fn:index-of cannot be empty");
+            }
+            Sequence atomColl = XdmCoercion.atomize(collationSeq);
+            if (atomColl.size() != 1) {
+                throw new XsltTypeError("XPTY0004", "Collation argument to fn:index-of must be a single xs:string");
+            }
+            Item ch = atomColl.head();
+            if (!(ch instanceof StringValue || ch instanceof UntypedAtomic || ch instanceof AnyUriValue || ch instanceof DoeStringValue)) {
+                throw new XsltTypeError("XPTY0004", "Collation argument to fn:index-of must be xs:string");
+            }
+            collation = CollationRegistry.getCollation(ch.stringValue());
+        } else {
+            collation = resolveCollation(null);
+        }
+        if (search == null || search.isEmpty()) {
+            throw new XsltTypeError("XPTY0004", "Search argument to fn:index-of cannot be empty");
+        }
+        if (search.size() > 1 || (search.head() instanceof FunctionItem fi && !(fi instanceof ArrayItem))) {
+            throw new XsltTypeError("XPTY0004", "Search argument to fn:index-of must be a single atomic value");
+        }
+        Sequence atomSearch = XdmCoercion.atomize(search);
+        if (atomSearch.size() != 1 || !(atomSearch.head() instanceof AtomicItem rawTarget)) {
+            throw new XsltTypeError("XPTY0004", "Search argument to fn:index-of must atomize to a single atomic value");
+        }
+        if (seq == null || seq.isEmpty()) {
             return EmptySequence.INSTANCE;
         }
-        Item target = search.head();
-        Collation collation = resolveCollation(collationSeq);
-        boolean isStringTarget = target instanceof StringValue || target instanceof UntypedAtomic || target instanceof AnyUriValue || target instanceof NodeItem;
-        String targetStr = target.stringValue();
-
+        AtomicItem target = (rawTarget instanceof UntypedAtomic || rawTarget instanceof DoeStringValue)
+                ? StringValue.of(rawTarget.stringValue())
+                : rawTarget;
+        Sequence atomSeq = XdmCoercion.atomize(seq);
         Sequence.Builder builder = Sequence.builder();
-        SequenceIterator it = seq.iterate();
+        SequenceIterator it = atomSeq.iterate();
         long idx = 1;
         while (it.hasNext()) {
             Item item = it.next();
-            boolean match = false;
-            if (isStringTarget && (item instanceof StringValue || item instanceof UntypedAtomic || item instanceof AnyUriValue || item instanceof NodeItem)) {
-                match = collation.equals(item.stringValue(), targetStr);
-            } else if (item.equals(target)) {
-                match = true;
-            } else if (MathFunctions.isNumeric(item) && MathFunctions.isNumeric(target)) {
+            if (item instanceof AtomicItem rawItem) {
+                AtomicItem a = (rawItem instanceof UntypedAtomic || rawItem instanceof DoeStringValue)
+                        ? StringValue.of(rawItem.stringValue())
+                        : rawItem;
+                boolean match;
                 try {
-                    match = Double.compare(Double.parseDouble(item.stringValue()), Double.parseDouble(targetStr)) == 0;
-                } catch (Exception ignored) {}
-            }
-            if (match) {
-                builder.add(IntegerValue.of(idx));
+                    match = TransformComparisonHelper.valueEqualAtomic(a, target, collation);
+                } catch (XsltTypeError ignored) {
+                    match = false;
+                }
+                if (match) {
+                    builder.add(IntegerValue.of(idx));
+                }
             }
             idx++;
         }
