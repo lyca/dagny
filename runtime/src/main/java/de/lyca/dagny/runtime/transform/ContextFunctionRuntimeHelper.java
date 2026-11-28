@@ -400,7 +400,9 @@ public final class ContextFunctionRuntimeHelper {
     public static Sequence fnStreamAvailable(Controller ctrl, Sequence hrefSeq) {
         String href = UnparsedTextRuntime.requireOptionalStringArg(hrefSeq, "fn:stream-available()");
         if (href == null) return BooleanValue.FALSE;
-        return UnparsedTextRuntime.unparsedTextAvailable(effCtrl(ctrl), href, null);
+        return de.lyca.dagny.runtime.streaming.StreamingSourceRuntime.isStreamAvailable(effCtrl(ctrl), href)
+                ? BooleanValue.TRUE
+                : BooleanValue.FALSE;
     }
 
     // --- Serialize ---

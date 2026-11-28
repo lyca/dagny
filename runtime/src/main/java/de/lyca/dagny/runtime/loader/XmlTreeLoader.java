@@ -1,5 +1,6 @@
 package de.lyca.dagny.runtime.loader;
 
+import com.ctc.wstx.api.WstxInputProperties;
 import com.ctc.wstx.stax.WstxInputFactory;
 import de.lyca.dagny.runtime.nodestore.DtdMetadata;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
@@ -88,6 +89,7 @@ public final class XmlTreeLoader {
         // Optimize for speed and direct buffer access
         factory.setProperty(XMLInputFactory2.P_INTERN_NAMES, Boolean.TRUE);
         factory.setProperty(XMLInputFactory2.P_INTERN_NS_URIS, Boolean.TRUE);
+        factory.setProperty(WstxInputProperties.P_MAX_ATTRIBUTE_SIZE, Integer.MAX_VALUE);
         return factory;
     }
 

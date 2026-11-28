@@ -57,6 +57,26 @@ public final class SourceDocumentFragmentHelper {
     }
 
     /**
+     * Registers the {@code use-accumulators} applicability set on a non-streamed loaded document store.
+     */
+    public static void applyUseAccumulators(Controller ctrl, NodeStore store, String useAccumulators) {
+        if (ctrl == null || store == null) return;
+        String ua = useAccumulators != null ? useAccumulators.trim() : "";
+        if ("#all".equals(ua)) {
+            java.util.Set<String> all = new java.util.HashSet<>();
+            for (AccumulatorDefinition ad : ctrl.currentAccumulators()) {
+                all.add(ad.name());
+                all.add(ad.qnameKey());
+            }
+            ctrl.setApplicableAccumulators(store, all);
+        } else if (ua.isEmpty() || "#none".equals(ua)) {
+            ctrl.setApplicableAccumulators(store, java.util.Set.of());
+        } else {
+            ctrl.setApplicableAccumulators(store, new java.util.HashSet<>(java.util.Arrays.asList(ua.split("\\s+"))));
+        }
+    }
+
+    /**
      * Resolves the starting node within {@code store}: either the element identified by the
      * shorthand pointer {@code #fragment} (via {@code xml:id} or DTD {@code ID} attribute),
      * or the document node when no fragment is present.

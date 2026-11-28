@@ -144,6 +144,12 @@ final class SourceDocumentInstructionCompiler {
                             MethodTypeDesc.of(cdNodeStore, cdController, cdNodeStore, ConstantDescs.CD_String, ConstantDescs.CD_String));
                     cob.astore(loadedStoreSlot);
 
+                    cob.aload(1); // controller
+                    cob.aload(loadedStoreSlot); // loadedStore
+                    cob.loadConstant(sdi.useAccumulators() != null ? sdi.useAccumulators() : "");
+                    cob.invokestatic(CD_FRAGMENT_HELPER, "applyUseAccumulators",
+                            MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_String));
+
                     if (sdi.children() != null && !sdi.children().isEmpty()) {
                         cob.aload(loadedStoreSlot);
                         cob.aload(hrefSlot);

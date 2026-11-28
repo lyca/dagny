@@ -24,7 +24,11 @@ public final class XmlToJsonConverter {
         if (nodeSeq == null || nodeSeq.isEmpty()) {
             return EmptySequence.INSTANCE;
         }
-        Item head = nodeSeq.head();
+        SequenceIterator nodeIt = nodeSeq.iterate();
+        Item head = nodeIt.next();
+        if (nodeIt.hasNext()) {
+            throw new XsltTypeError("XPTY0004", "First argument to xml-to-json() must not contain more than one item");
+        }
         NodeItem nodeItem;
         if (head instanceof NodeItem ni) {
             nodeItem = ni;
@@ -35,8 +39,8 @@ public final class XmlToJsonConverter {
         }
 
         boolean indent = false;
-        if (optionsSeq != null && !optionsSeq.isEmpty()) {
-            if (!(optionsSeq.head() instanceof MapItem mapItem)) {
+        if (optionsSeq != null) {
+            if (optionsSeq.size() != 1 || !(optionsSeq.head() instanceof MapItem mapItem)) {
                 throw new XsltTypeError("XPTY0004", "Options parameter must be a map");
             }
             for (var entry : mapItem.asMap().entrySet()) {

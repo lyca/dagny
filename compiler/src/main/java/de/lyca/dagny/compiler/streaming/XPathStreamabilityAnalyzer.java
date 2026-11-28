@@ -244,6 +244,14 @@ final class XPathStreamabilityAnalyzer {
             StreamabilityType lt = analyzeExpr(bin.left(), contextType, inStreamableContext, inStreamableMode, postDescent);
             StreamabilityType rt = analyzeExpr(bin.right(), contextType, inStreamableContext, inStreamableMode, postDescent);
             mixedOrDoubleUngroundedUnion = curr.isCrawling() || (!lt.isGrounded() && !rt.isGrounded());
+        } else if (!path.isAbsolute() && !path.steps().isEmpty() && path.initialExpr() instanceof SequenceConstructorExpr seq) {
+            int ungrounded = 0;
+            for (XPathNode item : seq.items()) {
+                if (!analyzeExpr(item, contextType, inStreamableContext, inStreamableMode, postDescent).isGrounded()) {
+                    ungrounded++;
+                }
+            }
+            mixedOrDoubleUngroundedUnion = curr.isCrawling() || ungrounded > 1;
         }
         for (StepExpr step : path.steps()) {
             if (mixedOrDoubleUngroundedUnion && (step.axis() == Axis.CHILD || step.axis() == Axis.DESCENDANT || step.axis() == Axis.DESCENDANT_OR_SELF)) {

@@ -1,6 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-11-27T07:20:11.077805609Z
-# Total passing test cases: 10885
+# Generated: 2026-11-28T16:49:27.400848479Z
+# Total passing test cases: 10914
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -823,6 +823,7 @@ base-uri-051
 base-uri-051a
 base-uri-051b
 base-uri-052
+base-uri-053
 boolean-001
 boolean-002
 boolean-003
@@ -1229,6 +1230,7 @@ collations-1006
 collection-001
 collection-002
 collection-003
+collection-004
 collection-005
 collection-006
 conflict-resolution-0101
@@ -1459,6 +1461,7 @@ copy-4803
 copy-4804
 copy-4805
 copy-4901
+copy-5101
 copy-5201
 copy-of-001
 copy-of-002
@@ -1918,6 +1921,8 @@ element-0102
 element-0103
 element-0104
 element-0105
+element-0106
+element-0107
 element-0108
 element-0110
 element-0111
@@ -2587,6 +2592,7 @@ expression-0927
 expression-0928
 expression-0929
 expression-0930
+expression-0931
 expression-0932
 expression-0933
 expression-1001
@@ -3016,6 +3022,7 @@ function-available-1018
 function-lookup-001
 function-lookup-002
 function-lookup-003
+function-lookup-004
 function-lookup-005
 function-lookup-006
 function-lookup-007
@@ -3277,6 +3284,7 @@ iterate-020
 iterate-021
 iterate-022
 iterate-023
+iterate-024
 iterate-025
 iterate-026
 iterate-027
@@ -3956,6 +3964,7 @@ merge-073
 merge-074
 merge-075
 merge-076
+merge-077
 merge-078
 merge-079
 merge-080
@@ -4186,6 +4195,8 @@ mode-1711
 mode-1712
 mode-1713
 mode-1714err
+mode-1801
+mode-1802
 mode-1803
 mode-1901
 mode-1902
@@ -4530,6 +4541,7 @@ non-stream-011
 non-stream-012
 non-stream-013
 non-stream-200
+non-stream-201
 normalize-unicode-001
 normalize-unicode-002
 normalize-unicode-003
@@ -4709,6 +4721,7 @@ number-4202
 number-4301
 number-4401
 number-4402
+number-4501
 number-4601
 number-4701
 on-empty-001
@@ -6755,6 +6768,7 @@ resolve-uri-017
 resolve-uri-018
 resolve-uri-019
 resolve-uri-020
+resolve-uri-021
 resolve-uri-022
 resolve-uri-023
 resolve-uri-024
@@ -6850,6 +6864,7 @@ result-document-0287
 result-document-0301
 result-document-0302
 result-document-0303
+result-document-0304
 result-document-0305
 result-document-0401
 result-document-0501
@@ -7129,6 +7144,7 @@ seqtor-040e
 seqtor-041
 seqtor-042
 seqtor-043a
+seqtor-043b
 seqtor-043c
 seqtor-043d
 seqtor-043e
@@ -7171,6 +7187,8 @@ sequence-0131
 sequence-0132
 sequence-0133
 sequence-0134
+sequence-0135
+sequence-0136
 sequence-0137a
 sequence-0138
 sequence-0139
@@ -7940,6 +7958,7 @@ sf-unparsed-entity-08
 sf-xml-to-json-001
 sf-xml-to-json-002
 sf-xml-to-json-003
+sf-xml-to-json-004
 sf-xml-to-json-005
 sf-xml-to-json-006
 sf-xml-to-json-007
@@ -8002,6 +8021,7 @@ si-attribute-017
 si-attribute-018
 si-attribute-019
 si-attribute-020
+si-attribute-021
 si-attribute-022
 si-attribute-023
 si-attribute-040
@@ -8212,6 +8232,7 @@ si-for-each-001
 si-for-each-002
 si-for-each-003
 si-for-each-004
+si-for-each-005
 si-for-each-006
 si-for-each-007
 si-for-each-008
@@ -8400,6 +8421,7 @@ si-iterate-001
 si-iterate-002
 si-iterate-003
 si-iterate-004
+si-iterate-005
 si-iterate-006
 si-iterate-008
 si-iterate-009
@@ -8718,6 +8740,7 @@ snapshot-0101d
 snapshot-0101e
 snapshot-0101f
 snapshot-0102
+snapshot-0102a
 snapshot-0103
 snapshot-0103a
 snapshot-0104
@@ -8949,6 +8972,7 @@ stream-available-002
 stream-available-003
 stream-available-004
 stream-available-005
+stream-available-006
 streamable-001
 streamable-002
 streamable-003
@@ -9347,6 +9371,7 @@ sx-comma-140
 sx-comma-141
 sx-comma-142
 sx-comma-143
+sx-comma-201
 sx-every-001
 sx-every-002
 sx-every-003
@@ -10201,6 +10226,7 @@ tunnel-0226
 tunnel-0227
 tunnel-0301
 tunnel-0302
+tunnel-0303
 tunnel-0304
 tunnel-0401
 tunnel-0402
@@ -10310,6 +10336,7 @@ use-package-105
 use-package-106
 use-package-107
 use-package-108
+use-package-108b
 use-package-150
 use-package-151
 use-package-152
@@ -10518,6 +10545,7 @@ variable-1904
 variable-1905
 variable-2001
 variable-2101
+variable-2201
 variable-2202
 variable-2301
 variable-2302
@@ -10603,6 +10631,7 @@ whitespace-011
 whitespace-012
 whitespace-013
 whitespace-014
+whitespace-015
 whitespace-016
 whitespace-017
 whitespace-018

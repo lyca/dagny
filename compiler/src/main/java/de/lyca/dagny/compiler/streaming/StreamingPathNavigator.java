@@ -21,8 +21,10 @@ import de.lyca.dagny.runtime.streaming.StaxStreamCursor;
 import de.lyca.dagny.runtime.streaming.StreamContext;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.NumericOperations;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
 
@@ -131,16 +133,26 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
 
         // Case 0d: FilterExpr (e.g. expr[pred])
         if (selectAst instanceof FilterExpr filter) {
+            final int predCount = filter.predicates().size();
+            final int[] predPositions = new int[predCount];
             navigate(controller, sCtx, filter.expr(), (item, store, contextNode, depth) -> {
                 boolean matches = true;
-                for (XPathNode pred : filter.predicates()) {
+                for (int pi = 0; pi < predCount; pi++) {
+                    XPathNode pred = filter.predicates().get(pi);
+                    int pos = ++predPositions[pi];
                     Sequence res;
                     if (item != null) {
-                        res = controller.evalSequenceWithFocus(item, 1, 1, pred);
+                        res = controller.evalSequenceWithFocus(item, pos, -1, pred);
                     } else {
-                        res = controller.evalSequenceWithFocus(store, contextNode, 1, 1, pred);
+                        res = controller.evalSequenceWithFocus(store, contextNode, pos, -1, pred);
                     }
-                    if (!de.lyca.dagny.runtime.xdm.XdmCoercion.effectiveBooleanValue(res)) {
+                    Item head = res != null ? res.head() : null;
+                    if (res != null && res.size() == 1 && head instanceof AtomicItem ai && NumericOperations.isNumeric(ai)) {
+                        if (!NumericOperations.matchesPosition(ai, pos)) {
+                            matches = false;
+                            break;
+                        }
+                    } else if (!de.lyca.dagny.runtime.xdm.XdmCoercion.effectiveBooleanValue(res)) {
                         matches = false;
                         break;
                     }

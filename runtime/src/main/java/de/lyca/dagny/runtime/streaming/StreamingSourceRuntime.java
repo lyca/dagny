@@ -10,15 +10,19 @@ import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.DocumentRuntime;
 import de.lyca.dagny.runtime.transform.SourceDocumentFragmentHelper;
+import de.lyca.dagny.runtime.transform.UnparsedTextRuntime;
 import org.codehaus.stax2.XMLInputFactory2;
 import org.codehaus.stax2.XMLStreamReader2;
 
+import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.InputStream;
 import java.io.Reader;
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Objects;
 import java.util.function.Consumer;
 
@@ -48,7 +52,84 @@ public final class StreamingSourceRuntime {
         factory.setXMLResolver(DtdMetadata.createSafeDtdResolver());
         factory.setProperty(WstxInputProperties.P_MAX_ENTITY_COUNT, DEFAULT_MAX_ENTITY_COUNT);
         factory.setProperty(WstxInputProperties.P_MAX_ENTITY_DEPTH, DEFAULT_MAX_ENTITY_DEPTH);
+        factory.setProperty(WstxInputProperties.P_MAX_ATTRIBUTE_SIZE, Integer.MAX_VALUE);
         return factory;
+    }
+
+    /**
+     * Implements {@code fn:stream-available($uri)}: verifies URI resolution, read access,
+     * and well-formed XML start-of-stream up to the document root start element.
+     */
+    public static boolean isStreamAvailable(Controller ctrl, String href) {
+        if (href == null) {
+            return false;
+        }
+        if (ctrl == null) {
+            ctrl = Controller.current();
+        }
+        try {
+            if (href.contains("\\") || href.contains("#")) {
+                return false;
+            }
+            URI uri;
+            if (href.isEmpty()) {
+                String curBase = DocumentRuntime.currentBaseUri(ctrl);
+                if (curBase == null || curBase.isEmpty()) {
+                    return false;
+                }
+                int hash = curBase.indexOf('#');
+                String cleanBase = hash >= 0 ? curBase.substring(0, hash) : curBase;
+                uri = new URI(cleanBase);
+            } else {
+                uri = resolveUri(href, null, ctrl);
+            }
+            if (ctrl != null) {
+                ctrl.checkReadUriAllowed(uri.toString());
+            }
+            Controller.ResourceMapping mapping = UnparsedTextRuntime.findResourceMapping(ctrl, uri, href);
+            InputStream rawIn;
+            String systemId = uri.toString();
+            if (mapping != null && mapping.filePath() != null) {
+                Path path = mapping.filePath();
+                if (!Files.exists(path) || !Files.isRegularFile(path) || !Files.isReadable(path)) {
+                    return false;
+                }
+                rawIn = Files.newInputStream(path);
+                systemId = path.toUri().toASCIIString();
+            } else {
+                String scheme = uri.getScheme();
+                if (scheme == null || "file".equalsIgnoreCase(scheme)) {
+                    File file = "file".equalsIgnoreCase(scheme)
+                            ? new File(uri)
+                            : new File(uri.getPath() != null ? uri.getPath() : uri.toString());
+                    if (!file.exists() || !file.isFile() || !file.canRead()) {
+                        return false;
+                    }
+                    rawIn = new java.io.FileInputStream(file);
+                    systemId = file.toURI().toASCIIString();
+                } else if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
+                    rawIn = uri.toURL().openStream();
+                } else {
+                    return false;
+                }
+            }
+            try (InputStream in = new BufferedInputStream(rawIn)) {
+                XMLInputFactory2 factory = createInputFactory();
+                XMLStreamReader2 reader = (XMLStreamReader2) factory.createXMLStreamReader(systemId, in);
+                try {
+                    while (reader.hasNext()) {
+                        if (reader.next() == XMLStreamConstants.START_ELEMENT) {
+                            return true;
+                        }
+                    }
+                    return false;
+                } finally {
+                    reader.close();
+                }
+            }
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /**
