@@ -11,9 +11,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * An XDM xs:dateTime atomic value backed by {@link LocalDateTime} and optional {@link ZoneOffset}.
+ * An XDM xs:dateTime (or derived xs:dateTimeStamp) atomic value backed by
+ * {@link LocalDateTime} and optional {@link ZoneOffset}.
  */
-public record DateTimeValue(LocalDateTime asLocalDateTime, ZoneOffset offset, String rawString) implements AtomicItem {
+public record DateTimeValue(LocalDateTime asLocalDateTime, ZoneOffset offset, String rawString,
+                            String schemaTypeName) implements AtomicItem {
 
     private static final Pattern DATE_TIME_PATTERN = Pattern.compile(
             "^(-?(?:0[0-9]{3}|[1-9][0-9]{3,}))-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T" +
@@ -21,12 +23,16 @@ public record DateTimeValue(LocalDateTime asLocalDateTime, ZoneOffset offset, St
             "(Z|(?:[+-](?:0[0-9]|1[0-3]):[0-5][0-9])|(?:[+-]14:00))?$"
     );
 
+    public DateTimeValue(LocalDateTime asLocalDateTime, ZoneOffset offset, String rawString) {
+        this(asLocalDateTime, offset, rawString, null);
+    }
+
     public DateTimeValue(LocalDateTime asLocalDateTime, String rawString) {
-        this(asLocalDateTime, DateValue.parseOffset(rawString), rawString);
+        this(asLocalDateTime, DateValue.parseOffset(rawString), rawString, null);
     }
 
     public DateTimeValue(LocalDateTime asLocalDateTime) {
-        this(asLocalDateTime, null, null);
+        this(asLocalDateTime, null, null, null);
     }
 
     public DateTimeValue {
@@ -34,11 +40,11 @@ public record DateTimeValue(LocalDateTime asLocalDateTime, ZoneOffset offset, St
     }
 
     public static DateTimeValue of(LocalDateTime dateTime) {
-        return new DateTimeValue(dateTime, null, null);
+        return new DateTimeValue(dateTime, null, null, null);
     }
 
     public static DateTimeValue of(LocalDateTime dateTime, ZoneOffset offset) {
-        return new DateTimeValue(dateTime, offset, null);
+        return new DateTimeValue(dateTime, offset, null, null);
     }
 
     public static DateTimeValue of(String isoDateTime) {
@@ -84,7 +90,7 @@ public record DateTimeValue(LocalDateTime asLocalDateTime, ZoneOffset offset, St
                 }
                 dt = LocalDateTime.of(date, LocalTime.of(hour, minute, second, nano));
             }
-            return new DateTimeValue(dt, offset, normalizedString);
+            return new DateTimeValue(dt, offset, normalizedString, null);
         } catch (XsltDynamicError e) {
             throw e;
         } catch (NumberFormatException e) {
@@ -113,6 +119,20 @@ public record DateTimeValue(LocalDateTime asLocalDateTime, ZoneOffset offset, St
         }
         String tzPart = DateValue.formatOffset(offset);
         return yPart + "-" + mPart + "-" + dPart + "T" + timePart + tzPart;
+    }
+
+    @Override
+    public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof DateTimeValue other)) return false;
+        return Objects.equals(asLocalDateTime, other.asLocalDateTime)
+                && Objects.equals(offset, other.offset)
+                && Objects.equals(rawString, other.rawString);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(asLocalDateTime, offset, rawString);
     }
 
     @Override

@@ -17,6 +17,8 @@ import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.DoeStringValue;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
 import de.lyca.dagny.runtime.xdm.FunctionItem;
+import de.lyca.dagny.runtime.xdm.IntegerItem;
+import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.MapItem;
 import de.lyca.dagny.runtime.xdm.NodeItem;
@@ -27,6 +29,7 @@ import de.lyca.dagny.runtime.xdm.UntypedAtomic;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
 import java.io.StringReader;
+import java.math.BigInteger;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
@@ -191,9 +194,9 @@ public final class UriCollectionAndMiscFunctions {
     }
 
     public static Sequence insertBefore(Sequence target, Sequence posSeq, Sequence inserts) {
+        long pos = requireIntegerPosition(posSeq, "fn:insert-before");
         if (inserts == null || inserts.isEmpty()) return target != null ? target : Sequence.empty();
         if (target == null || target.isEmpty()) return inserts;
-        long pos = (long) toDouble(posSeq);
         List<Item> result = new ArrayList<>();
         if (pos <= 1) {
             SequenceIterator insIt = inserts.iterate();
@@ -219,6 +222,37 @@ public final class UriCollectionAndMiscFunctions {
             while (insIt.hasNext()) result.add(insIt.next());
         }
         return Sequence.of(result.toArray(Item[]::new));
+    }
+
+    private static long requireIntegerPosition(Sequence posSeq, String fnName) {
+        if (posSeq == null || posSeq.isEmpty()) {
+            throw new XsltTypeError("XPTY0004", "Position argument to " + fnName + " must be a single xs:integer");
+        }
+        Sequence atom = XdmCoercion.atomize(posSeq);
+        if (atom.size() != 1) {
+            throw new XsltTypeError("XPTY0004", "Position argument to " + fnName + " must be a single xs:integer");
+        }
+        Item item = atom.head();
+        if (item instanceof IntegerValue iv) {
+            return iv.asLong();
+        }
+        if (item instanceof IntegerItem ii) {
+            BigInteger bi = ii.asBigInteger();
+            if (bi.signum() <= 0) return 0L;
+            if (bi.compareTo(BigInteger.valueOf(Integer.MAX_VALUE)) > 0) return Long.MAX_VALUE;
+            return bi.longValue();
+        }
+        if (item instanceof UntypedAtomic ua) {
+            try {
+                BigInteger bi = new BigInteger(ua.stringValue().trim());
+                if (bi.signum() <= 0) return 0L;
+                if (bi.compareTo(BigInteger.valueOf(Integer.MAX_VALUE)) > 0) return Long.MAX_VALUE;
+                return bi.longValue();
+            } catch (NumberFormatException e) {
+                throw new XsltDynamicError("FORG0001", "Invalid integer position in " + fnName + ": " + ua.stringValue(), e);
+            }
+        }
+        throw new XsltTypeError("XPTY0004", "Position argument to " + fnName + " must be xs:integer, got " + item.getClass().getSimpleName());
     }
 
     public static Sequence resolveUri(Sequence relSeq, Sequence baseSeq) {
@@ -258,7 +292,7 @@ public final class UriCollectionAndMiscFunctions {
         if (uriSeq == null || uriSeq.isEmpty()) {
             return StringValue.EMPTY;
         }
-        String s = uriSeq.head().stringValue();
+        String s = requireStringOrUntyped(uriSeq);
         StringBuilder sb = new StringBuilder();
         int len = s.length();
         for (int i = 0; i < len; ) {
@@ -279,7 +313,7 @@ public final class UriCollectionAndMiscFunctions {
         if (uriSeq == null || uriSeq.isEmpty()) {
             return StringValue.EMPTY;
         }
-        String s = uriSeq.head().stringValue();
+        String s = requireStringOrUntyped(uriSeq);
         StringBuilder sb = new StringBuilder();
         int len = s.length();
         for (int i = 0; i < len; ) {
@@ -300,7 +334,7 @@ public final class UriCollectionAndMiscFunctions {
         if (uriSeq == null || uriSeq.isEmpty()) {
             return StringValue.EMPTY;
         }
-        String s = uriSeq.head().stringValue();
+        String s = requireStringOrUntyped(uriSeq);
         StringBuilder sb = new StringBuilder();
         int len = s.length();
         for (int i = 0; i < len; ) {
@@ -349,31 +383,37 @@ public final class UriCollectionAndMiscFunctions {
     }
 
     public static Sequence codepointEqual(Sequence seq1, Sequence seq2) {
-        if (seq1 == null || seq1.isEmpty() || seq2 == null || seq2.isEmpty()) {
+        String s1 = (seq1 != null && !seq1.isEmpty()) ? requireStringOrUntyped(seq1) : null;
+        String s2 = (seq2 != null && !seq2.isEmpty()) ? requireStringOrUntyped(seq2) : null;
+        if (s1 == null || s2 == null) {
             return Sequence.empty();
         }
-        return BooleanValue.of(seq1.head().stringValue().equals(seq2.head().stringValue()));
+        return BooleanValue.of(s1.equals(s2));
     }
 
     public static Sequence normalizeUnicode(Sequence strSeq, Sequence formSeq) {
-        if (strSeq == null || strSeq.isEmpty()) {
-            return StringValue.EMPTY;
-        }
-        String str = strSeq.head().stringValue();
         String form = "NFC";
-        if (formSeq != null && !formSeq.isEmpty()) {
-            form = formSeq.head().stringValue().trim().toUpperCase(Locale.ROOT);
-        }
-        if (form.isEmpty()) {
-            return StringValue.of(str);
+        if (formSeq != null) {
+            if (formSeq.size() != 1) {
+                throw new XsltTypeError("XPTY0004", "Normalization form argument to fn:normalize-unicode must be a single xs:string");
+            }
+            form = requireStringOrUntyped(formSeq).trim().toUpperCase(Locale.ROOT);
         }
         Normalizer.Form nForm = switch (form) {
+            case "" -> null;
             case "NFC" -> Normalizer.Form.NFC;
             case "NFD" -> Normalizer.Form.NFD;
             case "NFKC" -> Normalizer.Form.NFKC;
             case "NFKD" -> Normalizer.Form.NFKD;
             default -> throw new XsltDynamicError("FOCH0003", "Unsupported normalization form: " + form);
         };
+        if (strSeq == null || strSeq.isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        String str = requireStringOrUntyped(strSeq);
+        if (nForm == null) {
+            return StringValue.of(str);
+        }
         return StringValue.of(Normalizer.normalize(str, nForm));
     }
 

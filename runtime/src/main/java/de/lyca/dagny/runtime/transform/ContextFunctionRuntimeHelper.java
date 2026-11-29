@@ -512,10 +512,18 @@ public final class ContextFunctionRuntimeHelper {
     }
 
     public static Sequence fnLang2(Sequence testSeq, Sequence nodeSeq) {
-        if (nodeSeq == null || nodeSeq.isEmpty() || !(nodeSeq.head() instanceof NodeItem ni)) {
-            return BooleanValue.FALSE;
+        if (nodeSeq == null || nodeSeq.size() != 1) {
+            throw new XsltTypeError("XPTY0004", "Second argument to fn:lang() must be a single node");
         }
-        return BuiltInFunctions.langNode(testSeq, ni.nodeStore(), ni.nodeId());
+        Item head = nodeSeq.head();
+        if (head instanceof NodeItem ni) {
+            return BuiltInFunctions.langNode(testSeq, ni.nodeStore(), ni.nodeId());
+        }
+        if (head instanceof StreamedNodeItem sni) {
+            NodeItem ni = sni.snapshot();
+            return BuiltInFunctions.langNode(testSeq, ni.nodeStore(), ni.nodeId());
+        }
+        throw new XsltTypeError("XPTY0004", "Second argument to fn:lang() must be a node, got " + head);
     }
 
     public static Sequence fnResolveUri1(Controller ctrl, Sequence relSeq) {

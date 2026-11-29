@@ -169,7 +169,7 @@ public final class XdmCoercion {
      * Casts an atomic item to a target atomic type according to the XPath 3.1 casting table.
      */
     public static AtomicItem castAs(AtomicItem item, AtomicType targetType) {
-        if (item.atomicType() == targetType) {
+        if (item.atomicType() == targetType && item.schemaTypeName() == null) {
             return item;
         }
 
@@ -328,7 +328,7 @@ public final class XdmCoercion {
                         yield DateTimeValue.of(dv.asLocalDate().atStartOfDay(), dv.offset());
                     }
                     if (item instanceof DateTimeValue dtv) {
-                        yield dtv;
+                        yield dtv.schemaTypeName() == null ? dtv : new DateTimeValue(dtv.asLocalDateTime(), dtv.offset(), dtv.rawString(), null);
                     }
                     if (XsCastHelper.isStringCompatible(sourceType)) {
                         yield DateTimeValue.of(str);

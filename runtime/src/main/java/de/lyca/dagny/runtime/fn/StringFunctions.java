@@ -69,9 +69,17 @@ public final class StringFunctions {
     public static Sequence concat(Sequence... seqs) {
         StringBuilder sb = new StringBuilder();
         for (Sequence seq : seqs) {
-            if (seq != null && !seq.isEmpty()) {
-                sb.append(seq.head().stringValue());
+            if (seq == null || seq.isEmpty()) {
+                continue;
             }
+            Sequence atom = XdmCoercion.atomize(seq);
+            if (atom.isEmpty()) {
+                continue;
+            }
+            if (atom.size() > 1 && !NumericOperations.isBackwardsCompatible()) {
+                throw new XsltTypeError("XPTY0004", "Argument to fn:concat cannot contain more than one item");
+            }
+            sb.append(atom.head().stringValue());
         }
         return StringValue.of(sb.toString());
     }
@@ -256,12 +264,13 @@ public final class StringFunctions {
     }
 
     public static Sequence translate(Sequence argSeq, Sequence mapSeq, Sequence transSeq) {
-        if (argSeq == null || argSeq.isEmpty()) {
-            return StringValue.EMPTY;
+        if (!NumericOperations.isBackwardsCompatible()
+                && (mapSeq == null || mapSeq.size() != 1 || transSeq == null || transSeq.size() != 1)) {
+            throw new XsltTypeError("XPTY0004", "Map and translation strings in fn:translate must be single xs:string values");
         }
         String arg = requireStringOrUntyped(argSeq);
         String mapString = requireStringOrUntyped(mapSeq);
-        String transString = BuiltInFunctions.toString(transSeq);
+        String transString = requireStringOrUntyped(transSeq);
         if (arg.isEmpty() || mapString.isEmpty()) {
             return StringValue.of(arg);
         }

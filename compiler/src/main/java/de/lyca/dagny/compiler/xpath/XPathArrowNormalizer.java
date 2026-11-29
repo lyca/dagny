@@ -247,6 +247,9 @@ final class XPathArrowNormalizer {
             int close = findBalanced(s, nameEnd, '(', ')');
             if (close < 0) return pos;
             String innerArgs = normalizeRange(s.substring(nameEnd, close + 1), declaredVars);
+            if (ADJUST_TZ_FNS.contains(rawName) && "()".equals(innerArgs.trim())) {
+                innerArgs = "(())";
+            }
             if (SINGLE_ARG_ONLY_FNS.contains(rawName)) {
                 out.append(" => (").append(rawName).append(innerArgs).append(")()");
             } else {
@@ -341,8 +344,11 @@ final class XPathArrowNormalizer {
                             && ADJUST_TZ_FNS.contains(s.substring(argEnd, subQEnd))) {
                         int subClose = findBalanced(s, subQEnd, '(', ')');
                         if (subClose > subQEnd) {
-                            argSb.append(" => ").append(s, argEnd, subQEnd)
-                                    .append(normalizeRange(s.substring(subQEnd, subClose + 1), declaredVars));
+                            String subArgs = normalizeRange(s.substring(subQEnd, subClose + 1), declaredVars);
+                            if ("()".equals(subArgs.trim())) {
+                                subArgs = "(())";
+                            }
+                            argSb.append(" => ").append(s, argEnd, subQEnd).append(subArgs);
                             argEnd = subClose + 1;
                         }
                     }

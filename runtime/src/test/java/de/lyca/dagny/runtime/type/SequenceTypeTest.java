@@ -217,4 +217,24 @@ class SequenceTypeTest {
         assertThat(SequenceTypeParser.parse("function(item()*, function(item()*) as xs:boolean) as item()*").matches(filter2)).isTrue();
         assertThat(SequenceTypeParser.parse("function(function(*), item()*) as item()*").matches(filter2)).isFalse();
     }
+
+    @Test
+    void testDateTimeStampAndMapFunctionTypeMatching() {
+        AtomicItem dts = XsCastHelper.castAtomicItem(StringValue.of("2025-01-01T12:00:00Z"), "xs:dateTimeStamp", null);
+        assertThat(SequenceTypeParser.parse("xs:dateTimeStamp").matches(dts)).isTrue();
+        assertThat(SequenceTypeParser.parse("xs:dateTime").matches(dts)).isTrue();
+        AtomicItem plainDt = XdmCoercion.castAs(dts, AtomicType.DATE_TIME);
+        assertThat(SequenceTypeParser.parse("xs:dateTimeStamp").matches(plainDt)).isFalse();
+        assertThat(SequenceTypeParser.parse("xs:dateTime").matches(plainDt)).isTrue();
+        assertThatThrownBy(() -> XsCastHelper.castAtomicItem(StringValue.of("2025-01-01T12:00:00"), "xs:dateTimeStamp", null))
+                .isInstanceOf(XsltDynamicError.class).satisfies(e -> assertThat(((XsltDynamicError) e).errorCode()).isEqualTo("FORG0001"));
+
+        MapItem map = MapItem.of(java.util.Map.of(StringValue.of("k"), IntegerValue.of(1)));
+        assertThat(SequenceTypeParser.parse("function(xs:integer) as item()*").matches(map)).isTrue();
+        assertThat(SequenceTypeParser.parse("function(xs:string) as item()*").matches(map)).isTrue();
+        assertThat(SequenceTypeParser.parse("function(*)").matches(map)).isTrue();
+        assertThat(SequenceTypeParser.parse("function(node()) as item()*").matches(map)).isFalse();
+        assertThat(SequenceTypeParser.parse("function(xs:string) as xs:anyAtomicType*").matches(map)).isFalse();
+        assertThat(SequenceTypeParser.parse("function(xs:string) as xs:string").matches(map)).isFalse();
+    }
 }

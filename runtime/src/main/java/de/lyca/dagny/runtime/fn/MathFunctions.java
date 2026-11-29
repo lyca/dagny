@@ -194,6 +194,10 @@ public final class MathFunctions {
         }
         Item first = atom.head();
         if (first instanceof DurationValue dvFirst) {
+            if (dvFirst.durationType() != AtomicType.YEAR_MONTH_DURATION
+                    && dvFirst.durationType() != AtomicType.DAY_TIME_DURATION) {
+                throw new XsltTypeError("FORG0006", "Cannot average xs:duration in fn:avg: " + dvFirst);
+            }
             boolean isYM = dvFirst.durationType() == AtomicType.YEAR_MONTH_DURATION;
             int totalM = 0;
             double totalS = 0.0;
@@ -307,7 +311,7 @@ public final class MathFunctions {
     }
 
     private enum MinMaxFamily {
-        NUMERIC, STRING, BOOLEAN, DATE_TIME, DATE, TIME, YM_DURATION, DT_DURATION
+        NUMERIC, STRING, BOOLEAN, DATE_TIME, DATE, TIME, YM_DURATION, DT_DURATION, HEX_BINARY, BASE64_BINARY
     }
 
     private static MinMaxFamily minMaxFamily(Item item, boolean findMax) {
@@ -320,6 +324,9 @@ public final class MathFunctions {
         if (item instanceof DurationValue dv) {
             if (dv.durationType() == AtomicType.YEAR_MONTH_DURATION) return MinMaxFamily.YM_DURATION;
             if (dv.durationType() == AtomicType.DAY_TIME_DURATION) return MinMaxFamily.DT_DURATION;
+        }
+        if (item instanceof BinaryValue bv) {
+            return bv.atomicType() == AtomicType.HEX_BINARY ? MinMaxFamily.HEX_BINARY : MinMaxFamily.BASE64_BINARY;
         }
         throw new XsltDynamicError("FORG0006", "Item type is not ordered in fn:" + (findMax ? "max" : "min") + ": " + item);
     }
@@ -372,6 +379,7 @@ public final class MathFunctions {
             }
             case YM_DURATION -> Integer.compare(((DurationValue) i1).totalMonths(), ((DurationValue) i2).totalMonths());
             case DT_DURATION -> Double.compare(((DurationValue) i1).totalSeconds(), ((DurationValue) i2).totalSeconds());
+            case HEX_BINARY, BASE64_BINARY -> ((BinaryValue) i1).compareBytesUnsigned((BinaryValue) i2);
             default -> throw new IllegalStateException("Unexpected family: " + family);
         };
     }
@@ -472,6 +480,10 @@ public final class MathFunctions {
         }
         Item first = atom.head();
         if (first instanceof DurationValue dvFirst) {
+            if (dvFirst.durationType() != AtomicType.YEAR_MONTH_DURATION
+                    && dvFirst.durationType() != AtomicType.DAY_TIME_DURATION) {
+                throw new XsltTypeError("FORG0006", "Cannot sum xs:duration in fn:sum: " + dvFirst);
+            }
             boolean isYM = dvFirst.durationType() == AtomicType.YEAR_MONTH_DURATION;
             int totalM = 0;
             double totalS = 0.0;

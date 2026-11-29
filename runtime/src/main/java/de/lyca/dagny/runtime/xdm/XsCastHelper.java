@@ -53,7 +53,7 @@ public final class XsCastHelper {
             "integer", "nonPositiveInteger", "negativeInteger", "long", "int", "short", "byte",
             "nonNegativeInteger", "unsignedLong", "unsignedInt", "unsignedShort", "unsignedByte", "positiveInteger",
             "decimal", "double", "float",
-            "date", "dateTime", "time", "duration", "dayTimeDuration", "yearMonthDuration",
+            "date", "dateTime", "dateTimeStamp", "time", "duration", "dayTimeDuration", "yearMonthDuration",
             "gYearMonth", "gYear", "gMonthDay", "gDay", "gMonth",
             "hexBinary", "base64Binary", "anyURI", "QName", "untypedAtomic"
     );
@@ -182,6 +182,13 @@ public final class XsCastHelper {
         }
         if ("QName".equals(clean)) {
             return castToQName(item, namespaces);
+        }
+        if ("dateTimeStamp".equals(clean)) {
+            DateTimeValue dt = (DateTimeValue) XdmCoercion.castAs(item, AtomicType.DATE_TIME);
+            if (dt.offset() == null) {
+                throw new XsltDynamicError("FORG0001", "xs:dateTimeStamp requires an explicit timezone: " + item.stringValue());
+            }
+            return new DateTimeValue(dt.asLocalDateTime(), dt.offset(), dt.rawString(), "dateTimeStamp");
         }
         AtomicType targetAtomicType = toPrimitiveAtomicType(clean);
         if (targetAtomicType == null) {

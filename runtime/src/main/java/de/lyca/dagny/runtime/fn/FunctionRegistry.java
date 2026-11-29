@@ -102,6 +102,7 @@ public final class FunctionRegistry {
                 case "date" -> SequenceType.DATE_OPTIONAL;
                 case "time" -> SequenceType.TIME_OPTIONAL;
                 case "dateTime" -> SequenceType.DATE_TIME_OPTIONAL;
+                case "dateTimeStamp" -> new SequenceType(AtomicItemType.DATE_TIME_STAMP, Occurrence.ZERO_OR_ONE);
                 case "duration" -> SequenceType.DURATION_OPTIONAL;
                 case "yearMonthDuration" -> SequenceType.YEAR_MONTH_DURATION_OPTIONAL;
                 case "dayTimeDuration" -> SequenceType.DAY_TIME_DURATION_OPTIONAL;

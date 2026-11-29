@@ -44,6 +44,7 @@ public enum AtomicItemType implements ItemType {
     NUMERIC("xs:numeric", null, ANY_ATOMIC_TYPE),
     DATE("xs:date", AtomicType.DATE, ANY_ATOMIC_TYPE),
     DATE_TIME("xs:dateTime", AtomicType.DATE_TIME, ANY_ATOMIC_TYPE),
+    DATE_TIME_STAMP("xs:dateTimeStamp", AtomicType.DATE_TIME, DATE_TIME),
     TIME("xs:time", AtomicType.TIME, ANY_ATOMIC_TYPE),
     DURATION("xs:duration", AtomicType.DURATION, ANY_ATOMIC_TYPE),
     DAY_TIME_DURATION("xs:dayTimeDuration", AtomicType.DAY_TIME_DURATION, DURATION),

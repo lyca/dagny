@@ -492,6 +492,7 @@ public final class NodeSequence implements Sequence {
                 case "yearMonthDuration" -> DurationValue.parse(str, AtomicType.YEAR_MONTH_DURATION);
                 case "date" -> DateValue.of(str);
                 case "dateTime" -> DateTimeValue.of(str);
+                case "dateTimeStamp" -> XsCastHelper.castAtomicItem(UntypedAtomic.of(raw), "dateTimeStamp", java.util.Map.of());
                 case "time" -> TimeValue.of(str);
                 case "gYearMonth" -> GregorianValue.parse(str, AtomicType.G_YEAR_MONTH);
                 case "gYear" -> GregorianValue.parse(str, AtomicType.G_YEAR);

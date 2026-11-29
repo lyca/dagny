@@ -804,7 +804,7 @@ public final class BuiltInFunctions {
         if (testSeq == null || testSeq.isEmpty()) {
             return BooleanValue.FALSE;
         }
-        String test = testSeq.head().stringValue().trim();
+        String test = requireStringOrUntyped(testSeq).trim();
         if (store == null || nodeId < 0) {
             return BooleanValue.FALSE;
         }

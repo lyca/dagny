@@ -305,17 +305,23 @@ public final class TransformExpressionHelper {
         }
         Item head = atom.head();
         if (isPlus) {
+            if (head instanceof NumericItem) {
+                return bc ? DoubleValue.of(NumericOperations.toPrecisionDouble((AtomicItem) head, true)) : head;
+            }
             if (head instanceof UntypedAtomic ua) {
                 try {
-                    return DoubleValue.of(Double.parseDouble(ua.stringValue()));
-                } catch (NumberFormatException e) {
+                    return XdmCoercion.castAs(ua, AtomicType.DOUBLE);
+                } catch (Exception e) {
                     if (bc) {
                         return DoubleValue.NaN;
                     }
                     throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double: " + ua.stringValue());
                 }
             }
-            return atom;
+            if (bc && head instanceof AtomicItem ai) {
+                return DoubleValue.of(NumericOperations.toPrecisionDouble(ai, true));
+            }
+            throw new XsltTypeError("XPTY0004", "Unary plus operand is not numeric: " + head);
         }
         if (head instanceof AtomicItem ai) {
             try {

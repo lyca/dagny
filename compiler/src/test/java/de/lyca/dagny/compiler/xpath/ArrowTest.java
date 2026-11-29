@@ -87,4 +87,26 @@ public class ArrowTest {
         assertThat(res1).contains("<nums>2 4 6</nums>");
         assertThat(res1).contains("<strs>ABC DEF</strs>");
     }
+
+    @Test
+    void testArrowAdjustTimezoneEmptyArgs() throws Exception {
+        String normalized = XPathArrowNormalizer.normalize(
+                "xs:dateTime('2025-01-01T12:00:00+02:00')adjust-dateTime-to-timezone()");
+        assertThat(normalized).isEqualTo("xs:dateTime('2025-01-01T12:00:00+02:00') => adjust-dateTime-to-timezone(())");
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema">
+                    <xsl:template match="/">
+                        <out>
+                            <dt1><xsl:value-of select="xs:dateTime('2025-01-01T12:00:00+02:00') => adjust-dateTime-to-timezone()"/></dt1>
+                            <dt2><xsl:value-of select="xs:dateTime('2025-01-01T12:00:00+02:00') => adjust-dateTime-to-timezone(())"/></dt2>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        String res = runTransform(stylesheet, "<root/>");
+        assertThat(res).contains("<dt1>2025-01-01T10:00:00Z</dt1>");
+        assertThat(res).contains("<dt2>2025-01-01T12:00:00</dt2>");
+    }
 }

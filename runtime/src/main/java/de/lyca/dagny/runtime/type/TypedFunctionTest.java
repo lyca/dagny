@@ -24,20 +24,12 @@ public record TypedFunctionTest(List<SequenceType> paramTypes, SequenceType retu
         if (!(item instanceof FunctionItem fn)) {
             return false;
         }
-        if (item instanceof MapItem map) {
-            if (paramTypes.size() != 1 || !paramTypes.get(0).isSubtypeOf(SequenceType.ANY_ATOMIC_TYPE)) {
-                return false;
-            }
-            if (!returnType.allowsEmpty()) {
-                return false;
-            }
-            ItemType keyParam = paramTypes.get(0).itemType();
-            for (var entry : map.getEntries().entrySet()) {
-                if (keyParam.matches(entry.getKey().item()) && !returnType.matches(entry.getValue())) {
-                    return false;
-                }
-            }
-            return true;
+        if (item instanceof MapItem) {
+            // Per XDM 3.1 Section 2.8.1 / XPath 3.1 Section 2.5.4.2, a map item's
+            // dynamic function signature is function(xs:anyAtomicType) as item()*.
+            return paramTypes.size() == 1
+                    && paramTypes.get(0).isSubtypeOf(SequenceType.ANY_ATOMIC_TYPE)
+                    && SequenceType.ANY.isSubtypeOf(returnType);
         }
         if (item instanceof ArrayItem array) {
             if (paramTypes.size() != 1 || !paramTypes.get(0).isSubtypeOf(SequenceType.INTEGER)) {

@@ -27,7 +27,7 @@ final class XPathFunctionBytecodeCompiler {
             "long", "short", "byte", "integer", "int", "nonNegativeInteger", "positiveInteger",
             "nonPositiveInteger", "negativeInteger", "unsignedLong", "unsignedInt",
             "unsignedShort", "unsignedByte", "double", "float", "decimal", "numeric", "string", "boolean",
-            "date", "time", "dateTime", "duration", "yearMonthDuration", "dayTimeDuration",
+            "date", "time", "dateTime", "dateTimeStamp", "duration", "yearMonthDuration", "dayTimeDuration",
             "gYear", "gYearMonth", "gMonth", "gMonthDay", "gDay", "hexBinary", "base64Binary",
             "token", "normalizedString", "QName", "NMTOKENS", "IDREFS", "ENTITIES",
             "anyURI", "untypedAtomic", "language", "NMTOKEN", "Name", "NCName",

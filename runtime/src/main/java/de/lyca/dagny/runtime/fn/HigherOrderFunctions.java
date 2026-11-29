@@ -44,10 +44,10 @@ public final class HigherOrderFunctions {
     // --- Higher-Order Functions ---
 
     public static Sequence forEach(Sequence seq, Sequence fnSeq) {
-        if (seq == null || seq.isEmpty()) return Sequence.empty();
-        if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
-            throw new XsltTypeError("XPTY0004", "Second argument to fn:for-each must be a function item");
+        if (fnSeq == null || fnSeq.size() != 1 || !(fnSeq.head() instanceof FunctionItem fn) || fn.arity() != 1) {
+            throw new XsltTypeError("XPTY0004", "Second argument to fn:for-each must be a single function item of arity 1");
         }
+        if (seq == null || seq.isEmpty()) return Sequence.empty();
         Sequence.Builder builder = Sequence.builder();
         SequenceIterator it = seq.iterate();
         while (it.hasNext()) {
@@ -64,16 +64,19 @@ public final class HigherOrderFunctions {
     }
 
     public static Sequence filter(Sequence seq, Sequence fnSeq) {
-        if (seq == null || seq.isEmpty()) return Sequence.empty();
-        if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
-            throw new XsltTypeError("XPTY0004", "Second argument to fn:filter must be a function item");
+        if (fnSeq == null || fnSeq.size() != 1 || !(fnSeq.head() instanceof FunctionItem fn) || fn.arity() != 1) {
+            throw new XsltTypeError("XPTY0004", "Second argument to fn:filter must be a single function item of arity 1");
         }
+        if (seq == null || seq.isEmpty()) return Sequence.empty();
         Sequence.Builder builder = Sequence.builder();
         SequenceIterator it = seq.iterate();
         while (it.hasNext()) {
             Item item = it.next();
             Sequence res = fn.invoke(List.of(item));
-            if (XdmCoercion.effectiveBooleanValue(res)) {
+            if (res == null || res.size() != 1 || !(res.head() instanceof BooleanValue bv)) {
+                throw new XsltTypeError("XPTY0004", "Predicate function in fn:filter must return a single xs:boolean");
+            }
+            if (bv.asBoolean()) {
                 builder.add(item);
             }
         }
@@ -117,6 +120,10 @@ public final class HigherOrderFunctions {
     }
 
     public static Sequence sort(Sequence input, Sequence collationSeq) {
+        if (collationSeq != null && collationSeq.size() == 1
+                && collationSeq.head() instanceof FunctionItem fi && !(fi instanceof ArrayItem)) {
+            return sortImpl(input, null, collationSeq, true);
+        }
         return sortImpl(input, collationSeq, null, false);
     }
 
@@ -202,8 +209,8 @@ public final class HigherOrderFunctions {
     }
 
     public static Sequence foldLeft(Sequence seq, Sequence zero, Sequence fnSeq) {
-        if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
-            throw new XsltTypeError("XPTY0004", "Third argument to fn:fold-left must be a function item");
+        if (fnSeq == null || fnSeq.size() != 1 || !(fnSeq.head() instanceof FunctionItem fn) || fn.arity() != 2) {
+            throw new XsltTypeError("XPTY0004", "Third argument to fn:fold-left must be a single function item of arity 2");
         }
         Sequence result = zero != null ? zero : Sequence.empty();
         if (seq == null || seq.isEmpty()) return result;
@@ -216,8 +223,8 @@ public final class HigherOrderFunctions {
     }
 
     public static Sequence foldRight(Sequence seq, Sequence zero, Sequence fnSeq) {
-        if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
-            throw new XsltTypeError("XPTY0004", "Third argument to fn:fold-right must be a function item");
+        if (fnSeq == null || fnSeq.size() != 1 || !(fnSeq.head() instanceof FunctionItem fn) || fn.arity() != 2) {
+            throw new XsltTypeError("XPTY0004", "Third argument to fn:fold-right must be a single function item of arity 2");
         }
         Sequence result = zero != null ? zero : Sequence.empty();
         if (seq == null || seq.isEmpty()) return result;
@@ -233,10 +240,10 @@ public final class HigherOrderFunctions {
     }
 
     public static Sequence forEachPair(Sequence seq1, Sequence seq2, Sequence fnSeq) {
-        if (seq1 == null || seq1.isEmpty() || seq2 == null || seq2.isEmpty()) return Sequence.empty();
-        if (!(fnSeq != null && fnSeq.head() instanceof FunctionItem fn)) {
-            throw new XsltTypeError("XPTY0004", "Third argument to fn:for-each-pair must be a function item");
+        if (fnSeq == null || fnSeq.size() != 1 || !(fnSeq.head() instanceof FunctionItem fn) || fn.arity() != 2) {
+            throw new XsltTypeError("XPTY0004", "Third argument to fn:for-each-pair must be a single function item of arity 2");
         }
+        if (seq1 == null || seq1.isEmpty() || seq2 == null || seq2.isEmpty()) return Sequence.empty();
         Sequence.Builder builder = Sequence.builder();
         SequenceIterator it1 = seq1.iterate();
         SequenceIterator it2 = seq2.iterate();
@@ -255,16 +262,16 @@ public final class HigherOrderFunctions {
     }
 
     public static Sequence functionName(Sequence fnSeq) {
-        if (fnSeq == null || fnSeq.isEmpty() || !(fnSeq.head() instanceof FunctionItem fn)) {
-            throw new XsltTypeError("XPTY0004", "Argument to fn:function-name must be a function item");
+        if (fnSeq == null || fnSeq.size() != 1 || !(fnSeq.head() instanceof FunctionItem fn)) {
+            throw new XsltTypeError("XPTY0004", "Argument to fn:function-name must be a single function item");
         }
         QNameValue name = fn.functionName();
         return name != null ? name : Sequence.empty();
     }
 
     public static Sequence functionArity(Sequence fnSeq) {
-        if (fnSeq == null || fnSeq.isEmpty() || !(fnSeq.head() instanceof FunctionItem fn)) {
-            throw new XsltTypeError("XPTY0004", "Argument to fn:function-arity must be a function item");
+        if (fnSeq == null || fnSeq.size() != 1 || !(fnSeq.head() instanceof FunctionItem fn)) {
+            throw new XsltTypeError("XPTY0004", "Argument to fn:function-arity must be a single function item");
         }
         return IntegerValue.of(fn.arity());
     }

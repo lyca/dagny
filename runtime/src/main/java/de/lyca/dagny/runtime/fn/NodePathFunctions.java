@@ -1,6 +1,7 @@
 package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.nodestore.DtdMetadata;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -310,6 +311,9 @@ public final class NodePathFunctions {
 
     public static Sequence hasChildren(Sequence seq) {
         if (seq == null || seq.isEmpty()) return BooleanValue.FALSE;
+        if (seq.size() > 1) {
+            throw new XsltTypeError("XPTY0004", "Argument to fn:has-children cannot contain more than one item");
+        }
         Item head = seq.head();
         if (head instanceof NodeItem ni) {
             byte kind = ni.nodeStore().getNodeKind(ni.nodeId());

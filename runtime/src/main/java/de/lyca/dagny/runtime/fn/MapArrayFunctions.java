@@ -406,7 +406,7 @@ public final class MapArrayFunctions {
         if (arg == null || arg.isEmpty()) {
             return Sequence.empty();
         }
-        String str = arg.head().stringValue();
+        String str = requireStringOrUntyped(arg);
         int len = str.length();
         if (len == 0) {
             return Sequence.empty();
@@ -450,12 +450,19 @@ public final class MapArrayFunctions {
     }
 
     public static Sequence stringJoin(Sequence seq, Sequence sepSeq) {
+        if (sepSeq == null || sepSeq.isEmpty()) {
+            throw new XsltTypeError("XPTY0004", "Separator argument to fn:string-join must be a single xs:string");
+        }
+        String sep = requireStringOrUntyped(sepSeq);
         if (seq == null || seq.isEmpty()) {
             return StringValue.EMPTY;
         }
-        String sep = (sepSeq != null && !sepSeq.isEmpty()) ? sepSeq.head().stringValue() : "";
+        Sequence atom = XdmCoercion.atomize(seq);
+        if (atom.isEmpty()) {
+            return StringValue.EMPTY;
+        }
         StringBuilder sb = new StringBuilder();
-        SequenceIterator it = seq.iterate();
+        SequenceIterator it = atom.iterate();
         boolean first = true;
         while (it.hasNext()) {
             if (!first) sb.append(sep);
