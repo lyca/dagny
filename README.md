@@ -1,59 +1,119 @@
 # Dagný
 
-> **Dagný** is a modern, high-performance XSLT 3.0 and XPath 3.1 compiler and runtime engine designed for **Java 25**.
-> It synthesizes native JVM bytecode directly via the **Java 25 Class-File API (JEP 484)** and executes transformations over a zero-allocation, primitive Struct-of-Arrays (**SoA**) tree model.
+> **Dagný** (`de.lyca.dagny`) is a high-performance, spec-compliant **XSLT 3.0 and XPath 3.1** compiler and runtime engine built for **Java 25 LTS**.
+> It synthesizes native JVM bytecode directly via the **Java 25 Class-File API (JEP 484)** into unloadable Hidden Classes and executes transformations over a zero-allocation, primitive Struct-of-Arrays (**SoA**) tree model (`FlatNodeStore`).
+
+- **100.0%** executable **W3C XSLT 3.0** conformance (`10,915 / 10,915` tests)
+- **99.5%** executable **W3C QT3 XPath 3.1 & F&O** conformance (`20,151 / 20,247` tests)
+- **0 `ThreadLocal`s** in `:runtime` and `:compiler` — thread-confined via `ScopedValue<Controller>` (Project Loom ready)
+- **25 B/node** SoA tree topology footprint with $O(1)$ subtree skipping and zero-allocation steady-state hot paths
 
 ---
 
-## Key Features
+## Key Features & XSLT 3.0 / XPath 3.1 Capabilities
+
+### Architecture Highlights
 
 - **⚡ Zero-Allocation Struct-of-Arrays (SoA) Tree Topology (`FlatNodeStore`)**
-  Contiguous primitive arrays (`int[]`, `byte[]`) store node topology, attributes, name codes, and text offsets without object overhead. Provides cache-friendly linear traversals and $O(1)$ subtree skipping.
-- **🚀 Java 25 Class-File API Direct Bytecode Synthesis (JEP 484)**
-  Compiles XSLT template rules, control flow, and literal result elements directly into native JVM bytecode (`java.lang.classfile`) with fast unboxed switches and inlined dispatch.
-- **🔌 Standard JAXP Drop-In Compatibility**
-  Provides full implementations of `javax.xml.transform.TransformerFactory`, `Templates`, and `Transformer` via standard Java SPI (`META-INF/services/javax.xml.transform.TransformerFactory`).
-- **🎯 W3C XPath 3.1 Parser & Evaluator**
-  Full grammar implementation using ANTLR 4, comprehensive axis evaluation across all 13 XPath axes, and optimized built-in W3C function library (`fn:*`).
-- **🌊 Streaming High-Speed XML Serialization**
-  Minimal-allocation streaming output directly into `Appendable`, `Writer`, or `OutputStream` with compliant XML character escaping.
-- **📊 Comprehensive JMH Benchmarks & W3C Test Suite Harness**
-  Integrated microbenchmark suite measuring ingestion, axis navigation, and transformation speeds against standard JDK DOM and Saxon.
+  Contiguous primitive arrays (`int[]`, `byte[]`) store node topology, inline attributes, `NamePool` codes, and text offsets (`CharSequenceSlice`) with a ~25 B/node topology footprint and $O(1)$ subtree skipping via `subtreeEnd` backpatching. Single-pass ingestion via Woodstox StAX2 (`7.1.0`) applies `xsl:strip-space` during tree construction.
+- **🏷️ Two-Tier `NamePool` with Lock-Free Child-Overlay**
+  Tier 1 pre-allocates system codes (`< 1024`) for HTML5, XML, XSD, and XSLT names; Tier 2 packs dynamic QNames into 32-bit fingerprints and 64-bit keys. Compilation and transformation runs isolate dynamic names via `NamePool.createChildPool()` for lock-free concurrency and zero-allocation steady-state lookups.
+- **🚀 Java 25 Class-File API Bytecode Synthesis (JEP 484)**
+  [`BytecodeCompiler`](compiler/src/main/java/de/lyca/dagny/compiler/codegen/BytecodeCompiler.java) compiles template dispatch (`NodeKind` + 32-bit fingerprint switches), XPath 3.1 expressions (with primitive `long`/`double`/`int` unboxing), patterns, AVTs, and slot-based local variables directly into JVM Hidden Classes (`defineHiddenClassWithClassData`) with automatic method-splitting (`ChunkManager`).
+- **🌊 True StAX Streaming Pipeline (`streamable="yes"`)**
+  Static W3C posture and sweep analysis (`StreamabilityChecker`, `XTSE3430`) paired with a forward-only StAX cursor pipeline (`StaxStreamCursor`, `StreamingTemplateDispatcher`) transforms `> 100 MB` XML documents within `-Xmx64m`.
+- **🧵 Thread-Safe & Project-Loom-Ready**
+  Compiled stylesheets (`CompiledStylesheet`, `Executable`, `DagnyTemplates`) are strictly immutable. Execution state is isolated per invocation via `ScopedValue<Controller>` (`Controller.CURRENT`) with **zero `ThreadLocal`s** across the entire engine.
+- **🔌 Standard JAXP Drop-In & Direct Low-Latency API**
+  Implements `javax.xml.transform.TransformerFactory`, `Templates`, and `Transformer` via Java SPI (`META-INF/services/javax.xml.transform.TransformerFactory`), alongside a direct `XmlTreeLoader` → `XsltLoader` → `BytecodeCompiler` → `XmlSerializer` pipeline.
+
+### XSLT 3.0 & XPath 3.1 Feature Matrix
+
+Dagný implements the **XSLT 3.0 Basic Processor** specification including optional **Streaming**, **Higher-Order Functions**, **Dynamic Evaluation**, and **Backwards Compatibility** profiles:
+
+| Domain | Supported Language Constructs, Functions & APIs |
+| :--- | :--- |
+| **Modularity & Packages** | `xsl:package`, `xsl:use-package` (SemVer ranges), `xsl:override`, `xsl:accept`, `xsl:expose`, visibilities (`public`, `private`, `final`, `abstract`), `xsl:import`, `xsl:include`, static parameters, `use-when`, shadow attributes (`_attr="{...}"`) |
+| **W3C Streaming** | `xsl:mode streamable="yes"`, `xsl:source-document streamable="yes"`, static posture & sweep analysis (`XTSE3430`), `xsl:fork`, `xsl:merge`, `xsl:accumulator` (`fn:accumulator-before`, `fn:accumulator-after`), `fn:stream-available`, `fn:snapshot`, `fn:copy-of` |
+| **Control Flow & Error Handling** | `xsl:iterate` (`xsl:next-iteration`, `xsl:break`, `xsl:on-completion`), `xsl:for-each-group`, `xsl:analyze-string`, `xsl:try` / `xsl:catch` (`rollback-output`, `$err:code`, `$err:description`, `$err:value`), `xsl:assert`, `xsl:on-empty` / `xsl:on-non-empty` |
+| **Dynamic Eval & Output** | `xsl:evaluate`, `fn:transform`, `xsl:result-document` (multi-output pipelines), Text Value Templates (`expand-text="yes"`), Attribute Value Templates (`{...}`) |
+| **XPath 3.1 & XDM 3.1** | First-class Maps (`map{...}`, `map:*`), Arrays (`[...]` / `array{...}`, `array:*`), lookup operator (`?key`), Higher-Order Functions (inline `function(...) { ... }`, named function refs `fn#arity`, partial application `?`, dynamic calls, `fn:for-each`, `fn:filter`, `fn:fold-left`, `fn:fold-right`, `fn:sort`), arrow operator (`=>`), string constructors (`` ``[...]`` ``), simple map (`!`), FLWOR (`for`, `let`, `some`, `every`), all 13 XPath axes |
+| **JSON, Math & Formatting** | `fn:parse-json`, `fn:json-doc`, `fn:json-to-xml`, `fn:xml-to-json`, `xsl:map` / `xsl:map-entry`, `math:*` functions, output methods `xml`, `html`, `xhtml`, `text`, `json`, `adaptive`, `xsl:character-map`, `fn:serialize`, JDK-native UCA collation & CLDR formatting (`fn:format-number`, `fn:format-dateTime`, `fn:format-integer`, `xsl:number`) |
 
 ---
 
-## Architecture Overview
+## W3C Conformance Status
+
+Conformance is continuously verified via [`W3cConformanceTest`](test-harness/src/test/java/de/lyca/dagny/harness/w3c/W3cConformanceTest.java) against the pinned `w3c/xslt30-test` catalog (commit `fddf1cf920087e791f13315d68dfbe874d97dc56`, including converted QT3 tests in `qt3-xslt.zip`):
+
+| Suite | Gradle Task | Executable Result | Catalog Scope | Regression Baseline |
+| :--- | :--- | :---: | :--- | :--- |
+| **W3C XSLT 3.0** | `:test-harness:w3cTest` | **10,915 / 10,915 (100.0%)** | 233 test sets (~10,922 catalog entries incl. skipped spec-dependency/placeholder cases) | [`expected-pass.txt`](test-harness/src/test/resources/expected-pass.txt) |
+| **QT3 XPath 3.1 & F&O** | `:test-harness:qt3Test` | **20,151 / 20,247 (99.5%)** | 419 test sets (20,321 catalog entries incl. 74 skipped placeholders; `unicode-90` excluded by default) | [`expected-pass-qt3.txt`](test-harness/src/test/resources/expected-pass-qt3.txt) |
+| **Unit & Perf Gates** | `:runtime:test`, `:compiler:test`, `:test-harness:test` | **100% passing** | Unit tests, `StreamingLargeFileMemoryIntegrationTest` (`-Xmx64m`), SoA/NamePool/dispatch allocation & throughput gates | Enforced in `check` |
+
+Every passing test case is locked in `expected-pass.txt` / `expected-pass-qt3.txt` via [`ExpectedPassManager`](test-harness/src/main/java/de/lyca/dagny/harness/w3c/ExpectedPassManager.java). Any regression triggers an immediate build failure (`REGRESSIONS DETECTED`).
+
+---
+
+## Architecture Overview & arc42 Documentation
 
 ```mermaid
 flowchart TD
-    XML[XML Source] -->|Woodstox StAX| Loader[XmlTreeLoader]
-    Loader -->|Zero-Copy Ingestion| Store[FlatNodeStore]
+    XML["XML Input / Stream"] -->|Woodstox StAX2| Loader["XmlTreeLoader"]
+    Pool["NamePool<br/>(Two-Tier & Child-Overlay)"] --> Loader
+    Pool --> XsltLoader
+    Loader -->|Zero-Copy Ingestion| Store["FlatNodeStore<br/>(SoA int[] / byte[])"]
+    XML -->|Forward-Only StAX| StreamCursor["StaxStreamCursor"]
 
-    XSLT[XSLT Stylesheet] -->|Namespace-Aware| XsltLoader[XsltLoader]
-    XsltLoader --> Model[Stylesheet AST]
-    Model --> Compiler[BytecodeCompiler]
+    XSLT["XSLT 3.0 Stylesheet / Packages"] -->|"use-when, Shadow Attrs,<br/>PackageLinker"| XsltLoader["XsltLoader"]
+    XsltLoader -->|"ANTLR 4 XPath31Parser"| Model["Stylesheet AST & Static Analyzer"]
+    Model -->|Posture & Sweep Analysis| StreamCheck["StreamabilityChecker"]
+    StreamCheck --> Compiler["BytecodeCompiler<br/>(Java 25 JEP 484)"]
 
-    subgraph Java 25 Class-File API
-        Compiler -->|JEP 484 Synthesis| Bytecode[CompiledStylesheet Class]
+    subgraph JVM["JVM Hidden Class (ClassData)"]
+        Compiler -->|defineHiddenClassWithClassData| Bytecode["CompiledStylesheet<br/>(GeneratedStylesheet_N)"]
     end
 
-    Store --> Engine[Fast Dispatch / Execution]
-    Bytecode --> Engine
-    Engine -->|Streaming Output| Serializer[XmlSerializer]
-    Serializer --> Out[Result Destination]
+    Store --> ExecCtx["Execution Context<br/>(Controller / DynamicContext via ScopedValue)"]
+    StreamCursor --> ExecCtx
+    Bytecode --> ExecCtx
+
+    ExecCtx -->|Streaming Output| Serializer["Multi-Output Serializer<br/>(XmlSerializer & ResultDocumentHandler)"]
+    Serializer --> Out["XML / HTML / XHTML / Text / JSON / Adaptive"]
 ```
+
+### Detailed Architecture Documentation (arc42)
+
+A comprehensive **arc42 architecture documentation** (in German) is available at **[`docs/architecture/README.md`](docs/architecture/README.md)**:
+
+| # | Chapter | Focus Areas |
+| :-: | :--- | :--- |
+| **1** | [Einführung und Ziele](docs/architecture/01_introduction_and_goals.md) | Problem statement, XSLT 3.0 / XPath 3.1 scope, top-5 quality goals, stakeholders |
+| **2** | [Randbedingungen](docs/architecture/02_architecture_constraints.md) | Java 25 LTS, JEP 484, Gradle multi-project build, regression gating |
+| **3** | [Kontextabgrenzung](docs/architecture/03_system_scope_and_context.md) | Business & technical context, JAXP SPI, Direct Pipeline API, Woodstox, ANTLR 4 |
+| **4** | [Lösungsstrategie](docs/architecture/04_solution_strategy.md) | SoA tree model, Two-Tier `NamePool`, bytecode synthesis & method-splitting, streaming, `ScopedValue` |
+| **5** | [Bausteinsicht](docs/architecture/05_building_block_view.md) | Level 1 modules & Level 2/3 packages across `:runtime`, `:compiler`, and `:test-harness` |
+| **6** | [Laufzeitsicht](docs/architecture/06_runtime_view.md) | Stylesheet compilation, zero-copy ingestion, template dispatch, StAX streaming |
+| **7** | [Verteilungssicht](docs/architecture/07_deployment_view.md) | JAR artifacts, JAXP SPI, JDK 25 runtime, immutable `Templates` vs. Loom-ready `Controller` |
+| **8** | [Querschnittliche Konzepte](docs/architecture/08_crosscutting_concepts.md) | SoA bit layouts, `NamePool` overlay, XDM 3.1 type system, error handling, streamability |
+| **9** | [Architekturentscheidungen](docs/architecture/09_architecture_decisions.md) | ADR-001 to ADR-008 (JEP 484, SoA, NamePool, ANTLR 4, Woodstox, JDK-native UCA, Loom, Basic Scope) |
+| **10** | [Qualitätsanforderungen](docs/architecture/10_quality_requirements.md) | Quality tree, W3C/QT3 conformance scenarios, JMH benchmarks & memory gates |
+| **11** | [Risiken und technische Schulden](docs/architecture/11_risks_and_technical_debt.md) | JVM 64 KB method limit, non-schema-aware boundaries, remaining 96 QT3 cases |
+| **12** | [Glossar](docs/architecture/12_glossary.md) | Domain and architecture glossary (XDM, SoA, `nameCode`, `fingerprint`, Posture, Sweep, JEP 484) |
 
 ---
 
 ## Project Structure
 
-The project is structured as a multi-module Gradle build targeting Java 25:
+The project is organized as a Gradle 9.7.1 multi-module build targeting Java 25 LTS:
 
-| Module | Description |
-| :--- | :--- |
-| [`:runtime`](file:///home/lars/git/dagny/runtime) | High-performance runtime: `FlatNodeStore`, `NamePool`, `AxisNavigator`, `XDM` sequence model, `XmlSerializer`, and `CompiledStylesheet`. |
-| [`:compiler`](file:///home/lars/git/dagny/compiler) | XSLT 3.0 compiler: ANTLR 4 XPath parser, `XsltLoader`, pattern matcher & dispatcher, Java 25 `BytecodeCompiler`, and JAXP provider. |
-| [`:test-harness`](file:///home/lars/git/dagny/test-harness) | JMH benchmark suites (`XmlIngestionBenchmark`, `AxisNavigationBenchmark`, `TransformationBenchmark`) and W3C test runner. |
+| Module | Path | Description |
+| :--- | :--- | :--- |
+| **`:runtime`** | [`runtime/`](runtime/) | Stateless & thread-confined runtime: `FlatNodeStore`, `NamePool`, `XmlTreeLoader`, `AxisNavigator`, XDM 3.1 sequence/map/array model, `Controller`/`Executable`/`CompiledStylesheet`, StAX streaming runtime, F&O library, JDK-native UCA collation, and `XmlSerializer`. |
+| **`:compiler`** | [`compiler/`](compiler/) | XSLT 3.0 & XPath 3.1 compiler: ANTLR 4 `XPath31.g4` parser, `XsltLoader` & `PackageLinker`, 3-pass static analyzer, `StreamabilityChecker`, JEP 484 `BytecodeCompiler`, and JAXP SPI provider (`de.lyca.dagny.jaxp`). |
+| **`:test-harness`** | [`test-harness/`](test-harness/) | W3C XSLT 3.0 & QT3 test runner (`W3cConformanceTest`), regression gate (`ExpectedPassManager`), 8 JMH benchmark suites (`de.lyca.dagny.benchmark`), and deterministic memory/allocation integration tests. |
+| **`build-logic`** | [`build-logic/`](build-logic/) | Gradle convention plugins configuring Java 25 toolchain (`JavaLanguageVersion.of(25)`), UTF-8/`-parameters`, JUnit Jupiter, and AssertJ. |
 
 ---
 
@@ -61,23 +121,26 @@ The project is structured as a multi-module Gradle build targeting Java 25:
 
 ### 1. Using Standard JAXP (Drop-In Replacement)
 
+When `:compiler` is on the classpath, `TransformerFactory.newInstance()` automatically discovers [`DagnyTransformerFactory`](compiler/src/main/java/de/lyca/dagny/jaxp/DagnyTransformerFactory.java) via `META-INF/services/javax.xml.transform.TransformerFactory`:
+
 ```java
-import javax.xml.transform.*;
+import de.lyca.dagny.jaxp.DagnyTransformerFactory;
+
+import javax.xml.transform.Templates;
+import javax.xml.transform.Transformer;
+import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
 import java.io.StringReader;
 import java.io.StringWriter;
 
-// 1. Instantiate the Dagný TransformerFactory
-TransformerFactory factory = TransformerFactory.newInstance(
-        "de.lyca.dagny.jaxp.DagnyTransformerFactory",
-        DagnyTransformerFactory.class.getClassLoader()
-);
+// 1. Instantiate Dagný's JAXP TransformerFactory (or use TransformerFactory.newInstance())
+TransformerFactory factory = new DagnyTransformerFactory();
 
-// 2. Compile the stylesheet into a reusable Templates object
+// 2. Compile the stylesheet into an immutable, thread-safe Templates instance
 Templates templates = factory.newTemplates(new StreamSource(new StringReader(xsltCode)));
 
-// 3. Create a thread-safe Transformer and execute
+// 3. Create a lightweight Transformer and execute (safe across Virtual Threads)
 Transformer transformer = templates.newTransformer();
 StringWriter output = new StringWriter();
 transformer.transform(
@@ -85,10 +148,12 @@ transformer.transform(
         new StreamResult(output)
 );
 
-System.out.println(output.toString());
+System.out.println(output);
 ```
 
-### 2. Using Direct Low-Latency Pipeline
+### 2. Using the Direct Low-Latency Pipeline
+
+For maximum control without JAXP wrapper overhead, wire `:compiler` and `:runtime` directly with an isolated child [`NamePool`](runtime/src/main/java/de/lyca/dagny/runtime/nodestore/NamePool.java):
 
 ```java
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
@@ -96,44 +161,82 @@ import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 
-// Load XML into zero-allocation FlatNodeStore
-XmlTreeLoader xmlLoader = new XmlTreeLoader();
-FlatNodeStore store = xmlLoader.load(new StringReader(xmlInput));
+import java.io.StringReader;
+import java.io.StringWriter;
 
-// Parse stylesheet and compile into native Java bytecode
-XsltLoader xsltLoader = new XsltLoader();
+NamePool namePool = NamePool.getDefault().createChildPool();
+
+// 1. Parse XSLT 3.0 stylesheet and compile into a JVM Hidden Class (JEP 484)
+XsltLoader xsltLoader = new XsltLoader(namePool);
 Stylesheet stylesheet = xsltLoader.load(new StringReader(xsltCode));
+CompiledStylesheet compiled = new BytecodeCompiler(namePool).compile(stylesheet);
 
-BytecodeCompiler compiler = new BytecodeCompiler();
-CompiledStylesheet compiled = compiler.compile(stylesheet);
+// 2. Load XML into zero-allocation FlatNodeStore (applying xsl:strip-space)
+XmlTreeLoader xmlLoader = new XmlTreeLoader(namePool);
+FlatNodeStore store = xmlLoader.load(new StringReader(xmlInput), compiled.getWhitespaceFilter());
 
-// Stream output
+// 3. Stream output directly into any Appendable
 StringWriter out = new StringWriter();
-XmlSerializer serializer = new XmlSerializer(out);
-compiled.transform(store, serializer);
+compiled.transform(store, new XmlSerializer(out));
 ```
 
 ---
 
-## Build & Test
+## Build, Conformance Testing & Benchmarks
 
 ### Prerequisites
 
-- **Java 25** (e.g., OpenJDK 25, Temurin 25, Oracle JDK 25)
-- **Linux, macOS, or Windows**
+- **Java 25 LTS** (e.g., OpenJDK 25, Eclipse Temurin 25, Oracle JDK 25)
+- **Linux, macOS, or Windows** (uses the included Gradle Wrapper `./gradlew`)
 
-### Build Commands
+### Build & Unit Tests
 
 ```bash
-# Run all unit and integration tests across all modules
+# Run unit and performance-gate tests across all modules (excludes long-running W3C/QT3 suites)
 ./gradlew test
 
-# Run a full check and build
-./gradlew build check
+# Token-compact runner with regression gating (recommended for CI / automated workflows)
+./scripts/gradle_compact.py test
 
-# Run JMH benchmarks in :test-harness
-./gradlew :test-harness:test
+# Full verification including W3C XSLT 3.0 conformance regression gate
+./scripts/gradle_compact.py check
+
+# Run check without the full W3C XSLT 3.0 suite
+./scripts/gradle_compact.py check -PskipW3c=true
+```
+
+### W3C XSLT 3.0 & QT3 XPath 3.1 Conformance Suites
+
+On first run, `:test-harness:w3cTest` and `:test-harness:qt3Test` automatically download and cache the pinned `w3c/xslt30-test` archive under `$GRADLE_USER_HOME/caches/dagny/w3c-ts/`:
+
+```bash
+# Run the full W3C XSLT 3.0 Conformance Suite (10,915 executable tests)
+./scripts/gradle_compact.py :test-harness:w3cTest
+
+# Run the W3C QT3 XPath 3.1 & F&O Suite (20,247 executable tests)
+./scripts/gradle_compact.py :test-harness:qt3Test
+
+# Run a targeted W3C or QT3 test set / individual test case
+./scripts/gradle_compact.py :test-harness:w3cTest -PtestSet="stream"
+./scripts/gradle_compact.py :test-harness:w3cTest -PtestCase="accept-001"
+./scripts/gradle_compact.py :test-harness:qt3Test -PtestSet="fn-transform"
+
+# Record new progressions into the baseline file
+./scripts/gradle_compact.py :test-harness:w3cTest -PupdateExpectedPass=true
+```
+
+### JMH Microbenchmarks
+
+`:test-harness` includes 8 JMH (`1.37`) benchmark classes comparing Dagný against JDK Xalan and Saxon-HE 12.5 (`TransformationBenchmark`, `XmlIngestionBenchmark`, `AxisNavigationBenchmark`, `CompilerLoadingBenchmark`, `NamePoolAndNodeStoreBenchmark`, `NamespaceHeapBenchmark`, `NodeStoreMemoryBenchmark`, `TemplateDispatchBenchmark`):
+
+```bash
+# Run the default TransformationBenchmark suite
+./gradlew :test-harness:jmh
+
+# Run a specific JMH benchmark pattern with custom JMH arguments
+./gradlew :test-harness:jmh -PjmhArgs="-f 1 -wi 3 -i 5 .*AxisNavigationBenchmark.*"
 ```
