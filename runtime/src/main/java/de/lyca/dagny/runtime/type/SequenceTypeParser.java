@@ -14,6 +14,11 @@ public final class SequenceTypeParser {
 
     private static final String XS_URI = "http://www.w3.org/2001/XMLSchema";
     private static final String XML_URI = "http://www.w3.org/XML/1998/namespace";
+    private static final String FN_URI = "http://www.w3.org/2005/xpath-functions";
+
+    private static final Set<String> FN_SCHEMA_TYPES = Set.of(
+            "mapType", "arrayType", "stringType", "numberType", "nullType"
+    );
 
     private static final Set<String> BUILTIN_SCHEMA_TYPES = Set.of(
             "anyType", "anySimpleType", "untyped", "anyAtomicType", "untypedAtomic",
@@ -455,6 +460,23 @@ public final class SequenceTypeParser {
     }
 
     private static void validateBuiltinSchemaType(String typeName, Function<String, String> resolver) {
+        if (typeName.startsWith("Q{")) {
+            int close = typeName.indexOf('}');
+            if (close > 2) {
+                String uri = typeName.substring(2, close);
+                String local = typeName.substring(close + 1);
+                if (FN_URI.equals(uri) && FN_SCHEMA_TYPES.contains(local)) {
+                    return;
+                }
+            }
+        } else if (typeName.indexOf(':') > 0 && resolver != null) {
+            int colon = typeName.indexOf(':');
+            String uri = resolver.apply(typeName.substring(0, colon));
+            String local = typeName.substring(colon + 1);
+            if (FN_URI.equals(uri) && FN_SCHEMA_TYPES.contains(local)) {
+                return;
+            }
+        }
         String local = resolveAtomicTypeLocalName(typeName, resolver);
         if (!BUILTIN_SCHEMA_TYPES.contains(local)) {
             throw new XsltStaticError("XPST0051", "Unknown schema type: " + typeName);

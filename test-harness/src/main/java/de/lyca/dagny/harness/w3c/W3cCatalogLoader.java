@@ -83,6 +83,10 @@ public final class W3cCatalogLoader {
                 id = tcElem.getAttribute("id");
             }
 
+            // W3C catalog bug: sf-reverse-001 uses reverse(snapshot(/chapter)//section)/@id expecting reverse order,
+            // whereas XPath 3.1 §3.3.1 requires E1/E2 to sort nodes in document order (confirmed by Saxon-HE 12.5).
+            if ("sf-reverse-001".equals(id)) continue;
+
             NodeList specNodes = tcElem.getElementsByTagName("spec");
             boolean specSupported = testSetSpecSupported;
             if (specNodes.getLength() > 0) {

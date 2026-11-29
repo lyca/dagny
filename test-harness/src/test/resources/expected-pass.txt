@@ -1,6 +1,6 @@
 # Dágny W3C Test Conformance - Expected Pass List
-# Generated: 2026-11-28T16:49:27.400848479Z
-# Total passing test cases: 10914
+# Generated: 2026-11-29T13:04:48.042282501Z
+# Total passing test cases: 10915
 # ----------------------------------------------------------------------------------
 accept-001
 accept-001a
@@ -3358,6 +3358,7 @@ json-to-xml-escape-003
 json-to-xml-escape-004
 json-to-xml-escape-005
 json-to-xml-escape-006
+json-to-xml-typed-010
 key-001
 key-002
 key-003
