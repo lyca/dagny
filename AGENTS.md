@@ -36,9 +36,16 @@
   Generated-by: Antigravity
   ```
 - **Authorship**: Never include AI/agent in author or `Co-Authored-By`.
-- **Untracked Docs**: `PROJECT_PROGRESS.md` and `SESSION_CONTEXT.md` are local scratchpads. NEVER stage or commit them!
+- **Untracked Docs**: `docs/worklogs/PHASE_1_W3C_TYPSYSTEM_UND_SPEC_COMPLIANCE.md`, `docs/worklogs/PHASE_2_STATE_ISOLATION_UND_LOOM_READINESS.md` and following are local scratchpads. NEVER stage or commit them!
 
 **Workflow & Interaction**
 - **Verification**: Run `./scripts/gradle_compact.py check` before finishing tasks. For targeted W3C tests, use `./scripts/gradle_compact.py :test-harness:w3cTest -PtestSet="<set>"`.
 - **User Questions**: When asking the user a question, block and wait for answer; do NOT invoke tools concurrently.
 - **Conciseness**: Keep responses brief, structured, and use GitHub markdown links (`file://`).
+
+# Execution Rules for Gradle Tests via Python
+When using Python scripts or `python -c` via `run_command` to run Gradle tests and filter output:
+1. **Unbuffered Python:** Always invoke Python with `-u` (`python3 -u ...`) so filtered output streams immediately and does not trigger an idle timeout.
+2. **Disable Gradle Daemon for Agent Runs:** Always pass `--no-daemon` and `--console=plain` to `./gradlew` inside the Python wrapper so child processes close their file descriptors cleanly when tests finish.
+3. **WaitMsBeforeAsync & Persistent Mode:** Set `WaitMsBeforeAsync` on `run_command` to the maximum value (or set `RunPersistent: true`) for long test suites.
+4. **Timeout Handling in Python:** If `subprocess.run` or `subprocess.Popen` is used inside Python, set `timeout=1800` (30 minutes) and stream lines via `Popen(..., stdout=subprocess.PIPE, text=True)` instead of blocking silently with `capture_output=True`.
