@@ -1,0 +1,80 @@
+<!-- SPDX-License-Identifier: Apache-2.0
+      https://www.apache.org/licenses/LICENSE-2.0 -->
+
+# 3. Kontextabgrenzung
+
+## 3.1 Fachlicher Kontext
+
+Dagný agiert als eingebettete Transformations-Engine innerhalb von Java-25-Anwendungen, Build-Pipelines oder Server-Workloads. Auf fachlicher Ebene nimmt das System zwei Eingaben entgegen — ein **XSLT-3.0-Stylesheet** (optional modularisiert über `xsl:import`, `xsl:include` und `xsl:package`) sowie **Eingabedaten** (XML-Dokumente, Streams, externe Parameter, Collections oder JSON-Ressourcen) — und erzeugt formatierte Ausgabedokumente (XML, HTML, XHTML, Text, JSON oder Adaptive) inklusive sekundärer Ausgaben (`xsl:result-document`) und Diagnosemeldungen (`xsl:message`).
+
+### Fachliche Schnittstellen im Überblick
+
+| Kommunikationspartner | Eingabe an Dagný | Ausgabe / Rückmeldung von Dagný |
+| :--- | :--- | :--- |
+| **Host-Applikation (via JAXP SPI)** | `Source` (Stylesheet & Eingabedokument), `TransformerFactory`-Attribute, dynamische/statische Parameter | `Templates` (thread-safe kompiliert), `Transformer`, serialisiertes `Result`, `ErrorListener`-Callbacks |
+| **Host-Applikation (Direct Pipeline API)** | `Reader`/`InputStream`/`Path` für XML und Stylesheet, `NamePool`, `XmlSerializer` | `FlatNodeStore`, `Stylesheet`, `CompiledStylesheet`, direkter Byte-/Zeichenstrom |
+| **Stylesheet-Autor / Paket-Ökosystem** | XSLT-3.0-Dateien, externe XSLT-3.0-Packages (`PackageRegistry`), unparsed Text / JSON (`fn:json-doc`, `fn:unparsed-text`) | Statische Prüffehler (`XTSE*`, `XPST*`), dynamische Fehler (`XTDE*`, `XPTY*`, `FO*`), `xsl:message` / `xsl:assert` |
+| **Test- & Benchmark-Harness** | Gepinnte W3C-XSLT-3.0- und QT3-Kataloge, JMH-Workloads | Konformitätsberichte (`TestReport`), Regressions-Gates (`ExpectedPassManager`), JMH-Latenz-/Allokationsmetriken |
+
+---
+
+## 3.2 Technischer Kontext
+
+Das folgende Kontextdiagramm zeigt Dagný mit seinen externen Abhängigkeiten, Parser-Frontends, JDK-25-Systemschnittstellen und Aufrufern:
+
+```mermaid
+flowchart LR
+    App["Java-Host-Anwendung / Server"]
+    Tests["W3C / QT3 Harness & JMH (:test-harness)"]
+
+    subgraph Dagny["Dagný Engine (Java 25 LTS)"]
+        direction TB
+        JAXP["JAXP SPI & API\n(DagnyTransformerFactory / Templates / Transformer)"]
+        Compiler["Compiler (:compiler)\nXsltLoader, XPathParser, StreamabilityChecker, BytecodeCompiler"]
+        Runtime["Runtime (:runtime)\nFlatNodeStore, NamePool, Controller, XDM, XmlSerializer"]
+        JAXP --> Compiler
+        JAXP --> Runtime
+        Compiler --> Runtime
+    end
+
+    Woodstox["Woodstox StAX 7.1.0\n(stax2-api 4.2.2)"]
+    ANTLR["ANTLR 4.13.2\n(XPath31.g4 -> XPath31Parser)"]
+    JDK25["JDK 25 Standardbibliothek\nClass-File API (JEP 484), ScopedValue,\nMethodHandles (Hidden Classes),\njava.text.Normalizer / RuleBasedCollator / Locale"]
+    FS["Dateisystem / URIResolver\n(XML, XSL-Packages, DTD, JSON, Output)"]
+
+    App -- "JAXP TransformerFactory SPI\noder Direct Pipeline" --> JAXP
+    App -- "Direct API (XmlTreeLoader /\nXsltLoader / BytecodeCompiler)" --> Compiler
+    Tests -- "Konformität & Benchmarks" --> Dagny
+
+    Runtime -- "StAX Event-Streaming" --> Woodstox
+    Compiler -- "XPath 3.1 Lexing & Parsing" --> ANTLR
+    Compiler -- "Bytecode-Synthese & Hidden Classes" --> JDK25
+    Runtime -- "ScopedValue, Unicode, UCA, Regex" --> JDK25
+    Runtime -- "Externe Dokumente / Entities / ResultDocuments" --> FS
+```
+
+### Detailbeschreibung der externen Schnittstellen
+
+1. **JAXP SPI (`META-INF/services/javax.xml.transform.TransformerFactory`):**
+   - [`compiler/src/main/resources/META-INF/services/javax.xml.transform.TransformerFactory`](../../compiler/src/main/resources/META-INF/services/javax.xml.transform.TransformerFactory) registriert [`DagnyTransformerFactory`](../../compiler/src/main/java/de/lyca/dagny/jaxp/DagnyTransformerFactory.java) als Service Provider.
+   - Über `TransformerFactory.newInstance()` bzw. `newTemplates(Source)` erhalten Anwendungen ein thread-sicheres [`DagnyTemplates`](../../compiler/src/main/java/de/lyca/dagny/jaxp/DagnyTemplates.java)-Objekt, aus dem pro Transformation ein leichter [`DagnyTransformer`](../../compiler/src/main/java/de/lyca/dagny/jaxp/DagnyTransformer.java) erzeugt wird.
+   - Factory-Attribute steuern XSLT-3.0-Fähigkeiten: `static-parameters`, `streaming-fallback`, `supports-streaming`, `supports-dynamic-evaluation`, `supports-backwards-compatibility`. Zusätzlich unterstützt `DagnyTransformerFactory` die Registrierung von XSLT-3.0-Packages über `registerPackage(...)`.
+
+2. **Direct Low-Latency Pipeline API:**
+   - Für maximale Kontrolle ohne JAXP-Wrapper-Overhead lassen sich die Komponenten von `:runtime` und `:compiler` direkt verketten:
+     1. **XML-Ingestion:** `XmlTreeLoader.load(...)` → [`FlatNodeStore`](../../runtime/src/main/java/de/lyca/dagny/runtime/nodestore/FlatNodeStore.java)
+     2. **Stylesheet-Laden:** `XsltLoader.load(...)` → [`Stylesheet`](../../compiler/src/main/java/de/lyca/dagny/compiler/xslt/model/Stylesheet.java)
+     3. **Bytecode-Kompilierung:** `BytecodeCompiler.compile(stylesheet)` → [`CompiledStylesheet`](../../runtime/src/main/java/de/lyca/dagny/runtime/transform/CompiledStylesheet.java)
+     4. **Ausführung:** `compiled.transform(store, new XmlSerializer(out))`
+
+3. **Woodstox StAX (`woodstox-core:7.1.0` & `stax2-api:4.2.2`):**
+   - Dient sowohl beim vollständigen Laden (`XmlTreeLoader`) als auch bei der echten Streaming-Verarbeitung (`StreamingSourceRuntime` / `StaxStreamCursor`) als Hochgeschwindigkeits-XML-Parser mit sicherem DTD-/Entity-Resolver (`DtdMetadata.createSafeDtdResolver()`) und Schutzgrenzen (`P_MAX_ENTITY_COUNT`, `P_MAX_ENTITY_DEPTH`).
+
+4. **ANTLR 4 (`antlr4:4.13.2` / `antlr4-runtime:4.13.2`):**
+   - Generiert aus der 623 Zeilen umfassenden Grammatik [`XPath31.g4`](../../compiler/src/main/antlr/de/lyca/dagny/compiler/xpath/parser/XPath31.g4) den Lexer (`XPath31Lexer`), Parser (`XPath31Parser`) und Visitor (`XPath31BaseVisitor`). Der Build nutzt `-visitor -no-listener`.
+
+5. **JDK-25-Systemdienste (ohne ICU4J):**
+   - **JEP 484 (`java.lang.classfile`):** Typsichere Bytecode-Generierung zur Laufzeit.
+   - **`MethodHandles.Lookup.defineHiddenClassWithClassData`:** Laden der synthetisierten Stylesheet-Klassen mit direkt eingebettetem `StylesheetConstantPool` (`ClassData` / `BSM_CLASS_DATA_AT`).
+   - **`ScopedValue`:** Sichere Weitergabe von `Controller.CURRENT` und `FunctionIntrospectionHelper.CURRENT_CAPABILITIES` über Aufrufgrenzen und Virtual Threads hinweg.
+   - **Unicode, UCA-Collation & Lokalisierung:** Implementiert **vollständig auf Basis der JDK-25-Standardbibliothek** (`java.text.Normalizer`, `java.text.RuleBasedCollator`, `java.text.CollationElementIterator`, `java.util.Locale` mit JDK-CLDR-Daten) durch [`CollationRegistry`](../../runtime/src/main/java/de/lyca/dagny/runtime/collation/CollationRegistry.java), [`UcaCollationKeyBuilder`](../../runtime/src/main/java/de/lyca/dagny/runtime/collation/UcaCollationKeyBuilder.java) sowie die Formatierer im Paket `de.lyca.dagny.runtime.fn` / `format`. Auf eine externe ICU4J-Abhängigkeit wird bewusst verzichtet (siehe [ADR-006](09_architecture_decisions.md)).
