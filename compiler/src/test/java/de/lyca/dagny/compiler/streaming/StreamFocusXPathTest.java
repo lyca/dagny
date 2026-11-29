@@ -9,6 +9,7 @@ import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.DynamicContext;
 import de.lyca.dagny.runtime.transform.Executable;
+import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
@@ -63,7 +64,7 @@ class StreamFocusXPathTest {
                 assertThat(controller.evalSequence(item, localNameAst)).isEqualTo(StringValue.of("item"));
 
                 XPathNode nsUriAst = XPathParser.parse("namespace-uri()");
-                assertThat(controller.evalSequence(item, nsUriAst)).isEqualTo(StringValue.of("http://example.com/ns"));
+                assertThat(controller.evalSequence(item, nsUriAst)).isEqualTo(AnyUriValue.of("http://example.com/ns"));
 
                 // 3. Evaluate boolean predicate on motionless attributes: @status = 'active'
                 XPathNode predAst = XPathParser.parse("@status = 'active'");

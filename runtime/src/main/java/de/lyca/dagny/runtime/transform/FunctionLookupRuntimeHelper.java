@@ -15,6 +15,7 @@ import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.type.SequenceType;
+import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.DynamicCallContext;
 import de.lyca.dagny.runtime.xdm.FunctionItem;
 import de.lyca.dagny.runtime.xdm.IntegerItem;
@@ -353,7 +354,7 @@ public final class FunctionLookupRuntimeHelper {
                 return switch (local) {
                     case "name" -> StringValue.of(xn.qName());
                     case "local-name" -> StringValue.of(xn.localName());
-                    case "namespace-uri" -> StringValue.of(xn.uri());
+                    case "namespace-uri" -> AnyUriValue.of(xn.uri());
                     case "node-name" -> BuiltInFunctions.nodeName(xn);
                     case "base-uri" -> BuiltInFunctions.baseUri(xn);
                     case "document-uri" -> BuiltInFunctions.documentUri(xn);

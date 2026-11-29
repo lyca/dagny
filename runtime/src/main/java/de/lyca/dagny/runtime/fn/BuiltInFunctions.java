@@ -281,7 +281,11 @@ public final class BuiltInFunctions {
     // --- Sequence Functions ---
 
     public static Sequence count(Sequence seq) {
-        return IntegerValue.of(seq != null ? seq.size() : 0);
+        if (seq == null) return IntegerValue.ZERO;
+        if (seq instanceof RangeSequence rs) {
+            return NumericOperations.toIntegerItem(rs.exactCount());
+        }
+        return IntegerValue.of(seq.size());
     }
 
     public static Sequence empty(Sequence seq) {
@@ -557,11 +561,7 @@ public final class BuiltInFunctions {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         Item head = seq.head();
         if (head instanceof QNameValue qv) {
-            String uri = qv.namespaceUri();
-            if (uri == null || uri.isEmpty()) {
-                return StringValue.of("");
-            }
-            return StringValue.of(uri);
+            return AnyUriValue.of(qv.namespaceUri());
         }
         throw new XsltTypeError("XPTY0004", "Expected xs:QName, but got " + head.getClass().getSimpleName());
     }

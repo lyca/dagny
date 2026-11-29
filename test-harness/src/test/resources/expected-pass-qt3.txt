@@ -1,6 +1,6 @@
 # Dágny QT3 Test Conformance - Expected Pass List
-# Generated: 2026-11-28T21:48:01.740679287Z
-# Total passing test cases: 20066
+# Generated: 2026-11-29T14:17:16.425013353Z
+# Total passing test cases: 20151
 # ----------------------------------------------------------------------------------
 ArrayTest-001
 ArrayTest-002
@@ -1658,6 +1658,7 @@ ForExpr025
 ForExpr026
 ForExpr030
 FunctionCall-010
+FunctionCall-011
 FunctionCall-012
 FunctionCall-025
 FunctionCall-026
@@ -1704,6 +1705,7 @@ K-AdjDateTimeToTimezoneFunc-5
 K-AdjDateTimeToTimezoneFunc-6
 K-AdjDateTimeToTimezoneFunc-7
 K-AdjDateTimeToTimezoneFunc-8
+K-AdjDateTimeToTimezoneFunc-9
 K-AdjDateToTimezoneFunc-1
 K-AdjDateToTimezoneFunc-10
 K-AdjDateToTimezoneFunc-11
@@ -1716,6 +1718,7 @@ K-AdjDateToTimezoneFunc-4
 K-AdjDateToTimezoneFunc-5
 K-AdjDateToTimezoneFunc-6
 K-AdjDateToTimezoneFunc-7
+K-AdjDateToTimezoneFunc-8
 K-AdjDateToTimezoneFunc-9
 K-AdjTimeToTimezoneFunc-1
 K-AdjTimeToTimezoneFunc-10
@@ -1731,6 +1734,7 @@ K-AdjTimeToTimezoneFunc-4
 K-AdjTimeToTimezoneFunc-5
 K-AdjTimeToTimezoneFunc-6
 K-AdjTimeToTimezoneFunc-7
+K-AdjTimeToTimezoneFunc-8
 K-AdjTimeToTimezoneFunc-9
 K-AnyURIEqual-1
 K-AnyURIEqual-10
@@ -2614,6 +2618,7 @@ K-LogicExpr-2
 K-LogicExpr-20
 K-LogicExpr-21
 K-LogicExpr-22
+K-LogicExpr-23
 K-LogicExpr-24
 K-LogicExpr-25
 K-LogicExpr-26
@@ -2632,6 +2637,7 @@ K-LogicExpr-37
 K-LogicExpr-38
 K-LogicExpr-39
 K-LogicExpr-4
+K-LogicExpr-40
 K-LogicExpr-41
 K-LogicExpr-42
 K-LogicExpr-43
@@ -2707,6 +2713,7 @@ K-NamespaceURIFromQNameFunc-1
 K-NamespaceURIFromQNameFunc-2
 K-NamespaceURIFromQNameFunc-3
 K-NamespaceURIFromQNameFunc-4
+K-NamespaceURIFromQNameFunc-5
 K-NilledFunc-2
 K-NilledFunc-3
 K-NilledFunc-4
@@ -2735,6 +2742,7 @@ K-NodeBefore-9
 K-NodeLangFunc-1
 K-NodeLangFunc-2
 K-NodeLangFunc-3
+K-NodeLangFunc-4
 K-NodeLocalNameFunc-1
 K-NodeLocalNameFunc-2
 K-NodeLocalNameFunc-3
@@ -2748,7 +2756,9 @@ K-NodeNumberFunc-1
 K-NodeNumberFunc-10
 K-NodeNumberFunc-11
 K-NodeNumberFunc-12
+K-NodeNumberFunc-13
 K-NodeNumberFunc-14
+K-NodeNumberFunc-15
 K-NodeNumberFunc-16
 K-NodeNumberFunc-17
 K-NodeNumberFunc-2
@@ -2897,6 +2907,7 @@ K-NumericDivide-33
 K-NumericDivide-34
 K-NumericDivide-35
 K-NumericDivide-36
+K-NumericDivide-37
 K-NumericDivide-38
 K-NumericDivide-39
 K-NumericDivide-4
@@ -3016,6 +3027,7 @@ K-NumericIntegerDivide-4
 K-NumericIntegerDivide-40
 K-NumericIntegerDivide-41
 K-NumericIntegerDivide-42
+K-NumericIntegerDivide-43
 K-NumericIntegerDivide-44
 K-NumericIntegerDivide-45
 K-NumericIntegerDivide-46
@@ -3067,6 +3079,7 @@ K-NumericMod-19
 K-NumericMod-2
 K-NumericMod-20
 K-NumericMod-21
+K-NumericMod-22
 K-NumericMod-23
 K-NumericMod-24
 K-NumericMod-25
@@ -3166,6 +3179,7 @@ K-NumericUnaryMinus-6
 K-NumericUnaryMinus-7
 K-NumericUnaryMinus-8
 K-NumericUnaryMinus-9
+K-NumericUnaryPlus-1
 K-NumericUnaryPlus-10
 K-NumericUnaryPlus-11
 K-NumericUnaryPlus-12
@@ -3516,6 +3530,8 @@ K-SeqDeepEqualFunc-52
 K-SeqDeepEqualFunc-53
 K-SeqDeepEqualFunc-54
 K-SeqDeepEqualFunc-55
+K-SeqDeepEqualFunc-56
+K-SeqDeepEqualFunc-57
 K-SeqDeepEqualFunc-6
 K-SeqDeepEqualFunc-64
 K-SeqDeepEqualFunc-65
@@ -5204,6 +5220,7 @@ K-SeqInsertBeforeFunc-2
 K-SeqInsertBeforeFunc-20
 K-SeqInsertBeforeFunc-21
 K-SeqInsertBeforeFunc-3
+K-SeqInsertBeforeFunc-4
 K-SeqInsertBeforeFunc-5
 K-SeqInsertBeforeFunc-6
 K-SeqInsertBeforeFunc-7
@@ -5501,6 +5518,7 @@ K-StringJoinFunc-3
 K-StringJoinFunc-4
 K-StringJoinFunc-5
 K-StringJoinFunc-6
+K-StringJoinFunc-7
 K-StringLT-1
 K-StringLT-2
 K-StringLT-3
@@ -6009,6 +6027,9 @@ K2-CompareFunc-6
 K2-CompareFunc-7
 K2-CompareFunc-8
 K2-CompareFunc-9
+K2-ConcatFunc-1
+K2-ConcatFunc-2
+K2-ConcatFunc-3
 K2-CondExpr-4
 K2-CondExpr-5
 K2-CondExpr-7
@@ -6065,6 +6086,8 @@ K2-GenCompEq-7
 K2-IRIToURIfunc-1
 K2-IRIToURIfunc-10
 K2-IRIToURIfunc-2
+K2-IRIToURIfunc-3
+K2-IRIToURIfunc-4
 K2-IRIToURIfunc-5
 K2-IRIToURIfunc-6
 K2-IRIToURIfunc-7
@@ -7225,6 +7248,8 @@ K2-TokenizeFunc-4
 K2-TokenizeFunc-5
 K2-TokenizeFunc-6
 K2-TokenizeFunc-7
+K2-TranslateFunc-1
+K2-TranslateFunc-2
 K3-NodeNameFunc-1
 LetExpr001
 LetExpr002
@@ -7877,6 +7902,7 @@ base64Binary-gt-10
 base64Binary-gt-11
 base64Binary-gt-12
 base64Binary-gt-13
+base64Binary-gt-14
 base64Binary-gt-16
 base64Binary-gt-17
 base64Binary-gt-18
@@ -7904,6 +7930,7 @@ base64Binary-lt-10
 base64Binary-lt-11
 base64Binary-lt-12
 base64Binary-lt-13
+base64Binary-lt-14
 base64Binary-lt-16
 base64Binary-lt-17
 base64Binary-lt-18
@@ -8385,6 +8412,7 @@ cbcl-deep-equal-008
 cbcl-default-collation-001
 cbcl-default-collation-002
 cbcl-distinct-values-001
+cbcl-distinct-values-003
 cbcl-distinct-values-016
 cbcl-divide-dayTimeDuration-003
 cbcl-divide-dayTimeDuration-by-dayTimeDuration-001
@@ -8430,6 +8458,7 @@ cbcl-error-033
 cbcl-error-034
 cbcl-error-035
 cbcl-escape-html-uri-001
+cbcl-every-001
 cbcl-every-002
 cbcl-exists-002
 cbcl-exists-004
@@ -8655,6 +8684,7 @@ cbcl-round-half-to-even-012
 cbcl-round-half-to-even-013
 cbcl-round-half-to-even-014
 cbcl-seconds-from-duration-001
+cbcl-some-001
 cbcl-starts-with-001
 cbcl-string-equal-001
 cbcl-string-equal-002
@@ -8678,6 +8708,7 @@ cbcl-subsequence-007
 cbcl-subsequence-008
 cbcl-subsequence-009
 cbcl-subsequence-010
+cbcl-subsequence-011
 cbcl-subsequence-012
 cbcl-subsequence-013
 cbcl-subsequence-014
@@ -8805,6 +8836,8 @@ compare-006
 compare-007
 compare-008
 compare-009
+compare-010
+compare-011
 compare-012
 compare-013
 compare-014
@@ -8839,6 +8872,7 @@ default-language-003
 default-language-004
 default-language-005
 default-language-006
+distinct-duration-equal-1
 distinct-duration-equal-2
 environment-variable-001
 environment-variable-002
@@ -8889,6 +8923,8 @@ filter-001
 filter-002
 filter-004
 filter-005
+filter-901
+filter-902
 filter-903
 filter-904
 filterexpressionhc1
@@ -9141,6 +9177,8 @@ fn-avg-4
 fn-avg-5
 fn-avg-6
 fn-avg-7
+fn-avg-8
+fn-avg-9
 fn-avg-mix-args-001
 fn-avg-mix-args-002
 fn-avg-mix-args-003
@@ -9472,6 +9510,8 @@ fn-ceilingusht1args-1
 fn-ceilingusht1args-2
 fn-ceilingusht1args-3
 fn-codepoint-equal-1
+fn-codepoint-equal-10
+fn-codepoint-equal-11
 fn-codepoint-equal-12
 fn-codepoint-equal-13
 fn-codepoint-equal-14
@@ -9659,6 +9699,7 @@ fn-contains-token-16
 fn-contains-token-17
 fn-contains-token-18
 fn-contains-token-19
+fn-contains-token-20
 fn-contains-token-21
 fn-contains-token-22
 fn-contains-token-39
@@ -9672,6 +9713,7 @@ fn-contains-token-46
 fn-contains-token-47
 fn-contains-token-48
 fn-contains-token-49
+fn-contains-token-50
 fn-contains-token-51
 fn-contains-token-52
 fn-contains-token-60
@@ -10076,6 +10118,7 @@ fn-distinct-values-mixed-args-008
 fn-distinct-values-mixed-args-009
 fn-distinct-values-mixed-args-010
 fn-distinct-values-mixed-args-011
+fn-distinct-values-mixed-args-012
 fn-distinct-values-mixed-args-013
 fn-distinct-values-mixed-args-014
 fn-distinct-values-mixed-args-015
@@ -10252,6 +10295,7 @@ fn-encode-for-uri1args-2
 fn-encode-for-uri1args-3
 fn-encode-for-uri1args-4
 fn-encode-for-uri1args-5
+fn-encode-for-uri1args-6
 fn-encode-for-uri1args-7
 fn-ends-with-1
 fn-ends-with-10
@@ -10348,6 +10392,7 @@ fn-escape-html-uri1args-1
 fn-escape-html-uri1args-2
 fn-escape-html-uri1args-3
 fn-escape-html-uri1args-4
+fn-escape-html-uri1args-5
 fn-escape-html-uri1args-6
 fn-exactly-one-1
 fn-exactly-onedbl1args-1
@@ -10476,7 +10521,9 @@ fn-filter-011
 fn-filter-012
 fn-filter-013
 fn-filter-014
+fn-filter-015
 fn-filter-017
+fn-filter-018
 fn-filter-020
 fn-filter-021
 fn-floor-1
@@ -10578,9 +10625,11 @@ fn-for-each-pair-028
 fn-for-each-pair-029
 fn-for-each-pair-030
 fn-for-each-pair-031
+fn-for-each-pair-033
 fn-for-each-pair-034
 fn-for-each-pair-035
 fn-for-each-pair-036
+fn-for-each-pair-037
 fn-function-arity-001
 fn-function-arity-002
 fn-function-arity-003
@@ -10589,6 +10638,7 @@ fn-function-arity-005
 fn-function-arity-006
 fn-function-arity-007
 fn-function-arity-008
+fn-function-arity-009
 fn-function-arity-011
 fn-function-arity-013
 fn-function-arity-014
@@ -11161,6 +11211,7 @@ fn-function-name-005
 fn-function-name-006
 fn-function-name-007
 fn-function-name-008
+fn-function-name-009
 fn-function-name-011
 fn-function-name-012
 fn-function-name-013
@@ -11181,6 +11232,7 @@ fn-has-children-007
 fn-has-children-008
 fn-has-children-009
 fn-has-children-010
+fn-has-children-011
 fn-has-children-014
 fn-has-children-015
 fn-has-children-016
@@ -11346,6 +11398,8 @@ fn-in-scope-prefixes-25
 fn-in-scope-prefixes-26
 fn-in-scope-prefixes-27
 fn-in-scope-prefixes-28
+fn-in-scope-prefixes-29
+fn-in-scope-prefixes-30
 fn-indexof-mix-args-001
 fn-indexof-mix-args-002
 fn-indexof-mix-args-003
@@ -11484,6 +11538,7 @@ fn-iri-to-uri1args-1
 fn-iri-to-uri1args-2
 fn-iri-to-uri1args-3
 fn-iri-to-uri1args-4
+fn-iri-to-uri1args-5
 fn-iri-to-uri1args-6
 fn-lang-10
 fn-lang-11
@@ -12063,6 +12118,7 @@ fn-namespace-uri-10
 fn-namespace-uri-12
 fn-namespace-uri-14
 fn-namespace-uri-15
+fn-namespace-uri-16
 fn-namespace-uri-2
 fn-namespace-uri-26
 fn-namespace-uri-3
@@ -12128,11 +12184,13 @@ fn-normalize-unicode1args-3
 fn-normalize-unicode1args-4
 fn-normalize-unicode1args-5
 fn-normalize-unicode1args-6
+fn-normalize-unicode1args-7
 fn-normalize-unicode1args-8
 fn-normalize-unicode2args-1
 fn-normalize-unicode2args-2
 fn-normalize-unicode2args-3
 fn-normalize-unicode2args-4
+fn-normalize-unicode2args-5
 fn-normalize-unicode2args-6
 fn-not-1
 fn-not-10
@@ -12898,7 +12956,12 @@ fn-sort-8
 fn-sort-9
 fn-sort-error-1
 fn-sort-frac-1
+fn-sort-spec-1
+fn-sort-spec-1b
+fn-sort-spec-2
 fn-sort-str-1
+fn-sort2-str-1
+fn-sort2-str-2
 fn-starts-with-1
 fn-starts-with-10
 fn-starts-with-11
@@ -13024,6 +13087,7 @@ fn-string-to-codepoints1args-3
 fn-string-to-codepoints1args-4
 fn-string-to-codepoints1args-5
 fn-string-to-codepoints1args-6
+fn-string-to-codepoints1args-7
 fn-string-to-codepoints1args-8
 fn-stringdbl1args-1
 fn-stringdbl1args-2
@@ -13134,6 +13198,8 @@ fn-substring-after-2
 fn-substring-after-20
 fn-substring-after-21
 fn-substring-after-22
+fn-substring-after-23
+fn-substring-after-24
 fn-substring-after-25
 fn-substring-after-26
 fn-substring-after-3
@@ -13158,6 +13224,8 @@ fn-substring-before-2
 fn-substring-before-20
 fn-substring-before-21
 fn-substring-before-22
+fn-substring-before-23
+fn-substring-before-24
 fn-substring-before-25
 fn-substring-before-26
 fn-substring-before-3
@@ -13168,6 +13236,7 @@ fn-substring-before-7
 fn-substring-before-8
 fn-substring-before-9
 fn-sum-1
+fn-sum-10
 fn-sum-11
 fn-sum-2
 fn-sum-3
@@ -13176,6 +13245,7 @@ fn-sum-5
 fn-sum-6
 fn-sum-7
 fn-sum-8
+fn-sum-9
 fn-sumdbl1args-1
 fn-sumdbl1args-2
 fn-sumdbl1args-3
@@ -13538,6 +13608,7 @@ fn-translate3args-3
 fn-translate3args-4
 fn-translate3args-5
 fn-translate3args-6
+fn-translate3args-7
 fn-translate3args-8
 fn-true-1
 fn-true-10
@@ -15581,6 +15652,7 @@ hexBinary-gt-10
 hexBinary-gt-11
 hexBinary-gt-12
 hexBinary-gt-13
+hexBinary-gt-14
 hexBinary-gt-16
 hexBinary-gt-17
 hexBinary-gt-18
@@ -15608,6 +15680,7 @@ hexBinary-lt-10
 hexBinary-lt-11
 hexBinary-lt-12
 hexBinary-lt-13
+hexBinary-lt-14
 hexBinary-lt-16
 hexBinary-lt-17
 hexBinary-lt-18
@@ -15642,6 +15715,8 @@ inline-function-10
 inline-function-11
 inline-function-11a
 inline-function-12
+inline-function-12a
+inline-function-15
 inline-function-16
 inline-function-2
 inline-function-3
@@ -15954,6 +16029,7 @@ map-contains-904
 map-contains-905
 map-contains-906
 map-entry-001
+map-entry-001-hof
 map-entry-002
 map-entry-003
 map-entry-004
@@ -15999,6 +16075,8 @@ map-get-019
 map-get-020
 map-get-021
 map-get-022
+map-get-023
+map-get-024
 map-get-025
 map-get-100
 map-get-901
@@ -16024,6 +16102,7 @@ map-keys-014
 map-merge-001
 map-merge-002
 map-merge-003
+map-merge-003-hof
 map-merge-004
 map-merge-005
 map-merge-007
@@ -16044,6 +16123,7 @@ map-merge-024-hof
 map-put-002
 map-put-002-hof
 map-put-003
+map-put-003-hof
 map-put-004
 map-put-006
 map-put-007
@@ -16071,6 +16151,7 @@ map-remove-010
 map-remove-011
 map-remove-012
 map-remove-013
+map-remove-014
 map-remove-015
 map-remove-016
 map-size-001
@@ -16086,6 +16167,7 @@ map-size-010
 map-size-011
 map-size-012
 map-size-013
+map-size-014
 math-acos-001
 math-acos-002
 math-acos-003
@@ -18558,6 +18640,7 @@ path009
 path010
 path011
 path012
+path013
 path015
 path020
 position-1
@@ -20004,6 +20087,8 @@ xqhof9
 xquery10keywords2
 xquery30keywords2
 xs-dateTimeStamp-1
+xs-dateTimeStamp-2
+xs-dateTimeStamp-3
 xs-double-001
 xs-double-002
 xs-double-003

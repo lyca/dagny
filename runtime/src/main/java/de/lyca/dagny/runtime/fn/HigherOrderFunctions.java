@@ -19,6 +19,8 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.nio.ByteBuffer;
 import java.text.DecimalFormat;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -87,32 +89,142 @@ public final class HigherOrderFunctions {
         return distinctValues(seq, null);
     }
 
+    private static final long DISTINCT_SMALL_INT_LIMIT = (1L << 24) - 1;
+
+    private record DurationKey(long months, BigDecimal seconds) {}
+
+    private record TemporalKey(AtomicType type, Instant instant) {}
+
+    private record QNameKey(String uri, String localName) {}
+
+    private record BinaryKey(AtomicType type, ByteBuffer bytes) {}
+
     public static Sequence distinctValues(Sequence seq, Sequence collationSeq) {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         Collation collation = resolveCollation(collationSeq);
+        Sequence atomSeq = XdmCoercion.atomize(seq);
+        if (atomSeq.isEmpty()) return Sequence.empty();
         List<Item> result = new ArrayList<>();
         Set<Object> seen = new HashSet<>();
-        SequenceIterator it = seq.iterate();
+        Set<Long> seenSmallInts = new HashSet<>();
+        List<NumericItem> seenOtherNumerics = null;
+        boolean seenNaN = false;
+        ZoneOffset implicitTz = null;
+        SequenceIterator it = atomSeq.iterate();
         while (it.hasNext()) {
             Item item = it.next();
-            Item atomic = (item instanceof NodeItem ni)
-                    ? StringValue.of(ni.nodeStore().getStringValue(ni.nodeId()))
-                    : item;
+            if (!(item instanceof AtomicItem ai)) continue;
+            if (ai instanceof NumericItem ni) {
+                if (NumericOperations.isNaN(ni)) {
+                    if (!seenNaN) {
+                        seenNaN = true;
+                        result.add(ai);
+                    }
+                    continue;
+                }
+                Long small = tryExactSmallInt(ni);
+                if (small != null) {
+                    if (seenSmallInts.add(small)) {
+                        result.add(ai);
+                    }
+                    continue;
+                }
+                if (seenOtherNumerics == null) {
+                    seenOtherNumerics = new ArrayList<>();
+                }
+                boolean found = false;
+                for (NumericItem prev : seenOtherNumerics) {
+                    if (NumericOperations.compare(ni, prev) == 0) {
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    seenOtherNumerics.add(ni);
+                    result.add(ai);
+                }
+                continue;
+            }
             Object key;
-            if (atomic instanceof AtomicItem ai && (ai.atomicType() == AtomicType.INTEGER || ai.atomicType() == AtomicType.DECIMAL || ai.atomicType() == AtomicType.DOUBLE || ai.atomicType() == AtomicType.FLOAT)) {
-                double d = ai.asDouble();
-                if (d == 0.0) d = 0.0;
-                key = Double.valueOf(d);
-            } else if (atomic instanceof BooleanValue bv) {
+            if (ai instanceof StringValue || ai instanceof UntypedAtomic || ai instanceof AnyUriValue || ai instanceof DoeStringValue) {
+                key = CollationKeyWrapper.of(ai.stringValue(), collation);
+            } else if (ai instanceof BooleanValue bv) {
                 key = Boolean.valueOf(bv.asBoolean());
+            } else if (ai instanceof DurationValue dur) {
+                BigDecimal sec = dur.totalSecondsBigDecimal();
+                key = new DurationKey(dur.totalMonthsLong(), sec.signum() == 0 ? BigDecimal.ZERO : sec.stripTrailingZeros());
+            } else if (ai instanceof DateTimeValue dtv) {
+                ZoneOffset eff = dtv.offset();
+                if (eff == null) {
+                    if (implicitTz == null) implicitTz = currentImplicitZoneOffset();
+                    eff = implicitTz;
+                }
+                key = new TemporalKey(AtomicType.DATE_TIME, dtv.asLocalDateTime().atOffset(eff).toInstant());
+            } else if (ai instanceof DateValue dv) {
+                ZoneOffset eff = dv.offset();
+                if (eff == null) {
+                    if (implicitTz == null) implicitTz = currentImplicitZoneOffset();
+                    eff = implicitTz;
+                }
+                key = new TemporalKey(AtomicType.DATE, dv.asLocalDate().atStartOfDay().atOffset(eff).toInstant());
+            } else if (ai instanceof TimeValue tv) {
+                ZoneOffset eff = tv.offset();
+                if (eff == null) {
+                    if (implicitTz == null) implicitTz = currentImplicitZoneOffset();
+                    eff = implicitTz;
+                }
+                key = new TemporalKey(AtomicType.TIME, LocalDate.of(1972, 1, 1).atTime(tv.asLocalTime()).atOffset(eff).toInstant());
+            } else if (ai instanceof GregorianValue gv) {
+                ZoneOffset eff = gv.offset();
+                if (eff == null) {
+                    if (implicitTz == null) implicitTz = currentImplicitZoneOffset();
+                    eff = implicitTz;
+                }
+                int y = gv.year() != 0 ? gv.year() : 1972;
+                int m = gv.month() != 0 ? gv.month() : 1;
+                int d = gv.day() != 0 ? gv.day() : 1;
+                key = new TemporalKey(gv.type(), LocalDate.of(y, m, d).atStartOfDay().atOffset(eff).toInstant());
+            } else if (ai instanceof QNameValue qv) {
+                key = new QNameKey(qv.namespaceUri(), qv.localName());
+            } else if (ai instanceof BinaryValue bv) {
+                key = new BinaryKey(bv.atomicType(), ByteBuffer.wrap(bv.bytes()));
             } else {
-                key = CollationKeyWrapper.of(atomic.stringValue(), collation);
+                key = CollationKeyWrapper.of(ai.stringValue(), collation);
             }
             if (seen.add(key)) {
-                result.add(atomic);
+                result.add(ai);
             }
         }
         return Sequence.of(result.toArray(Item[]::new));
+    }
+
+    private static Long tryExactSmallInt(NumericItem ni) {
+        if (ni instanceof IntegerValue iv) {
+            long v = iv.asLong();
+            return (v >= -DISTINCT_SMALL_INT_LIMIT && v <= DISTINCT_SMALL_INT_LIMIT) ? v : null;
+        }
+        if (ni instanceof BigIntegerValue bv) {
+            BigInteger bi = bv.value();
+            return bi.abs().compareTo(BigInteger.valueOf(DISTINCT_SMALL_INT_LIMIT)) <= 0 ? bi.longValue() : null;
+        }
+        if (ni instanceof DecimalValue dv) {
+            BigDecimal bd = dv.value();
+            if (bd.signum() == 0) return 0L;
+            BigDecimal norm = bd.stripTrailingZeros();
+            return (norm.scale() <= 0 && norm.abs().compareTo(BigDecimal.valueOf(DISTINCT_SMALL_INT_LIMIT)) <= 0)
+                    ? norm.longValueExact() : null;
+        }
+        if (ni instanceof DoubleValue dv) {
+            double d = dv.value();
+            return (Double.isFinite(d) && d == Math.rint(d) && Math.abs(d) <= DISTINCT_SMALL_INT_LIMIT)
+                    ? (d == 0.0 ? 0L : (long) d) : null;
+        }
+        if (ni instanceof FloatValue fv) {
+            float f = fv.value();
+            return (Float.isFinite(f) && f == (float) Math.rint(f) && Math.abs(f) <= DISTINCT_SMALL_INT_LIMIT)
+                    ? (f == 0.0f ? 0L : (long) f) : null;
+        }
+        return null;
     }
 
     public static Sequence sort(Sequence input) {

@@ -2,6 +2,7 @@ package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.collation.CollationRegistry;
 import de.lyca.dagny.runtime.xdm.*;
 import org.junit.jupiter.api.Test;
 
@@ -319,5 +320,61 @@ class BuiltInFunctionsTest {
                 .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
         assertThatThrownBy(() -> de.lyca.dagny.runtime.transform.TransformExpressionHelper.unary(StringValue.of("abc"), true, false))
                 .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
+    }
+
+    @Test
+    void testCollationDistinctValuesTemporalRangeCountNumberAndCodepoints() {
+        // qt-fots caseblind collation & compare strictness
+        assertThat(BuiltInFunctions.compare(StringValue.of("abc"), StringValue.of("ABC"),
+                StringValue.of(CollationRegistry.QT_FOTS_CASEBLIND_URI))).isEqualTo(IntegerValue.ZERO);
+        assertThatThrownBy(() -> BuiltInFunctions.compare(IntegerValue.of(123), IntegerValue.of(456)))
+                .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
+        assertThatThrownBy(() -> BuiltInFunctions.compare(IntegerValue.of(123), Sequence.empty()))
+                .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
+
+        // fractional minute timezone adjustment -> FODT0003
+        assertThatThrownBy(() -> BuiltInFunctions.adjustDateTimeToTimezone(
+                DateTimeValue.of("2002-03-07T10:00:00-05:00"),
+                DurationValue.parse("PT1H0.4S", AtomicType.DAY_TIME_DURATION)))
+                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FODT0003");
+
+        // contains-token strictly XML whitespace (not \f)
+        assertThat(BuiltInFunctions.containsToken(StringValue.of("a\fb"), StringValue.of("a"), null))
+                .isEqualTo(BooleanValue.FALSE);
+        assertThat(BuiltInFunctions.containsToken(StringValue.of("a\tb\nc"), StringValue.of("b"), null))
+                .isEqualTo(BooleanValue.TRUE);
+
+        // distinct-values on temporals, NaN, -0.0, QNames
+        Sequence dv = BuiltInFunctions.distinctValues(Sequence.of(
+                DateTimeValue.of("2020-01-01T12:00:00Z"),
+                DateTimeValue.of("2020-01-01T13:00:00+01:00"),
+                DoubleValue.of(Double.NaN),
+                FloatValue.of(Float.NaN),
+                DoubleValue.of(-0.0),
+                IntegerValue.ZERO,
+                QNameValue.of("p1", "http://example.com", "a"),
+                QNameValue.of("p2", "http://example.com", "a")
+        ));
+        assertThat(dv.size()).isEqualTo(4);
+
+        // namespace-uri returns xs:anyURI
+        assertThat(BuiltInFunctions.namespaceUri(Sequence.empty())).isInstanceOf(AnyUriValue.class);
+        assertThat(BuiltInFunctions.namespaceUriFromQName(QNameValue.of("p", "http://example.com", "n")))
+                .isEqualTo(AnyUriValue.of("http://example.com"));
+
+        // large RangeSequence count
+        Sequence bigRange = RangeSequence.of(1L, 3_000_000_000L);
+        assertThat(BuiltInFunctions.count(bigRange)).isEqualTo(IntegerValue.of(3_000_000_000L));
+
+        // fn:number rejects non-string/non-numeric/non-boolean atomic types as NaN
+        assertThat(((DoubleValue) BuiltInFunctions.number(AnyUriValue.of("123")).head()).value()).isNaN();
+        assertThat(((DoubleValue) BuiltInFunctions.number(GregorianValue.parse("2000", AtomicType.G_YEAR)).head()).value()).isNaN();
+        assertThat(((DoubleValue) BuiltInFunctions.number(Sequence.empty()).head()).value()).isNaN();
+
+        // codepoints-to-string type & BigInteger range checks
+        assertThatThrownBy(() -> BuiltInFunctions.codepointsToString(StringValue.of("65")))
+                .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
+        assertThatThrownBy(() -> BuiltInFunctions.codepointsToString(BigIntegerValue.of(new java.math.BigInteger("99999999999999999999"))))
+                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FOCH0001");
     }
 }

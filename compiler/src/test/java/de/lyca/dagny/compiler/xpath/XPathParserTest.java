@@ -374,4 +374,20 @@ class XPathParserTest {
                 .isInstanceOf(XsltStaticError.class)
                 .hasMessageContaining("XPST0081");
     }
+
+    @Test
+    void testNumericDelimiterChecksAndEmptyInlineFunctionBody() {
+        for (String expr : List.of("10div 3", "10idiv 3", "10mod 3", "10e", "10foo", "1..2")) {
+            assertThatThrownBy(() -> XPathParser.parse(expr))
+                    .isInstanceOf(XsltStaticError.class)
+                    .hasMessageContaining("XPST0003");
+        }
+        assertThat(XPathParser.parse("10(:comment:)div 3")).isInstanceOf(BinaryExpr.class);
+        assertThat(XPathParser.parse("map { 1: 2 }")).isInstanceOf(MapConstructorExpr.class);
+        assertThat(XPathParser.parse("1-2")).isInstanceOf(BinaryExpr.class);
+        assertThat(XPathParser.parse("10*2")).isInstanceOf(BinaryExpr.class);
+        XPathNode emptyFn = XPathParser.parse("function($x) {}");
+        assertThat(emptyFn).isInstanceOf(InlineFunctionExpr.class);
+        assertThat(((InlineFunctionExpr) emptyFn).body()).isInstanceOf(EmptySequenceExpr.class);
+    }
 }

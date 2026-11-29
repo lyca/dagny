@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.text.DecimalFormat;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -424,21 +425,31 @@ public final class MapArrayFunctions {
         if (arg == null || arg.isEmpty()) {
             return StringValue.EMPTY;
         }
-        int size = arg.size();
+        Sequence atom = XdmCoercion.atomize(arg);
+        if (atom.isEmpty()) {
+            return StringValue.EMPTY;
+        }
+        int size = atom.size();
         StringBuilder sb = size > 0 ? new StringBuilder(size) : new StringBuilder();
-        SequenceIterator it = arg.iterate();
+        SequenceIterator it = atom.iterate();
         while (it.hasNext()) {
             Item item = it.next();
-            long cp;
-            if (item instanceof AtomicItem ai) {
-                cp = ai.asLong();
-            } else {
-                cp = Long.parseLong(item.stringValue());
+            if (item instanceof UntypedAtomic ua) {
+                item = XdmCoercion.castAs(ua, AtomicType.INTEGER);
             }
+            if (!(item instanceof IntegerItem ii)) {
+                throw new XsltTypeError("XPTY0004",
+                        "Arguments to fn:codepoints-to-string must be xs:integer, got " + item.getClass().getSimpleName());
+            }
+            BigInteger bi = ii.asBigInteger();
+            if (bi.compareTo(BigInteger.ONE) < 0 || bi.compareTo(BigInteger.valueOf(0x10FFFFL)) > 0) {
+                throw new XsltDynamicError("FOCH0001", "Invalid XML code point in codepoints-to-string: " + bi);
+            }
+            int cp = bi.intValueExact();
             if (!isValidXmlCodePoint(cp)) {
                 throw new XsltDynamicError("FOCH0001", "Invalid XML code point in codepoints-to-string: " + cp);
             }
-            sb.appendCodePoint((int) cp);
+            sb.appendCodePoint(cp);
         }
         return StringValue.of(sb.toString());
     }

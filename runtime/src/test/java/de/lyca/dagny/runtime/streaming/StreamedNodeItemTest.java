@@ -3,6 +3,7 @@ package de.lyca.dagny.runtime.streaming;
 import de.lyca.dagny.runtime.fn.NodePathFunctions;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.type.*;
+import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.QNameValue;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
@@ -118,7 +119,7 @@ class StreamedNodeItemTest {
 
             assertThat(NodePathFunctions.name(order)).isEqualTo(StringValue.of("m:order"));
             assertThat(NodePathFunctions.localName(order)).isEqualTo(StringValue.of("order"));
-            assertThat(NodePathFunctions.namespaceUri(order)).isEqualTo(StringValue.of("http://shop.com/orders"));
+            assertThat(NodePathFunctions.namespaceUri(order)).isEqualTo(AnyUriValue.of("http://shop.com/orders"));
             assertThat(NodePathFunctions.nodeName(order)).isEqualTo(QNameValue.of("m", "http://shop.com/orders", "order"));
 
             // Attribute node functions
@@ -126,7 +127,7 @@ class StreamedNodeItemTest {
             assertThat(codeAttr).isNotNull();
             assertThat(NodePathFunctions.localName(codeAttr)).isEqualTo(StringValue.of("code"));
             assertThat(NodePathFunctions.name(codeAttr)).isEqualTo(StringValue.of("code"));
-            assertThat(NodePathFunctions.namespaceUri(codeAttr)).isEqualTo(StringValue.EMPTY);
+            assertThat(NodePathFunctions.namespaceUri(codeAttr)).isEqualTo(AnyUriValue.EMPTY);
         }
     }
 }

@@ -157,16 +157,38 @@ public final class StringFunctions {
     }
 
     public static Sequence compare(Sequence s1, Sequence s2) {
-        return compare(s1, s2, null);
+        return compareImpl(s1, s2, null, false);
     }
 
     public static Sequence compare(Sequence s1, Sequence s2, Sequence collationSeq) {
-        if (s1 == null || s1.isEmpty() || s2 == null || s2.isEmpty()) {
+        return compareImpl(s1, s2, collationSeq, true);
+    }
+
+    private static Sequence compareImpl(Sequence s1, Sequence s2, Sequence collationSeq, boolean hasCollation) {
+        Collation collation;
+        if (hasCollation) {
+            if (collationSeq == null || collationSeq.isEmpty()) {
+                throw new XsltTypeError("XPTY0004", "Collation argument to fn:compare cannot be empty");
+            }
+            Sequence atomColl = XdmCoercion.atomize(collationSeq);
+            if (atomColl.size() != 1) {
+                throw new XsltTypeError("XPTY0004", "Collation argument to fn:compare must be a single xs:string");
+            }
+            Item ch = atomColl.head();
+            if (!(ch instanceof StringValue || ch instanceof UntypedAtomic || ch instanceof AnyUriValue || ch instanceof DoeStringValue)) {
+                throw new XsltTypeError("XPTY0004", "Collation argument to fn:compare must be xs:string");
+            }
+            collation = CollationRegistry.getCollation(ch.stringValue());
+        } else {
+            collation = resolveCollation(null);
+        }
+        boolean empty1 = s1 == null || s1.isEmpty();
+        boolean empty2 = s2 == null || s2.isEmpty();
+        String str1 = empty1 ? null : BuiltInFunctions.requireStringOrUntyped(s1);
+        String str2 = empty2 ? null : BuiltInFunctions.requireStringOrUntyped(s2);
+        if (empty1 || empty2) {
             return EmptySequence.INSTANCE;
         }
-        Collation collation = resolveCollation(collationSeq);
-        String str1 = s1.head().stringValue();
-        String str2 = s2.head().stringValue();
         int cmp = collation.compare(str1, str2);
         return IntegerValue.of(Integer.signum(cmp));
     }

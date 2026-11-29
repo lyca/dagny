@@ -1,9 +1,11 @@
 package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.fn.BuiltInFunctions;
+import de.lyca.dagny.runtime.fn.MathFunctions;
+import de.lyca.dagny.runtime.xdm.RangeSequence;
 import de.lyca.dagny.runtime.xdm.Sequence;
-import de.lyca.dagny.runtime.xdm.XdmCoercion;
+
+import java.math.BigInteger;
 
 /**
  * Unboxed primitive runtime helpers for compiled XPath integer and floating-point fast-paths.
@@ -97,17 +99,21 @@ public final class PrimitiveMathRuntimeHelper {
     }
 
     public static long countLong(Sequence seq) {
-        return seq == null ? 0L : seq.size();
+        if (seq == null) {
+            return 0L;
+        }
+        if (seq instanceof RangeSequence rs) {
+            BigInteger c = rs.exactCount();
+            try {
+                return c.longValueExact();
+            } catch (ArithmeticException e) {
+                throw new XsltDynamicError("FOAR0002", "Sequence count overflows xs:long: " + c, e);
+            }
+        }
+        return seq.size();
     }
 
     public static double numberDouble(Controller ctrl, Sequence seq) {
-        if (seq == null || seq.isEmpty()) {
-            return Double.NaN;
-        }
-        Sequence atom = XdmCoercion.atomize(seq);
-        if (atom.isEmpty()) {
-            return Double.NaN;
-        }
-        return BuiltInFunctions.toDouble(atom);
+        return MathFunctions.numberAsDouble(seq);
     }
 }

@@ -368,4 +368,16 @@ class StaticNameResolverTest {
             assertEquals("XPST0008", err.errorCode());
         }
     }
+
+    @Test
+    void testInlineFunctionDuplicateParamsThrowXQST0039() {
+        StaticNameResolver resolver = new StaticNameResolver();
+        for (String expr : List.of("function($x, $x) { $x }", "function($x, $y, $x) { 1 }")) {
+            XPathNode ast = XPathParser.parse(expr);
+            StaticError err = assertThrows(StaticError.class, () -> resolver.resolve(ast, new StaticVariableScope()));
+            assertEquals("XQST0039", err.errorCode());
+        }
+        XPathNode valid = resolver.resolve(XPathParser.parse("function($x, $y) { $x + $y }"), new StaticVariableScope());
+        assertThat(valid).isInstanceOf(InlineFunctionExpr.class);
+    }
 }

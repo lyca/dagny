@@ -44,14 +44,30 @@ public final class MathFunctions {
     // --- Numeric Functions ---
 
     public static Sequence number(Sequence seq) {
+        return DoubleValue.of(numberAsDouble(seq));
+    }
+
+    public static double numberAsDouble(Sequence seq) {
         if (seq == null || seq.isEmpty()) {
-            return DoubleValue.of(Double.NaN);
+            return Double.NaN;
+        }
+        if (seq.size() > 1 && !NumericOperations.isBackwardsCompatible()) {
+            throw new XsltTypeError("XPTY0004", "fn:number argument cannot contain more than one item");
         }
         Sequence atom = XdmCoercion.atomize(seq);
         if (atom.isEmpty()) {
-            return DoubleValue.of(Double.NaN);
+            return Double.NaN;
         }
-        return DoubleValue.of(BuiltInFunctions.toDouble(atom));
+        if (atom.size() > 1 && !NumericOperations.isBackwardsCompatible()) {
+            throw new XsltTypeError("XPTY0004", "fn:number argument cannot atomize to more than one item");
+        }
+        Item item = atom.head();
+        if (item instanceof NumericItem ni) return ni.asDouble();
+        if (item instanceof BooleanValue bv) return bv.asBoolean() ? 1.0 : 0.0;
+        if (item instanceof StringValue || item instanceof UntypedAtomic || item instanceof DoeStringValue) {
+            return BuiltInFunctions.toDouble(Sequence.of(item));
+        }
+        return Double.NaN;
     }
 
     public static Sequence abs(Sequence seq) {

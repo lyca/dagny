@@ -209,6 +209,14 @@ public final class XdmCoercion {
                     if (sourceType == AtomicType.BOOLEAN) {
                         yield item.asBoolean() ? IntegerValue.ONE : IntegerValue.ZERO;
                     }
+                    if (item instanceof IntegerItem ii) {
+                        if (ii.schemaTypeName() == null) {
+                            yield ii;
+                        }
+                        yield ii instanceof BigIntegerValue bv
+                                ? BigIntegerValue.of(bv.asBigInteger())
+                                : IntegerValue.of(ii.asLong());
+                    }
                     if (item instanceof DoubleValue || item instanceof FloatValue) {
                         double d = item.asDouble();
                         if (Double.isNaN(d) || Double.isInfinite(d)) {
@@ -284,6 +292,9 @@ public final class XdmCoercion {
                     }
                     if (item instanceof IntegerItem ii) {
                         yield DecimalValue.of(ii.asBigDecimal());
+                    }
+                    if (item instanceof DecimalValue dv) {
+                        yield dv;
                     }
                     if (item instanceof FloatValue fv) {
                         float f = fv.value();

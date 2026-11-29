@@ -6,6 +6,7 @@ import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -91,6 +92,16 @@ class XdmCoercionTest {
         // String -> Integer
         AtomicItem castInt = XdmCoercion.castAs(StringValue.of("42"), AtomicType.INTEGER);
         assertThat(castInt).isEqualTo(IntegerValue.of(42));
+
+        // Derived integer subtype -> xs:integer strips schemaTypeName
+        IntegerValue longVal = IntegerValue.of(120L, "long");
+        AtomicItem castFromLong = XdmCoercion.castAs(longVal, AtomicType.INTEGER);
+        assertThat(castFromLong).isEqualTo(IntegerValue.of(120L));
+        assertThat(castFromLong.schemaTypeName()).isNull();
+
+        BigIntegerValue bigUnsigned = BigIntegerValue.of(new BigInteger("18446744073709551615"), "unsignedLong");
+        AtomicItem castFromBig = XdmCoercion.castAs(bigUnsigned, AtomicType.INTEGER);
+        assertThat(castFromBig.schemaTypeName()).isNull();
 
         // String -> Double
         AtomicItem castDouble = XdmCoercion.castAs(StringValue.of("3.14"), AtomicType.DOUBLE);

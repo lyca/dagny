@@ -116,7 +116,8 @@ public final class XPathParser {
         XPath31Parser parser = new XPath31Parser(tokens);
         parser.removeErrorListeners();
         parser.addErrorListener(errListener);
-
+        tokens.fill();
+        XPathSyntaxValidator.validateTokenDelimiters(tokens);
         XPath31Parser.XpathContext tree = parser.xpath();
         return new XPathAstVisitor(defaultElementNamespace, namespaces, tokens).visit(tree.expr());
     }
@@ -740,7 +741,7 @@ public final class XPathParser {
                 }
             }
             SequenceType returnType = ctx.sequenceType() != null ? parseSeqType(ctx.sequenceType()) : null;
-            XPathNode body = ctx.enclosedExpr().expr() != null ? visit(ctx.enclosedExpr().expr()) : null;
+            XPathNode body = ctx.enclosedExpr().expr() != null ? visit(ctx.enclosedExpr().expr()) : new EmptySequenceExpr(loc(ctx.enclosedExpr()));
             return new InlineFunctionExpr(paramNames, paramTypes, returnType, body, loc(ctx));
         }
 

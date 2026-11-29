@@ -9,6 +9,7 @@ import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.TimeValue;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -200,11 +201,13 @@ public final class DateTimeFunctions {
         DurationValue dur = (tzItem instanceof DurationValue dv)
                 ? dv
                 : DurationValue.parse(tzItem.stringValue(), AtomicType.DAY_TIME_DURATION);
-        int targetSecs = (int) Math.round(dur.totalSeconds());
-        if (Math.abs(targetSecs) > 14 * 3600 || targetSecs % 60 != 0) {
+        BigDecimal total = dur.totalSecondsBigDecimal();
+        BigDecimal abs = total.abs();
+        if (abs.compareTo(BigDecimal.valueOf(50400)) > 0
+                || abs.remainder(BigDecimal.valueOf(60)).signum() != 0) {
             throw new XsltDynamicError("FODT0003", "Timezone duration exceeds 14 hours or not whole minutes: " + dur);
         }
-        return targetSecs;
+        return total.intValueExact();
     }
 
     public static Sequence formatDate(Sequence dateSeq, Sequence pictureSeq, Sequence languageSeq, Sequence calendarSeq, Sequence placeSeq) {

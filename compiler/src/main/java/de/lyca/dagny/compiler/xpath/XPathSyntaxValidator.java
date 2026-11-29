@@ -34,7 +34,39 @@ final class XPathSyntaxValidator {
             XPath31Lexer.HASH
     );
 
+    private static final Set<Integer> DELIMITING_TOKENS = Set.of(
+            Token.EOF,
+            XPath31Lexer.SLASH_SLASH, XPath31Lexer.SLASH, XPath31Lexer.COLON_COLON,
+            XPath31Lexer.DOT_DOT, XPath31Lexer.DOT, XPath31Lexer.CONCAT, XPath31Lexer.ARROW,
+            XPath31Lexer.ASSIGN, XPath31Lexer.EQ, XPath31Lexer.NE, XPath31Lexer.LE,
+            XPath31Lexer.GE, XPath31Lexer.LT, XPath31Lexer.GT, XPath31Lexer.NODE_BEFORE,
+            XPath31Lexer.NODE_AFTER, XPath31Lexer.PLUS, XPath31Lexer.MINUS, XPath31Lexer.STAR,
+            XPath31Lexer.PIPE, XPath31Lexer.BANG, XPath31Lexer.QUESTION, XPath31Lexer.DOLLAR,
+            XPath31Lexer.COMMA, XPath31Lexer.COLON, XPath31Lexer.LPAREN, XPath31Lexer.RPAREN,
+            XPath31Lexer.LBRACKET, XPath31Lexer.RBRACKET, XPath31Lexer.LBRACE, XPath31Lexer.RBRACE,
+            XPath31Lexer.AT, XPath31Lexer.HASH, XPath31Lexer.StringLiteral, XPath31Lexer.BRACED_URI_LITERAL
+    );
+
     private XPathSyntaxValidator() {}
+
+    static void validateTokenDelimiters(TokenStream tokens) {
+        if (tokens == null) return;
+        int size = tokens.size();
+        for (int i = 0; i < size - 1; i++) {
+            Token curr = tokens.get(i);
+            int type = curr.getType();
+            if (type == XPath31Lexer.IntegerLiteral
+                    || type == XPath31Lexer.DecimalLiteral
+                    || type == XPath31Lexer.DoubleLiteral) {
+                Token next = tokens.get(i + 1);
+                if (curr.getStopIndex() + 1 == next.getStartIndex()
+                        && !DELIMITING_TOKENS.contains(next.getType())) {
+                    throw new XsltStaticError("XPST0003",
+                            "Numeric literal '" + curr.getText() + "' must be separated from '" + next.getText() + "' by a delimiter or whitespace");
+                }
+            }
+        }
+    }
 
     static String validatedNamedFunctionRefName(XPath31Parser.NamedFunctionRefContext ctx) {
         var eqName = ctx.eqName();

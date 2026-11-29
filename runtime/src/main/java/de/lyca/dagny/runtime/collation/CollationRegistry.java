@@ -2,7 +2,11 @@ package de.lyca.dagny.runtime.collation;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.DocumentRuntime;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -13,12 +17,14 @@ public final class CollationRegistry {
     public static final String HTML_ASCII_URI = HtmlAsciiCaseInsensitiveCollation.URI;
     public static final String UCA_BASE_URI = "http://www.w3.org/2013/collation/UCA";
     public static final String UCA_2005_BASE_URI = "http://www.w3.org/2005/xpath-functions/collation/UCA";
+    public static final String QT_FOTS_CASEBLIND_URI = "http://www.w3.org/2010/09/qt-fots-catalog/collation/caseblind";
 
     static {
         CACHE.put(CODEPOINT_URI, CodepointCollation.INSTANCE);
         CACHE.put(HTML_ASCII_URI, HtmlAsciiCaseInsensitiveCollation.INSTANCE);
         CACHE.put(UCA_BASE_URI, new UcaCollation(UCA_BASE_URI));
         CACHE.put(UCA_2005_BASE_URI, new UcaCollation(UCA_2005_BASE_URI));
+        CACHE.put(QT_FOTS_CASEBLIND_URI, new UcaCollation(UCA_BASE_URI + "?strength=secondary"));
     }
 
     private CollationRegistry() {}
@@ -33,7 +39,7 @@ public final class CollationRegistry {
     public static boolean isRecognized(String uri) {
         if (uri == null || uri.isBlank()) return true;
         uri = uri.trim();
-        if (uri.equals(CODEPOINT_URI) || uri.equals(HTML_ASCII_URI)) {
+        if (uri.equals(CODEPOINT_URI) || uri.equals(HTML_ASCII_URI) || uri.equals(QT_FOTS_CASEBLIND_URI)) {
             return true;
         }
         return isUcaUri(uri);
@@ -46,6 +52,20 @@ public final class CollationRegistry {
         uri = uri.trim();
         Collation cached = CACHE.get(uri);
         if (cached != null) return cached;
+
+        try {
+            URI parsed = new URI(uri);
+            if (!parsed.isAbsolute()) {
+                String base = DocumentRuntime.currentBaseUri(Controller.current());
+                if (base != null && !base.isEmpty()) {
+                    uri = new URI(base).resolve(parsed).toString();
+                    cached = CACHE.get(uri);
+                    if (cached != null) return cached;
+                }
+            }
+        } catch (URISyntaxException | IllegalArgumentException e) {
+            throw new XsltDynamicError("FOCH0002", "Unsupported collation URI: " + uri, e);
+        }
 
         if (uri.equals(HTML_ASCII_URI)) {
             return HtmlAsciiCaseInsensitiveCollation.INSTANCE;

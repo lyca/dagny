@@ -153,25 +153,39 @@ class ConstantFolderTest {
     }
 
     @Test
-    @DisplayName("Boolean and short-circuiting: false() and $x -> false(), true() and $x -> $x")
+    @DisplayName("Boolean and short-circuiting: false() and $x -> false(), true() and (1 < $x) -> 1 < $x, untyped retained")
     void testBooleanAndShortCircuit() {
         XPathNode n1 = fold("false() and $x");
         assertThat(n1).isInstanceOf(LiteralExpr.class);
         assertThat(((LiteralExpr) n1).value()).isEqualTo(BooleanValue.FALSE);
 
         XPathNode n2 = fold("true() and $x");
-        assertThat(n2).isInstanceOf(VariableRefExpr.class);
+        assertThat(n2).isInstanceOf(BinaryExpr.class);
+
+        XPathNode n3 = fold("true() and count($x)");
+        assertThat(n3).isInstanceOf(BinaryExpr.class);
+
+        XPathNode n4 = fold("true() and (1 < $x)");
+        assertThat(n4).isInstanceOf(BinaryExpr.class);
+        assertThat(((BinaryExpr) n4).op()).isEqualTo(BinaryOp.LT);
     }
 
     @Test
-    @DisplayName("Boolean or short-circuiting: true() or $x -> true(), false() or $x -> $x")
+    @DisplayName("Boolean or short-circuiting: true() or $x -> true(), false() or (1 < $x) -> 1 < $x, untyped retained")
     void testBooleanOrShortCircuit() {
         XPathNode n1 = fold("true() or $x");
         assertThat(n1).isInstanceOf(LiteralExpr.class);
         assertThat(((LiteralExpr) n1).value()).isEqualTo(BooleanValue.TRUE);
 
         XPathNode n2 = fold("false() or $x");
-        assertThat(n2).isInstanceOf(VariableRefExpr.class);
+        assertThat(n2).isInstanceOf(BinaryExpr.class);
+
+        XPathNode n3 = fold("false() or count($x)");
+        assertThat(n3).isInstanceOf(BinaryExpr.class);
+
+        XPathNode n4 = fold("false() or (1 < $x)");
+        assertThat(n4).isInstanceOf(BinaryExpr.class);
+        assertThat(((BinaryExpr) n4).op()).isEqualTo(BinaryOp.LT);
     }
 
     // --- Comparisons ---
@@ -267,6 +281,10 @@ class ConstantFolderTest {
         XPathNode someNode = fold("some $x in () satisfies true()");
         assertThat(someNode).isInstanceOf(LiteralExpr.class);
         assertThat(((LiteralExpr) someNode).value()).isEqualTo(BooleanValue.FALSE);
+
+        // Non-empty dynamic sequence must NOT ignore empty runtime input for every/some
+        assertThat(fold("every $x in $y satisfies false()")).isInstanceOf(QuantifiedExpr.class);
+        assertThat(fold("some $x in $y satisfies true()")).isInstanceOf(QuantifiedExpr.class);
     }
 
     @Test

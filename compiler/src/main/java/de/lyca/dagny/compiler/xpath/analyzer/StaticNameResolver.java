@@ -223,8 +223,13 @@ public final class StaticNameResolver {
     private InlineFunctionExpr resolveInlineFunctionExpr(InlineFunctionExpr ife, StaticVariableScope scope) {
         StaticVariableScope childScope = scope.createChildScope();
         List<Integer> paramSlots = new ArrayList<>(ife.paramNames().size());
+        Set<StructuredQName> seenParams = new HashSet<>();
         for (String param : ife.paramNames()) {
             StructuredQName paramQName = parseBindingVarName(param, ife.location());
+            if (!seenParams.add(paramQName)) {
+                throw new StaticError("XQST0039", ife.location(),
+                        "Duplicate parameter name '$" + param + "' in inline function expression");
+            }
             int slot = childScope.declareVariable(paramQName);
             paramSlots.add(slot);
         }

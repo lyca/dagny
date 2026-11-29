@@ -155,7 +155,7 @@ public final class ConstantFolder {
             if (leftBool != null) {
                 if (!leftBool) {
                     return new LiteralExpr(BooleanValue.FALSE, bin.location(), SequenceType.BOOLEAN);
-                } else {
+                } else if (right.staticType() != null && right.staticType().isSubtypeOf(SequenceType.BOOLEAN)) {
                     return right;
                 }
             }
@@ -175,7 +175,7 @@ public final class ConstantFolder {
             if (leftBool != null) {
                 if (leftBool) {
                     return new LiteralExpr(BooleanValue.TRUE, bin.location(), SequenceType.BOOLEAN);
-                } else {
+                } else if (right.staticType() != null && right.staticType().isSubtypeOf(SequenceType.BOOLEAN)) {
                     return right;
                 }
             }
@@ -573,10 +573,6 @@ public final class ConstantFolder {
             bindings.add(new QuantifiedExpr.QuantBinding(b.varName(), in, b.varQName(), b.slotIndex()));
         }
         XPathNode sat = fold(qe.satisfiesExpr());
-        Boolean b = getStaticBooleanValue(sat);
-        if (b != null) {
-            return new LiteralExpr(BooleanValue.of(b), qe.location(), SequenceType.BOOLEAN);
-        }
         return new QuantifiedExpr(qe.isEvery(), bindings, sat, qe.location(), qe.staticType());
     }
 

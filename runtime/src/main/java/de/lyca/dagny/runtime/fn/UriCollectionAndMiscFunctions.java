@@ -62,23 +62,55 @@ public final class UriCollectionAndMiscFunctions {
 
     public static Sequence containsToken(Sequence input, Sequence tokenSeq, Sequence collationSeq) {
         if (tokenSeq == null || tokenSeq.isEmpty()) return BooleanValue.FALSE;
-        String token = tokenSeq.head().stringValue().trim();
-        if (token.isEmpty() || token.matches(".*\\s+.*")) {
+        String token = trimXmlWhitespace(tokenSeq.head().stringValue());
+        if (token.isEmpty() || containsXmlWhitespace(token)) {
             return BooleanValue.FALSE;
         }
         if (input == null || input.isEmpty()) return BooleanValue.FALSE;
         Collation collation = resolveCollation(collationSeq);
         SequenceIterator it = input.iterate();
         while (it.hasNext()) {
-            String val = it.next().stringValue();
-            String[] parts = val.trim().split("\\s+");
-            for (String part : parts) {
+            String val = trimXmlWhitespace(it.next().stringValue());
+            if (val.isEmpty()) continue;
+            for (String part : splitXmlWhitespace(val)) {
                 if (collation.equals(part, token)) {
                     return BooleanValue.TRUE;
                 }
             }
         }
         return BooleanValue.FALSE;
+    }
+
+    private static boolean isXmlWhitespace(char c) {
+        return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+    }
+
+    private static String trimXmlWhitespace(String s) {
+        int start = 0;
+        int end = s.length();
+        while (start < end && isXmlWhitespace(s.charAt(start))) start++;
+        while (end > start && isXmlWhitespace(s.charAt(end - 1))) end--;
+        return s.substring(start, end);
+    }
+
+    private static boolean containsXmlWhitespace(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            if (isXmlWhitespace(s.charAt(i))) return true;
+        }
+        return false;
+    }
+
+    private static List<String> splitXmlWhitespace(String s) {
+        List<String> tokens = new ArrayList<>();
+        int len = s.length();
+        int i = 0;
+        while (i < len) {
+            while (i < len && isXmlWhitespace(s.charAt(i))) i++;
+            int start = i;
+            while (i < len && !isXmlWhitespace(s.charAt(i))) i++;
+            if (i > start) tokens.add(s.substring(start, i));
+        }
+        return tokens;
     }
 
     public static Sequence collationKey(Sequence keySeq, Sequence collationSeq) {

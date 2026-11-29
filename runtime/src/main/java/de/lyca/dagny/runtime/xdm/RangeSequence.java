@@ -1,5 +1,6 @@
 package de.lyca.dagny.runtime.xdm;
 
+import java.math.BigInteger;
 import java.util.NoSuchElementException;
 import java.util.Objects;
 
@@ -40,6 +41,13 @@ public final class RangeSequence implements Sequence {
 
     public long end() {
         return end;
+    }
+
+    public BigInteger exactCount() {
+        if (start > end) {
+            return BigInteger.ZERO;
+        }
+        return BigInteger.valueOf(end).subtract(BigInteger.valueOf(start)).add(BigInteger.ONE);
     }
 
     public boolean contains(long val) {

@@ -45,10 +45,10 @@ public final class NodePathFunctions {
     }
 
     public static Sequence namespaceUri(Sequence seq) {
-        if (seq == null || seq.isEmpty()) return StringValue.EMPTY;
+        if (seq == null || seq.isEmpty()) return AnyUriValue.EMPTY;
         Item item = seq.head();
         if (!(item instanceof XdmNode node)) throw new XsltDynamicError("XPTY0004", "Argument to fn:namespace-uri must be a node");
-        return StringValue.of(node.uri());
+        return AnyUriValue.of(node.uri());
     }
 
     public static Sequence nodeName(Sequence seq) {
@@ -85,7 +85,7 @@ public final class NodePathFunctions {
                 if (u != null && !u.isEmpty()) {
                     prefixes.add(StringValue.EMPTY);
                 }
-            } else if (!"xml".equals(p)) {
+            } else if (!"xml".equals(p) && u != null && !u.isEmpty()) {
                 prefixes.add(StringValue.of(p));
             }
         }
@@ -103,12 +103,12 @@ public final class NodePathFunctions {
         }
         String prefix = prefixSeq != null && !prefixSeq.isEmpty() ? prefixSeq.head().stringValue() : "";
         if ("xml".equals(prefix)) {
-            return StringValue.of("http://www.w3.org/XML/1998/namespace");
+            return AnyUriValue.of("http://www.w3.org/XML/1998/namespace");
         }
         Map<String, String> inScope = store.getInScopeNamespaces(nodeId);
         String uri = inScope.get(prefix);
-        if (uri != null && (!prefix.isEmpty() || !uri.isEmpty())) {
-            return StringValue.of(uri);
+        if (uri != null && !uri.isEmpty()) {
+            return AnyUriValue.of(uri);
         }
         return Sequence.empty();
     }
@@ -464,7 +464,9 @@ public final class NodePathFunctions {
             }
             case NodeKind.NAMESPACE -> {
                 String prefix = store.getNamePool().getLocalName(store.getNameCode(nodeId));
-                yield "namespace::" + (prefix != null && !prefix.isEmpty() ? prefix : "Q{}");
+                yield (prefix != null && !prefix.isEmpty())
+                        ? "namespace::" + prefix
+                        : "namespace::*[Q{http://www.w3.org/2005/xpath-functions}local-name()=\"\"]";
             }
             default -> "node()[1]";
         };
