@@ -1,6 +1,7 @@
 package de.lyca.dagny.compiler.xpath;
 
 import de.lyca.dagny.compiler.xpath.ast.*;
+import de.lyca.dagny.compiler.xslt.loader.LoaderUtils;
 import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.type.SequenceType;
@@ -389,5 +390,31 @@ class XPathParserTest {
         XPathNode emptyFn = XPathParser.parse("function($x) {}");
         assertThat(emptyFn).isInstanceOf(InlineFunctionExpr.class);
         assertThat(((InlineFunctionExpr) emptyFn).body()).isInstanceOf(EmptySequenceExpr.class);
+    }
+
+    @Test
+    void testUnaryLookupConverterNormalizationAndEmptySelect() {
+        Map<String, String> ns = Map.of("unfolded", "http://www.w3.org/QT3/unfolded");
+
+        XPathNode predLookup = XPathParser.parse(
+                "([\"a\", \"b\", \"c\"])[(unfolded:literal(1) eq unfolded:literal(\"c\"))]", null, ns);
+        assertThat(predLookup).isInstanceOf(FilterExpr.class);
+        FilterExpr filter = (FilterExpr) predLookup;
+        BinaryExpr cmp = (BinaryExpr) filter.predicates().get(0);
+        assertThat(cmp.left()).isInstanceOf(LookupExpr.class);
+
+        XPathNode bangWildcard = XPathParser.parse("([1, 2], [3, 4]) ! (*)", null, ns);
+        assertThat(bangWildcard).isInstanceOf(SimpleMapExpr.class);
+        assertThat(((SimpleMapExpr) bangWildcard).right()).isInstanceOf(LookupExpr.class);
+
+        XPathNode axisArrow = XPathParser.parse("child::acount", null, ns);
+        assertThat(axisArrow).isInstanceOf(ArrowExpr.class);
+        assertThat(((ArrowExpr) axisArrow).functionCall().localName()).isEqualTo("count");
+
+        for (String empty : List.of("", "   ")) {
+            assertThatThrownBy(() -> LoaderUtils.parseXPath(empty, null, Map.of()))
+                    .isInstanceOf(XsltStaticError.class)
+                    .hasMessageContaining("XPST0003");
+        }
     }
 }

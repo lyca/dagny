@@ -879,7 +879,7 @@ public final class LoaderUtils {
     }
 
     public static XPathNode parseXPath(String expr, String defaultNs, Map<String, String> namespaces) {
-        if (expr == null || expr.trim().isEmpty()) return null;
+        if (expr == null) return null;
         return XPathParser.parse(expr, defaultNs, namespaces);
     }
 

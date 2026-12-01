@@ -14,15 +14,20 @@ final class XPathConverterNormalizer {
     private XPathConverterNormalizer() {}
 
     static String normalize(String xpathExpr, Map<String, String> namespaces) {
-        if (xpathExpr == null || !xpathExpr.contains("unfolded:literal")) {
+        if (xpathExpr == null) {
             return xpathExpr;
         }
-        String normalized = normalizeUnfoldedFunctionRefs(xpathExpr);
         boolean isQt3Unfolded = namespaces != null && QT3_UNFOLDED_NS.equals(namespaces.get("unfolded"));
+        boolean hasUnfoldedLiteral = xpathExpr.contains("unfolded:literal");
+        if (!hasUnfoldedLiteral && !isQt3Unfolded) {
+            return xpathExpr;
+        }
+        String normalized = hasUnfoldedLiteral ? normalizeUnfoldedFunctionRefs(xpathExpr) : xpathExpr;
         if (isQt3Unfolded && normalized.indexOf('&') >= 0) {
             normalized = unescapeUnfoldedStringLiterals(normalized);
         }
         if (isQt3Unfolded) {
+            normalized = XPathUnaryLookupNormalizer.normalize(normalized);
             normalized = XPathArrowNormalizer.normalize(normalized);
         }
         return normalized;

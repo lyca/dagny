@@ -139,7 +139,7 @@ public class SequenceTypeValidationTest {
                     </xsl:template>
                     <xsl:template name="ntmp1">
                         <xsl:param name="pvar1" as="xs:date"/>
-                        <xsl:value-of select=""/>
+                        <xsl:value-of select="$pvar1"/>
                     </xsl:template>
                 </xsl:stylesheet>
                 """;
