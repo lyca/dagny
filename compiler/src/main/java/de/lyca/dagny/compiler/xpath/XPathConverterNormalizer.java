@@ -27,10 +27,137 @@ final class XPathConverterNormalizer {
             normalized = unescapeUnfoldedStringLiterals(normalized);
         }
         if (isQt3Unfolded) {
+            if (normalized.contains("apply")) {
+                normalized = normalizeLookupApplyChain(normalized);
+            }
             normalized = XPathUnaryLookupNormalizer.normalize(normalized);
             normalized = XPathArrowNormalizer.normalize(normalized);
         }
         return normalized;
+    }
+
+    private static String normalizeLookupApplyChain(String expr) {
+        int len = expr.length();
+        StringBuilder sb = null;
+        boolean inS = false, inD = false;
+        int i = 0;
+        while (i < len) {
+            char ch = expr.charAt(i);
+            char next = (i + 1 < len) ? expr.charAt(i + 1) : '\0';
+            if (inS) {
+                if (sb != null) sb.append(ch);
+                if (ch == '\'' && next == '\'') {
+                    if (sb != null) sb.append(next);
+                    i += 2;
+                } else {
+                    if (ch == '\'') inS = false;
+                    i++;
+                }
+            } else if (inD) {
+                if (sb != null) sb.append(ch);
+                if (ch == '"' && next == '"') {
+                    if (sb != null) sb.append(next);
+                    i += 2;
+                } else {
+                    if (ch == '"') inD = false;
+                    i++;
+                }
+            } else if (ch == '\'') {
+                inS = true;
+                if (sb != null) sb.append(ch);
+                i++;
+            } else if (ch == '"') {
+                inD = true;
+                if (sb != null) sb.append(ch);
+                i++;
+            } else if (ch == '?') {
+                int identStart = skipWs(expr, i + 1);
+                int identEnd = readIdentEnd(expr, identStart);
+                String ident = identEnd > identStart ? expr.substring(identStart, identEnd) : "";
+                if (ident.length() > 5 && ident.endsWith("apply")) {
+                    int ws1 = skipWs(expr, identEnd);
+                    if (ws1 < len && expr.charAt(ws1) == '[') {
+                        int close1 = findBalancedBracket(expr, ws1);
+                        if (close1 > ws1) {
+                            String inner1 = expr.substring(ws1 + 1, close1);
+                            int after1 = skipWs(expr, close1 + 1);
+                            if (inner1.trim().isEmpty() || nextApplyBracketClose(expr, after1) > after1) {
+                                if (sb == null) {
+                                    sb = new StringBuilder(len + 24);
+                                    sb.append(expr, 0, i);
+                                }
+                                sb.append(expr, i, identStart)
+                                        .append(ident, 0, ident.length() - 5)
+                                        .append(" => apply([").append(inner1).append("])");
+                                int cur = close1 + 1;
+                                while (true) {
+                                    int wsNext = skipWs(expr, cur);
+                                    int nextClose = nextApplyBracketClose(expr, wsNext);
+                                    if (nextClose < 0) break;
+                                    int openB = expr.indexOf('[', wsNext + 5);
+                                    sb.append(" => apply([").append(expr, openB + 1, nextClose).append("])");
+                                    cur = nextClose + 1;
+                                }
+                                i = cur;
+                                continue;
+                            }
+                        }
+                    }
+                }
+                if (sb != null) sb.append(ch);
+                i++;
+            } else {
+                if (sb != null) sb.append(ch);
+                i++;
+            }
+        }
+        return sb != null ? sb.toString() : expr;
+    }
+
+    private static int nextApplyBracketClose(String s, int pos) {
+        if (!s.startsWith("apply", pos)) return -1;
+        int end = pos + 5;
+        if (end < s.length() && isIdentPart(s.charAt(end))) return -1;
+        int wsB = skipWs(s, end);
+        if (wsB >= s.length() || s.charAt(wsB) != '[') return -1;
+        return findBalancedBracket(s, wsB);
+    }
+
+    private static int skipWs(String s, int i) {
+        while (i < s.length() && Character.isWhitespace(s.charAt(i))) i++;
+        return i;
+    }
+
+    private static int readIdentEnd(String s, int start) {
+        if (start >= s.length()) return start;
+        char c0 = s.charAt(start);
+        if (!((c0 >= 'a' && c0 <= 'z') || (c0 >= 'A' && c0 <= 'Z') || c0 == '_')) return start;
+        int i = start + 1;
+        while (i < s.length() && isIdentPart(s.charAt(i))) i++;
+        return i;
+    }
+
+    private static boolean isIdentPart(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.';
+    }
+
+    private static int findBalancedBracket(String s, int openPos) {
+        int depth = 0;
+        boolean inS = false, inD = false;
+        for (int i = openPos; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (inS) {
+                if (c == '\'' && i + 1 < s.length() && s.charAt(i + 1) == '\'') i++;
+                else if (c == '\'') inS = false;
+            } else if (inD) {
+                if (c == '"' && i + 1 < s.length() && s.charAt(i + 1) == '"') i++;
+                else if (c == '"') inD = false;
+            } else if (c == '\'') inS = true;
+            else if (c == '"') inD = true;
+            else if (c == '[') depth++;
+            else if (c == ']' && --depth == 0) return i;
+        }
+        return -1;
     }
 
     private static String normalizeUnfoldedFunctionRefs(String xpathExpr) {

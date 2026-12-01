@@ -24,7 +24,7 @@
 | **`NamePool`** | Two-Tier-Symboltabelle zur allokationsfreien QName-Verwaltung mit isolierten Child-Overlay-Pools (`createChildPool()`). |
 | **Package (`xsl:package`)** | XSLT-3.0-Kapselungseinheit mit expliziten Komponentensichtbarkeiten (`public`, `private`, `final`, `abstract`), SemVer-Versionsbereichen (`xsl:use-package`) sowie `xsl:accept` / `xsl:override`. |
 | **Posture** | Statische Streamability-Eigenschaft eines XPath-Ausdrucks, die die Position gelieferter Knoten relativ zum aktuellen Stream-Cursor beschreibt: `Grounded`, `Striding`, `Crawling`, `Climbing`, `Roaming`. |
-| **QT3 (Query/XPath 3.1 Test Suite)** | Offizielle W3C-Funktions- und Ausdruckstestsuite für XPath 3.1 und Functions & Operators 3.1 (ausgeführt über `:test-harness:qt3Test` anhand `qt3-xslt.zip`, 20.151 / 20.247 bestanden). |
+| **QT3 (Query/XPath 3.1 Test Suite)** | Offizielle W3C-Funktions- und Ausdruckstestsuite für XPath 3.1 und Functions & Operators 3.1 (ausgeführt über `:test-harness:qt3Test` anhand `qt3-xslt.zip`, 20.173 / 20.247 bestanden). |
 | **`RuleBook` / `ModeRuleSet`** | Kompilierte Dispatch-Struktur, die Template-Regeln pro Mode in `NodeKind`-Buckets und `Int2ObjectMap`-Fingerprint-Tabellen nach Import-Präzedenz und Priorität sortiert. |
 | **`ScopedValue`** | Java-25-Mechanismus zur sicheren, lexikalisch begrenzten Weitergabe unveränderlicher Kontextreferenzen (`Controller.CURRENT`) über tiefe Aufrufketten und Virtual Threads hinweg (ersetzt `ThreadLocal` vollständig). |
 | **SoA (Struct-of-Arrays)** | Speicherlayout, bei dem Felder vieler logischer Entitäten (XML-Knoten) nicht als Objekt pro Knoten (Array-of-Structs), sondern in separaten, typgleichen Primitiv-Arrays gehalten werden. |

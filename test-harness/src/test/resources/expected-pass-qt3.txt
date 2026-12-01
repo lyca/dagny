@@ -1,6 +1,6 @@
 # Dágny QT3 Test Conformance - Expected Pass List
-# Generated: 2026-11-29T14:17:16.425013353Z
-# Total passing test cases: 20151
+# Generated: 2026-12-01T20:02:13.309919382Z
+# Total passing test cases: 20173
 # ----------------------------------------------------------------------------------
 ArrayTest-001
 ArrayTest-002
@@ -65,6 +65,7 @@ ArrowPostfix-022
 ArrowPostfix-023
 ArrowPostfix-024
 ArrowPostfix-025
+ArrowPostfix-026
 ArrowPostfix-027
 ArrowPostfix-028
 ArrowPostfix-029
@@ -2587,6 +2588,7 @@ K-Literals-25
 K-Literals-26
 K-Literals-27
 K-Literals-28
+K-Literals-29
 K-Literals-3
 K-Literals-30
 K-Literals-31a
@@ -7570,17 +7572,36 @@ UCA-reorder-codes-008
 UCA-reorder-codes-009
 UCA-reorder-codes-010
 UCA-reorder-codes-011
+UnaryLookup-001
+UnaryLookup-002
+UnaryLookup-003
 UnaryLookup-004
 UnaryLookup-005
 UnaryLookup-006
+UnaryLookup-007
+UnaryLookup-008
 UnaryLookup-009
 UnaryLookup-010
 UnaryLookup-013
+UnaryLookup-014
+UnaryLookup-015
+UnaryLookup-016
+UnaryLookup-017
 UnaryLookup-018
 UnaryLookup-019
+UnaryLookup-022
+UnaryLookup-023
 UnaryLookup-025
+UnaryLookup-040
+UnaryLookup-041
+UnaryLookup-042
+UnaryLookup-043
+UnaryLookup-044
+UnaryLookup-045
 UnaryLookup-046
 UnaryLookup-047
+UnaryLookup-048
+UseCaseJSON-001
 UseCaseJSON-007
 UseCaseJSON-008
 UseCaseJSON-014
@@ -12571,6 +12592,7 @@ fn-random-number-generator-27
 fn-random-number-generator-28
 fn-random-number-generator-29
 fn-random-number-generator-3
+fn-random-number-generator-30
 fn-random-number-generator-4
 fn-random-number-generator-5
 fn-random-number-generator-6

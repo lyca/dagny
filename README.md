@@ -4,7 +4,7 @@
 > It synthesizes native JVM bytecode directly via the **Java 25 Class-File API (JEP 484)** into unloadable Hidden Classes and executes transformations over a zero-allocation, primitive Struct-of-Arrays (**SoA**) tree model (`FlatNodeStore`).
 
 - **100.0%** executable **W3C XSLT 3.0** conformance (`10,915 / 10,915` tests)
-- **99.5%** executable **W3C QT3 XPath 3.1 & F&O** conformance (`20,151 / 20,247` tests)
+- **99.6%** executable **W3C QT3 XPath 3.1 & F&O** conformance (`20,173 / 20,247` tests; **99.8%** excluding XQuery-only `fn:load-xquery-module`)
 - **0 `ThreadLocal`s** in `:runtime` and `:compiler` — thread-confined via `ScopedValue<Controller>` (Project Loom ready)
 - **25 B/node** SoA tree topology footprint with $O(1)$ subtree skipping and zero-allocation steady-state hot paths
 
@@ -49,7 +49,7 @@ Conformance is continuously verified via [`W3cConformanceTest`](test-harness/src
 | Suite | Gradle Task | Executable Result | Catalog Scope | Regression Baseline |
 | :--- | :--- | :---: | :--- | :--- |
 | **W3C XSLT 3.0** | `:test-harness:w3cTest` | **10,915 / 10,915 (100.0%)** | 233 test sets (~10,922 catalog entries incl. skipped spec-dependency/placeholder cases) | [`expected-pass.txt`](test-harness/src/test/resources/expected-pass.txt) |
-| **QT3 XPath 3.1 & F&O** | `:test-harness:qt3Test` | **20,151 / 20,247 (99.5%)** | 419 test sets (20,321 catalog entries incl. 74 skipped placeholders; `unicode-90` excluded by default) | [`expected-pass-qt3.txt`](test-harness/src/test/resources/expected-pass-qt3.txt) |
+| **QT3 XPath 3.1 & F&O** | `:test-harness:qt3Test` | **20,173 / 20,247 (99.6%)** | 419 test sets (20,321 catalog entries incl. 74 skipped placeholders; `unicode-90` excluded by default) | [`expected-pass-qt3.txt`](test-harness/src/test/resources/expected-pass-qt3.txt) |
 | **Unit & Perf Gates** | `:runtime:test`, `:compiler:test`, `:test-harness:test` | **100% passing** | Unit tests, `StreamingLargeFileMemoryIntegrationTest` (`-Xmx64m`), SoA/NamePool/dispatch allocation & throughput gates | Enforced in `check` |
 
 Every passing test case is locked in `expected-pass.txt` / `expected-pass-qt3.txt` via [`ExpectedPassManager`](test-harness/src/main/java/de/lyca/dagny/harness/w3c/ExpectedPassManager.java). Any regression triggers an immediate build failure (`REGRESSIONS DETECTED`).
@@ -99,7 +99,7 @@ A comprehensive **arc42 architecture documentation** (in German) is available at
 | **8** | [Querschnittliche Konzepte](docs/architecture/08_crosscutting_concepts.md) | SoA bit layouts, `NamePool` overlay, XDM 3.1 type system, error handling, streamability |
 | **9** | [Architekturentscheidungen](docs/architecture/09_architecture_decisions.md) | ADR-001 to ADR-008 (JEP 484, SoA, NamePool, ANTLR 4, Woodstox, JDK-native UCA, Loom, Basic Scope) |
 | **10** | [Qualitätsanforderungen](docs/architecture/10_quality_requirements.md) | Quality tree, W3C/QT3 conformance scenarios, JMH benchmarks & memory gates |
-| **11** | [Risiken und technische Schulden](docs/architecture/11_risks_and_technical_debt.md) | JVM 64 KB method limit, non-schema-aware boundaries, remaining 96 QT3 cases |
+| **11** | [Risiken und technische Schulden](docs/architecture/11_risks_and_technical_debt.md) | JVM 64 KB method limit, non-schema-aware boundaries, remaining 74 QT3 cases |
 | **12** | [Glossar](docs/architecture/12_glossary.md) | Domain and architecture glossary (XDM, SoA, `nameCode`, `fingerprint`, Posture, Sweep, JEP 484) |
 
 ---

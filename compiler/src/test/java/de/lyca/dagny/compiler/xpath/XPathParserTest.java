@@ -360,6 +360,10 @@ class XPathParserTest {
         assertThat(XPathParser.parse("map { unfolded:literal(\"a\") : 1 } keys", null, ns)).isInstanceOf(ArrowExpr.class);
         assertThat(XPathParser.parse("let $s := unfolded:literal(\"a\") return $supper-casenormalize-unicode", null, ns))
                 .isInstanceOf(LetExpr.class);
+        assertThat(XPathParser.parse("unfolded:literal(5.4)ceil", null, ns)).isInstanceOf(ArrowExpr.class);
+        assertThatThrownBy(() -> XPathParser.parse("1 + remove((\"foo\", 2), 2)asdasdad", null, ns))
+                .isInstanceOf(XsltStaticError.class)
+                .hasMessageContaining("XPST0003");
     }
 
     @Test
@@ -410,6 +414,12 @@ class XPathParserTest {
         XPathNode axisArrow = XPathParser.parse("child::acount", null, ns);
         assertThat(axisArrow).isInstanceOf(ArrowExpr.class);
         assertThat(((ArrowExpr) axisArrow).functionCall().localName()).isEqualTo("count");
+
+        XPathNode lookupApplyChain = XPathParser.parse(
+                "fn:random-number-generator(unfolded:literal(\"a\")) ?nextapply [  ] apply [ unfolded:literal(\"number\") ]",
+                null, Map.of("unfolded", "http://www.w3.org/QT3/unfolded", "fn", "http://www.w3.org/2005/xpath-functions"));
+        assertThat(lookupApplyChain).isInstanceOf(ArrowExpr.class);
+        assertThat(((ArrowExpr) lookupApplyChain).functionCall().localName()).isEqualTo("apply");
 
         for (String empty : List.of("", "   ")) {
             assertThatThrownBy(() -> LoaderUtils.parseXPath(empty, null, Map.of()))

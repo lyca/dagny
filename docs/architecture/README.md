@@ -18,7 +18,7 @@ Dagný verfolgt das Ziel, **vollständige W3C-XSLT-3.0- und XPath-3.1-Konformit�
 - **Two-Tier `NamePool` mit Child-Overlay:** 32-Bit-Fingerprints und 64-Bit-gepackte QName-Schlüssel ermöglichen allokationsfreie QName-Vergleiche und lock-freie Parallelität über dokument-/kompilierungslokale Child-Pools (`createChildPool()`).
 - **Virtual-Thread-Tauglichkeit (Project Loom):** Strikt unveränderliche [`CompiledStylesheet`](../../runtime/src/main/java/de/lyca/dagny/runtime/transform/CompiledStylesheet.java)- und [`Executable`](../../runtime/src/main/java/de/lyca/dagny/runtime/transform/Executable.java)-Artefakte, **0 `ThreadLocal`s** in `:runtime` und `:compiler`, sowie Thread-konfinierter Ausführungszustand über `ScopedValue<Controller>` (`Controller.CURRENT`).
 - **Echtes StAX-Streaming (`streamable="yes"`):** Statische W3C-Posture/Sweep-Analyse (`StreamabilityChecker`) kombiniert mit einer vorwärtsgerichteten StAX-Cursor-Pipeline (`StaxStreamCursor`, `StreamingTemplateDispatcher`) für Dokumente > 100 MB bei `-Xmx64m`.
-- **Verifizierte Konformität:** **100,0 %** der ausführbaren W3C-XSLT-3.0-Testsuite (**10.915 / 10.915** Tests) und **99,5 %** der ausführbaren QT3-XPath-3.1-/F&O-Testsuite (**20.151 / 20.247** Tests).
+- **Verifizierte Konformität:** **100,0 %** der ausführbaren W3C-XSLT-3.0-Testsuite (**10.915 / 10.915** Tests) und **99,6 %** der ausführbaren QT3-XPath-3.1-/F&O-Testsuite (**20.173 / 20.247** Tests; **99,8 %** ohne XQuery-only `fn:load-xquery-module`).
 
 ---
 
@@ -32,7 +32,7 @@ Dagný verfolgt das Ziel, **vollständige W3C-XSLT-3.0- und XPath-3.1-Konformit�
 | **XML-Parser** | Woodstox `7.1.0` + `stax2-api` `4.2.2` | [`XmlTreeLoader`](../../runtime/src/main/java/de/lyca/dagny/runtime/loader/XmlTreeLoader.java) |
 | **XPath-Frontend** | ANTLR `4.13.2` (`XPath31.g4`, 623 Zeilen) | [`XPath31.g4`](../../compiler/src/main/antlr/de/lyca/dagny/compiler/xpath/parser/XPath31.g4) |
 | **W3C XSLT 3.0** | **10.915 / 10.915** (**100,0 %**, 233 Test-Sets) | [`expected-pass.txt`](../../test-harness/src/test/resources/expected-pass.txt) |
-| **QT3 XPath 3.1 / F&O** | **20.151 / 20.247** (**99,5 %**, 419 Test-Sets) | [`expected-pass-qt3.txt`](../../test-harness/src/test/resources/expected-pass-qt3.txt) |
+| **QT3 XPath 3.1 / F&O** | **20.173 / 20.247** (**99,6 %**, 419 Test-Sets) | [`expected-pass-qt3.txt`](../../test-harness/src/test/resources/expected-pass-qt3.txt) |
 | **ThreadLocal-Nutzung** | **0** `ThreadLocal`s (`ScopedValue<Controller>` für Loom) | [`Controller`](../../runtime/src/main/java/de/lyca/dagny/runtime/transform/Controller.java) |
 
 ---
@@ -51,5 +51,5 @@ Dagný verfolgt das Ziel, **vollständige W3C-XSLT-3.0- und XPath-3.1-Konformit�
 | **8** | [Querschnittliche Konzepte](08_crosscutting_concepts.md) | SoA-Bitlayouts, `NamePool`-Overlay, XDM-3.1-Typsystem, Fehler & `xsl:try`, Streamability |
 | **9** | [Architekturentscheidungen](09_architecture_decisions.md) | ADR-001 bis ADR-008 (JEP 484, SoA, NamePool, ANTLR 4, Woodstox, JDK-native UCA, Loom, Basic Scope) |
 | **10** | [Qualitätsanforderungen](10_quality_requirements.md) | Qualitätsbaum, W3C-/QT3-Konformitätsszenarien, JMH-Benchmarks & Memory-Gates |
-| **11** | [Risiken und technische Schulden](11_risks_and_technical_debt.md) | JVM-64-KB-Limit & Method-Splitting, Non-Schema-Aware-Grenzen, 96 QT3-Restfälle, Build-Qualität |
+| **11** | [Risiken und technische Schulden](11_risks_and_technical_debt.md) | JVM-64-KB-Limit & Method-Splitting, Non-Schema-Aware-Grenzen, 74 QT3-Restfälle, Build-Qualität |
 | **12** | [Glossar](12_glossary.md) | Fach- und Architekturbegriffe (XDM, SoA, `nameCode`, `fingerprint`, Posture, Sweep, JEP 484 u. v. m.) |

@@ -16,7 +16,7 @@ flowchart TD
     Q --> Maint["Wartbarkeit & Standard-API"]
 
     Conf --> ConfW3C["W3C XSLT 3.0: 100,0 %\n(10.915 / 10.915)"]
-    Conf --> ConfQT3["QT3 XPath 3.1: 99,5 %\n(20.151 / 20.247)"]
+    Conf --> ConfQT3["QT3 XPath 3.1: 99,6 %\n(20.173 / 20.247)"]
     Conf --> Gate["ExpectedPassManager\nRegressions-Gating"]
 
     Perf --> JMH["8 JMH-Benchmarks\n(vs. Xalan & Saxon-HE 12.5)"]
@@ -46,7 +46,7 @@ Beide Konformitätssuiten laufen über [`W3cConformanceTest`](../../test-harness
 | Suite / Gradle-Task | Umfang & Scope | Aktuelles Ergebnis | Dauer & JVM-Profil | Baseline-Datei |
 | :--- | :--- | :--- | :--- | :--- |
 | **W3C XSLT 3.0** (`:test-harness:w3cTest`) | 233 Test-Sets (Basic + Streaming + HOF + Dynamic Eval + Backwards Compatibility; 6 Platzhalter-Sets übersprungen; `sf-reverse-001` wegen bestätigtem W3C-Katalogfehler übersprungen) | **10.915 / 10.915 bestanden (100,0 %, 0 Fehler)** | ~496 s (`-Xmx8g -XX:+UseParallelGC -Xss8m`) | [`expected-pass.txt`](../../test-harness/src/test/resources/expected-pass.txt) |
-| **QT3 XPath 3.1 & F&O** (`:test-harness:qt3Test`) | 419 Test-Sets (konvertiert via `qt3-xslt.zip`; 20.321 Katalogeinträge inkl. 74 übersprungener Platzhalter; `unicode-90` standardmäßig ausgeschlossen) | **20.151 / 20.247 bestanden (99,5 %, 96 Restfehler)** | ~184 s (`-Xmx8g -XX:+UseParallelGC -Xss8m`) | [`expected-pass-qt3.txt`](../../test-harness/src/test/resources/expected-pass-qt3.txt) |
+| **QT3 XPath 3.1 & F&O** (`:test-harness:qt3Test`) | 419 Test-Sets (konvertiert via `qt3-xslt.zip`; 20.321 Katalogeinträge inkl. 74 übersprungener Platzhalter; `unicode-90` standardmäßig ausgeschlossen) | **20.173 / 20.247 bestanden (99,6 %, 74 Restfehler)** | ~233 s (`-Xmx8g -XX:+UseParallelGC -Xss8m`) | [`expected-pass-qt3.txt`](../../test-harness/src/test/resources/expected-pass-qt3.txt) |
 | **Unit-Tests & Gate-Suite** (`:runtime:test`, `:compiler:test`, `:test-harness:test`) | Unit-Tests + 37 `:test-harness`-Tests (`ResultAssertionTest`, `StreamingLargeFileMemoryIntegrationTest`, 6 `*BenchmarkTest`s) | **100 % bestanden** | wenige Sekunden | integriert in `gradle_compact.py check` |
 
 ### 2. Automatisierte Regressions- und Performance-Szenarien

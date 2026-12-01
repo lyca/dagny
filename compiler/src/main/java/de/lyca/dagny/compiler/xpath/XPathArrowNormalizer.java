@@ -97,7 +97,7 @@ final class XPathArrowNormalizer {
                 }
                 if (j > i + 1 && j < len && isNameStart(s.charAt(j))) {
                     StringBuilder arrowOut = new StringBuilder();
-                    int next = parseArrowChain(s, j, false, declaredVars, arrowOut);
+                    int next = parseArrowChain(s, j, false, false, declaredVars, arrowOut);
                     if (next > j) {
                         out.append(arrowOut);
                         i = next;
@@ -136,7 +136,7 @@ final class XPathArrowNormalizer {
         out.append('$').append(matchedVar);
         int chainStart = i + 1 + matchedVar.length();
         StringBuilder arrowOut = new StringBuilder();
-        int next = parseArrowChain(s, chainStart, false, declaredVars, arrowOut);
+        int next = parseArrowChain(s, chainStart, false, false, declaredVars, arrowOut);
         if (next > chainStart) {
             out.append(arrowOut);
             return next;
@@ -164,7 +164,7 @@ final class XPathArrowNormalizer {
                     StringBuilder sub = new StringBuilder(s.substring(i, next));
                     StringBuilder tail = new StringBuilder();
                     if (next < len && isNameStart(s.charAt(next))) {
-                        int consumed = parseArrowChain(s, next, false, declaredVars, tail);
+                        int consumed = parseArrowChain(s, next, false, false, declaredVars, tail);
                         if (consumed > next) {
                             sub.append(tail);
                             next = consumed;
@@ -179,7 +179,7 @@ final class XPathArrowNormalizer {
             int wsEnd = skipWs(s, i);
             if (wsEnd < len && isNameStart(s.charAt(wsEnd))) {
                 StringBuilder arrowOut = new StringBuilder();
-                int next = parseArrowChain(s, wsEnd, true, declaredVars, arrowOut);
+                int next = parseArrowChain(s, wsEnd, true, false, declaredVars, arrowOut);
                 if (next > wsEnd) {
                     out.append(arrowOut);
                     return next;
@@ -207,7 +207,7 @@ final class XPathArrowNormalizer {
                 }
             } else if (isNameStart(nextChar)) {
                 StringBuilder arrowOut = new StringBuilder();
-                int next = parseArrowChain(s, i, false, declaredVars, arrowOut);
+                int next = parseArrowChain(s, i, false, closed == BraceKind.UNFOLDED_PAREN, declaredVars, arrowOut);
                 if (next > i) {
                     out.append(arrowOut);
                     return next;
@@ -235,7 +235,7 @@ final class XPathArrowNormalizer {
         return appendNextArrowStep(s, cur, false, declaredVars, out);
     }
 
-    private static int parseArrowChain(String s, int pos, boolean targetIsMap,
+    private static int parseArrowChain(String s, int pos, boolean targetIsMap, boolean allowUnknown,
                                        Set<String> declaredVars, StringBuilder out) {
         int nameEnd = readQNameEnd(s, pos);
         if (nameEnd <= pos) return pos;
@@ -263,6 +263,10 @@ final class XPathArrowNormalizer {
         if (XPATH_KEYWORDS.contains(rawName)) return pos;
 
         List<String> fnNames = splitConcatenatedFunctions(rawName);
+        if (!allowUnknown && callBoundary < 0 && rawName.indexOf(':') < 0
+                && fnNames.size() == 1 && !KNOWN_FNS.contains(rawName)) {
+            return pos;
+        }
         for (int idx = 0; idx < fnNames.size(); idx++) {
             String rawFn = fnNames.get(idx);
             out.append(" => ").append(qualifyMapFn(rawFn, targetIsMap)).append('(');
@@ -283,7 +287,7 @@ final class XPathArrowNormalizer {
         if (cur >= s.length()) return cur;
         char c = s.charAt(cur);
         if (c == '$') return parseVarArrowChain(s, cur, declaredVars, out);
-        if (isNameStart(c)) return parseArrowChain(s, cur, targetIsMap, declaredVars, out);
+        if (isNameStart(c)) return parseArrowChain(s, cur, targetIsMap, false, declaredVars, out);
         return cur;
     }
 
