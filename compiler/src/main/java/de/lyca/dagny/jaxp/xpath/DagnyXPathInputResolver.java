@@ -1,0 +1,173 @@
+package de.lyca.dagny.jaxp.xpath;
+
+import de.lyca.dagny.runtime.loader.XmlTreeLoader;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.NamePool;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.Sequence;
+import org.w3c.dom.Node;
+import org.xml.sax.InputSource;
+
+import javax.xml.transform.Source;
+import javax.xml.transform.dom.DOMSource;
+import javax.xml.transform.sax.SAXSource;
+import javax.xml.transform.stream.StreamSource;
+import javax.xml.xpath.XPathExpressionException;
+import java.io.InputStream;
+import java.io.Reader;
+import java.net.URI;
+import java.nio.file.Path;
+import java.util.Map;
+
+/**
+ * Resolves JAXP and native Dagny XPath evaluation inputs into a {@link ResolvedInput}
+ * (supporting zero-copy {@link NodeStore}/{@link NodeItem}/{@link Item}/{@link Sequence},
+ * W3C DOM nodes, SAX {@link InputSource}, JAXP {@link Source}, {@link Reader}, and {@link InputStream}).
+ */
+public final class DagnyXPathInputResolver {
+
+    public record ResolvedInput(NodeStore store, int contextNode, Item syntheticContextItem, Map<Integer, Node> domNodes) {
+        public static final ResolvedInput ABSENT = new ResolvedInput(null, NodeStore.NULL_NODE, null, Map.of());
+    }
+
+    private DagnyXPathInputResolver() {}
+
+    public static ResolvedInput resolveObject(Object item, NamePool namePool) throws XPathExpressionException {
+        if (item == null) {
+            return ResolvedInput.ABSENT;
+        }
+        if (item instanceof NodeItem ni) {
+            return new ResolvedInput(ni.nodeStore(), ni.nodeId(), null, Map.of());
+        }
+        if (item instanceof NodeStore store) {
+            int doc = store.getDocumentNode();
+            if (doc < 0 && store.nodeCount() > 0) {
+                doc = 0;
+            }
+            return new ResolvedInput(store, doc, null, Map.of());
+        }
+        if (item instanceof Item it) {
+            return new ResolvedInput(null, NodeStore.NULL_NODE, it, Map.of());
+        }
+        if (item instanceof Sequence seq) {
+            if (seq.isEmpty()) {
+                return ResolvedInput.ABSENT;
+            }
+            if (seq.size() > 1) {
+                throw new XPathExpressionException("XPTY0004: Context item must be a single item, got sequence of size " + seq.size());
+            }
+            Item head = seq.head();
+            if (head instanceof NodeItem ni) {
+                return new ResolvedInput(ni.nodeStore(), ni.nodeId(), null, Map.of());
+            }
+            return new ResolvedInput(null, NodeStore.NULL_NODE, head, Map.of());
+        }
+        if (item instanceof Node domNode) {
+            DagnyDomBridge.DomLoadedStore loaded = DagnyDomBridge.fromDomNode(domNode, namePool);
+            return new ResolvedInput(loaded.store(), loaded.contextNodeId(), null, loaded.nodeIdToDom());
+        }
+        if (item instanceof InputSource is) {
+            return resolveInputSource(is, namePool);
+        }
+        if (item instanceof Source src) {
+            return resolveSource(src, namePool);
+        }
+        if (item instanceof Reader reader) {
+            return loadFromReader(reader, null, namePool);
+        }
+        if (item instanceof InputStream in) {
+            return loadFromInputStream(in, null, namePool);
+        }
+        throw new XPathExpressionException("Unsupported XPath context item type: " + item.getClass().getName());
+    }
+
+    public static ResolvedInput resolveInputSource(InputSource source, NamePool namePool) throws XPathExpressionException {
+        if (source == null) {
+            throw new NullPointerException("source must not be null");
+        }
+        try {
+            XmlTreeLoader loader = new XmlTreeLoader(namePool);
+            String sysId = source.getSystemId();
+            FlatNodeStore store;
+            if (source.getCharacterStream() != null) {
+                store = loader.load(source.getCharacterStream(), null, sysId);
+            } else if (source.getByteStream() != null) {
+                store = loader.load(source.getByteStream(), null, sysId);
+            } else if (sysId != null && !sysId.isEmpty()) {
+                store = loadSystemId(loader, sysId);
+            } else {
+                throw new XPathExpressionException("InputSource has no Reader, InputStream, or systemId");
+            }
+            return new ResolvedInput(store, store.getDocumentNode(), null, Map.of());
+        } catch (XPathExpressionException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new XPathExpressionException(e);
+        }
+    }
+
+    public static ResolvedInput resolveSource(Source source, NamePool namePool) throws XPathExpressionException {
+        if (source == null) {
+            return ResolvedInput.ABSENT;
+        }
+        if (source instanceof DOMSource domSource) {
+            DagnyDomBridge.DomLoadedStore loaded = DagnyDomBridge.fromDomNode(domSource.getNode(), namePool);
+            return new ResolvedInput(loaded.store(), loaded.contextNodeId(), null, loaded.nodeIdToDom());
+        }
+        if (source instanceof SAXSource saxSource && saxSource.getInputSource() != null) {
+            return resolveInputSource(saxSource.getInputSource(), namePool);
+        }
+        if (source instanceof StreamSource ss) {
+            try {
+                XmlTreeLoader loader = new XmlTreeLoader(namePool);
+                String sysId = ss.getSystemId();
+                FlatNodeStore store;
+                if (ss.getReader() != null) {
+                    store = loader.load(ss.getReader(), null, sysId);
+                } else if (ss.getInputStream() != null) {
+                    store = loader.load(ss.getInputStream(), null, sysId);
+                } else if (sysId != null && !sysId.isEmpty()) {
+                    store = loadSystemId(loader, sysId);
+                } else {
+                    throw new XPathExpressionException("StreamSource has no Reader, InputStream, or systemId");
+                }
+                return new ResolvedInput(store, store.getDocumentNode(), null, Map.of());
+            } catch (XPathExpressionException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new XPathExpressionException(e);
+            }
+        }
+        throw new XPathExpressionException("Unsupported javax.xml.transform.Source type: " + source.getClass().getName());
+    }
+
+    private static ResolvedInput loadFromReader(Reader reader, String sysId, NamePool namePool) throws XPathExpressionException {
+        try {
+            FlatNodeStore store = new XmlTreeLoader(namePool).load(reader, null, sysId);
+            return new ResolvedInput(store, store.getDocumentNode(), null, Map.of());
+        } catch (Exception e) {
+            throw new XPathExpressionException(e);
+        }
+    }
+
+    private static ResolvedInput loadFromInputStream(InputStream in, String sysId, NamePool namePool) throws XPathExpressionException {
+        try {
+            FlatNodeStore store = new XmlTreeLoader(namePool).load(in, null, sysId);
+            return new ResolvedInput(store, store.getDocumentNode(), null, Map.of());
+        } catch (Exception e) {
+            throw new XPathExpressionException(e);
+        }
+    }
+
+    private static FlatNodeStore loadSystemId(XmlTreeLoader loader, String sysId) throws Exception {
+        if (sysId.startsWith("http:") || sysId.startsWith("https:")) {
+            try (InputStream in = URI.create(sysId).toURL().openStream()) {
+                return loader.load(in, null, sysId);
+            }
+        }
+        Path path = sysId.startsWith("file:") ? Path.of(URI.create(sysId)) : Path.of(sysId);
+        return loader.load(path, null, sysId);
+    }
+}
