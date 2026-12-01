@@ -23,9 +23,9 @@
 - **🌊 True StAX Streaming Pipeline (`streamable="yes"`)**
   Static W3C posture and sweep analysis (`StreamabilityChecker`, `XTSE3430`) paired with a forward-only StAX cursor pipeline (`StaxStreamCursor`, `StreamingTemplateDispatcher`) transforms `> 100 MB` XML documents within `-Xmx64m`.
 - **🧵 Thread-Safe & Project-Loom-Ready**
-  Compiled stylesheets (`CompiledStylesheet`, `Executable`, `DagnyTemplates`) are strictly immutable. Execution state is isolated per invocation via `ScopedValue<Controller>` (`Controller.CURRENT`) with **zero `ThreadLocal`s** across the entire engine.
-- **🔌 Standard JAXP Drop-In & Direct Low-Latency API**
-  Implements `javax.xml.transform.TransformerFactory`, `Templates`, and `Transformer` via Java SPI (`META-INF/services/javax.xml.transform.TransformerFactory`), alongside a direct `XmlTreeLoader` → `XsltLoader` → `BytecodeCompiler` → `XmlSerializer` pipeline.
+  Compiled stylesheets (`CompiledStylesheet`, `Executable`, `DagnyTemplates`) and compiled XPath expressions (`DagnyXPathExpression`) are strictly immutable. Execution state is isolated per invocation via `ScopedValue<Controller>` (`Controller.CURRENT`) with **zero `ThreadLocal`s** across the entire engine.
+- **🔌 Standard JAXP Drop-In (`TransformerFactory` & `XPathFactory`) & Direct Low-Latency API**
+  Implements `javax.xml.transform.TransformerFactory` and `javax.xml.xpath.XPathFactory` (Java SPI `META-INF/services/javax.xml.transform.TransformerFactory` & `META-INF/services/javax.xml.xpath.XPathFactory`), supporting both W3C DOM and native zero-copy `FlatNodeStore`/`Sequence` evaluation alongside the direct `XmlTreeLoader` → `XsltLoader` → `BytecodeCompiler` → `XmlSerializer` pipeline.
 
 ### XSLT 3.0 & XPath 3.1 Feature Matrix
 
@@ -91,7 +91,7 @@ A comprehensive **arc42 architecture documentation** (in German) is available at
 | :-: | :--- | :--- |
 | **1** | [Einführung und Ziele](docs/architecture/01_introduction_and_goals.md) | Problem statement, XSLT 3.0 / XPath 3.1 scope, top-5 quality goals, stakeholders |
 | **2** | [Randbedingungen](docs/architecture/02_architecture_constraints.md) | Java 25 LTS, JEP 484, Gradle multi-project build, regression gating |
-| **3** | [Kontextabgrenzung](docs/architecture/03_system_scope_and_context.md) | Business & technical context, JAXP SPI, Direct Pipeline API, Woodstox, ANTLR 4 |
+| **3** | [Kontextabgrenzung](docs/architecture/03_system_scope_and_context.md) | Business & technical context, JAXP SPI (`TransformerFactory` & `XPathFactory`), Direct Pipeline API, Woodstox, ANTLR 4 |
 | **4** | [Lösungsstrategie](docs/architecture/04_solution_strategy.md) | SoA tree model, Two-Tier `NamePool`, bytecode synthesis & method-splitting, streaming, `ScopedValue` |
 | **5** | [Bausteinsicht](docs/architecture/05_building_block_view.md) | Level 1 modules & Level 2/3 packages across `:runtime`, `:compiler`, and `:test-harness` |
 | **6** | [Laufzeitsicht](docs/architecture/06_runtime_view.md) | Stylesheet compilation, zero-copy ingestion, template dispatch, StAX streaming |
@@ -111,7 +111,7 @@ The project is organized as a Gradle 9.7.1 multi-module build targeting Java 25 
 | Module | Path | Description |
 | :--- | :--- | :--- |
 | **`:runtime`** | [`runtime/`](runtime/) | Stateless & thread-confined runtime: `FlatNodeStore`, `NamePool`, `XmlTreeLoader`, `AxisNavigator`, XDM 3.1 sequence/map/array model, `Controller`/`Executable`/`CompiledStylesheet`, StAX streaming runtime, F&O library, JDK-native UCA collation, and `XmlSerializer`. |
-| **`:compiler`** | [`compiler/`](compiler/) | XSLT 3.0 & XPath 3.1 compiler: ANTLR 4 `XPath31.g4` parser, `XsltLoader` & `PackageLinker`, 3-pass static analyzer, `StreamabilityChecker`, JEP 484 `BytecodeCompiler`, and JAXP SPI provider (`de.lyca.dagny.jaxp`). |
+| **`:compiler`** | [`compiler/`](compiler/) | XSLT 3.0 & XPath 3.1 compiler: ANTLR 4 `XPath31.g4` parser, `XsltLoader` & `PackageLinker`, 3-pass static analyzer, `StreamabilityChecker`, JEP 484 `BytecodeCompiler`, and JAXP SPI providers (`de.lyca.dagny.jaxp`). |
 | **`:test-harness`** | [`test-harness/`](test-harness/) | W3C XSLT 3.0 & QT3 test runner (`W3cConformanceTest`), regression gate (`ExpectedPassManager`), 8 JMH benchmark suites (`de.lyca.dagny.benchmark`), and deterministic memory/allocation integration tests. |
 | **`build-logic`** | [`build-logic/`](build-logic/) | Gradle convention plugins configuring Java 25 toolchain (`JavaLanguageVersion.of(25)`), UTF-8/`-parameters`, JUnit Jupiter, and AssertJ. |
 
@@ -119,7 +119,7 @@ The project is organized as a Gradle 9.7.1 multi-module build targeting Java 25 
 
 ## Quickstart
 
-### 1. Using Standard JAXP (Drop-In Replacement)
+### 1. XSLT 3.0 via Standard JAXP (Drop-In Replacement)
 
 When `:compiler` is on the classpath, `TransformerFactory.newInstance()` automatically discovers [`DagnyTransformerFactory`](compiler/src/main/java/de/lyca/dagny/jaxp/DagnyTransformerFactory.java) via `META-INF/services/javax.xml.transform.TransformerFactory`:
 
@@ -151,7 +151,35 @@ transformer.transform(
 System.out.println(output);
 ```
 
-### 2. Using the Direct Low-Latency Pipeline
+### 2. Standalone XPath 3.1 via Standard JAXP (`XPathFactory` SPI)
+
+When `:compiler` is on the classpath, `XPathFactory.newInstance()` automatically discovers [`DagnyXPathFactory`](compiler/src/main/java/de/lyca/dagny/jaxp/DagnyXPathFactory.java) via `META-INF/services/javax.xml.xpath.XPathFactory` (supporting both DOM and native `DagnyXPathFactory.DAGNY_OBJECT_MODEL_URI` inputs):
+
+```java
+import de.lyca.dagny.jaxp.DagnyXPathFactory;
+import org.xml.sax.InputSource;
+
+import javax.xml.xpath.XPath;
+import javax.xml.xpath.XPathExpression;
+import javax.xml.xpath.XPathFactory;
+import java.io.StringReader;
+import java.util.List;
+
+// 1. Discover Dagný's JAXP XPathFactory (or specify DAGNY_OBJECT_MODEL_URI)
+XPathFactory xpathFactory = XPathFactory.newInstance();
+XPath xpath = xpathFactory.newXPath();
+
+// 2. Compile an XPath 3.1 expression into an immutable, thread-safe XPathExpression
+XPathExpression compiled = xpath.compile("sum(/order/item/@price)");
+Double total = compiled.evaluateExpression(new InputSource(new StringReader(orderXml)), Double.class);
+
+// 3. Evaluate modern XPath 3.1 features (maps, arrays, HOFs, arrows, JSON)
+List<?> squares = xpath.evaluateExpression("for-each(1 to 3, function($x) { $x * $x })", (Object) null, List.class);
+Integer jsonVal = xpath.evaluateExpression("parse-json('{\"k\":42}')?k", (Object) null, Integer.class);
+String upper = xpath.evaluate("'hello' => upper-case()", (Object) null);
+```
+
+### 3. Using the Direct Low-Latency Pipeline
 
 For maximum control without JAXP wrapper overhead, wire `:compiler` and `:runtime` directly with an isolated child [`NamePool`](runtime/src/main/java/de/lyca/dagny/runtime/nodestore/NamePool.java):
 

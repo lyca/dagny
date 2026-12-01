@@ -15,7 +15,7 @@ flowchart TB
 
     subgraph Repo["Dagný Multi-Project Build (Gradle 9.7.1)"]
         BuildLogic["build-logic\n(Java-25-Toolchain & Konventionen)"]
-        Compiler[":compiler\n(233 Java-Klassen + XPath31.g4)\nJAXP, XSLT-Loader, XPath-AST,\nStreamability, JEP-484-Codegen"]
+        Compiler[":compiler\n(246 Java-Klassen + XPath31.g4)\nJAXP (XSLT & XPath), XSLT-Loader,\nXPath-AST, Streamability, JEP-484-Codegen"]
         Runtime[":runtime\n(210 Java-Klassen)\nFlatNodeStore, NamePool, XDM 3.1,\nController, Streaming, Serializer, F&O"]
         Harness[":test-harness\n(30 Java-Klassen)\nW3C/QT3-Harness, JMH-Benchmarks,\nMemory-/Perf-Gates"]
     end
@@ -42,7 +42,7 @@ flowchart TB
 | Baustein | Gradle-Pfad | Umfang | Verantwortlichkeit |
 | :--- | :--- | :--- | :--- |
 | **`:runtime`** | [`runtime/`](../../runtime/build.gradle.kts) | 210 Java-Dateien (~50,8 kLOC) | Zustandsfreie und Thread-konfinierte Laufzeitstrukturen: SoA-`FlatNodeStore`, `NamePool`, Woodstox-Ingestion (`XmlTreeLoader`), XDM-3.1-Typsystem, `Controller`/`Executable`/`CompiledStylesheet`-Verträge, Streaming-Cursor, F&O-Bibliothek, Serializer. |
-| **`:compiler`** | [`compiler/`](../../compiler/build.gradle.kts) | 233 Java-Dateien + `XPath31.g4` (~50,2 kLOC) | JAXP-SPI-Implementierung (`de.lyca.dagny.jaxp`), XSLT-3.0-Loader & Package-Linker, ANTLR-4-XPath-Parser & 3-Pass-Static-Analyzer, W3C-Streamability-Checker, JEP-484-Bytecode-Compiler, Bridge-Verdrahtung (`CompilerRuntimeBridge`). |
+| **`:compiler`** | [`compiler/`](../../compiler/build.gradle.kts) | 246 Java-Dateien + `XPath31.g4` (~52,5 kLOC) | JAXP-SPI-Implementierungen (`de.lyca.dagny.jaxp`, `de.lyca.dagny.jaxp.xpath`), XSLT-3.0-Loader & Package-Linker, ANTLR-4-XPath-Parser & 3-Pass-Static-Analyzer, W3C-Streamability-Checker, JEP-484-Bytecode-Compiler, Bridge-Verdrahtung (`CompilerRuntimeBridge`). |
 | **`:test-harness`** | [`test-harness/`](../../test-harness/build.gradle.kts) | 30 Java-Dateien (~5,6 kLOC) | Automatisierter W3C-XSLT-3.0- und QT3-Test-Runner (`W3cConformanceTest`), Baseline-/Regressions-Gating (`ExpectedPassManager`), 8 JMH-Benchmark-Klassen und deterministische Memory-/Allokationstests. |
 | **`build-logic`** | [`build-logic/`](../../build-logic/build.gradle.kts) | 3 Convention-Plugins | Einheitliche Java-25-Toolchain, UTF-8/`-parameters`-Compilerflags, JUnit-5- und AssertJ-Konfiguration für alle Subprojekte. |
 
@@ -114,7 +114,10 @@ flowchart LR
 
 ```mermaid
 flowchart TB
-    jaxp["de.lyca.dagny.jaxp (3)\nDagnyTransformerFactory,\nDagnyTemplates, DagnyTransformer"]
+    subgraph JaxpSpi["JAXP SPI Fassaden"]
+        jaxp["de.lyca.dagny.jaxp (6)\nDagnyTransformerFactory, DagnyTemplates,\nDagnyTransformer, DagnyXPathFactory,\nDagnyXPath, DagnyXPathExpression"]
+        jaxpXpath["jaxp.xpath (8)\nDagnyXPathCompiler, InputResolver,\nResultConverter, DOM-Adapter (Bridge/Node/List)"]
+    end
 
     subgraph XsltFrontend["XSLT Frontend & Analyse"]
         loader["xslt.loader (30)\nXsltLoader, ModuleReader,\nPrecedenceResolver, PackageLinker,\nStaticChecker, StylesheetStaticAnalyzer"]
@@ -131,12 +134,16 @@ flowchart TB
     end
 
     subgraph Codegen["Bytecode-Synthese & Fallback"]
-        codegen["codegen (51)\nBytecodeCompiler (JEP 484),\nTransformMethodCompiler, TemplateBody/Dispatch,\nXPathBytecodeCompiler, Pattern/AVT, ChunkManager"]
+        codegen["codegen (52)\nBytecodeCompiler (JEP 484), XPathExpressionCompiler,\nTransformMethodCompiler, TemplateBody/Dispatch,\nXPathBytecodeCompiler, Pattern/AVT, ChunkManager"]
         eval["xslt.eval (14)\nXPathEvaluator, AstAvtEvaluator,\nXPathFunctionHelper (CompilerRuntimeBridge)"]
     end
 
+    jaxp --> jaxpXpath
     jaxp --> loader
     jaxp --> codegen
+    jaxpXpath --> xpath
+    jaxpXpath --> analyzer
+    jaxpXpath --> codegen
     loader --> model
     loader --> xpath
     loader --> streamingC
@@ -150,11 +157,11 @@ flowchart TB
     codegen --> eval
 ```
 
-### Ebene-3-Struktur des Code-Generators (`de.lyca.dagny.compiler.codegen`, 51 Klassen)
+### Ebene-3-Struktur des Code-Generators (`de.lyca.dagny.compiler.codegen`, 52 Klassen)
 
 | Funktionsbereich | Klassen im Paket `de.lyca.dagny.compiler.codegen` | Verantwortung |
 | :--- | :--- | :--- |
-| **Orchestrierung & ClassData** | `BytecodeCompiler`, `StylesheetConstantPool`, `AstConstantBytecodeHelper`, `StylesheetMetadataBytecodeCompiler`, `CompilerRuntimeBridge`, `MethodDescriptors` | Erzeugt `GeneratedStylesheet_<N>` via `ClassFile.of().build(...)`, lädt Hidden Class über `defineHiddenClassWithClassData`, baut `Executable` und verdrahtet Runtime-Bridges. |
+| **Orchestrierung & ClassData** | `BytecodeCompiler`, `XPathExpressionCompiler`, `StylesheetConstantPool`, `AstConstantBytecodeHelper`, `StylesheetMetadataBytecodeCompiler`, `CompilerRuntimeBridge`, `MethodDescriptors` | Erzeugt `GeneratedStylesheet_<N>` bzw. `GeneratedXPath_<N>` via `ClassFile.of().build(...)`, lädt Hidden Classes über `defineHiddenClassWithClassData`, baut `Executable` und verdrahtet Runtime-Bridges. |
 | **Method-Splitting & Batching** | `BytecodeSizeEstimator`, `InstructionChunker`, `ChunkManager`, `TransformMethodCompiler` | Begrenzt Methoden auf `MAX_METHOD_BYTE_ESTIMATE = 8_000` Bytes (`chunk_N`) und batcht globale Variablen (40), Modi (50) und Initial-Templates (50). |
 | **Templates, Dispatch & Funktionen** | `TemplateBodyBytecodeCompiler`, `TemplateDispatchCompiler`, `FunctionBytecodeCompiler`, `AuxBodyBytecodeCompiler`, `DynamicContextRegistrar` | Generiert `template_N`, `applyTemplates`/`nextMatch`/`applyImports`-Switches auf `RuleBook`-Buckets, `function_N` (inkl. `cache="yes"`), `inlineFn_N` und Hilfskörper (`sort`, `key`, `accumulator`, `attribute-set`). |
 | **XSLT-Instruktionen** | `InstructionBytecodeCompiler`, `FlowInstructionCompiler`, `PerformSortCompiler`, `SourceDocumentInstructionCompiler`, `TryAndConditionalBytecodeCompiler`, `ChooseInstructionCompiler`, `TemplateCallBytecodeCompiler`, `InstructionAvtCompiler`, `MapInstructionCompiler`, `WithParamCompiler`, `TextNodeCompiler`, `VariableBytecodeCompiler` | Kompiliert alle 47 versiegelten `XsltInstruction`-Records direkt zu Bytecode (inkl. Slot-Variablenbindung und `TryScopeManager`-Hooks). |
