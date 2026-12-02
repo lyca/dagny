@@ -1,9 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.accumulator.AccumulatorRuntime;
 import de.lyca.dagny.runtime.error.XsltTypeError;
-import de.lyca.dagny.runtime.nodestore.DtdMetadata;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;

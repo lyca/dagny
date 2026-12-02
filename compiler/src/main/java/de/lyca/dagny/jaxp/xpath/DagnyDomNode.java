@@ -1,8 +1,22 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.jaxp.xpath;
 
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
-import org.w3c.dom.*;
+import org.w3c.dom.Attr;
+import org.w3c.dom.Comment;
+import org.w3c.dom.DOMException;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.NamedNodeMap;
+import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
+import org.w3c.dom.ProcessingInstruction;
+import org.w3c.dom.Text;
+import org.w3c.dom.TypeInfo;
+import org.w3c.dom.UserDataHandler;
 
 import java.util.ArrayList;
 import java.util.List;

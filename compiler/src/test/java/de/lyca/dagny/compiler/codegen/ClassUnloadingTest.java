@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
@@ -69,7 +72,6 @@ class ClassUnloadingTest {
         long clearedCount = 0;
         for (int attempt = 0; attempt < 25; attempt++) {
             System.gc();
-            System.runFinalization();
             Thread.sleep(50);
             clearedCount = weakClassRefs.stream().filter(ref -> ref.get() == null).count();
             if (clearedCount >= COUNT * 0.95) {

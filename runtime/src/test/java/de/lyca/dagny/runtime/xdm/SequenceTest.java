@@ -1,8 +1,10 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.runtime.xdm;
 
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
-import de.lyca.dagny.runtime.nodestore.NodeKind;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.xslt.loader;
 
 import de.lyca.dagny.compiler.xslt.model.ModeDeclaration;
@@ -6,7 +9,12 @@ import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Parses and merges {@code xsl:mode} declarations across stylesheet modules and import precedences.

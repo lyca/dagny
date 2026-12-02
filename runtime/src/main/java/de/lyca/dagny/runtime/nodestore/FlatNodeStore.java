@@ -1,10 +1,12 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.runtime.nodestore;
 
 import de.lyca.dagny.runtime.axis.NodeFilter;
 import de.lyca.dagny.runtime.error.SourceLocation;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.HashMap;

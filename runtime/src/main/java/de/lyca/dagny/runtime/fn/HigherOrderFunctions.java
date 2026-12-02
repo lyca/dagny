@@ -1,44 +1,64 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.runtime.fn;
 
-import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.TransformComparisonHelper;
-import de.lyca.dagny.runtime.loader.XmlTreeLoader;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
-import de.lyca.dagny.runtime.json.JsonParser;
-import de.lyca.dagny.runtime.json.JsonToXmlConverter;
-import de.lyca.dagny.runtime.json.XmlToJsonConverter;
-import de.lyca.dagny.runtime.xdm.*;
+import de.lyca.dagny.runtime.xdm.AnyUriValue;
+import de.lyca.dagny.runtime.xdm.ArrayItem;
+import de.lyca.dagny.runtime.xdm.AtomicItem;
+import de.lyca.dagny.runtime.xdm.AtomicType;
+import de.lyca.dagny.runtime.xdm.BigIntegerValue;
+import de.lyca.dagny.runtime.xdm.BinaryValue;
+import de.lyca.dagny.runtime.xdm.BooleanValue;
+import de.lyca.dagny.runtime.xdm.DateTimeValue;
+import de.lyca.dagny.runtime.xdm.DateValue;
+import de.lyca.dagny.runtime.xdm.DecimalValue;
+import de.lyca.dagny.runtime.xdm.DoeStringValue;
+import de.lyca.dagny.runtime.xdm.DoubleValue;
+import de.lyca.dagny.runtime.xdm.DurationValue;
+import de.lyca.dagny.runtime.xdm.FloatValue;
+import de.lyca.dagny.runtime.xdm.FunctionItem;
+import de.lyca.dagny.runtime.xdm.GregorianValue;
+import de.lyca.dagny.runtime.xdm.IntegerValue;
+import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.MapItem;
+import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.NumericItem;
+import de.lyca.dagny.runtime.xdm.NumericOperations;
+import de.lyca.dagny.runtime.xdm.QNameValue;
+import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.SequenceIterator;
+import de.lyca.dagny.runtime.xdm.StringValue;
+import de.lyca.dagny.runtime.xdm.TimeValue;
+import de.lyca.dagny.runtime.xdm.UntypedAtomic;
+import de.lyca.dagny.runtime.xdm.XdmCoercion;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
-import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
-import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
-import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.ByteBuffer;
-import java.text.DecimalFormat;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.time.Instant;
-import java.math.MathContext;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.HashSet;
-import de.lyca.dagny.runtime.fn.regex.XPathRegexTranslator;
-import java.util.regex.Pattern;
-import java.util.regex.Matcher;
-import de.lyca.dagny.runtime.collation.*;
+import de.lyca.dagny.runtime.collation.Collation;
+import de.lyca.dagny.runtime.collation.CollationKeyWrapper;
+import de.lyca.dagny.runtime.collation.CollationRegistry;
 import java.util.Arrays;
-import static de.lyca.dagny.runtime.fn.BuiltInFunctions.*;
+import static de.lyca.dagny.runtime.fn.BuiltInFunctions.currentImplicitZoneOffset;
+import static de.lyca.dagny.runtime.fn.BuiltInFunctions.distinctValues;
+import static de.lyca.dagny.runtime.fn.BuiltInFunctions.head;
+import static de.lyca.dagny.runtime.fn.BuiltInFunctions.localName;
+import static de.lyca.dagny.runtime.fn.BuiltInFunctions.name;
+import static de.lyca.dagny.runtime.fn.BuiltInFunctions.resolveCollation;
 
 public final class HigherOrderFunctions {
     private HigherOrderFunctions() {}

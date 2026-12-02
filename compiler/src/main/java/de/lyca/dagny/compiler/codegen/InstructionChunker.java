@@ -1,6 +1,25 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.codegen;
 
-import de.lyca.dagny.compiler.xslt.model.*;
+import de.lyca.dagny.compiler.xslt.model.BreakInstruction;
+import de.lyca.dagny.compiler.xslt.model.ChooseInstruction;
+import de.lyca.dagny.compiler.xslt.model.ConditionalSequenceInstruction;
+import de.lyca.dagny.compiler.xslt.model.CopyInstruction;
+import de.lyca.dagny.compiler.xslt.model.DocumentInstruction;
+import de.lyca.dagny.compiler.xslt.model.ElementInstruction;
+import de.lyca.dagny.compiler.xslt.model.FallbackInstruction;
+import de.lyca.dagny.compiler.xslt.model.ForkInstruction;
+import de.lyca.dagny.compiler.xslt.model.IfInstruction;
+import de.lyca.dagny.compiler.xslt.model.LiteralResultElement;
+import de.lyca.dagny.compiler.xslt.model.OnEmptyInstruction;
+import de.lyca.dagny.compiler.xslt.model.OnNonEmptyInstruction;
+import de.lyca.dagny.compiler.xslt.model.ResultDocumentInstruction;
+import de.lyca.dagny.compiler.xslt.model.SequenceInstruction;
+import de.lyca.dagny.compiler.xslt.model.TryCatchInstruction;
+import de.lyca.dagny.compiler.xslt.model.WherePopulatedInstruction;
+import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 import java.util.ArrayList;
 import java.util.List;
 

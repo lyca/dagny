@@ -1,10 +1,28 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.xslt.dispatch;
 
 import de.lyca.dagny.runtime.transform.TransientNodeRegistry;
 
 import de.lyca.dagny.runtime.transform.Controller;
 
-import de.lyca.dagny.compiler.xpath.ast.*;
+import de.lyca.dagny.compiler.xpath.ast.Axis;
+import de.lyca.dagny.compiler.xpath.ast.BinaryExpr;
+import de.lyca.dagny.compiler.xpath.ast.BinaryOp;
+import de.lyca.dagny.compiler.xpath.ast.ContextItemExpr;
+import de.lyca.dagny.compiler.xpath.ast.FilterExpr;
+import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
+import de.lyca.dagny.compiler.xpath.ast.KindTest;
+import de.lyca.dagny.compiler.xpath.ast.NameTest;
+import de.lyca.dagny.compiler.xpath.ast.NodeTest;
+import de.lyca.dagny.compiler.xpath.ast.PathExpr;
+import de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr;
+import de.lyca.dagny.compiler.xpath.ast.StepExpr;
+import de.lyca.dagny.compiler.xpath.ast.VariableRefExpr;
+import de.lyca.dagny.compiler.xpath.ast.WildcardExpr;
+import de.lyca.dagny.compiler.xpath.ast.WildcardTest;
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.xdm.NodeItem;
@@ -189,7 +207,7 @@ public final class PatternMatcher {
                     allMatching = XPathEvaluator.eval(filter.expr(), rootCtx);
                 } catch (Exception ignored) {}
                 if (allMatching != null && allMatching.size() > 1) {
-                    total = (int) allMatching.size();
+                    total = allMatching.size();
                     int pos = 1;
                     SequenceIterator it = allMatching.iterate();
                     while (it.hasNext()) {

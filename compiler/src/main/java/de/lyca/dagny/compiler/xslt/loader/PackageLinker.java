@@ -1,6 +1,15 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.xslt.loader;
 
-import de.lyca.dagny.compiler.xslt.model.*;
+import de.lyca.dagny.compiler.xslt.model.AttributeSetDefinition;
+import de.lyca.dagny.compiler.xslt.model.ExposeDeclaration;
+import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
+import de.lyca.dagny.compiler.xslt.model.ModeDeclaration;
+import de.lyca.dagny.compiler.xslt.model.Stylesheet;
+import de.lyca.dagny.compiler.xslt.model.TemplateRule;
+import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
 import de.lyca.dagny.runtime.error.XsltException;
 import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
@@ -18,7 +27,12 @@ import java.io.Reader;
 import java.io.StringReader;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 

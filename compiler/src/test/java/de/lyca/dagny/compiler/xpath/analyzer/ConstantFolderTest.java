@@ -1,11 +1,27 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.xpath.analyzer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 import de.lyca.dagny.compiler.xpath.XPathParser;
-import de.lyca.dagny.compiler.xpath.ast.*;
+import de.lyca.dagny.compiler.xpath.ast.BinaryExpr;
+import de.lyca.dagny.compiler.xpath.ast.BinaryOp;
+import de.lyca.dagny.compiler.xpath.ast.EmptySequenceExpr;
+import de.lyca.dagny.compiler.xpath.ast.FilterExpr;
+import de.lyca.dagny.compiler.xpath.ast.IfExpr;
+import de.lyca.dagny.compiler.xpath.ast.LiteralExpr;
+import de.lyca.dagny.compiler.xpath.ast.QuantifiedExpr;
+import de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr;
+import de.lyca.dagny.compiler.xpath.ast.VariableRefExpr;
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.loader.LoaderUtils;
-import de.lyca.dagny.runtime.xdm.*;
+import de.lyca.dagny.runtime.xdm.BooleanValue;
+import de.lyca.dagny.runtime.xdm.DecimalValue;
+import de.lyca.dagny.runtime.xdm.IntegerValue;
+import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.StringValue;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

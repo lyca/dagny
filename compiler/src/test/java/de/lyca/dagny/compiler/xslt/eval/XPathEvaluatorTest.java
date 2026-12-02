@@ -1,15 +1,24 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.xslt.eval;
 
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.analyzer.XPathStaticAnalyzer;
-import de.lyca.dagny.compiler.xpath.ast.*;
+import de.lyca.dagny.compiler.xpath.ast.BinaryExpr;
+import de.lyca.dagny.compiler.xpath.ast.BinaryOp;
+import de.lyca.dagny.compiler.xpath.ast.ForExpr;
+import de.lyca.dagny.compiler.xpath.ast.LetExpr;
+import de.lyca.dagny.compiler.xpath.ast.LiteralExpr;
+import de.lyca.dagny.compiler.xpath.ast.QuantifiedExpr;
+import de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr;
+import de.lyca.dagny.compiler.xpath.ast.VariableRefExpr;
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator.DynamicContext;
-import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.error.StructuredQName;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.transform.StaticContext;
-import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
@@ -26,7 +35,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
-import de.lyca.dagny.runtime.xdm.*;
+import de.lyca.dagny.runtime.xdm.DateTimeValue;
+import de.lyca.dagny.runtime.xdm.DateValue;
+import de.lyca.dagny.runtime.xdm.QNameValue;
+import de.lyca.dagny.runtime.xdm.UntypedAtomic;
 import java.util.Map;
 
 class XPathEvaluatorTest {

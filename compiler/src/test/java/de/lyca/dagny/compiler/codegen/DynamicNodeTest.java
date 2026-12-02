@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
@@ -167,10 +170,10 @@ class DynamicNodeTest {
     void testMatch050() throws Exception {
         String xslt = """
 <xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="3.0">
-<xsl:variable name="x" select="/doc"/>  
+<xsl:variable name="x" select="/doc"/>
 <xsl:variable name="y">
     <xsl:copy-of select="."/>
-</xsl:variable> 
+</xsl:variable>
 
 <xsl:template match="doc">
   <out>

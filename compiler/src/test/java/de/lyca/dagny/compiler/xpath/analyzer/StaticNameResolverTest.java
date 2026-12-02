@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.xpath.analyzer;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -5,7 +8,17 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import de.lyca.dagny.compiler.xpath.XPathParser;
-import de.lyca.dagny.compiler.xpath.ast.*;
+import de.lyca.dagny.compiler.xpath.ast.ArrowExpr;
+import de.lyca.dagny.compiler.xpath.ast.BinaryExpr;
+import de.lyca.dagny.compiler.xpath.ast.ForExpr;
+import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
+import de.lyca.dagny.compiler.xpath.ast.InlineFunctionExpr;
+import de.lyca.dagny.compiler.xpath.ast.LetExpr;
+import de.lyca.dagny.compiler.xpath.ast.PathExpr;
+import de.lyca.dagny.compiler.xpath.ast.QuantifiedExpr;
+import de.lyca.dagny.compiler.xpath.ast.StepExpr;
+import de.lyca.dagny.compiler.xpath.ast.VariableRefExpr;
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
 import de.lyca.dagny.compiler.xslt.model.ParamInstruction;
 import de.lyca.dagny.runtime.error.StaticError;
@@ -312,20 +325,20 @@ class StaticNameResolverTest {
                 Map.of("p", "http://example.com/pref"), false);
         StaticNameResolver resolver = new StaticNameResolver(ctx);
 
-        StepExpr elemStep = (StepExpr) ((PathExpr) resolver.resolve(XPathParser.parse("child::elem"))).steps().get(0);
+        StepExpr elemStep = ((PathExpr) resolver.resolve(XPathParser.parse("child::elem"))).steps().get(0);
         assertThat(elemStep.resolvedName()).isEqualTo(StructuredQName.of("", "http://example.com/default", "elem"));
 
-        StepExpr attrStep = (StepExpr) ((PathExpr) resolver.resolve(XPathParser.parse("attribute::attr"))).steps().get(0);
+        StepExpr attrStep = ((PathExpr) resolver.resolve(XPathParser.parse("attribute::attr"))).steps().get(0);
         assertThat(attrStep.resolvedName()).isEqualTo(StructuredQName.of("", "", "attr"));
 
-        StepExpr nsStep = (StepExpr) ((PathExpr) resolver.resolve(XPathParser.parse("namespace::p"))).steps().get(0);
+        StepExpr nsStep = ((PathExpr) resolver.resolve(XPathParser.parse("namespace::p"))).steps().get(0);
         assertThat(nsStep.resolvedName().uri()).isEmpty();
         assertThat(nsStep.resolvedName().localName()).isEqualTo("p");
 
-        StepExpr eqEmpty = (StepExpr) ((PathExpr) resolver.resolve(XPathParser.parse("Q{}local"))).steps().get(0);
+        StepExpr eqEmpty = ((PathExpr) resolver.resolve(XPathParser.parse("Q{}local"))).steps().get(0);
         assertThat(eqEmpty.resolvedName()).isEqualTo(StructuredQName.of("", "", "local"));
 
-        StepExpr prefStep = (StepExpr) ((PathExpr) resolver.resolve(XPathParser.parse("p:item"))).steps().get(0);
+        StepExpr prefStep = ((PathExpr) resolver.resolve(XPathParser.parse("p:item"))).steps().get(0);
         assertThat(prefStep.resolvedName()).isEqualTo(StructuredQName.of("p", "http://example.com/pref", "item"));
     }
 

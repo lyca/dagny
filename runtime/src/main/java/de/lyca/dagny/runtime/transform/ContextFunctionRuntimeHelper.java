@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.accumulator.AccumulatorRuntime;
@@ -11,19 +14,15 @@ import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.JsonSerializationSupport;
 import de.lyca.dagny.runtime.serializer.SerializeFunctionSupport;
-import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
-import de.lyca.dagny.runtime.xdm.ArrayItem;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.Item;
-import de.lyca.dagny.runtime.xdm.MapItem;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
 import de.lyca.dagny.runtime.xdm.XdmNode;
 
-import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;

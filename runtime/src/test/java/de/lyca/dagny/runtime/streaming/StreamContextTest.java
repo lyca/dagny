@@ -1,9 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.runtime.streaming;
 
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.Sequence;
-import de.lyca.dagny.runtime.xdm.StringValue;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

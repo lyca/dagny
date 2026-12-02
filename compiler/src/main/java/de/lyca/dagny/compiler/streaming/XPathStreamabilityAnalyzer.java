@@ -1,6 +1,35 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.streaming;
 
-import de.lyca.dagny.compiler.xpath.ast.*;
+import de.lyca.dagny.compiler.xpath.ast.ArrayConstructorExpr;
+import de.lyca.dagny.compiler.xpath.ast.Axis;
+import de.lyca.dagny.compiler.xpath.ast.BinaryExpr;
+import de.lyca.dagny.compiler.xpath.ast.BinaryOp;
+import de.lyca.dagny.compiler.xpath.ast.CastExpr;
+import de.lyca.dagny.compiler.xpath.ast.CastableExpr;
+import de.lyca.dagny.compiler.xpath.ast.ContextItemExpr;
+import de.lyca.dagny.compiler.xpath.ast.EmptySequenceExpr;
+import de.lyca.dagny.compiler.xpath.ast.FilterExpr;
+import de.lyca.dagny.compiler.xpath.ast.ForExpr;
+import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
+import de.lyca.dagny.compiler.xpath.ast.IfExpr;
+import de.lyca.dagny.compiler.xpath.ast.InstanceOfExpr;
+import de.lyca.dagny.compiler.xpath.ast.KindTest;
+import de.lyca.dagny.compiler.xpath.ast.LiteralExpr;
+import de.lyca.dagny.compiler.xpath.ast.LookupExpr;
+import de.lyca.dagny.compiler.xpath.ast.MapConstructorExpr;
+import de.lyca.dagny.compiler.xpath.ast.MapEntry;
+import de.lyca.dagny.compiler.xpath.ast.PathExpr;
+import de.lyca.dagny.compiler.xpath.ast.QuantifiedExpr;
+import de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr;
+import de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr;
+import de.lyca.dagny.compiler.xpath.ast.StepExpr;
+import de.lyca.dagny.compiler.xpath.ast.TreatExpr;
+import de.lyca.dagny.compiler.xpath.ast.UnaryExpr;
+import de.lyca.dagny.compiler.xpath.ast.VariableRefExpr;
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.error.XsltStaticError;

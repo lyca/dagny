@@ -1,6 +1,19 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.codegen;
 
-import de.lyca.dagny.compiler.xslt.model.*;
+import de.lyca.dagny.compiler.xslt.model.CommentInstruction;
+import de.lyca.dagny.compiler.xslt.model.ElementInstruction;
+import de.lyca.dagny.compiler.xslt.model.ForkInstruction;
+import de.lyca.dagny.compiler.xslt.model.LiteralResultElement;
+import de.lyca.dagny.compiler.xslt.model.LiteralText;
+import de.lyca.dagny.compiler.xslt.model.NamespaceInstruction;
+import de.lyca.dagny.compiler.xslt.model.ProcessingInstructionInstruction;
+import de.lyca.dagny.compiler.xslt.model.SequenceInstruction;
+import de.lyca.dagny.compiler.xslt.model.TextInstruction;
+import de.lyca.dagny.compiler.xslt.model.ValueOfInstruction;
+import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 
 final class StaticContentSerializer {
     private StaticContentSerializer() {}

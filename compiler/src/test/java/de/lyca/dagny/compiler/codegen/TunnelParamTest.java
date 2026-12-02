@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.codegen;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -6,12 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.runtime.error.XsltStaticError;
-import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.jaxp.DagnyTransformerFactory;
-import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
-import de.lyca.dagny.runtime.nodestore.NodeStore;
-import de.lyca.dagny.runtime.serializer.XmlSerializer;
-import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import java.io.StringReader;
 import java.io.StringWriter;
 import javax.xml.transform.stream.StreamResult;

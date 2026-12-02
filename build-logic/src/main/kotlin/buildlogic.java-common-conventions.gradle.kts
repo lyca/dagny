@@ -1,5 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 plugins {
     java
+    checkstyle
 }
 
 group = "de.lyca.dagny"
@@ -28,7 +32,41 @@ java {
 
 tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
-    options.compilerArgs.addAll(listOf("-parameters"))
+    options.compilerArgs.addAll(
+        listOf(
+            "-parameters",
+            "-Xlint:all,-serial,-processing,-classfile",
+            "-Werror"
+        )
+    )
+}
+
+checkstyle {
+    toolVersion = "14.5.0"
+    configFile = rootProject.file("config/checkstyle/checkstyle.xml")
+    isIgnoreFailures = false
+    maxWarnings = 0
+}
+
+tasks.withType<Checkstyle>().configureEach {
+    exclude("**/XPath31BaseVisitor.java", "**/XPath31Lexer.java", "**/XPath31Parser.java", "**/XPath31Visitor.java")
+}
+
+val verifyFileSizeLimits = tasks.register<VerifyFileSizeLimitsTask>("verifyFileSizeLimits") {
+    group = "verification"
+    description = "Verifies that Java source files respect the 850 LOC architecture limit (with grandfathered baseline ratchet)."
+    sourceFiles.from(
+        fileTree("src/main/java") { include("**/*.java") },
+        fileTree("src/test/java") { include("**/*.java") }
+    )
+    baselineFile.set(rootProject.layout.projectDirectory.file("config/file-size-baseline.txt"))
+    defaultMaxLines.set(850)
+    rootDir.set(rootProject.layout.projectDirectory)
+    reportFile.set(layout.buildDirectory.file("reports/verifyFileSizeLimits.txt"))
+}
+
+tasks.named("check") {
+    dependsOn(verifyFileSizeLimits)
 }
 
 tasks.withType<Test>().configureEach {

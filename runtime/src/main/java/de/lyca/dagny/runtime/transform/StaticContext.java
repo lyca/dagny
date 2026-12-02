@@ -1,7 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.runtime.transform;
 
 import java.util.Map;
-import java.util.Objects;
 
 /**
  * Immutable static context representing stylesheet-level static properties.

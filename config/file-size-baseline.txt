@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: Apache-2.0
+# https://www.apache.org/licenses/LICENSE-2.0
+#
+# Grandfathered LOC ratchet for existing Java source files exceeding the 850 LOC limit.
+# These files must never grow beyond their recorded line count; all other Java files are
+# strictly capped at 850 LOC (and new classes must stay <= 500 LOC per project guidelines).
+compiler/src/main/java/de/lyca/dagny/compiler/codegen/InstructionBytecodeCompiler.java=877
+compiler/src/main/java/de/lyca/dagny/compiler/codegen/ModeDispatchCompiler.java=1076
+compiler/src/main/java/de/lyca/dagny/compiler/xpath/XPathParser.java=906
+compiler/src/main/java/de/lyca/dagny/compiler/xpath/analyzer/StaticTypeInferencer.java=1025
+compiler/src/main/java/de/lyca/dagny/compiler/xslt/dispatch/PatternMatcher.java=1065
+compiler/src/main/java/de/lyca/dagny/compiler/xslt/loader/LoaderUtils.java=1153
+compiler/src/main/java/de/lyca/dagny/compiler/xslt/loader/OutputInstructionBuilder.java=1105
+compiler/src/test/java/de/lyca/dagny/compiler/codegen/BytecodeCompilerTest.java=1154
+runtime/src/main/java/de/lyca/dagny/runtime/fn/BuiltInFunctions.java=1033
+runtime/src/main/java/de/lyca/dagny/runtime/nodestore/FlatNodeStore.java=914
+runtime/src/main/java/de/lyca/dagny/runtime/serializer/CaptureSerializer.java=1054
+runtime/src/main/java/de/lyca/dagny/runtime/streaming/StaxStreamCursor.java=933
+runtime/src/main/java/de/lyca/dagny/runtime/transform/DocumentRuntime.java=899
+runtime/src/test/java/de/lyca/dagny/runtime/nodestore/FlatNodeStoreTest.java=924

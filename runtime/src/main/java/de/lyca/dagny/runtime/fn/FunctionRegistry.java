@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -5,7 +8,16 @@ import de.lyca.dagny.runtime.transform.ContextFunctionRuntimeHelper;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.TypeValidator;
 
-import de.lyca.dagny.runtime.xdm.*;
+import de.lyca.dagny.runtime.xdm.AnyUriValue;
+import de.lyca.dagny.runtime.xdm.DoubleValue;
+import de.lyca.dagny.runtime.xdm.EmptySequence;
+import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.QNameValue;
+import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.StringValue;
+import de.lyca.dagny.runtime.xdm.UntypedAtomic;
+import de.lyca.dagny.runtime.xdm.XdmCoercion;
+import de.lyca.dagny.runtime.xdm.XsCastHelper;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.error.StructuredQName;

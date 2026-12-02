@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.jaxp;
 
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -237,10 +240,10 @@ class DagnyXPathFactoryTest {
                 .isEqualTo(new BigInteger("98765432109876543210"));
         assertThat(xpath.evaluateExpression("42", (Object) null, Number.class)).isEqualTo(42L);
         assertThat(xpath.evaluateExpression("true()", (Object) null, Boolean.class)).isTrue();
-        assertThat(xpath.evaluateExpression("/catalog/bk:book/@id/string()", store, List.class))
-                .containsExactly("b1", "b2");
-        assertThat(xpath.evaluateExpression("/catalog/bk:book/@id", store, List.class))
-                .extracting(n -> ((Node) n).getNodeValue())
+        List<?> idStrings = xpath.evaluateExpression("/catalog/bk:book/@id/string()", store, List.class);
+        assertThat(idStrings.toArray()).containsExactly("b1", "b2");
+        List<?> idNodes = xpath.evaluateExpression("/catalog/bk:book/@id", store, List.class);
+        assertThat(idNodes.stream().map(n -> ((Node) n).getNodeValue()).toList())
                 .containsExactly("b1", "b2");
         assertThat(xpath.evaluateExpression("'abc'", (Object) null, Item.class))
                 .isEqualTo(StringValue.of("abc"));
@@ -267,15 +270,16 @@ class DagnyXPathFactoryTest {
                 .isEqualTo(1);
         assertThat(xpath.evaluateExpression("[10, 20, 30](2)", (Object) null, Integer.class))
                 .isEqualTo(20);
-        assertThat(xpath.evaluateExpression("for-each(1 to 3, function($x) { $x * $x })", (Object) null, List.class))
-                .containsExactly(1.0, 4.0, 9.0);
+        List<?> squares = xpath.evaluateExpression("for-each(1 to 3, function($x) { $x * $x })", (Object) null, List.class);
+        assertThat(squares.toArray()).containsExactly(1.0, 4.0, 9.0);
         assertThat(xpath.evaluate("'hello' => upper-case()", (Object) null))
                 .isEqualTo("HELLO");
         assertThat(xpath.evaluateExpression("parse-json('{\"k\":42,\"arr\":[7,8]}')?k", (Object) null, Integer.class))
                 .isEqualTo(42);
-        assertThat(xpath.evaluateExpression("map{'x': 10, 'y': 'ok'}", (Object) null, Map.class))
-                .containsEntry("x", 10.0)
-                .containsEntry("y", "ok");
+        Map<?, ?> mapRes = xpath.evaluateExpression("map{'x': 10, 'y': 'ok'}", (Object) null, Map.class);
+        assertThat(mapRes).hasSize(2);
+        assertThat(mapRes.get("x")).isEqualTo(10.0);
+        assertThat(mapRes.get("y")).isEqualTo("ok");
     }
 
     @Test

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.xslt.eval;
 
 import de.lyca.dagny.runtime.transform.TransientNodeRegistry;
@@ -14,7 +17,6 @@ import de.lyca.dagny.compiler.xpath.ast.UnaryOp;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator.DynamicContext;
 import de.lyca.dagny.runtime.collation.CollationContext;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;

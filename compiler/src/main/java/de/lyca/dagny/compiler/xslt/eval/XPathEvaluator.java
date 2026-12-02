@@ -1,8 +1,40 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.xslt.eval;
 
 import de.lyca.dagny.runtime.transform.TransientNodeRegistry;
 
-import de.lyca.dagny.compiler.xpath.ast.*;
+import de.lyca.dagny.compiler.xpath.ast.ArgumentPlaceholder;
+import de.lyca.dagny.compiler.xpath.ast.ArrayConstructorExpr;
+import de.lyca.dagny.compiler.xpath.ast.ArrowExpr;
+import de.lyca.dagny.compiler.xpath.ast.BinaryExpr;
+import de.lyca.dagny.compiler.xpath.ast.CastExpr;
+import de.lyca.dagny.compiler.xpath.ast.CastableExpr;
+import de.lyca.dagny.compiler.xpath.ast.ContextItemExpr;
+import de.lyca.dagny.compiler.xpath.ast.DynamicFunctionCallExpr;
+import de.lyca.dagny.compiler.xpath.ast.EmptySequenceExpr;
+import de.lyca.dagny.compiler.xpath.ast.FilterExpr;
+import de.lyca.dagny.compiler.xpath.ast.ForExpr;
+import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
+import de.lyca.dagny.compiler.xpath.ast.IfExpr;
+import de.lyca.dagny.compiler.xpath.ast.InlineFunctionExpr;
+import de.lyca.dagny.compiler.xpath.ast.InstanceOfExpr;
+import de.lyca.dagny.compiler.xpath.ast.LetExpr;
+import de.lyca.dagny.compiler.xpath.ast.LiteralExpr;
+import de.lyca.dagny.compiler.xpath.ast.LookupExpr;
+import de.lyca.dagny.compiler.xpath.ast.MapConstructorExpr;
+import de.lyca.dagny.compiler.xpath.ast.NamedFunctionRefExpr;
+import de.lyca.dagny.compiler.xpath.ast.PathExpr;
+import de.lyca.dagny.compiler.xpath.ast.QuantifiedExpr;
+import de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr;
+import de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr;
+import de.lyca.dagny.compiler.xpath.ast.StepExpr;
+import de.lyca.dagny.compiler.xpath.ast.TreatExpr;
+import de.lyca.dagny.compiler.xpath.ast.UnaryExpr;
+import de.lyca.dagny.compiler.xpath.ast.VariableRefExpr;
+import de.lyca.dagny.compiler.xpath.ast.WildcardExpr;
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.runtime.collation.CollationContext;
 import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.error.StaticError;
@@ -14,9 +46,20 @@ import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.Frame;
 import de.lyca.dagny.runtime.transform.FunctionLookupRuntimeHelper;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
-import de.lyca.dagny.runtime.xdm.*;
+import de.lyca.dagny.runtime.xdm.AtomicItem;
+import de.lyca.dagny.runtime.xdm.AtomicType;
+import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.NodeSequence;
+import de.lyca.dagny.runtime.xdm.NumericOperations;
+import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
-import java.util.*;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Primitive AST evaluator for XPath 3.1 expressions over {@link NodeStore}.

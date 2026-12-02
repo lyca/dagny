@@ -1,8 +1,16 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.xpath.ast;
 
 import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.type.SequenceType;
-import de.lyca.dagny.runtime.xdm.*;
+import de.lyca.dagny.runtime.xdm.AtomicItem;
+import de.lyca.dagny.runtime.xdm.BooleanValue;
+import de.lyca.dagny.runtime.xdm.DecimalValue;
+import de.lyca.dagny.runtime.xdm.DoubleValue;
+import de.lyca.dagny.runtime.xdm.IntegerItem;
+import de.lyca.dagny.runtime.xdm.StringValue;
 
 import java.util.Objects;
 

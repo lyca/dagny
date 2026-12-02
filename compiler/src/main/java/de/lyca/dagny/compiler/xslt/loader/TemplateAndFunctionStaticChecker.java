@@ -1,10 +1,58 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.xslt.loader;
 
 import de.lyca.dagny.compiler.xpath.analyzer.StaticNameResolver;
 import de.lyca.dagny.compiler.xpath.analyzer.StaticTypeInferencer;
 import de.lyca.dagny.compiler.xpath.analyzer.StaticVariableScope;
-import de.lyca.dagny.compiler.xpath.ast.*;
-import de.lyca.dagny.compiler.xslt.model.*;
+import de.lyca.dagny.compiler.xpath.ast.ArrayConstructorExpr;
+import de.lyca.dagny.compiler.xpath.ast.ArrowExpr;
+import de.lyca.dagny.compiler.xpath.ast.BinaryExpr;
+import de.lyca.dagny.compiler.xpath.ast.CastExpr;
+import de.lyca.dagny.compiler.xpath.ast.CastableExpr;
+import de.lyca.dagny.compiler.xpath.ast.DynamicFunctionCallExpr;
+import de.lyca.dagny.compiler.xpath.ast.FilterExpr;
+import de.lyca.dagny.compiler.xpath.ast.ForExpr;
+import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
+import de.lyca.dagny.compiler.xpath.ast.IfExpr;
+import de.lyca.dagny.compiler.xpath.ast.InlineFunctionExpr;
+import de.lyca.dagny.compiler.xpath.ast.InstanceOfExpr;
+import de.lyca.dagny.compiler.xpath.ast.LetExpr;
+import de.lyca.dagny.compiler.xpath.ast.LookupExpr;
+import de.lyca.dagny.compiler.xpath.ast.MapConstructorExpr;
+import de.lyca.dagny.compiler.xpath.ast.MapEntry;
+import de.lyca.dagny.compiler.xpath.ast.PathExpr;
+import de.lyca.dagny.compiler.xpath.ast.QuantifiedExpr;
+import de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr;
+import de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr;
+import de.lyca.dagny.compiler.xpath.ast.StepExpr;
+import de.lyca.dagny.compiler.xpath.ast.TreatExpr;
+import de.lyca.dagny.compiler.xpath.ast.UnaryExpr;
+import de.lyca.dagny.compiler.xpath.ast.VariableRefExpr;
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.compiler.xslt.model.AccumulatorDefinition;
+import de.lyca.dagny.compiler.xslt.model.AccumulatorRule;
+import de.lyca.dagny.compiler.xslt.model.CallTemplateInstruction;
+import de.lyca.dagny.compiler.xslt.model.ChooseInstruction;
+import de.lyca.dagny.compiler.xslt.model.ElementInstruction;
+import de.lyca.dagny.compiler.xslt.model.FallbackInstruction;
+import de.lyca.dagny.compiler.xslt.model.ForEachGroupInstruction;
+import de.lyca.dagny.compiler.xslt.model.ForEachInstruction;
+import de.lyca.dagny.compiler.xslt.model.ForkInstruction;
+import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
+import de.lyca.dagny.compiler.xslt.model.IfInstruction;
+import de.lyca.dagny.compiler.xslt.model.IterateInstruction;
+import de.lyca.dagny.compiler.xslt.model.KeyDefinition;
+import de.lyca.dagny.compiler.xslt.model.LiteralResultElement;
+import de.lyca.dagny.compiler.xslt.model.ParamInstruction;
+import de.lyca.dagny.compiler.xslt.model.SequenceInstruction;
+import de.lyca.dagny.compiler.xslt.model.TemplateRule;
+import de.lyca.dagny.compiler.xslt.model.TryCatchInstruction;
+import de.lyca.dagny.compiler.xslt.model.ValueOfInstruction;
+import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
+import de.lyca.dagny.compiler.xslt.model.WithParamInstruction;
+import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
@@ -13,7 +61,11 @@ import de.lyca.dagny.runtime.transform.StaticContext;
 import de.lyca.dagny.runtime.transform.TypeValidator;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
-import java.util.*;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Static validation rules for named template call sites, global/pattern variable

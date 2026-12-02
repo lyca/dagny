@@ -1,8 +1,44 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.codegen;
 
-import de.lyca.dagny.compiler.xpath.ast.*;
+import de.lyca.dagny.compiler.xpath.ast.ArgumentPlaceholder;
+import de.lyca.dagny.compiler.xpath.ast.ArrayConstructorExpr;
+import de.lyca.dagny.compiler.xpath.ast.ArrowExpr;
+import de.lyca.dagny.compiler.xpath.ast.Axis;
+import de.lyca.dagny.compiler.xpath.ast.BinaryExpr;
+import de.lyca.dagny.compiler.xpath.ast.CastExpr;
+import de.lyca.dagny.compiler.xpath.ast.CastableExpr;
+import de.lyca.dagny.compiler.xpath.ast.ContextItemExpr;
+import de.lyca.dagny.compiler.xpath.ast.DynamicFunctionCallExpr;
+import de.lyca.dagny.compiler.xpath.ast.EmptySequenceExpr;
+import de.lyca.dagny.compiler.xpath.ast.FilterExpr;
+import de.lyca.dagny.compiler.xpath.ast.ForExpr;
+import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
+import de.lyca.dagny.compiler.xpath.ast.IfExpr;
+import de.lyca.dagny.compiler.xpath.ast.InstanceOfExpr;
+import de.lyca.dagny.compiler.xpath.ast.KindTest;
+import de.lyca.dagny.compiler.xpath.ast.LetExpr;
+import de.lyca.dagny.compiler.xpath.ast.LiteralExpr;
+import de.lyca.dagny.compiler.xpath.ast.LookupExpr;
+import de.lyca.dagny.compiler.xpath.ast.MapConstructorExpr;
+import de.lyca.dagny.compiler.xpath.ast.MapEntry;
+import de.lyca.dagny.compiler.xpath.ast.NameTest;
+import de.lyca.dagny.compiler.xpath.ast.NamedFunctionRefExpr;
+import de.lyca.dagny.compiler.xpath.ast.NodeTest;
+import de.lyca.dagny.compiler.xpath.ast.PathExpr;
+import de.lyca.dagny.compiler.xpath.ast.QuantifiedExpr;
+import de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr;
+import de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr;
+import de.lyca.dagny.compiler.xpath.ast.StepExpr;
+import de.lyca.dagny.compiler.xpath.ast.TreatExpr;
+import de.lyca.dagny.compiler.xpath.ast.UnaryExpr;
+import de.lyca.dagny.compiler.xpath.ast.VariableRefExpr;
+import de.lyca.dagny.compiler.xpath.ast.WildcardExpr;
+import de.lyca.dagny.compiler.xpath.ast.WildcardTest;
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
-import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.xdm.DecimalValue;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
 import de.lyca.dagny.runtime.xdm.FloatValue;

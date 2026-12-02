@@ -1,6 +1,23 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.codegen;
 
-import de.lyca.dagny.compiler.xslt.model.*;
+import de.lyca.dagny.compiler.xslt.model.ApplyImportsInstruction;
+import de.lyca.dagny.compiler.xslt.model.BreakInstruction;
+import de.lyca.dagny.compiler.xslt.model.ConditionalSequenceInstruction;
+import de.lyca.dagny.compiler.xslt.model.FallbackInstruction;
+import de.lyca.dagny.compiler.xslt.model.ForkInstruction;
+import de.lyca.dagny.compiler.xslt.model.IfInstruction;
+import de.lyca.dagny.compiler.xslt.model.LiteralResultElement;
+import de.lyca.dagny.compiler.xslt.model.LiteralText;
+import de.lyca.dagny.compiler.xslt.model.NextMatchInstruction;
+import de.lyca.dagny.compiler.xslt.model.OnCompletionInstruction;
+import de.lyca.dagny.compiler.xslt.model.OnEmptyInstruction;
+import de.lyca.dagny.compiler.xslt.model.OnNonEmptyInstruction;
+import de.lyca.dagny.compiler.xslt.model.ValueOfInstruction;
+import de.lyca.dagny.compiler.xslt.model.WherePopulatedInstruction;
+import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

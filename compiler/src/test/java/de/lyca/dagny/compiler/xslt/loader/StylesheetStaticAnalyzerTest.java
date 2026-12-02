@@ -1,8 +1,43 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.xslt.loader;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
-import de.lyca.dagny.compiler.xpath.ast.*;
-import de.lyca.dagny.compiler.xslt.model.*;
+import de.lyca.dagny.compiler.xpath.ast.Axis;
+import de.lyca.dagny.compiler.xpath.ast.BinaryExpr;
+import de.lyca.dagny.compiler.xpath.ast.FilterExpr;
+import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
+import de.lyca.dagny.compiler.xpath.ast.LetExpr;
+import de.lyca.dagny.compiler.xpath.ast.PathExpr;
+import de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr;
+import de.lyca.dagny.compiler.xpath.ast.StepExpr;
+import de.lyca.dagny.compiler.xpath.ast.UnaryExpr;
+import de.lyca.dagny.compiler.xpath.ast.VariableRefExpr;
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.compiler.xslt.model.AnalyzeStringInstruction;
+import de.lyca.dagny.compiler.xslt.model.AssertInstruction;
+import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
+import de.lyca.dagny.compiler.xslt.model.EvaluateInstruction;
+import de.lyca.dagny.compiler.xslt.model.ForEachGroupInstruction;
+import de.lyca.dagny.compiler.xslt.model.ForEachInstruction;
+import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
+import de.lyca.dagny.compiler.xslt.model.IfInstruction;
+import de.lyca.dagny.compiler.xslt.model.IterateInstruction;
+import de.lyca.dagny.compiler.xslt.model.LiteralResultElement;
+import de.lyca.dagny.compiler.xslt.model.MergeInstruction;
+import de.lyca.dagny.compiler.xslt.model.MergeKeyDefinition;
+import de.lyca.dagny.compiler.xslt.model.NextIterationInstruction;
+import de.lyca.dagny.compiler.xslt.model.ParamInstruction;
+import de.lyca.dagny.compiler.xslt.model.ResultDocumentInstruction;
+import de.lyca.dagny.compiler.xslt.model.SequenceInstruction;
+import de.lyca.dagny.compiler.xslt.model.SortInstruction;
+import de.lyca.dagny.compiler.xslt.model.SourceDocumentInstruction;
+import de.lyca.dagny.compiler.xslt.model.Stylesheet;
+import de.lyca.dagny.compiler.xslt.model.TemplateRule;
+import de.lyca.dagny.compiler.xslt.model.ValueOfInstruction;
+import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
+import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 import de.lyca.dagny.runtime.error.StructuredQName;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;

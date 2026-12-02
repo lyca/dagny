@@ -1,8 +1,36 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.xslt.loader;
 
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
-import de.lyca.dagny.compiler.xslt.model.*;
+import de.lyca.dagny.compiler.xslt.model.AnalyzeStringInstruction;
+import de.lyca.dagny.compiler.xslt.model.AttributeInstruction;
+import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
+import de.lyca.dagny.compiler.xslt.model.CommentInstruction;
+import de.lyca.dagny.compiler.xslt.model.CopyInstruction;
+import de.lyca.dagny.compiler.xslt.model.CopyOfInstruction;
+import de.lyca.dagny.compiler.xslt.model.DocumentInstruction;
+import de.lyca.dagny.compiler.xslt.model.ElementInstruction;
+import de.lyca.dagny.compiler.xslt.model.FallbackInstruction;
+import de.lyca.dagny.compiler.xslt.model.LiteralResultElement;
+import de.lyca.dagny.compiler.xslt.model.LiteralText;
+import de.lyca.dagny.compiler.xslt.model.MapEntryInstruction;
+import de.lyca.dagny.compiler.xslt.model.MapInstruction;
+import de.lyca.dagny.compiler.xslt.model.NamespaceAliasDefinition;
+import de.lyca.dagny.compiler.xslt.model.NamespaceInstruction;
+import de.lyca.dagny.compiler.xslt.model.NumberInstruction;
+import de.lyca.dagny.compiler.xslt.model.OnEmptyInstruction;
+import de.lyca.dagny.compiler.xslt.model.OnNonEmptyInstruction;
+import de.lyca.dagny.compiler.xslt.model.ProcessingInstructionInstruction;
+import de.lyca.dagny.compiler.xslt.model.ResultDocumentInstruction;
+import de.lyca.dagny.compiler.xslt.model.SequenceInstruction;
+import de.lyca.dagny.compiler.xslt.model.SourceDocumentInstruction;
+import de.lyca.dagny.compiler.xslt.model.TextInstruction;
+import de.lyca.dagny.compiler.xslt.model.ValueOfInstruction;
+import de.lyca.dagny.compiler.xslt.model.WherePopulatedInstruction;
+import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
@@ -10,7 +38,14 @@ import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 public class OutputInstructionBuilder {
     private final InstructionBuilder instructionBuilder;

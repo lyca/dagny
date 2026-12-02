@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.runtime.serializer;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
@@ -32,7 +35,7 @@ import java.util.Map;
  * CaptureSerializer records immediate sequence constructor items and constructs
  * complex content trees or raw item sequences conforming to W3C XSLT 3.0 §§5.7.1 &amp; 5.7.2.
  */
-public class CaptureSerializer extends XmlSerializer {
+public final class CaptureSerializer extends XmlSerializer {
     private final StringWriter sw;
     private static final Appendable NOOP_APPENDABLE = new Appendable() {
         @Override public Appendable append(CharSequence csq) { return this; }

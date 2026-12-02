@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.jaxp.DagnyTransformerFactory;
@@ -17,22 +20,22 @@ class CurrentTest {
     void testCurrentInMatchPattern() throws Exception {
         String xsl = """
                 <xsl:stylesheet exclude-result-prefixes="#all" version="2.0"
-                	xmlns:testns="426EA502-B148-4ff6-BD1A-3447FB49C511" xmlns:xs="http://www.w3.org/2001/XMLSchema"
-                	xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
-                	<xsl:template match="*">
-                		<xsl:copy><xsl:apply-templates select="*"/></xsl:copy>
-                	</xsl:template>
-                	<xsl:template as="comment()" match="foo[preceding-sibling::foo[. eq current()]]"
-                		name="testns:test-template">
-                		<xsl:comment select="'match'" />
-                	</xsl:template>
+                    xmlns:testns="426EA502-B148-4ff6-BD1A-3447FB49C511" xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                    xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="*">
+                        <xsl:copy><xsl:apply-templates select="*"/></xsl:copy>
+                    </xsl:template>
+                    <xsl:template as="comment()" match="foo[preceding-sibling::foo[. eq current()]]"
+                        name="testns:test-template">
+                        <xsl:comment select="'match'" />
+                    </xsl:template>
                 </xsl:stylesheet>
                 """;
         String xml = """
                 <test>
-                	<foo>bar</foo>
-                	<foo>baz</foo>
-                	<foo>bar</foo>
+                    <foo>bar</foo>
+                    <foo>baz</foo>
+                    <foo>bar</foo>
                 </test>
                 """;
 

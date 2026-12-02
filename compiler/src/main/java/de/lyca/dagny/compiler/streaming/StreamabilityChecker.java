@@ -1,8 +1,53 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.streaming;
 
 import de.lyca.dagny.compiler.xpath.XPathParser;
-import de.lyca.dagny.compiler.xpath.ast.*;
-import de.lyca.dagny.compiler.xslt.model.*;
+import de.lyca.dagny.compiler.xpath.ast.ContextItemExpr;
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.compiler.xslt.model.AccumulatorDefinition;
+import de.lyca.dagny.compiler.xslt.model.AccumulatorRule;
+import de.lyca.dagny.compiler.xslt.model.ApplyTemplatesInstruction;
+import de.lyca.dagny.compiler.xslt.model.AssertInstruction;
+import de.lyca.dagny.compiler.xslt.model.AttributeInstruction;
+import de.lyca.dagny.compiler.xslt.model.AttributeSetDefinition;
+import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
+import de.lyca.dagny.compiler.xslt.model.ChooseInstruction;
+import de.lyca.dagny.compiler.xslt.model.CommentInstruction;
+import de.lyca.dagny.compiler.xslt.model.CopyInstruction;
+import de.lyca.dagny.compiler.xslt.model.CopyOfInstruction;
+import de.lyca.dagny.compiler.xslt.model.DocumentInstruction;
+import de.lyca.dagny.compiler.xslt.model.ElementInstruction;
+import de.lyca.dagny.compiler.xslt.model.ForEachGroupInstruction;
+import de.lyca.dagny.compiler.xslt.model.ForEachInstruction;
+import de.lyca.dagny.compiler.xslt.model.ForkInstruction;
+import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
+import de.lyca.dagny.compiler.xslt.model.IfInstruction;
+import de.lyca.dagny.compiler.xslt.model.IterateInstruction;
+import de.lyca.dagny.compiler.xslt.model.LiteralResultElement;
+import de.lyca.dagny.compiler.xslt.model.LiteralText;
+import de.lyca.dagny.compiler.xslt.model.MapEntryInstruction;
+import de.lyca.dagny.compiler.xslt.model.MapInstruction;
+import de.lyca.dagny.compiler.xslt.model.MergeInstruction;
+import de.lyca.dagny.compiler.xslt.model.MergeSourceDefinition;
+import de.lyca.dagny.compiler.xslt.model.ModeDeclaration;
+import de.lyca.dagny.compiler.xslt.model.NextIterationInstruction;
+import de.lyca.dagny.compiler.xslt.model.NumberInstruction;
+import de.lyca.dagny.compiler.xslt.model.OnEmptyInstruction;
+import de.lyca.dagny.compiler.xslt.model.OnNonEmptyInstruction;
+import de.lyca.dagny.compiler.xslt.model.ProcessingInstructionInstruction;
+import de.lyca.dagny.compiler.xslt.model.ResultDocumentInstruction;
+import de.lyca.dagny.compiler.xslt.model.SequenceInstruction;
+import de.lyca.dagny.compiler.xslt.model.SourceDocumentInstruction;
+import de.lyca.dagny.compiler.xslt.model.Stylesheet;
+import de.lyca.dagny.compiler.xslt.model.TemplateRule;
+import de.lyca.dagny.compiler.xslt.model.TryCatchInstruction;
+import de.lyca.dagny.compiler.xslt.model.ValueOfInstruction;
+import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
+import de.lyca.dagny.compiler.xslt.model.WherePopulatedInstruction;
+import de.lyca.dagny.compiler.xslt.model.WithParamInstruction;
+import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 import de.lyca.dagny.runtime.error.XsltStaticError;
 
 import java.util.HashSet;

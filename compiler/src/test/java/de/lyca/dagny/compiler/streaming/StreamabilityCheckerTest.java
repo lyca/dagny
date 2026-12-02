@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.streaming;
 
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
@@ -44,7 +47,7 @@ class StreamabilityCheckerTest {
                     <xsl:param name="attribute-name" as="xs:string"/>
                     <xsl:sequence select="
                       if (empty($element)) then ()
-                      else if (exists($element/@*[local-name() = $attribute-name])) 
+                      else if (exists($element/@*[local-name() = $attribute-name]))
                       then string($element/@*[local-name() = $attribute-name])
                       else $element"/>
                   </xsl:function>

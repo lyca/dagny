@@ -1,7 +1,16 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.codegen;
 
-import de.lyca.dagny.compiler.xpath.ast.XPathNode;
-import de.lyca.dagny.compiler.xslt.model.*;
+import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
+import de.lyca.dagny.compiler.xslt.model.LiteralResultElement;
+import de.lyca.dagny.compiler.xslt.model.LiteralText;
+import de.lyca.dagny.compiler.xslt.model.Stylesheet;
+import de.lyca.dagny.compiler.xslt.model.TemplateRule;
+import de.lyca.dagny.compiler.xslt.model.ValueOfInstruction;
+import de.lyca.dagny.compiler.xslt.model.WhitespaceRule;
+import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;

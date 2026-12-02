@@ -1,12 +1,66 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
+import org.gradle.api.artifacts.type.ArtifactTypeDefinition
+
 plugins {
     id("buildlogic.java-library-conventions")
     antlr
+}
+
+val generatedAntlr = sourceSets.create("generatedAntlr") {
+    java.srcDir(tasks.generateGrammarSource)
 }
 
 dependencies {
     antlr(libs.antlr.tool)
     api(project(":runtime"))
     implementation(libs.antlr.runtime)
+    "generatedAntlrImplementation"(libs.antlr.runtime)
+}
+
+sourceSets {
+    main {
+        java.setSrcDirs(listOf("src/main/java"))
+        compileClasspath += generatedAntlr.output
+        runtimeClasspath += generatedAntlr.output
+    }
+    test {
+        compileClasspath += generatedAntlr.output
+        runtimeClasspath += generatedAntlr.output
+    }
+}
+
+val compileGeneratedAntlrJava = tasks.named<JavaCompile>("compileGeneratedAntlrJava") {
+    options.compilerArgs.removeAll { it.startsWith("-Xlint") || it == "-Werror" }
+    options.compilerArgs.add("-Xlint:none")
+}
+
+tasks.named<Checkstyle>("checkstyleGeneratedAntlr") {
+    enabled = false
+}
+
+tasks.jar {
+    from(generatedAntlr.output)
+}
+
+configurations {
+    apiElements {
+        outgoing.variants.named("classes") {
+            artifact(compileGeneratedAntlrJava.flatMap { it.destinationDirectory }) {
+                type = ArtifactTypeDefinition.JVM_CLASS_DIRECTORY
+                builtBy(compileGeneratedAntlrJava)
+            }
+        }
+    }
+    runtimeElements {
+        outgoing.variants.named("classes") {
+            artifact(compileGeneratedAntlrJava.flatMap { it.destinationDirectory }) {
+                type = ArtifactTypeDefinition.JVM_CLASS_DIRECTORY
+                builtBy(compileGeneratedAntlrJava)
+            }
+        }
+    }
 }
 
 tasks.generateGrammarSource {

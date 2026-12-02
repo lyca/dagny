@@ -1,8 +1,23 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.xslt;
 
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.runtime.error.XsltException;
-import de.lyca.dagny.compiler.xslt.model.*;
+import de.lyca.dagny.compiler.xslt.model.ApplyTemplatesInstruction;
+import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
+import de.lyca.dagny.compiler.xslt.model.CallTemplateInstruction;
+import de.lyca.dagny.compiler.xslt.model.ChooseInstruction;
+import de.lyca.dagny.compiler.xslt.model.ForEachInstruction;
+import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
+import de.lyca.dagny.compiler.xslt.model.IfInstruction;
+import de.lyca.dagny.compiler.xslt.model.LiteralResultElement;
+import de.lyca.dagny.compiler.xslt.model.ParamInstruction;
+import de.lyca.dagny.compiler.xslt.model.SequenceInstruction;
+import de.lyca.dagny.compiler.xslt.model.Stylesheet;
+import de.lyca.dagny.compiler.xslt.model.TemplateRule;
+import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
 import org.junit.jupiter.api.Test;
 
 import java.io.StringReader;
@@ -18,7 +33,7 @@ class XsltLoaderTest {
                 <?xml version="1.0" encoding="UTF-8"?>
                 <xsl:stylesheet version="3.0"
                     xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
-                    
+
                     <xsl:template match="/">
                         <html>
                             <body>

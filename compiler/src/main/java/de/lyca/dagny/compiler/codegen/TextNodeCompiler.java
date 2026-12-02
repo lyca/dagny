@@ -1,6 +1,44 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.codegen;
 
-import de.lyca.dagny.compiler.xslt.model.*;
+import de.lyca.dagny.compiler.xslt.model.AnalyzeStringInstruction;
+import de.lyca.dagny.compiler.xslt.model.ApplyTemplatesInstruction;
+import de.lyca.dagny.compiler.xslt.model.AttributeInstruction;
+import de.lyca.dagny.compiler.xslt.model.AttributeSetDefinition;
+import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
+import de.lyca.dagny.compiler.xslt.model.CallTemplateInstruction;
+import de.lyca.dagny.compiler.xslt.model.ChooseInstruction;
+import de.lyca.dagny.compiler.xslt.model.ConditionalSequenceInstruction;
+import de.lyca.dagny.compiler.xslt.model.CopyInstruction;
+import de.lyca.dagny.compiler.xslt.model.DocumentInstruction;
+import de.lyca.dagny.compiler.xslt.model.ElementInstruction;
+import de.lyca.dagny.compiler.xslt.model.FallbackInstruction;
+import de.lyca.dagny.compiler.xslt.model.ForEachGroupInstruction;
+import de.lyca.dagny.compiler.xslt.model.ForEachInstruction;
+import de.lyca.dagny.compiler.xslt.model.ForkInstruction;
+import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
+import de.lyca.dagny.compiler.xslt.model.IfInstruction;
+import de.lyca.dagny.compiler.xslt.model.IterateInstruction;
+import de.lyca.dagny.compiler.xslt.model.LiteralResultElement;
+import de.lyca.dagny.compiler.xslt.model.LiteralText;
+import de.lyca.dagny.compiler.xslt.model.MapEntryInstruction;
+import de.lyca.dagny.compiler.xslt.model.MapInstruction;
+import de.lyca.dagny.compiler.xslt.model.ParamInstruction;
+import de.lyca.dagny.compiler.xslt.model.ResultDocumentInstruction;
+import de.lyca.dagny.compiler.xslt.model.SequenceInstruction;
+import de.lyca.dagny.compiler.xslt.model.SourceDocumentInstruction;
+import de.lyca.dagny.compiler.xslt.model.Stylesheet;
+import de.lyca.dagny.compiler.xslt.model.TemplateRule;
+import de.lyca.dagny.compiler.xslt.model.TextInstruction;
+import de.lyca.dagny.compiler.xslt.model.TryCatchInstruction;
+import de.lyca.dagny.compiler.xslt.model.ValueOfInstruction;
+import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
+import de.lyca.dagny.compiler.xslt.model.WherePopulatedInstruction;
+import de.lyca.dagny.compiler.xslt.model.WhitespaceRule;
+import de.lyca.dagny.compiler.xslt.model.WithParamInstruction;
+import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.TypeKind;

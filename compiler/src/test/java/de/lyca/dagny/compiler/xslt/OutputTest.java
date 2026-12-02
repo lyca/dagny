@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.xslt;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -102,8 +105,7 @@ public class OutputTest {
                 </xsl:stylesheet>
                 """;
 
-        String xml = """
-                <shop>\n                    <item><name>Apple</name><price>1.50</price></item>\n                    <item><name>Banana</name><price>0.99</price></item>\n                </shop>\n                """;
+        String xml = "<shop>\n                    <item><name>Apple</name><price>1.50</price></item>\n                    <item><name>Banana</name><price>0.99</price></item>\n                </shop>\n";
         Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
 
         String res1 = runTransform(stylesheet, xml);

@@ -1,9 +1,17 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.runtime.serializer;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
-import de.lyca.dagny.runtime.xdm.*;
+import de.lyca.dagny.runtime.xdm.AtomicItem;
+import de.lyca.dagny.runtime.xdm.FunctionItem;
+import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.MapItem;
+import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.Sequence;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -71,7 +79,7 @@ public class XmlSerializer {
 
     public boolean isTemporaryOutputState() { return temporaryOutputState; }
 
-    public void setTemporaryOutputState(boolean temporaryOutputState) { this.temporaryOutputState = temporaryOutputState; }
+    public final void setTemporaryOutputState(boolean temporaryOutputState) { this.temporaryOutputState = temporaryOutputState; }
 
     public void setSuppressImplicitXhtmlDefault(boolean suppress) { this.suppressImplicitXhtmlDefault = suppress; }
 

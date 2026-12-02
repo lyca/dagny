@@ -1,8 +1,25 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.xslt.loader;
 
 import de.lyca.dagny.compiler.codegen.TextNodeCompiler;
 import de.lyca.dagny.compiler.streaming.StreamabilityChecker;
-import de.lyca.dagny.compiler.xslt.model.*;
+import de.lyca.dagny.compiler.xslt.model.AccumulatorDefinition;
+import de.lyca.dagny.compiler.xslt.model.AttributeSetDefinition;
+import de.lyca.dagny.compiler.xslt.model.CharacterMapDefinition;
+import de.lyca.dagny.compiler.xslt.model.DecimalFormatDefinition;
+import de.lyca.dagny.compiler.xslt.model.ExposeDeclaration;
+import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
+import de.lyca.dagny.compiler.xslt.model.KeyDefinition;
+import de.lyca.dagny.compiler.xslt.model.ModeDeclaration;
+import de.lyca.dagny.compiler.xslt.model.NamespaceAliasDefinition;
+import de.lyca.dagny.compiler.xslt.model.OutputDefinition;
+import de.lyca.dagny.compiler.xslt.model.Stylesheet;
+import de.lyca.dagny.compiler.xslt.model.TemplateRule;
+import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
+import de.lyca.dagny.compiler.xslt.model.WhitespaceRule;
+import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
 import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.error.XsltStaticError;
@@ -11,7 +28,12 @@ import de.lyca.dagny.runtime.xdm.Sequence;
 import org.xml.sax.InputSource;
 
 import javax.xml.transform.URIResolver;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class PrecedenceResolver {

@@ -1,8 +1,25 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.xslt.loader;
 
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
-import de.lyca.dagny.compiler.xslt.model.*;
+import de.lyca.dagny.compiler.xslt.model.AccumulatorDefinition;
+import de.lyca.dagny.compiler.xslt.model.AttributeSetDefinition;
+import de.lyca.dagny.compiler.xslt.model.CharacterMapDefinition;
+import de.lyca.dagny.compiler.xslt.model.DecimalFormatDefinition;
+import de.lyca.dagny.compiler.xslt.model.ExposeDeclaration;
+import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
+import de.lyca.dagny.compiler.xslt.model.KeyDefinition;
+import de.lyca.dagny.compiler.xslt.model.NamespaceAliasDefinition;
+import de.lyca.dagny.compiler.xslt.model.OutputDefinition;
+import de.lyca.dagny.compiler.xslt.model.PriorityCalculator;
+import de.lyca.dagny.compiler.xslt.model.Stylesheet;
+import de.lyca.dagny.compiler.xslt.model.TemplateRule;
+import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
+import de.lyca.dagny.compiler.xslt.model.WhitespaceRule;
+import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
@@ -16,7 +33,12 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.net.URI;
 import java.net.URL;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Helper utilities for stylesheet module URI/fragment resolution, base-URI computation,
@@ -92,7 +114,7 @@ final class ModuleIncludeHelper {
             }
 
             try {
-                URL url = new URL(hrefNoFrag);
+                URL url = new URI(hrefNoFrag).toURL();
                 InputSource is = new InputSource(url.openStream());
                 is.setSystemId(url.toString() + fragment);
                 return is;

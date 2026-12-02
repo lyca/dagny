@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.xslt.loader;
 
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
@@ -21,8 +24,13 @@ import javax.xml.transform.URIResolver;
 import java.io.File;
 import java.io.InputStream;
 import java.net.URI;
-import java.net.URL;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 public final class ModuleReader {
 
@@ -104,7 +112,7 @@ public final class ModuleReader {
                 if (f.exists()) {
                     return loader.load(f.toPath());
                 }
-                try (InputStream in = new URL(sysId).openStream()) {
+                try (InputStream in = new URI(sysId).toURL().openStream()) {
                     return loader.load(in, null, sysId);
                 }
             }

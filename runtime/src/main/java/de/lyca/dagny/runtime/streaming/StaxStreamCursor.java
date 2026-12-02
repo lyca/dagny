@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.runtime.streaming;
 
 import de.lyca.dagny.runtime.loader.WhitespaceFilter;
@@ -912,12 +915,18 @@ public class StaxStreamCursor implements AutoCloseable {
     }
 
     @Override
-    public void close() throws Exception {
+    public void close() throws XMLStreamException {
         try {
             reader.close();
         } finally {
             if (closeableResource != null) {
-                closeableResource.close();
+                try {
+                    closeableResource.close();
+                } catch (XMLStreamException e) {
+                    throw e;
+                } catch (Exception e) {
+                    throw new XMLStreamException("Failed to close stream resource", e);
+                }
             }
         }
     }

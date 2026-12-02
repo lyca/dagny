@@ -1,12 +1,81 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.compiler.xpath.analyzer;
 
-import de.lyca.dagny.compiler.xpath.ast.*;
+import de.lyca.dagny.compiler.xpath.ast.ArgumentPlaceholder;
+import de.lyca.dagny.compiler.xpath.ast.ArrayConstructorExpr;
+import de.lyca.dagny.compiler.xpath.ast.ArrowExpr;
+import de.lyca.dagny.compiler.xpath.ast.Axis;
+import de.lyca.dagny.compiler.xpath.ast.BinaryExpr;
+import de.lyca.dagny.compiler.xpath.ast.BinaryOp;
+import de.lyca.dagny.compiler.xpath.ast.CastExpr;
+import de.lyca.dagny.compiler.xpath.ast.CastableExpr;
+import de.lyca.dagny.compiler.xpath.ast.ContextItemExpr;
+import de.lyca.dagny.compiler.xpath.ast.DynamicFunctionCallExpr;
+import de.lyca.dagny.compiler.xpath.ast.EmptySequenceExpr;
+import de.lyca.dagny.compiler.xpath.ast.FilterExpr;
+import de.lyca.dagny.compiler.xpath.ast.ForExpr;
+import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
+import de.lyca.dagny.compiler.xpath.ast.IfExpr;
+import de.lyca.dagny.compiler.xpath.ast.InlineFunctionExpr;
+import de.lyca.dagny.compiler.xpath.ast.InstanceOfExpr;
+import de.lyca.dagny.compiler.xpath.ast.KindTest;
+import de.lyca.dagny.compiler.xpath.ast.LetExpr;
+import de.lyca.dagny.compiler.xpath.ast.LiteralExpr;
+import de.lyca.dagny.compiler.xpath.ast.LookupExpr;
+import de.lyca.dagny.compiler.xpath.ast.MapConstructorExpr;
+import de.lyca.dagny.compiler.xpath.ast.MapEntry;
+import de.lyca.dagny.compiler.xpath.ast.NameTest;
+import de.lyca.dagny.compiler.xpath.ast.NamedFunctionRefExpr;
+import de.lyca.dagny.compiler.xpath.ast.PathExpr;
+import de.lyca.dagny.compiler.xpath.ast.QuantifiedExpr;
+import de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr;
+import de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr;
+import de.lyca.dagny.compiler.xpath.ast.SingleType;
+import de.lyca.dagny.compiler.xpath.ast.StepExpr;
+import de.lyca.dagny.compiler.xpath.ast.TreatExpr;
+import de.lyca.dagny.compiler.xpath.ast.UnaryExpr;
+import de.lyca.dagny.compiler.xpath.ast.VariableRefExpr;
+import de.lyca.dagny.compiler.xpath.ast.WildcardExpr;
+import de.lyca.dagny.compiler.xpath.ast.WildcardTest;
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
-import de.lyca.dagny.runtime.type.*;
-import de.lyca.dagny.runtime.xdm.*;
+import de.lyca.dagny.runtime.type.AnyItemType;
+import de.lyca.dagny.runtime.type.AnyNodeType;
+import de.lyca.dagny.runtime.type.ArrayTest;
+import de.lyca.dagny.runtime.type.AtomicItemType;
+import de.lyca.dagny.runtime.type.AttributeTest;
+import de.lyca.dagny.runtime.type.CommentTest;
+import de.lyca.dagny.runtime.type.DocumentTest;
+import de.lyca.dagny.runtime.type.ElementTest;
+import de.lyca.dagny.runtime.type.FunctionTest;
+import de.lyca.dagny.runtime.type.ItemType;
+import de.lyca.dagny.runtime.type.MapTest;
+import de.lyca.dagny.runtime.type.NamespaceNodeTest;
+import de.lyca.dagny.runtime.type.Occurrence;
+import de.lyca.dagny.runtime.type.PiTest;
+import de.lyca.dagny.runtime.type.SequenceType;
+import de.lyca.dagny.runtime.type.TextTest;
+import de.lyca.dagny.runtime.type.TypedFunctionTest;
+import de.lyca.dagny.runtime.xdm.AnyUriValue;
+import de.lyca.dagny.runtime.xdm.AtomicItem;
+import de.lyca.dagny.runtime.xdm.AtomicType;
+import de.lyca.dagny.runtime.xdm.BooleanValue;
+import de.lyca.dagny.runtime.xdm.DateTimeValue;
+import de.lyca.dagny.runtime.xdm.DateValue;
+import de.lyca.dagny.runtime.xdm.DecimalValue;
+import de.lyca.dagny.runtime.xdm.DoubleValue;
+import de.lyca.dagny.runtime.xdm.DurationValue;
+import de.lyca.dagny.runtime.xdm.FloatValue;
+import de.lyca.dagny.runtime.xdm.IntegerValue;
+import de.lyca.dagny.runtime.xdm.QNameValue;
+import de.lyca.dagny.runtime.xdm.StringValue;
+import de.lyca.dagny.runtime.xdm.TimeValue;
+import de.lyca.dagny.runtime.xdm.UntypedAtomic;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -386,7 +455,7 @@ public final class StaticTypeInferencer {
 
         List<StepExpr> inferredSteps = new ArrayList<>(pe.steps().size());
         for (StepExpr step : pe.steps()) {
-            inferredSteps.add((StepExpr) inferStep(step, scope));
+            inferredSteps.add(inferStep(step, scope));
         }
 
         SequenceType resType;

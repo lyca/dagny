@@ -1,42 +1,49 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.transform.Controller;
-import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
-import de.lyca.dagny.runtime.json.JsonParser;
-import de.lyca.dagny.runtime.json.JsonToXmlConverter;
-import de.lyca.dagny.runtime.json.XmlToJsonConverter;
-import de.lyca.dagny.runtime.xdm.*;
-import de.lyca.dagny.runtime.nodestore.NodeStore;
-import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
-import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
-import de.lyca.dagny.runtime.nodestore.NamePool;
-import de.lyca.dagny.runtime.nodestore.NodeKind;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.Objects;
+import de.lyca.dagny.runtime.xdm.AnyUriValue;
+import de.lyca.dagny.runtime.xdm.AtomicItem;
+import de.lyca.dagny.runtime.xdm.AtomicType;
+import de.lyca.dagny.runtime.xdm.BigIntegerValue;
+import de.lyca.dagny.runtime.xdm.BinaryValue;
+import de.lyca.dagny.runtime.xdm.BooleanValue;
+import de.lyca.dagny.runtime.xdm.DateTimeValue;
+import de.lyca.dagny.runtime.xdm.DateValue;
+import de.lyca.dagny.runtime.xdm.DecimalValue;
+import de.lyca.dagny.runtime.xdm.DoeStringValue;
+import de.lyca.dagny.runtime.xdm.DoubleValue;
+import de.lyca.dagny.runtime.xdm.DurationValue;
+import de.lyca.dagny.runtime.xdm.FloatValue;
+import de.lyca.dagny.runtime.xdm.IntegerItem;
+import de.lyca.dagny.runtime.xdm.IntegerValue;
+import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.NumericItem;
+import de.lyca.dagny.runtime.xdm.NumericOperations;
+import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.StringValue;
+import de.lyca.dagny.runtime.xdm.TimeValue;
+import de.lyca.dagny.runtime.xdm.UntypedAtomic;
+import de.lyca.dagny.runtime.xdm.XdmCoercion;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.text.DecimalFormat;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.time.Instant;
-import java.math.MathContext;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-import java.util.Set;
-import java.util.HashSet;
-import de.lyca.dagny.runtime.fn.regex.XPathRegexTranslator;
-import java.util.regex.Pattern;
-import java.util.regex.Matcher;
-import de.lyca.dagny.runtime.collation.*;
-import java.util.Arrays;
-import static de.lyca.dagny.runtime.fn.BuiltInFunctions.*;
+import de.lyca.dagny.runtime.collation.Collation;
+import static de.lyca.dagny.runtime.fn.BuiltInFunctions.count;
+import static de.lyca.dagny.runtime.fn.BuiltInFunctions.currentImplicitTimezone;
+import static de.lyca.dagny.runtime.fn.BuiltInFunctions.head;
+import static de.lyca.dagny.runtime.fn.BuiltInFunctions.max;
+import static de.lyca.dagny.runtime.fn.BuiltInFunctions.min;
+import static de.lyca.dagny.runtime.fn.BuiltInFunctions.name;
+import static de.lyca.dagny.runtime.fn.BuiltInFunctions.resolveCollation;
+import static de.lyca.dagny.runtime.fn.BuiltInFunctions.sum;
+import static de.lyca.dagny.runtime.fn.BuiltInFunctions.toDouble;
 
 public final class MathFunctions {
     private MathFunctions() {}
