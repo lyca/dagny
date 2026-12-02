@@ -15,24 +15,25 @@ flowchart TD
     Q --> Conc["Nebenläufigkeit & Loom"]
     Q --> Maint["Wartbarkeit & Standard-API"]
 
-    Conf --> ConfW3C["W3C XSLT 3.0: 100,0 %\n(10.915 / 10.915)"]
-    Conf --> ConfQT3["QT3 XPath 3.1: 99,6 %\n(20.173 / 20.247)"]
-    Conf --> Gate["ExpectedPassManager\nRegressions-Gating"]
+    Conf --> ConfW3C["W3C XSLT 3.0: 100,0 %\\n(10.915 / 10.915)"]
+    Conf --> ConfQT3["QT3 XPath 3.1: 99,6 %\\n(20.173 / 20.247)"]
+    Conf --> Gate["ExpectedPassManager\\nRegressions-Gating"]
 
-    Perf --> JMH["8 JMH-Benchmarks\n(vs. Xalan & Saxon-HE 12.5)"]
-    Perf --> LoaderSpeed["CompilerLoadingPerfTest\n>= 1,5x Speedup vs. DOM"]
-    Perf --> O1Dispatch["TemplateDispatchBenchTest\nO(1)-Skalierung (< 4x bei 20x Regeln)"]
+    Perf --> JMH["8 JMH-Benchmarks\\n(vs. Xalan & Saxon-HE 12.5)"]
+    Perf --> LoaderSpeed["CompilerLoadingPerfTest\\n>= 1,5x Speedup vs. DOM"]
+    Perf --> O1Dispatch["TemplateDispatchBenchTest\\nO(1)-Skalierung (< 4x bei 20x Regeln)"]
 
-    Mem --> SoAFootprint["NodeStoreMemoryBenchTest\n25 B/Knoten Topologie (-39 %)"]
-    Mem --> NsHeap["NamespaceHeapOverheadTest\n> 85 % Heap- & > 99 % GC-Ersparnis"]
-    Mem --> ZeroAlloc["0 B Steady-State Allokation\n(NamePool & Dispatch)"]
-    Mem --> StreamMem["StreamingLargeFileTest\n> 100 MB XML bei -Xmx64m"]
+    Mem --> SoAFootprint["NodeStoreMemoryBenchTest\\n25 B/Knoten Topologie (-39 %)"]
+    Mem --> NsHeap["NamespaceHeapOverheadTest\\n> 85 % Heap- & > 99 % GC-Ersparnis"]
+    Mem --> ZeroAlloc["0 B Steady-State Allokation\\n(NamePool & Dispatch)"]
+    Mem --> StreamMem["StreamingLargeFileTest\\n> 100 MB XML bei -Xmx64m"]
 
-    Conc --> NoTL["0 ThreadLocals\n(ScopedValue<Controller>)"]
+    Conc --> NoTL["0 ThreadLocals\\n(ScopedValue<Controller>)"]
     Conc --> ChildPool["Lock-freier Child-Overlay NamePool"]
 
     Maint --> JAXP["JAXP SPI & Direct Pipeline"]
     Maint --> Decouple["Strikt getrennte :runtime / :compiler"]
+    Maint --> BuildGates["Build-Quality-Gates\\njavac -Xlint -Werror, Checkstyle 14.5,\\nVerifyFileSizeLimits, JaCoCo 0.8.16"]
 ```
 
 ---
@@ -47,7 +48,7 @@ Beide Konformitätssuiten laufen über [`W3cConformanceTest`](../../test-harness
 | :--- | :--- | :--- | :--- | :--- |
 | **W3C XSLT 3.0** (`:test-harness:w3cTest`) | 233 Test-Sets (Basic + Streaming + HOF + Dynamic Eval + Backwards Compatibility; 6 Platzhalter-Sets übersprungen; `sf-reverse-001` wegen bestätigtem W3C-Katalogfehler übersprungen) | **10.915 / 10.915 bestanden (100,0 %, 0 Fehler)** | ~496 s (`-Xmx8g -XX:+UseParallelGC -Xss8m`) | [`expected-pass.txt`](../../test-harness/src/test/resources/expected-pass.txt) |
 | **QT3 XPath 3.1 & F&O** (`:test-harness:qt3Test`) | 419 Test-Sets (konvertiert via `qt3-xslt.zip`; 20.321 Katalogeinträge inkl. 74 übersprungener Platzhalter; `unicode-90` standardmäßig ausgeschlossen) | **20.173 / 20.247 bestanden (99,6 %, 74 Restfehler)** | ~233 s (`-Xmx8g -XX:+UseParallelGC -Xss8m`) | [`expected-pass-qt3.txt`](../../test-harness/src/test/resources/expected-pass-qt3.txt) |
-| **Unit-Tests & Gate-Suite** (`:runtime:test`, `:compiler:test`, `:test-harness:test`) | Unit-Tests + 37 `:test-harness`-Tests (`ResultAssertionTest`, `StreamingLargeFileMemoryIntegrationTest`, 6 `*BenchmarkTest`s) | **100 % bestanden** | wenige Sekunden | integriert in `gradle_compact.py check` |
+| **Unit-Tests & Gate-Suite** (`:runtime:test`, `:compiler:test`, `:test-harness:test`) | Unit-Tests + `:test-harness`-Gates (`ResultAssertionTest`, `StreamingLargeFileMemoryIntegrationTest`, 6 `*BenchmarkTest`s) | **100 % bestanden** | wenige Sekunden | integriert in `gradle_compact.py check` |
 
 ### 2. Automatisierte Regressions- und Performance-Szenarien
 
@@ -59,6 +60,15 @@ Beide Konformitätssuiten laufen über [`W3cConformanceTest`](../../test-harness
 | **Steady-State Zero-Allocation** | Wiederholte `NamePool`-Lookups, Namespace-Iteration und Template-Dispatch gemessen über `ThreadMXBean.getThreadAllocatedBytes` | **0 Bytes** Allokation im Steady-State-Hot-Path; **O(1)-Dispatch-Skalierung** (200 Regeln vs. 10 Regeln Ratio **< 4,0x**) | [`NamePoolAndNodeStoreBenchmarkTest`](../../test-harness/src/test/java/de/lyca/dagny/benchmark/NamePoolAndNodeStoreBenchmarkTest.java), [`TemplateDispatchBenchmarkTest`](../../test-harness/src/test/java/de/lyca/dagny/benchmark/TemplateDispatchBenchmarkTest.java) |
 | **Loader-Durchsatz & Heap** | Single-Pass Woodstox → `FlatNodeStore` vs. 4-Pass-DOM-Ingestion (`20` / `100` / `300` Templates) | **≥ 50 %** geringere Heap-Allokation und **≥ 1,5x** Durchsatz-Speedup | [`CompilerLoadingPerformanceTest`](../../test-harness/src/test/java/de/lyca/dagny/benchmark/CompilerLoadingPerformanceTest.java) |
 | **Streaming-Speichergrenze** | Transformation eines **> 100-MB-XML-Dokuments** (600.000 Items) im isolierten Child-JVM-Prozess mit **`-Xmx64m -XX:+ExitOnOutOfMemoryError`** | Erfolgreiche Streaming-Ausführung ohne `OutOfMemoryError` (während vollständige Baum-Materialisierung als Negativkontrolle scheitert) | [`StreamingLargeFileMemoryIntegrationTest`](../../test-harness/src/test/java/de/lyca/dagny/harness/streaming/StreamingLargeFileMemoryIntegrationTest.java) |
+
+### 3. Statische Build-Quality-Gates, Architektur-Guards & Test-Coverage
+
+| Qualitätsmerkmal | Tooling & Konfiguration | Durchgesetzter Standard | Automatisierte Prüfung |
+| :--- | :--- | :--- | :--- |
+| **Strikte `javac`-Lints** | `-Xlint:all,-serial,-processing,-classfile -Werror` (UTF-8, `-parameters`) auf Java 25 LTS | **0 Compiler-Warnungen** in allen handgeschriebenen Quellen von `:runtime`, `:compiler` und `:test-harness`; ANTLR-4-Artefakte werden im separaten `generatedAntlr`-SourceSet isoliert (`-Xlint:none`) | [`buildlogic.java-common-conventions.gradle.kts`](../../build-logic/src/main/kotlin/buildlogic.java-common-conventions.gradle.kts), [`compiler/build.gradle.kts`](../../compiler/build.gradle.kts) |
+| **Checkstyle & Lizenz-Konsistenz** | Gradle `checkstyle`-Plugin mit **Checkstyle `14.5.0`** (`maxWarnings = 0`, `isIgnoreFailures = false`) | Einheitlicher `SPDX-License-Identifier: Apache-2.0`-Header (`RegexpHeader`), UTF-8-Zeilenende ohne Tabs, keine Wildcard-/ungenutzten/redundanten Imports, konsistente `@Override`-Annotationen, `UpperEll`, `OuterTypeFilename` | [`config/checkstyle/checkstyle.xml`](../../config/checkstyle/checkstyle.xml) |
+| **Architektur-Dateigrößen-Guard** | Cacheable Gradle-Task `verifyFileSizeLimits` (eingehängt in `check`) | Hardlimit **850 LOC** auf allen Java-Quelldateien (`643` Dateien geprüft); 14 historische Bestandsdateien stehen unter striktem No-Growth-Ratchet; neue Klassen bleiben unter 500 LOC | [`VerifyFileSizeLimitsTask`](../../build-logic/src/main/kotlin/VerifyFileSizeLimitsTask.kt), [`config/file-size-baseline.txt`](../../config/file-size-baseline.txt) |
+| **Code-Coverage-Reporting** | Gradle `jacoco`-Plugin (**JaCoCo `0.8.16`** für Java 25) via `./gradlew test jacocoTestReport` | Erzeugt XML- & HTML-Coverage-Reports (`build/reports/jacoco/test/`) für `:runtime` (Unit-Test-Baseline **35,5 %** Line / **35,0 %** Instruction, zuzüglich breiter Abdeckung durch `w3cTest`/`qt3Test`) und `:compiler` (**70,2 %** Line / **68,5 %** Instruction ohne `generatedAntlr`); `JacocoTaskExtension` auf `w3cTest`/`qt3Test` deaktiviert | [`buildlogic.java-common-conventions.gradle.kts`](../../build-logic/src/main/kotlin/buildlogic.java-common-conventions.gradle.kts), [`test-harness/build.gradle.kts`](../../test-harness/build.gradle.kts) |
 
 ---
 

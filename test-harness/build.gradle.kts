@@ -1,5 +1,9 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
 import java.net.HttpURLConnection
 import java.net.URI
+import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
 
 plugins {
     id("buildlogic.java-library-conventions")
@@ -128,6 +132,9 @@ tasks.register<Test>("w3cTest") {
     group = "verification"
     description = "Runs the official W3C XSLT 3.0 Conformance Test Suite from local Gradle cache."
     dependsOn(extractW3cTestSuite)
+    extensions.configure<JacocoTaskExtension> {
+        isEnabled = false
+    }
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     useJUnitPlatform()
@@ -155,6 +162,9 @@ tasks.register<Test>("qt3Test") {
     group = "verification"
     description = "Runs the official W3C QT3 Test Suite (XPath 3.1 / F&O converted for XSLT 3.0)."
     dependsOn(extractQt3TestSuite)
+    extensions.configure<JacocoTaskExtension> {
+        isEnabled = false
+    }
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     useJUnitPlatform()

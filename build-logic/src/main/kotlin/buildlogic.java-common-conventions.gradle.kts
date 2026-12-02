@@ -4,6 +4,7 @@
 plugins {
     java
     checkstyle
+    jacoco
 }
 
 group = "de.lyca.dagny"
@@ -50,6 +51,18 @@ checkstyle {
 
 tasks.withType<Checkstyle>().configureEach {
     exclude("**/XPath31BaseVisitor.java", "**/XPath31Lexer.java", "**/XPath31Parser.java", "**/XPath31Visitor.java")
+}
+
+jacoco {
+    toolVersion = "0.8.16"
+}
+
+tasks.named<JacocoReport>("jacocoTestReport") {
+    dependsOn(tasks.test)
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
 }
 
 val verifyFileSizeLimits = tasks.register<VerifyFileSizeLimitsTask>("verifyFileSizeLimits") {
