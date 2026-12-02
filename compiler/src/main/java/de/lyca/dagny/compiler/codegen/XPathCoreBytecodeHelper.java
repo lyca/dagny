@@ -15,16 +15,23 @@ import de.lyca.dagny.runtime.xdm.StringValue;
 
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.Label;
+import java.lang.classfile.TypeKind;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /**
  * Shared low-level bytecode emission helpers for literals, named variable lookups,
- * and short-circuit boolean binary operators used by {@link XPathBytecodeCompiler}.
+ * short-circuit boolean binary operators, and outlined binary-spine chunking
+ * used by {@link XPathBytecodeCompiler}.
  */
 final class XPathCoreBytecodeHelper {
 
     static final int MAX_INLINE_CONSTRUCTOR_ELEMENTS = 250;
+    private static final int MAX_BINARY_SPINE_OPS_PER_CHUNK = 40;
+    private static final int MAX_BINARY_SPINE_BYTES_PER_CHUNK = 3_500;
 
     private XPathCoreBytecodeHelper() {}
 
@@ -145,12 +152,151 @@ final class XPathCoreBytecodeHelper {
         }
     }
 
-    static boolean allArgsSupported(java.util.List<? extends XPathNode> nodes) {
+    static boolean tryEmitChunkedBinarySpine(CodeBuilder cob, BinaryExpr root, StylesheetConstantPool pool,
+                                             int controllerSlot, int storeSlot, int contextNodeSlot) {
+        if (pool == null || !pool.hasXPathOutliningSupport()) {
+            return false;
+        }
+        List<BinaryExpr> spine = new ArrayList<>();
+        XPathNode cur = root;
+        while (cur instanceof BinaryExpr bin && XPathBytecodeCompiler.isSupportedBinaryOp(bin.op())) {
+            spine.add(bin);
+            cur = bin.left();
+        }
+        if (spine.size() < 2) {
+            return false;
+        }
+        Collections.reverse(spine); // index 0 = deepest left binary node
+
+        List<List<BinaryExpr>> slices = partitionBinarySpine(spine);
+        if (slices.size() <= 1) {
+            return false;
+        }
+
+        String prevChunkName = null;
+        for (int i = 0; i < slices.size() - 1; i++) {
+            final List<BinaryExpr> slice = slices.get(i);
+            final boolean isFirst = (i == 0);
+            final String priorChunk = prevChunkName;
+            prevChunkName = pool.registerXPathChunk((chunkCob, cs, ss, cns) ->
+                    emitBinarySlice(chunkCob, slice, isFirst, priorChunk, pool, cs, ss, cns));
+        }
+
+        emitBinarySlice(cob, slices.get(slices.size() - 1), false, prevChunkName,
+                pool, controllerSlot, storeSlot, contextNodeSlot);
+        return true;
+    }
+
+    private static List<List<BinaryExpr>> partitionBinarySpine(List<BinaryExpr> spine) {
+        List<List<BinaryExpr>> slices = new ArrayList<>();
+        List<BinaryExpr> current = new ArrayList<>();
+        int currentBytes = XPathAstAnalysis.estimateBytecodeSize(spine.get(0).left());
+
+        for (BinaryExpr step : spine) {
+            int stepBytes = 35 + XPathAstAnalysis.estimateBytecodeSize(step.right());
+            if (!current.isEmpty() && (current.size() >= MAX_BINARY_SPINE_OPS_PER_CHUNK
+                    || currentBytes + stepBytes > MAX_BINARY_SPINE_BYTES_PER_CHUNK)) {
+                slices.add(current);
+                current = new ArrayList<>();
+                currentBytes = 20;
+            }
+            current.add(step);
+            currentBytes += stepBytes;
+        }
+        if (!current.isEmpty()) {
+            slices.add(current);
+        }
+        return slices;
+    }
+
+    private static void emitBinarySlice(CodeBuilder cob, List<BinaryExpr> slice, boolean isFirst,
+                                        String priorChunkName, StylesheetConstantPool pool,
+                                        int controllerSlot, int storeSlot, int contextNodeSlot) {
+        int accSlot = cob.allocateLocal(TypeKind.REFERENCE);
+        int rightSlot = cob.allocateLocal(TypeKind.REFERENCE);
+        if (isFirst) {
+            XPathBytecodeCompiler.emitSubExpr(cob, slice.get(0).left(), pool, controllerSlot, storeSlot, contextNodeSlot);
+        } else {
+            cob.aload(0);
+            cob.aload(controllerSlot);
+            cob.aload(storeSlot);
+            cob.iload(contextNodeSlot);
+            cob.invokevirtual(pool.ownerClass(), priorChunkName, MethodDescriptors.MTD_XPATH_CHUNK);
+        }
+        cob.astore(accSlot);
+
+        for (BinaryExpr step : slice) {
+            if (step.op() == BinaryOp.AND || step.op() == BinaryOp.OR) {
+                emitLogicalBinaryStep(cob, step, accSlot, pool, controllerSlot, storeSlot, contextNodeSlot);
+                cob.astore(accSlot);
+                continue;
+            }
+            XPathBytecodeCompiler.emitSubExpr(cob, step.right(), pool, controllerSlot, storeSlot, contextNodeSlot);
+            cob.astore(rightSlot);
+            cob.aload(controllerSlot);
+            cob.aload(accSlot);
+            cob.aload(rightSlot);
+            emitBinaryApply(cob, step, pool);
+            cob.astore(accSlot);
+        }
+        cob.aload(accSlot);
+    }
+
+    private static void emitLogicalBinaryStep(CodeBuilder cob, BinaryExpr step, int accSlot,
+                                              StylesheetConstantPool pool, int controllerSlot,
+                                              int storeSlot, int contextNodeSlot) {
+        Label shortCircuit = cob.newLabel();
+        Label done = cob.newLabel();
+        cob.aload(accSlot);
+        cob.invokestatic(XPathBytecodeCompiler.CD_TRANSFORM_RUNTIME, "test",
+                MethodTypeDesc.of(ConstantDescs.CD_boolean, XPathBytecodeCompiler.CD_SEQUENCE));
+        if (step.op() == BinaryOp.AND) {
+            cob.ifeq(shortCircuit);
+            XPathBytecodeCompiler.emitTest(cob, step.right(), pool, controllerSlot, storeSlot, contextNodeSlot);
+            cob.goto_(done);
+            cob.labelBinding(shortCircuit);
+            cob.iconst_0();
+        } else {
+            cob.ifne(shortCircuit);
+            XPathBytecodeCompiler.emitTest(cob, step.right(), pool, controllerSlot, storeSlot, contextNodeSlot);
+            cob.goto_(done);
+            cob.labelBinding(shortCircuit);
+            cob.iconst_1();
+        }
+        cob.labelBinding(done);
+        cob.invokestatic(XPathBytecodeCompiler.CD_BOOLEAN_VALUE, "of",
+                MethodTypeDesc.of(XPathBytecodeCompiler.CD_BOOLEAN_VALUE, ConstantDescs.CD_boolean));
+    }
+
+    static void emitBinaryApply(CodeBuilder cob, BinaryExpr bin, StylesheetConstantPool pool) {
+        if (isGeneralComparison(bin.op()) && pool != null
+                && bin.inScopeNamespaces() != null && !bin.inScopeNamespaces().isEmpty()) {
+            cob.loadConstant(bin.op().name());
+            AstConstantBytecodeHelper.emitLoadConstant(cob, pool.registerObject(bin.inScopeNamespaces()), ConstantDescs.CD_Object);
+            cob.invokestatic(XPathBytecodeCompiler.CD_TRANSFORM_RUNTIME, "generalCompareWithNamespaces",
+                    MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_CONTROLLER,
+                            XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_SEQUENCE,
+                            ConstantDescs.CD_String, ConstantDescs.CD_Object));
+        } else {
+            cob.invokestatic(XPathBytecodeCompiler.CD_TRANSFORM_RUNTIME, MethodDescriptors.binaryOpMethodName(bin.op()),
+                    MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_CONTROLLER,
+                            XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_SEQUENCE));
+        }
+    }
+
+    static boolean isGeneralComparison(BinaryOp op) {
+        return switch (op) {
+            case EQ, NE, LT, LE, GT, GE -> true;
+            default -> false;
+        };
+    }
+
+    static boolean allArgsSupported(List<? extends XPathNode> nodes) {
         if (nodes == null) {
             return true;
         }
         for (XPathNode node : nodes) {
-            if (!XPathBytecodeCompiler.canEmitDirect(node)) {
+            if (!XPathBytecodeCompiler.canEmitDirectInternal(node)) {
                 return false;
             }
         }

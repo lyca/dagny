@@ -136,6 +136,17 @@ final class FunctionBytecodeCompiler {
         return processedInline;
     }
 
+    static int emitPendingXPathChunks(ClassBuilder clb, StylesheetConstantPool constantPool, int processedXPathChunks) {
+        while (processedXPathChunks < constantPool.xpathChunkCount()) {
+            StylesheetConstantPool.XPathChunkMethod chunk = constantPool.xpathChunkAt(processedXPathChunks++);
+            clb.withMethodBody(chunk.name(), MethodDescriptors.MTD_XPATH_CHUNK, ClassFile.ACC_PRIVATE, cob -> {
+                chunk.emitter().emit(cob, 1, 2, 3);
+                cob.areturn();
+            });
+        }
+        return processedXPathChunks;
+    }
+
     static void emitInvokeInlineFunctionMethod(ClassBuilder clb, ClassDesc thisClass, StylesheetConstantPool constantPool) {
         clb.withMethodBody("invokeInlineFunction", MethodDescriptors.MTD_INVOKE_INLINE_FUNCTION, ClassFile.ACC_PUBLIC, cob -> {
             int count = constantPool.inlineFunctionCount();

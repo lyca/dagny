@@ -2,6 +2,7 @@ package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 import java.lang.classfile.CodeBuilder;
+import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -11,13 +12,17 @@ final class ChunkManager {
         void emit(CodeBuilder cob);
     }
 
-    record ChunkMethod(String name, List<XsltInstruction> instructions, ChunkEmitter emitter) {
+    record ChunkMethod(String name, List<XsltInstruction> instructions, ChunkEmitter emitter, MethodTypeDesc methodType) {
         ChunkMethod(String name, List<XsltInstruction> instructions) {
-            this(name, instructions, null);
+            this(name, instructions, null, null);
         }
 
         ChunkMethod(String name, ChunkEmitter emitter) {
-            this(name, List.of(), emitter);
+            this(name, List.of(), emitter, null);
+        }
+
+        ChunkMethod(String name, ChunkEmitter emitter, MethodTypeDesc methodType) {
+            this(name, List.of(), emitter, methodType);
         }
     }
 
@@ -39,6 +44,12 @@ final class ChunkManager {
     String registerChunk(ChunkEmitter emitter) {
         String name = "chunk_" + (counter++);
         chunks.add(new ChunkMethod(name, emitter));
+        return name;
+    }
+
+    String registerChunk(MethodTypeDesc methodType, ChunkEmitter emitter) {
+        String name = "chunk_" + (counter++);
+        chunks.add(new ChunkMethod(name, emitter, methodType));
         return name;
     }
 

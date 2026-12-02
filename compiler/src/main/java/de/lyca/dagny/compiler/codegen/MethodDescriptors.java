@@ -38,6 +38,9 @@ final class MethodDescriptors {
     static final MethodTypeDesc MTD_INVOKE_INLINE_FUNCTION = MethodTypeDesc.of(
             CD_SEQUENCE, ConstantDescs.CD_int, CD_CONTROLLER);
 
+    static final MethodTypeDesc MTD_XPATH_CHUNK = MethodTypeDesc.of(
+            CD_SEQUENCE, CD_CONTROLLER, CD_NODE_STORE, ConstantDescs.CD_int);
+
     private MethodDescriptors() {}
 
     static String binaryOpMethodName(BinaryOp op) {

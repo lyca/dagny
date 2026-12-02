@@ -47,22 +47,22 @@ final class XPathTypeBytecodeCompiler {
 
     static boolean isSupportedInstanceOf(InstanceOfExpr expr, boolean requireDirect) {
         return expr != null && expr.expr() != null && expr.sequenceType() != null
-                && (!requireDirect || XPathBytecodeCompiler.canEmitDirect(expr.expr()));
+                && (!requireDirect || XPathBytecodeCompiler.canEmitDirectInternal(expr.expr()));
     }
 
     static boolean isSupportedTreat(TreatExpr expr, boolean requireDirect) {
         return expr != null && expr.expr() != null && expr.sequenceType() != null
-                && (!requireDirect || XPathBytecodeCompiler.canEmitDirect(expr.expr()));
+                && (!requireDirect || XPathBytecodeCompiler.canEmitDirectInternal(expr.expr()));
     }
 
     static boolean isSupportedCast(CastExpr expr, boolean requireDirect) {
         return expr != null && expr.expr() != null && expr.singleType() != null
-                && (!requireDirect || XPathBytecodeCompiler.canEmitDirect(expr.expr()));
+                && (!requireDirect || XPathBytecodeCompiler.canEmitDirectInternal(expr.expr()));
     }
 
     static boolean isSupportedCastable(CastableExpr expr, boolean requireDirect) {
         return expr != null && expr.expr() != null && expr.singleType() != null
-                && (!requireDirect || XPathBytecodeCompiler.canEmitDirect(expr.expr()));
+                && (!requireDirect || XPathBytecodeCompiler.canEmitDirectInternal(expr.expr()));
     }
 
     static void emitInstanceOf(CodeBuilder cob, InstanceOfExpr expr, StylesheetConstantPool pool,

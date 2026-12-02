@@ -76,6 +76,10 @@ final class MapInstructionCompiler {
                     namedTemplateMethodMap, defaultMode, currentMergeIndexMap, chunkManager
             );
         }
+
+        MethodTypeDesc mapChunkType() {
+            return MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer, cdMapItemBuilder);
+        }
     }
 
     static void compileMapInstruction(CodeBuilder cob, MapInstruction mapInst, MapContext ctx) {
@@ -153,6 +157,32 @@ final class MapInstructionCompiler {
     static void compileMapChildren(CodeBuilder cob, List<XsltInstruction> children, int builderSlot, MapContext ctx) {
         if (children == null || children.isEmpty()) return;
 
+        BytecodeSizeEstimator estimator = ctx.chunkManager() != null ? ctx.chunkManager().sizeEstimator() : new BytecodeSizeEstimator();
+        if (ctx.chunkManager() != null && children.size() > 1
+                && estimator.estimate(children) > BytecodeSizeEstimator.MAX_METHOD_BYTE_ESTIMATE) {
+            List<List<XsltInstruction>> parts = InstructionChunker.partition(children, BytecodeSizeEstimator.MAX_METHOD_BYTE_ESTIMATE, estimator);
+            if (parts.size() > 1) {
+                MethodTypeDesc mapChunkType = ctx.mapChunkType();
+                for (int p = 0; p < parts.size(); p++) {
+                    final List<XsltInstruction> part = parts.get(p);
+                    if (p > 0) {
+                        cob.invokestatic(ctx.cdHelper(), "resetStreamCursorIfStreaming",
+                                MethodTypeDesc.of(ConstantDescs.CD_void));
+                    }
+                    String chunkName = ctx.chunkManager().registerChunk(mapChunkType, chunkCob -> {
+                        compileMapChildrenInline(chunkCob, part, 5, ctx, estimator);
+                        chunkCob.return_();
+                    });
+                    emitMapChunkCall(cob, chunkName, builderSlot, ctx, mapChunkType);
+                }
+                return;
+            }
+        }
+        compileMapChildrenInline(cob, children, builderSlot, ctx, estimator);
+    }
+
+    private static void compileMapChildrenInline(CodeBuilder cob, List<XsltInstruction> children, int builderSlot,
+                                                 MapContext ctx, BytecodeSizeEstimator estimator) {
         for (int i = 0; i < children.size(); i++) {
             XsltInstruction child = children.get(i);
             if (i > 0) {
@@ -226,22 +256,7 @@ final class MapInstructionCompiler {
                 cob.labelBinding(endIf);
 
             } else if (child instanceof ChooseInstruction choose) {
-                Label endChoose = cob.newLabel();
-                for (ChooseInstruction.WhenClause wc : choose.whenClauses()) {
-                    Label nextWhen = cob.newLabel();
-                    XPathNode testAst = BytecodeCompiler.resolveAst(wc.testAst(), wc.test(), ctx.stylesheet());
-                    XPathBytecodeCompiler.emitXPathBoolean(cob, testAst, ctx.constantPool(), 1, 2, 3);
-                    cob.ifeq(nextWhen);
-
-                    compileMapChildren(cob, wc.body(), builderSlot, ctx);
-                    cob.goto_(endChoose);
-
-                    cob.labelBinding(nextWhen);
-                }
-                if (choose.otherwise() != null && !choose.otherwise().isEmpty()) {
-                    compileMapChildren(cob, choose.otherwise(), builderSlot, ctx);
-                }
-                cob.labelBinding(endChoose);
+                compileMapChoose(cob, choose, builderSlot, ctx, estimator);
 
             } else if (child instanceof ForEachInstruction fe && (fe.sorts() == null || fe.sorts().isEmpty())) {
                 XPathNode feSelectAst = BytecodeCompiler.resolveAst(fe.selectAst(), fe.select(), ctx.stylesheet());
@@ -332,6 +347,71 @@ final class MapInstructionCompiler {
                 cob.astore(4);
             }
         }
+    }
+
+    private static void compileMapChoose(CodeBuilder cob, ChooseInstruction choose, int builderSlot,
+                                         MapContext ctx, BytecodeSizeEstimator estimator) {
+        if (choose.whenClauses() == null || choose.whenClauses().isEmpty()) {
+            if (choose.otherwise() != null && !choose.otherwise().isEmpty()) {
+                compileMapChildren(cob, choose.otherwise(), builderSlot, ctx);
+            }
+            return;
+        }
+        if (ChooseInstructionCompiler.shouldChunk(choose, ctx.chunkManager(), estimator)) {
+            List<List<ChooseInstruction.WhenClause>> blocks = ChooseInstructionCompiler.partitionWhenClauses(choose, estimator);
+            if (blocks.size() > 1 || estimator.estimate(choose) > BytecodeSizeEstimator.MAX_METHOD_BYTE_ESTIMATE) {
+                MethodTypeDesc mapChunkType = ctx.mapChunkType();
+                String nextChunkName = null;
+                for (int b = blocks.size() - 1; b >= 0; b--) {
+                    final List<ChooseInstruction.WhenClause> block = blocks.get(b);
+                    final String chainNextChunkName = nextChunkName;
+                    final boolean isLastBlock = (b == blocks.size() - 1);
+                    nextChunkName = ctx.chunkManager().registerChunk(mapChunkType, chunkCob -> {
+                        emitMapWhenBlock(chunkCob, block,
+                                isLastBlock ? choose.otherwise() : null,
+                                chainNextChunkName, 5, ctx, mapChunkType);
+                        chunkCob.return_();
+                    });
+                }
+                emitMapChunkCall(cob, nextChunkName, builderSlot, ctx, mapChunkType);
+                return;
+            }
+        }
+        emitMapWhenBlock(cob, choose.whenClauses(), choose.otherwise(), null, builderSlot, ctx, ctx.mapChunkType());
+    }
+
+    private static void emitMapWhenBlock(CodeBuilder cob, List<ChooseInstruction.WhenClause> block,
+                                         List<XsltInstruction> otherwise, String nextChunkName,
+                                         int builderSlot, MapContext ctx, MethodTypeDesc mapChunkType) {
+        Label endChoose = cob.newLabel();
+        for (ChooseInstruction.WhenClause wc : block) {
+            Label nextWhen = cob.newLabel();
+            XPathNode testAst = BytecodeCompiler.resolveAst(wc.testAst(), wc.test(), ctx.stylesheet());
+            XPathBytecodeCompiler.emitXPathBoolean(cob, testAst, ctx.constantPool(), 1, 2, 3);
+            cob.ifeq(nextWhen);
+
+            compileMapChildren(cob, wc.body(), builderSlot, ctx);
+            cob.goto_(endChoose);
+
+            cob.labelBinding(nextWhen);
+        }
+        if (nextChunkName != null) {
+            emitMapChunkCall(cob, nextChunkName, builderSlot, ctx, mapChunkType);
+        } else if (otherwise != null && !otherwise.isEmpty()) {
+            compileMapChildren(cob, otherwise, builderSlot, ctx);
+        }
+        cob.labelBinding(endChoose);
+    }
+
+    private static void emitMapChunkCall(CodeBuilder cob, String chunkName, int builderSlot,
+                                         MapContext ctx, MethodTypeDesc mapChunkType) {
+        cob.aload(0);
+        cob.aload(1);
+        cob.aload(2);
+        cob.iload(3);
+        cob.aload(4);
+        cob.aload(builderSlot);
+        cob.invokevirtual(ctx.thisClass(), chunkName, mapChunkType);
     }
 
     private static void emitEvaluateKey(CodeBuilder cob, MapEntryInstruction entry, MapContext ctx) {

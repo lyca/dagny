@@ -28,12 +28,12 @@ final class XPathFilterBytecodeCompiler {
         if (!requireDirect) {
             return true;
         }
-        if (!XPathBytecodeCompiler.canEmitDirect(filter.expr())) {
+        if (!XPathBytecodeCompiler.canEmitDirectInternal(filter.expr())) {
             return false;
         }
         if (filter.predicates() != null) {
             for (XPathNode pred : filter.predicates()) {
-                if (!XPathAstAnalysis.isLastCall(pred) && !XPathBytecodeCompiler.canEmitDirect(pred)) {
+                if (!XPathAstAnalysis.isLastCall(pred) && !XPathBytecodeCompiler.canEmitDirectInternal(pred)) {
                     return false;
                 }
             }

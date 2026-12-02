@@ -8,6 +8,7 @@ import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
 import de.lyca.dagny.compiler.xslt.model.SortInstruction;
 import de.lyca.dagny.runtime.transform.TransformFunctionHelper;
 
+import java.lang.classfile.CodeBuilder;
 import java.lang.constant.ClassDesc;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -27,6 +28,13 @@ public final class StylesheetConstantPool {
 
     record CompiledFunctionTarget(ClassDesc ownerClass, String methodName, int index, boolean isAbstract) {}
 
+    @FunctionalInterface
+    interface XPathChunkEmitter {
+        void emit(CodeBuilder cob, int controllerSlot, int storeSlot, int contextNodeSlot);
+    }
+
+    record XPathChunkMethod(String name, XPathChunkEmitter emitter) {}
+
     private final List<Object> constants = new ArrayList<>();
     private final Map<Object, Integer> indexMap = new HashMap<>();
     private final Map<String, CompiledFunctionTarget> compiledFunctions = new HashMap<>();
@@ -36,6 +44,7 @@ public final class StylesheetConstantPool {
     private ClassDesc inlineOwnerClass;
     private final IdentityHashMap<InlineFunctionExpr, Integer> inlineFunctionIndexMap = new IdentityHashMap<>();
     private final List<InlineFunctionExpr> inlineFunctions = new ArrayList<>();
+    private final List<XPathChunkMethod> xpathChunks = new ArrayList<>();
 
     public void setSortBodyIndices(IdentityHashMap<SortInstruction, Integer> indices) {
         this.sortBodyIndices = indices != null ? indices : new IdentityHashMap<>();
@@ -53,10 +62,37 @@ public final class StylesheetConstantPool {
         this.inlineOwnerClass = ownerClass;
         this.inlineFunctionIndexMap.clear();
         this.inlineFunctions.clear();
+        this.xpathChunks.clear();
     }
 
     boolean hasInlineFunctionSupport() {
         return inlineOwnerClass != null;
+    }
+
+    boolean hasXPathOutliningSupport() {
+        return inlineOwnerClass != null;
+    }
+
+    ClassDesc ownerClass() {
+        return inlineOwnerClass;
+    }
+
+    String registerXPathChunk(XPathChunkEmitter emitter) {
+        Objects.requireNonNull(emitter, "XPathChunkEmitter cannot be null");
+        if (inlineOwnerClass == null) {
+            throw new IllegalStateException("XPath chunk outlining is not enabled");
+        }
+        String name = "xpathChunk_" + xpathChunks.size();
+        xpathChunks.add(new XPathChunkMethod(name, emitter));
+        return name;
+    }
+
+    int xpathChunkCount() {
+        return xpathChunks.size();
+    }
+
+    XPathChunkMethod xpathChunkAt(int index) {
+        return xpathChunks.get(index);
     }
 
     int registerInlineFunction(InlineFunctionExpr expr) {

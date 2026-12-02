@@ -48,11 +48,11 @@ final class XPathHofBytecodeCompiler {
             return false;
         }
         if (requireDirect) {
-            if (!XPathBytecodeCompiler.canEmitDirect(dfc.functionExpr())) {
+            if (!XPathBytecodeCompiler.canEmitDirectInternal(dfc.functionExpr())) {
                 return false;
             }
             for (XPathNode arg : dfc.arguments()) {
-                if (!(arg instanceof ArgumentPlaceholder) && !XPathBytecodeCompiler.canEmitDirect(arg)) {
+                if (!(arg instanceof ArgumentPlaceholder) && !XPathBytecodeCompiler.canEmitDirectInternal(arg)) {
                     return false;
                 }
             }
@@ -74,7 +74,7 @@ final class XPathHofBytecodeCompiler {
         }
         if (requireDirect) {
             for (XPathNode arg : fn.arguments()) {
-                if (!(arg instanceof ArgumentPlaceholder) && !XPathBytecodeCompiler.canEmitDirect(arg)) {
+                if (!(arg instanceof ArgumentPlaceholder) && !XPathBytecodeCompiler.canEmitDirectInternal(arg)) {
                     return false;
                 }
             }

@@ -12,10 +12,12 @@ import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Bytecode compiler for XPath 3.1 FLWOR expressions ({@link LetExpr} and {@link ForExpr}).
+ * Bytecode compiler for XPath 3.1 FLWOR expressions ({@link LetExpr} and {@link ForExpr})
+ * and chunked sequence constructors.
  */
 final class XPathFlworBytecodeCompiler {
 
@@ -23,6 +25,8 @@ final class XPathFlworBytecodeCompiler {
     private static final ClassDesc CD_SEQ_BUILDER = ClassDesc.of("de.lyca.dagny.runtime.xdm.Sequence$Builder");
     private static final ClassDesc CD_SEQ_ITERATOR = ClassDesc.of("de.lyca.dagny.runtime.xdm.SequenceIterator");
     private static final ClassDesc CD_ITEM = ClassDesc.of("de.lyca.dagny.runtime.xdm.Item");
+    private static final int MAX_SEQUENCE_ITEMS_PER_CHUNK = 48;
+    private static final int MAX_SEQUENCE_BYTES_PER_CHUNK = 3_500;
 
     private static final MethodTypeDesc MTD_LOOKUP_VAR =
             MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE, ConstantDescs.CD_int);
@@ -39,11 +43,11 @@ final class XPathFlworBytecodeCompiler {
             if (binding.slotIndex() < 0 || binding.assignExpr() == null) {
                 return false;
             }
-            if (requireDirect && !XPathBytecodeCompiler.canEmitDirect(binding.assignExpr())) {
+            if (requireDirect && !XPathBytecodeCompiler.canEmitDirectInternal(binding.assignExpr())) {
                 return false;
             }
         }
-        return !requireDirect || XPathBytecodeCompiler.canEmitDirect(let.returnExpr());
+        return !requireDirect || XPathBytecodeCompiler.canEmitDirectInternal(let.returnExpr());
     }
 
     static boolean isSupportedFor(ForExpr forExpr, boolean requireDirect) {
@@ -54,11 +58,11 @@ final class XPathFlworBytecodeCompiler {
             if (binding.slotIndex() < 0 || binding.inExpr() == null) {
                 return false;
             }
-            if (requireDirect && !XPathBytecodeCompiler.canEmitDirect(binding.inExpr())) {
+            if (requireDirect && !XPathBytecodeCompiler.canEmitDirectInternal(binding.inExpr())) {
                 return false;
             }
         }
-        return !requireDirect || XPathBytecodeCompiler.canEmitDirect(forExpr.returnExpr());
+        return !requireDirect || XPathBytecodeCompiler.canEmitDirectInternal(forExpr.returnExpr());
     }
 
     static void emitLet(CodeBuilder cob, LetExpr let, StylesheetConstantPool pool,
@@ -207,11 +211,11 @@ final class XPathFlworBytecodeCompiler {
             if (binding.slotIndex() < 0 || binding.inExpr() == null) {
                 return false;
             }
-            if (requireDirect && !XPathBytecodeCompiler.canEmitDirect(binding.inExpr())) {
+            if (requireDirect && !XPathBytecodeCompiler.canEmitDirectInternal(binding.inExpr())) {
                 return false;
             }
         }
-        return !requireDirect || XPathBytecodeCompiler.canEmitDirect(q.satisfiesExpr());
+        return !requireDirect || XPathBytecodeCompiler.canEmitDirectInternal(q.satisfiesExpr());
     }
 
     static void emitQuantified(CodeBuilder cob, QuantifiedExpr q, StylesheetConstantPool pool,
@@ -328,6 +332,105 @@ final class XPathFlworBytecodeCompiler {
             XPathBytecodeCompiler.emitSubExpr(cob, items.get(0), pool, controllerSlot, storeSlot, contextNodeSlot);
             return;
         }
+        if (pool != null && pool.hasXPathOutliningSupport()
+                && (items.size() > MAX_SEQUENCE_ITEMS_PER_CHUNK
+                || XPathAstAnalysis.exceedsLimit(seq, MAX_SEQUENCE_BYTES_PER_CHUNK, 48))) {
+            emitChunkedSequenceItems(cob, items, pool, controllerSlot, storeSlot, contextNodeSlot);
+            return;
+        }
+        emitInlineSequenceItems(cob, items, pool, controllerSlot, storeSlot, contextNodeSlot);
+    }
+
+    private static void emitChunkedSequenceItems(CodeBuilder cob, List<XPathNode> items, StylesheetConstantPool pool,
+                                                 int controllerSlot, int storeSlot, int contextNodeSlot) {
+        List<List<XPathNode>> groups = partitionItems(items);
+        if (groups.size() == 1) {
+            emitInlineSequenceItems(cob, groups.get(0), pool, controllerSlot, storeSlot, contextNodeSlot);
+            return;
+        }
+        if (groups.size() > MAX_SEQUENCE_ITEMS_PER_CHUNK) {
+            int builderSlot = cob.allocateLocal(TypeKind.REFERENCE);
+            int partSlot = cob.allocateLocal(TypeKind.REFERENCE);
+            cob.invokestatic(XPathBytecodeCompiler.CD_SEQUENCE, "builder", MethodTypeDesc.of(CD_SEQ_BUILDER), true);
+            cob.astore(builderSlot);
+
+            for (int start = 0; start < groups.size(); start += MAX_SEQUENCE_ITEMS_PER_CHUNK) {
+                int end = Math.min(start + MAX_SEQUENCE_ITEMS_PER_CHUNK, groups.size());
+                List<List<XPathNode>> superGroup = groups.subList(start, end);
+                String superChunk = pool.registerXPathChunk((chunkCob, cs, ss, cns) ->
+                        emitGroupBatch(chunkCob, superGroup, pool, cs, ss, cns));
+                cob.aload(0);
+                cob.aload(controllerSlot);
+                cob.aload(storeSlot);
+                cob.iload(contextNodeSlot);
+                cob.invokevirtual(pool.ownerClass(), superChunk, MethodDescriptors.MTD_XPATH_CHUNK);
+                cob.astore(partSlot);
+                cob.aload(builderSlot);
+                cob.aload(partSlot);
+                cob.invokevirtual(CD_SEQ_BUILDER, "addSequence", MethodTypeDesc.of(CD_SEQ_BUILDER, XPathBytecodeCompiler.CD_SEQUENCE));
+                cob.pop();
+            }
+
+            cob.aload(builderSlot);
+            cob.invokevirtual(CD_SEQ_BUILDER, "build", MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE));
+            return;
+        }
+        emitGroupBatch(cob, groups, pool, controllerSlot, storeSlot, contextNodeSlot);
+    }
+
+    private static void emitGroupBatch(CodeBuilder cob, List<List<XPathNode>> groups, StylesheetConstantPool pool,
+                                       int controllerSlot, int storeSlot, int contextNodeSlot) {
+        int builderSlot = cob.allocateLocal(TypeKind.REFERENCE);
+        int partSlot = cob.allocateLocal(TypeKind.REFERENCE);
+        cob.invokestatic(XPathBytecodeCompiler.CD_SEQUENCE, "builder", MethodTypeDesc.of(CD_SEQ_BUILDER), true);
+        cob.astore(builderSlot);
+
+        for (List<XPathNode> group : groups) {
+            if (group.size() == 1) {
+                XPathBytecodeCompiler.emitSubExpr(cob, group.get(0), pool, controllerSlot, storeSlot, contextNodeSlot);
+            } else {
+                String chunkName = pool.registerXPathChunk((chunkCob, cs, ss, cns) ->
+                        emitInlineSequenceItems(chunkCob, group, pool, cs, ss, cns));
+                cob.aload(0);
+                cob.aload(controllerSlot);
+                cob.aload(storeSlot);
+                cob.iload(contextNodeSlot);
+                cob.invokevirtual(pool.ownerClass(), chunkName, MethodDescriptors.MTD_XPATH_CHUNK);
+            }
+            cob.astore(partSlot);
+            cob.aload(builderSlot);
+            cob.aload(partSlot);
+            cob.invokevirtual(CD_SEQ_BUILDER, "addSequence", MethodTypeDesc.of(CD_SEQ_BUILDER, XPathBytecodeCompiler.CD_SEQUENCE));
+            cob.pop();
+        }
+
+        cob.aload(builderSlot);
+        cob.invokevirtual(CD_SEQ_BUILDER, "build", MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE));
+    }
+
+    private static List<List<XPathNode>> partitionItems(List<XPathNode> items) {
+        List<List<XPathNode>> groups = new ArrayList<>();
+        List<XPathNode> current = new ArrayList<>();
+        int currentBytes = 20;
+        for (XPathNode item : items) {
+            int itemBytes = 10 + XPathAstAnalysis.estimateBytecodeSize(item);
+            if (!current.isEmpty() && (current.size() >= MAX_SEQUENCE_ITEMS_PER_CHUNK
+                    || currentBytes + itemBytes > MAX_SEQUENCE_BYTES_PER_CHUNK)) {
+                groups.add(current);
+                current = new ArrayList<>();
+                currentBytes = 20;
+            }
+            current.add(item);
+            currentBytes += itemBytes;
+        }
+        if (!current.isEmpty()) {
+            groups.add(current);
+        }
+        return groups;
+    }
+
+    private static void emitInlineSequenceItems(CodeBuilder cob, List<XPathNode> items, StylesheetConstantPool pool,
+                                                int controllerSlot, int storeSlot, int contextNodeSlot) {
         if (items.size() == 2) {
             int s0 = cob.allocateLocal(TypeKind.REFERENCE);
             int s1 = cob.allocateLocal(TypeKind.REFERENCE);

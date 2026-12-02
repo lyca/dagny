@@ -1,5 +1,6 @@
 package de.lyca.dagny.compiler.codegen;
 
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.model.*;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -38,6 +39,10 @@ final class BytecodeSizeEstimator {
         return cache;
     }
 
+    static int estimateXPath(XPathNode ast) {
+        return ast != null ? XPathAstAnalysis.estimateBytecodeSize(ast) : 0;
+    }
+
     static int estimate(List<XsltInstruction> instructions, Map<XsltInstruction, Integer> cache) {
         if (instructions == null || instructions.isEmpty()) return 0;
         int sum = 0;
@@ -66,17 +71,17 @@ final class BytecodeSizeEstimator {
         if (inst instanceof LiteralText || inst instanceof TextInstruction) {
             return 25;
         } else if (inst instanceof ValueOfInstruction val) {
-            return 45 + estimate(val.body(), cache);
+            return 45 + estimateXPath(val.selectAst()) + estimate(val.body(), cache);
         } else if (inst instanceof SequenceInstruction seq) {
-            return 45 + estimate(seq.children(), cache);
-        } else if (inst instanceof CopyOfInstruction) {
-            return 45;
+            return 45 + estimateXPath(seq.selectAst()) + estimate(seq.children(), cache);
+        } else if (inst instanceof CopyOfInstruction cp) {
+            return 45 + estimateXPath(cp.selectAst());
         } else if (inst instanceof VariableInstruction var) {
-            return 80 + estimate(var.body(), cache);
+            return 80 + estimateXPath(var.selectAst()) + estimate(var.body(), cache);
         } else if (inst instanceof ParamInstruction param) {
-            return 80 + estimate(param.body(), cache);
+            return 80 + estimateXPath(param.selectAst()) + estimate(param.body(), cache);
         } else if (inst instanceof WithParamInstruction wp) {
-            return 40 + estimate(wp.body(), cache);
+            return 40 + estimateXPath(wp.selectAst()) + estimate(wp.body(), cache);
         } else if (inst instanceof CallTemplateInstruction call) {
             return 60 + (call.withParams() != null ? call.withParams().size() * 40 : 0);
         } else if (inst instanceof ApplyTemplatesInstruction at) {
@@ -100,7 +105,7 @@ final class BytecodeSizeEstimator {
             int cost = 0;
             if (choose.whenClauses() != null) {
                 for (var w : choose.whenClauses()) {
-                    cost += 30 + estimate(w.body(), cache);
+                    cost += 30 + estimateXPath(w.testAst()) + estimate(w.body(), cache);
                 }
             }
             if (choose.otherwise() != null) {
@@ -108,7 +113,7 @@ final class BytecodeSizeEstimator {
             }
             return cost;
         } else if (inst instanceof IfInstruction ifInst) {
-            return 30 + estimate(ifInst.body(), cache);
+            return 30 + estimateXPath(ifInst.testAst()) + estimate(ifInst.body(), cache);
         } else if (inst instanceof TryCatchInstruction tc) {
             int cost = 120 + estimate(tc.tryBody(), cache);
             if (tc.catchClauses() != null) {
@@ -162,17 +167,17 @@ final class BytecodeSizeEstimator {
         } else if (inst instanceof OnNonEmptyInstruction one) {
             return 40 + estimate(one.children(), cache);
         } else if (inst instanceof AssertInstruction ai) {
-            return 40 + estimate(ai.children(), cache);
+            return 40 + estimateXPath(ai.testAst()) + estimateXPath(ai.selectAst()) + estimate(ai.children(), cache);
         } else if (inst instanceof DocumentInstruction doc) {
             return 40 + estimate(doc.children(), cache);
         } else if (inst instanceof MapInstruction map) {
             return 40 + estimate(map.children(), cache);
         } else if (inst instanceof MapEntryInstruction me) {
-            return 40 + estimate(me.children(), cache);
+            return 40 + estimateXPath(me.keyAst()) + estimateXPath(me.selectAst()) + estimate(me.children(), cache);
         } else if (inst instanceof MessageInstruction msg) {
             return 60 + estimate(msg.body(), cache);
-        } else if (inst instanceof NumberInstruction) {
-            return 60;
+        } else if (inst instanceof NumberInstruction num) {
+            return 60 + estimateXPath(num.valueAst()) + estimateXPath(num.selectAst());
         } else if (inst instanceof EvaluateInstruction) {
             return 60;
         } else if (inst instanceof UnsupportedInstruction) {

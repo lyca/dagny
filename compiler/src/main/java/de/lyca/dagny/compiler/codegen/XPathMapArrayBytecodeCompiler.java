@@ -47,8 +47,8 @@ final class XPathMapArrayBytecodeCompiler {
             return true;
         }
         for (MapEntry entry : mce.entries()) {
-            if (!XPathBytecodeCompiler.canEmitDirect(entry.key())
-                    || !XPathBytecodeCompiler.canEmitDirect(entry.value())) {
+            if (!XPathBytecodeCompiler.canEmitDirectInternal(entry.key())
+                    || !XPathBytecodeCompiler.canEmitDirectInternal(entry.value())) {
                 return false;
             }
         }
@@ -76,11 +76,11 @@ final class XPathMapArrayBytecodeCompiler {
         if (!requireDirect) {
             return true;
         }
-        if (!XPathBytecodeCompiler.canEmitDirect(lke.target())) {
+        if (!XPathBytecodeCompiler.canEmitDirectInternal(lke.target())) {
             return false;
         }
         XPathNode keySpec = lke.keySpecifier();
-        return keySpec instanceof WildcardExpr || XPathBytecodeCompiler.canEmitDirect(keySpec);
+        return keySpec instanceof WildcardExpr || XPathBytecodeCompiler.canEmitDirectInternal(keySpec);
     }
 
     static boolean isSupportedSimpleMap(SimpleMapExpr sme, boolean requireDirect) {
@@ -90,8 +90,8 @@ final class XPathMapArrayBytecodeCompiler {
         if (!requireDirect) {
             return true;
         }
-        return XPathBytecodeCompiler.canEmitDirect(sme.left())
-                && XPathBytecodeCompiler.canEmitDirect(sme.right());
+        return XPathBytecodeCompiler.canEmitDirectInternal(sme.left())
+                && XPathBytecodeCompiler.canEmitDirectInternal(sme.right());
     }
 
     static void emitMapConstructor(CodeBuilder cob, MapConstructorExpr mce, StylesheetConstantPool pool,

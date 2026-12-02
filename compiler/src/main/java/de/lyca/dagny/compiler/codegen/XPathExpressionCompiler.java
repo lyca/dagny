@@ -57,8 +57,11 @@ public final class XPathExpressionCompiler {
             });
 
             int processedInline = 0;
-            while (processedInline < constantPool.inlineFunctionCount()) {
+            int processedXPathChunks = 0;
+            while (processedInline < constantPool.inlineFunctionCount()
+                    || processedXPathChunks < constantPool.xpathChunkCount()) {
                 processedInline = FunctionBytecodeCompiler.emitPendingInlineFunctions(clb, constantPool, processedInline);
+                processedXPathChunks = FunctionBytecodeCompiler.emitPendingXPathChunks(clb, constantPool, processedXPathChunks);
             }
             FunctionBytecodeCompiler.emitInvokeInlineFunctionMethod(clb, thisClass, constantPool);
         });

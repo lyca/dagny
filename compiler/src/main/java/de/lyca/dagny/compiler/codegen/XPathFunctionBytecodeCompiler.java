@@ -48,7 +48,7 @@ final class XPathFunctionBytecodeCompiler {
             return XPathHofBytecodeCompiler.isSupportedPartialFunctionCall(fn, pool, requireDirect);
         }
         for (XPathNode arg : fn.arguments()) {
-            if (requireDirect && !XPathBytecodeCompiler.canEmitDirect(arg)) {
+            if (requireDirect && !XPathBytecodeCompiler.canEmitDirectInternal(arg)) {
                 return false;
             }
         }

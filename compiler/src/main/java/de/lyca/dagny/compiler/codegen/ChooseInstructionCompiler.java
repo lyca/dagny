@@ -63,7 +63,7 @@ final class ChooseInstructionCompiler {
     static boolean shouldChunk(ChooseInstruction chooseInst, ChunkManager chunkManager, BytecodeSizeEstimator estimator) {
         if (chunkManager == null || chooseInst == null) return false;
         List<ChooseInstruction.WhenClause> whenClauses = chooseInst.whenClauses();
-        if (whenClauses == null || whenClauses.size() <= 1) return false;
+        if (whenClauses == null || whenClauses.isEmpty()) return false;
         return estimator.estimate(chooseInst) > BytecodeSizeEstimator.MAX_METHOD_BYTE_ESTIMATE
                 || whenClauses.size() > 20;
     }
@@ -74,7 +74,9 @@ final class ChooseInstructionCompiler {
         int currentBytes = 0;
 
         for (ChooseInstruction.WhenClause clause : chooseInst.whenClauses()) {
-            int clauseBytes = 30 + (clause.body() != null ? estimator.estimate(clause.body()) : 0);
+            int clauseBytes = 30
+                    + BytecodeSizeEstimator.estimateXPath(clause.testAst())
+                    + (clause.body() != null ? estimator.estimate(clause.body()) : 0);
             if (!currentBlock.isEmpty() && (currentBlock.size() >= MAX_WHEN_CLAUSES_PER_BLOCK
                     || currentBytes + clauseBytes > BytecodeSizeEstimator.MAX_METHOD_BYTE_ESTIMATE)) {
                 blocks.add(currentBlock);
@@ -103,8 +105,8 @@ final class ChooseInstructionCompiler {
         BytecodeSizeEstimator estimator = ctx.chunkManager() != null ? ctx.chunkManager().sizeEstimator() : new BytecodeSizeEstimator();
         if (shouldChunk(chooseInst, ctx.chunkManager(), estimator)) {
             List<List<ChooseInstruction.WhenClause>> blocks = partitionWhenClauses(chooseInst, estimator);
-            if (blocks.size() > 1) {
-                compileChunkedChoose(cob, chooseInst, blocks, ctx);
+            if (blocks.size() > 1 || estimator.estimate(chooseInst) > BytecodeSizeEstimator.MAX_METHOD_BYTE_ESTIMATE) {
+                compileChunkedChoose(cob, chooseInst, blocks, ctx, estimator);
                 return;
             }
         }
@@ -162,7 +164,8 @@ final class ChooseInstructionCompiler {
     private static void compileChunkedChoose(CodeBuilder cob,
                                              ChooseInstruction chooseInst,
                                              List<List<ChooseInstruction.WhenClause>> blocks,
-                                             ChooseContext ctx) {
+                                             ChooseContext ctx,
+                                             BytecodeSizeEstimator estimator) {
         String nextChunkName = null;
         for (int i = blocks.size() - 1; i >= 0; i--) {
             final List<ChooseInstruction.WhenClause> block = blocks.get(i);
@@ -173,7 +176,7 @@ final class ChooseInstructionCompiler {
                 emitWhenBlock(chunkCob, block,
                         isLastBlock ? chooseInst.otherwise() : null,
                         isLastBlock ? chooseInst.otherwiseDefaultCollation() : null,
-                        chainNextChunkName, ctx);
+                        chainNextChunkName, ctx, estimator);
             };
 
             nextChunkName = ctx.chunkManager().registerChunk(emitter);
@@ -200,7 +203,8 @@ final class ChooseInstructionCompiler {
                                       List<XsltInstruction> otherwise,
                                       String otherwiseDefaultCollation,
                                       String nextChunkName,
-                                      ChooseContext ctx) {
+                                      ChooseContext ctx,
+                                      BytecodeSizeEstimator estimator) {
         Label endBlock = cob.newLabel();
 
         for (ChooseInstruction.WhenClause whenClause : block) {
@@ -209,7 +213,7 @@ final class ChooseInstructionCompiler {
             if (testAst instanceof LiteralExpr lit) {
                 if (XdmCoercion.effectiveBooleanValue(lit.value())) {
                     emitPushCollation(cob, coll, ctx);
-                    ctx.emitInstructions(cob, whenClause.body());
+                    emitPossiblyChunkedBody(cob, whenClause.body(), ctx, estimator);
                     emitPopCollation(cob, coll, ctx);
                     cob.goto_(endBlock);
                     break;
@@ -227,11 +231,11 @@ final class ChooseInstructionCompiler {
                 emitPopCollation(cob, coll, ctx);
                 cob.goto_(nextClause);
                 cob.labelBinding(bodyStart);
-                ctx.emitInstructions(cob, whenClause.body());
+                emitPossiblyChunkedBody(cob, whenClause.body(), ctx, estimator);
                 emitPopCollation(cob, coll, ctx);
             } else {
                 cob.ifeq(nextClause);
-                ctx.emitInstructions(cob, whenClause.body());
+                emitPossiblyChunkedBody(cob, whenClause.body(), ctx, estimator);
             }
             cob.goto_(endBlock);
 
@@ -247,11 +251,29 @@ final class ChooseInstructionCompiler {
             cob.invokevirtual(ctx.thisClass(), nextChunkName, ctx.templateType());
         } else if (otherwise != null && !otherwise.isEmpty()) {
             emitPushCollation(cob, otherwiseDefaultCollation, ctx);
-            ctx.emitInstructions(cob, otherwise);
+            emitPossiblyChunkedBody(cob, otherwise, ctx, estimator);
             emitPopCollation(cob, otherwiseDefaultCollation, ctx);
         }
 
         cob.labelBinding(endBlock);
+    }
+
+    private static void emitPossiblyChunkedBody(CodeBuilder cob, List<XsltInstruction> body,
+                                                ChooseContext ctx, BytecodeSizeEstimator estimator) {
+        if (body == null || body.isEmpty()) {
+            return;
+        }
+        if (ctx.chunkManager() != null && estimator.estimate(body) > BytecodeSizeEstimator.MAX_METHOD_BYTE_ESTIMATE / 2) {
+            String bodyChunk = ctx.chunkManager().registerChunk(body);
+            cob.aload(0);
+            cob.aload(1);
+            cob.aload(2);
+            cob.iload(3);
+            cob.aload(4);
+            cob.invokevirtual(ctx.thisClass(), bodyChunk, ctx.templateType());
+            return;
+        }
+        ctx.emitInstructions(cob, body);
     }
 
     private static void emitPushCollation(CodeBuilder cob, String collation, ChooseContext ctx) {

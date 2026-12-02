@@ -1,11 +1,15 @@
 package de.lyca.dagny.compiler.codegen;
 
+import de.lyca.dagny.compiler.xpath.XPathParser;
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
+import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.xdm.Sequence;
 import org.junit.jupiter.api.Test;
 
 import java.io.StringReader;
@@ -13,6 +17,8 @@ import java.io.StringWriter;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -217,9 +223,8 @@ class LargeStylesheetMethodLimitTest {
         assertThat(writer.toString()).contains("<matched id=\"450\"><fallback>item_450</fallback></matched>");
     }
 
-
     @Test
-    void testMassiveChooseInstructionChunking() throws Exception {
+    void testMassiveChooseInstructionChunking300Branches() throws Exception {
         StringBuilder xslt = new StringBuilder();
         xslt.append("""
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
@@ -227,7 +232,7 @@ class LargeStylesheetMethodLimitTest {
                         <result>
                             <xsl:choose>
                 """);
-        for (int i = 0; i < 200; i++) {
+        for (int i = 0; i < 300; i++) {
             xslt.append("    <xsl:when test=\"@val = '").append(i).append("'\">");
             xslt.append("<matched>match_").append(i).append("</matched>");
             xslt.append("</xsl:when>\n");
@@ -244,43 +249,89 @@ class LargeStylesheetMethodLimitTest {
         Stylesheet stylesheet = loader.load(new StringReader(xslt.toString()));
 
         BytecodeCompiler compiler = new BytecodeCompiler();
-        byte[] classBytes = compiler.generateClassBytes(stylesheet, "de.lyca.dagny.generated.TestMassiveChooseChunking");
+        byte[] classBytes = compiler.generateClassBytes(stylesheet, "de.lyca.dagny.generated.TestMassiveChoose300");
 
         ClassModel model = ClassFile.of().parse(classBytes);
         List<String> methodNames = model.methods().stream().map(m -> m.methodName().stringValue()).toList();
 
-        // Verify chunk methods were generated for choose blocks
+        // 300 clauses / 16 = 19 chunk methods
         List<String> chunkMethods = methodNames.stream().filter(n -> n.startsWith("chunk_")).toList();
-        // 200 clauses / 16 = ~13 chunk methods
-        assertThat(chunkMethods).hasSizeGreaterThanOrEqualTo(10);
+        assertThat(chunkMethods).hasSizeGreaterThanOrEqualTo(18);
 
         CompiledStylesheet compiled = compiler.compile(stylesheet);
 
-        // Test matching an early clause
-        {
-            FlatNodeStore xmlStore = new XmlTreeLoader().load(new StringReader("<doc val=\"5\"/>"));
+        for (String[] pair : new String[][]{{"5", "match_5"}, {"150", "match_150"}, {"298", "match_298"}, {"999", "otherwise_match"}}) {
+            FlatNodeStore xmlStore = new XmlTreeLoader().load(new StringReader("<doc val=\"" + pair[0] + "\"/>"));
             StringWriter writer = new StringWriter();
-            XmlSerializer serializer = new XmlSerializer(writer);
-            compiled.transform(xmlStore, serializer);
-            assertThat(writer.toString()).contains("<result><matched>match_5</matched></result>");
+            compiled.transform(xmlStore, new XmlSerializer(writer));
+            assertThat(writer.toString()).contains("<result><matched>" + pair[1] + "</matched></result>");
         }
+    }
 
-        // Test matching a late clause (deep in chunk chain)
-        {
-            FlatNodeStore xmlStore = new XmlTreeLoader().load(new StringReader("<doc val=\"185\"/>"));
-            StringWriter writer = new StringWriter();
-            XmlSerializer serializer = new XmlSerializer(writer);
-            compiled.transform(xmlStore, serializer);
-            assertThat(writer.toString()).contains("<result><matched>match_185</matched></result>");
+    @Test
+    void testMassiveChooseInsideXslMapAndSingleHugeWhenBody() throws Exception {
+        StringBuilder xslt = new StringBuilder();
+        xslt.append("""
+                <xsl:stylesheet version="3.0"
+                                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:map="http://www.w3.org/2005/xpath-functions/map"
+                                exclude-result-prefixes="map">
+                    <xsl:template match="/*">
+                        <xsl:variable name="m" as="map(*)">
+                            <xsl:map>
+                                <xsl:choose>
+                """);
+        for (int i = 0; i < 300; i++) {
+            xslt.append("    <xsl:when test=\"@k = '").append(i).append("'\">");
+            xslt.append("<xsl:map-entry key=\"'k'\" select=\"'v_").append(i).append("'\"/>");
+            xslt.append("</xsl:when>\n");
         }
+        xslt.append("""
+                                    <xsl:otherwise><xsl:map-entry key="'k'" select="'v_default'"/></xsl:otherwise>
+                                </xsl:choose>
+                            </xsl:map>
+                        </xsl:variable>
+                        <xsl:choose>
+                            <xsl:when test="@mode = 'huge'">
+                """);
+        for (int i = 0; i < 400; i++) {
+            xslt.append("<item idx=\"").append(i).append("\"/>");
+        }
+        xslt.append("""
+                            </xsl:when>
+                            <xsl:otherwise>
+                                <out><xsl:value-of select="map:get($m, 'k')"/></out>
+                            </xsl:otherwise>
+                        </xsl:choose>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """);
 
-        // Test falling through to otherwise
+        XsltLoader loader = new XsltLoader();
+        Stylesheet stylesheet = loader.load(new StringReader(xslt.toString()));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        byte[] classBytes = compiler.generateClassBytes(stylesheet, "de.lyca.dagny.generated.TestMapChooseAndHugeWhen");
+
+        ClassModel model = ClassFile.of().parse(classBytes);
+        List<String> chunkMethods = model.methods().stream()
+                .map(m -> m.methodName().stringValue())
+                .filter(n -> n.startsWith("chunk_"))
+                .toList();
+        assertThat(chunkMethods).hasSizeGreaterThanOrEqualTo(20);
+
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
         {
-            FlatNodeStore xmlStore = new XmlTreeLoader().load(new StringReader("<doc val=\"999\"/>"));
+            FlatNodeStore xmlStore = new XmlTreeLoader().load(new StringReader("<doc k=\"287\"/>"));
             StringWriter writer = new StringWriter();
-            XmlSerializer serializer = new XmlSerializer(writer);
-            compiled.transform(xmlStore, serializer);
-            assertThat(writer.toString()).contains("<result><matched>otherwise_match</matched></result>");
+            compiled.transform(xmlStore, new XmlSerializer(writer));
+            assertThat(writer.toString()).contains("<out>v_287</out>");
+        }
+        {
+            FlatNodeStore xmlStore = new XmlTreeLoader().load(new StringReader("<doc mode=\"huge\" k=\"none\"/>"));
+            StringWriter writer = new StringWriter();
+            compiled.transform(xmlStore, new XmlSerializer(writer));
+            assertThat(writer.toString()).contains("<item idx=\"0\"></item>").contains("<item idx=\"399\"></item>");
         }
     }
 
@@ -375,5 +426,61 @@ class LargeStylesheetMethodLimitTest {
         compiled.transform(xmlStore, serializer);
 
         assertThat(writer.toString()).contains("<level1><level2><level3><value>val_42</value></level3></level2></level1>");
+    }
+
+    @Test
+    void testExtremelyLargeXPathSequenceConstructorAndDeepBinaryChain() throws Exception {
+        String seq1200 = "(" + IntStream.rangeClosed(1, 1200).mapToObj(Integer::toString).collect(Collectors.joining(", ")) + ")";
+        String addChain350 = IntStream.rangeClosed(1, 350).mapToObj(i -> "1").collect(Collectors.joining(" + "));
+        String concatChain280 = IntStream.rangeClosed(1, 280).mapToObj(i -> "'x'").collect(Collectors.joining(" || "));
+        String orChain320 = IntStream.range(0, 319).mapToObj(i -> "false()").collect(Collectors.joining(" or ")) + " or true()";
+
+        assertThat(XPathBytecodeCompiler.canEmitDirect(XPathParser.parse(addChain350))).isFalse();
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out>
+                            <seqSum><xsl:value-of select="sum(%s)"/></seqSum>
+                            <addSum><xsl:value-of select="%s"/></addSum>
+                            <concatLen><xsl:value-of select="string-length(%s)"/></concatLen>
+                            <xsl:if test="%s">
+                                <orHit>yes</orHit>
+                            </xsl:if>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """.formatted(seq1200, addChain350, concatChain280, orChain320);
+
+        XsltLoader loader = new XsltLoader();
+        Stylesheet stylesheet = loader.load(new StringReader(xslt));
+
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        byte[] classBytes = compiler.generateClassBytes(stylesheet, "de.lyca.dagny.generated.TestHugeXPathOutlining");
+
+        ClassModel model = ClassFile.of().parse(classBytes);
+        List<String> xpathChunks = model.methods().stream()
+                .map(m -> m.methodName().stringValue())
+                .filter(n -> n.startsWith("xpathChunk_"))
+                .toList();
+        assertThat(xpathChunks).hasSizeGreaterThanOrEqualTo(15);
+
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+        FlatNodeStore xmlStore = new XmlTreeLoader().load(new StringReader("<root/>"));
+        StringWriter writer = new StringWriter();
+        compiled.transform(xmlStore, new XmlSerializer(writer));
+
+        String result = writer.toString();
+        assertThat(result).contains("<seqSum>720600</seqSum>");
+        assertThat(result).contains("<addSum>350</addSum>");
+        assertThat(result).contains("<concatLen>280</concatLen>");
+        assertThat(result).contains("<orHit>yes</orHit>");
+
+        // Also verify standalone XPathExpressionCompiler outlining
+        XPathNode parsedChain = XPathParser.parse(addChain350);
+        CompiledStylesheet standalone = XPathExpressionCompiler.compile(parsedChain);
+        Controller controller = new Controller();
+        Sequence seq = standalone.invokeCompiledBody(0, controller, xmlStore, xmlStore.getDocumentNode());
+        assertThat(seq.itemAt(0).stringValue()).isEqualTo("350");
     }
 }

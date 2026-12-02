@@ -293,10 +293,14 @@ public final class BytecodeCompiler {
             FunctionBytecodeCompiler.emitInvokeFunctionMethod(clb, thisClass, stylesheet);
 
             int processedInline = 0;
-            while (chunkManager.hasPendingChunks() || processedInline < constantPool.inlineFunctionCount()) {
+            int processedXPathChunks = 0;
+            while (chunkManager.hasPendingChunks()
+                    || processedInline < constantPool.inlineFunctionCount()
+                    || processedXPathChunks < constantPool.xpathChunkCount()) {
                 while (chunkManager.hasPendingChunks()) {
                     ChunkManager.ChunkMethod chunk = chunkManager.pollNextChunk();
-                    clb.withMethodBody(chunk.name(), templateType, ClassFile.ACC_PRIVATE, cob -> {
+                    MethodTypeDesc methodType = chunk.methodType() != null ? chunk.methodType() : templateType;
+                    clb.withMethodBody(chunk.name(), methodType, ClassFile.ACC_PRIVATE, cob -> {
                         if (chunk.emitter() != null) {
                             chunk.emitter().emit(cob);
                         } else {
@@ -308,10 +312,13 @@ public final class BytecodeCompiler {
                                     stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager
                             );
                         }
-                        cob.return_();
+                        if (chunk.methodType() == null) {
+                            cob.return_();
+                        }
                     });
                 }
                 processedInline = FunctionBytecodeCompiler.emitPendingInlineFunctions(clb, constantPool, processedInline);
+                processedXPathChunks = FunctionBytecodeCompiler.emitPendingXPathChunks(clb, constantPool, processedXPathChunks);
             }
 
             FunctionBytecodeCompiler.emitInvokeInlineFunctionMethod(clb, thisClass, constantPool);

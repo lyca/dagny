@@ -56,7 +56,7 @@ final class XPathPathBytecodeCompiler {
         }
         if (requireDirectPreds && step.predicates() != null) {
             for (XPathNode pred : step.predicates()) {
-                if (!XPathAstAnalysis.isLastCall(pred) && !XPathBytecodeCompiler.canEmitDirect(pred)) {
+                if (!XPathAstAnalysis.isLastCall(pred) && !XPathBytecodeCompiler.canEmitDirectInternal(pred)) {
                     return false;
                 }
             }
@@ -70,9 +70,9 @@ final class XPathPathBytecodeCompiler {
         }
         if (path.steps().isEmpty()) {
             return (path.isAbsolute() && path.initialExpr() == null)
-                    || (path.initialExpr() != null && (!requireDirect || XPathBytecodeCompiler.canEmitDirect(path.initialExpr())));
+                    || (path.initialExpr() != null && (!requireDirect || XPathBytecodeCompiler.canEmitDirectInternal(path.initialExpr())));
         }
-        if (path.initialExpr() != null && requireDirect && !XPathBytecodeCompiler.canEmitDirect(path.initialExpr())) {
+        if (path.initialExpr() != null && requireDirect && !XPathBytecodeCompiler.canEmitDirectInternal(path.initialExpr())) {
             return false;
         }
         for (StepExpr step : path.steps()) {
