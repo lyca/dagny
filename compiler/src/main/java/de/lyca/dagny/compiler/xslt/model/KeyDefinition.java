@@ -35,19 +35,32 @@ public record KeyDefinition(
         this(name, match, matchAst, use, useAst, false, null, false, List.of());
     }
 
+    private static CompiledStylesheet resolveCompiledStylesheet(Controller ctrl) {
+        if (ctrl != null && ctrl.activeCompiledStylesheet() != null) {
+            return ctrl.activeCompiledStylesheet();
+        }
+        return TransformRuntime.getActiveStylesheet();
+    }
+
     @Override
     public boolean matches(NodeStore store, int node, Controller ctrl) {
         if (matchAst == null || store == null || node < 0) return false;
-        return PatternMatcher.matches(matchAst, ctrl, store, node, Map.of());
+        Controller effCtrl = ctrl != null ? ctrl : TransformRuntime.getController();
+        CompiledStylesheet compiled = resolveCompiledStylesheet(effCtrl);
+        if (compiled != null) {
+            int patternIdx = compiled.compiledPatternIndex(this);
+            if (patternIdx >= 0) {
+                return compiled.invokeCompiledPattern(patternIdx, effCtrl, store, node);
+            }
+        }
+        return PatternMatcher.matches(matchAst, effCtrl, store, node, Map.of());
     }
 
     @Override
     public Sequence evaluateUse(NodeStore store, int node, Controller ctrl) {
+        Controller effCtrl = ctrl != null ? ctrl : TransformRuntime.getController();
+        CompiledStylesheet compiled = resolveCompiledStylesheet(effCtrl);
         if (body != null && !body.isEmpty()) {
-            Controller effCtrl = ctrl != null ? ctrl : TransformRuntime.getController();
-            CompiledStylesheet compiled = (effCtrl != null && effCtrl.activeCompiledStylesheet() != null)
-                    ? effCtrl.activeCompiledStylesheet()
-                    : TransformRuntime.getActiveStylesheet();
             if (compiled != null) {
                 int idx = compiled.compiledBodyIndex(this);
                 if (idx >= 0) {
@@ -57,7 +70,13 @@ public record KeyDefinition(
             return Sequence.empty();
         }
         if (useAst == null || store == null || node < 0) return Sequence.empty();
-        XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, store, node, 1, 1, Map.of());
+        if (compiled != null) {
+            int xpathIdx = compiled.compiledXPathIndex(this, 0);
+            if (xpathIdx >= 0) {
+                return compiled.invokeCompiledXPath(xpathIdx, effCtrl, store, node);
+            }
+        }
+        XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(effCtrl, store, node, 1, 1, Map.of());
         return XPathEvaluator.eval(useAst, ctx);
     }
 }

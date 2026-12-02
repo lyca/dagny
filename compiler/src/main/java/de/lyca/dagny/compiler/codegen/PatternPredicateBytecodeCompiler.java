@@ -1,6 +1,7 @@
 package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xpath.ast.*;
+import de.lyca.dagny.runtime.fn.FunctionRegistry;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.xdm.DecimalValue;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
@@ -13,6 +14,7 @@ import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -113,66 +115,131 @@ final class PatternPredicateBytecodeCompiler {
                 default -> false;
             };
             case FunctionCallExpr fn -> isNonNumericFunction(fn);
+            case ArrowExpr arrow -> arrow.functionCall() != null && isNonNumericFunction(arrow.functionCall());
+            case SimpleMapExpr m -> isStaticallyNonNumeric(m.right());
+            case LetExpr l -> isStaticallyNonNumeric(l.returnExpr());
             case IfExpr ifExpr -> isStaticallyNonNumeric(ifExpr.thenExpr()) && isStaticallyNonNumeric(ifExpr.elseExpr());
             default -> false;
         };
     }
 
     private static boolean isNonNumericFunction(FunctionCallExpr fn) {
-        String ns = fn.namespaceUri();
-        if (ns == null || ns.isEmpty() || "http://www.w3.org/2005/xpath-functions".equals(ns)) {
+        String uri = XPathFunctionBytecodeCompiler.effectiveUri(fn);
+        if (FunctionRegistry.FN_URI.equals(uri)) {
             return NON_NUMERIC_FN_FUNCTIONS.contains(fn.localName());
         }
-        if ("http://www.w3.org/2001/XMLSchema".equals(ns)) {
+        if (FunctionRegistry.XS_URI.equals(uri)) {
             return "boolean".equals(fn.localName()) || "string".equals(fn.localName());
         }
         return false;
     }
 
     static boolean containsLocalSlotVarRef(XPathNode node) {
+        return containsLocalSlotVarRef(node, Set.of());
+    }
+
+    private static boolean containsLocalSlotVarRef(XPathNode node, Set<Integer> boundSlots) {
         if (node == null) {
             return false;
         }
         return switch (node) {
-            case LiteralExpr _, ContextItemExpr _, EmptySequenceExpr _, WildcardExpr _ -> false;
-            case VariableRefExpr vr -> vr.slotIndex() >= 0;
-            case BinaryExpr b -> containsLocalSlotVarRef(b.left()) || containsLocalSlotVarRef(b.right());
-            case UnaryExpr u -> containsLocalSlotVarRef(u.operand());
-            case IfExpr i -> containsLocalSlotVarRef(i.condition())
-                    || containsLocalSlotVarRef(i.thenExpr())
-                    || containsLocalSlotVarRef(i.elseExpr());
-            case FunctionCallExpr fn -> anyContainsLocalSlot(fn.arguments());
-            case StepExpr s -> anyContainsLocalSlot(s.predicates());
-            case PathExpr p -> containsLocalSlotVarRef(p.initialExpr()) || anyStepContainsLocalSlot(p.steps());
-            case FilterExpr f -> containsLocalSlotVarRef(f.expr()) || anyContainsLocalSlot(f.predicates());
-            case SequenceConstructorExpr s -> anyContainsLocalSlot(s.items());
-            case CastExpr c -> containsLocalSlotVarRef(c.expr());
-            case CastableExpr c -> containsLocalSlotVarRef(c.expr());
-            case TreatExpr t -> containsLocalSlotVarRef(t.expr());
-            case InstanceOfExpr i -> containsLocalSlotVarRef(i.expr());
-            case SimpleMapExpr m -> containsLocalSlotVarRef(m.left()) || containsLocalSlotVarRef(m.right());
+            case LiteralExpr _, ContextItemExpr _, EmptySequenceExpr _, WildcardExpr _,
+                 NamedFunctionRefExpr _, ArgumentPlaceholder _ -> false;
+            case VariableRefExpr vr -> vr.slotIndex() >= 0 && !boundSlots.contains(vr.slotIndex());
+            case BinaryExpr b -> containsLocalSlotVarRef(b.left(), boundSlots)
+                    || containsLocalSlotVarRef(b.right(), boundSlots);
+            case UnaryExpr u -> containsLocalSlotVarRef(u.operand(), boundSlots);
+            case IfExpr i -> containsLocalSlotVarRef(i.condition(), boundSlots)
+                    || containsLocalSlotVarRef(i.thenExpr(), boundSlots)
+                    || containsLocalSlotVarRef(i.elseExpr(), boundSlots);
+            case FunctionCallExpr fn -> anyContainsLocalSlot(fn.arguments(), boundSlots);
+            case ArrowExpr a -> (a.target() != null && containsLocalSlotVarRef(a.target(), boundSlots))
+                    || (a.functionCall() != null && anyContainsLocalSlot(a.functionCall().arguments(), boundSlots));
+            case DynamicFunctionCallExpr dfc -> containsLocalSlotVarRef(dfc.functionExpr(), boundSlots)
+                    || anyContainsLocalSlot(dfc.arguments(), boundSlots);
+            case MapConstructorExpr m -> {
+                for (MapEntry e : m.entries()) {
+                    if (containsLocalSlotVarRef(e.key(), boundSlots)
+                            || containsLocalSlotVarRef(e.value(), boundSlots)) {
+                        yield true;
+                    }
+                }
+                yield false;
+            }
+            case ArrayConstructorExpr a -> anyContainsLocalSlot(a.items(), boundSlots);
+            case LookupExpr l -> containsLocalSlotVarRef(l.target(), boundSlots)
+                    || (!(l.keySpecifier() instanceof WildcardExpr)
+                    && containsLocalSlotVarRef(l.keySpecifier(), boundSlots));
+            case StepExpr s -> anyContainsLocalSlot(s.predicates(), boundSlots);
+            case PathExpr p -> containsLocalSlotVarRef(p.initialExpr(), boundSlots)
+                    || anyStepContainsLocalSlot(p.steps(), boundSlots);
+            case FilterExpr f -> containsLocalSlotVarRef(f.expr(), boundSlots)
+                    || anyContainsLocalSlot(f.predicates(), boundSlots);
+            case SequenceConstructorExpr s -> anyContainsLocalSlot(s.items(), boundSlots);
+            case CastExpr c -> containsLocalSlotVarRef(c.expr(), boundSlots);
+            case CastableExpr c -> containsLocalSlotVarRef(c.expr(), boundSlots);
+            case TreatExpr t -> containsLocalSlotVarRef(t.expr(), boundSlots);
+            case InstanceOfExpr i -> containsLocalSlotVarRef(i.expr(), boundSlots);
+            case SimpleMapExpr m -> containsLocalSlotVarRef(m.left(), boundSlots)
+                    || containsLocalSlotVarRef(m.right(), boundSlots);
+            case LetExpr l -> {
+                Set<Integer> nextBound = new HashSet<>(boundSlots);
+                for (LetExpr.LetBinding b : l.bindings()) {
+                    if (containsLocalSlotVarRef(b.assignExpr(), nextBound)) {
+                        yield true;
+                    }
+                    if (b.slotIndex() >= 0) {
+                        nextBound.add(b.slotIndex());
+                    }
+                }
+                yield containsLocalSlotVarRef(l.returnExpr(), nextBound);
+            }
+            case ForExpr f -> {
+                Set<Integer> nextBound = new HashSet<>(boundSlots);
+                for (ForExpr.ForBinding b : f.bindings()) {
+                    if (containsLocalSlotVarRef(b.inExpr(), nextBound)) {
+                        yield true;
+                    }
+                    if (b.slotIndex() >= 0) {
+                        nextBound.add(b.slotIndex());
+                    }
+                }
+                yield containsLocalSlotVarRef(f.returnExpr(), nextBound);
+            }
+            case QuantifiedExpr q -> {
+                Set<Integer> nextBound = new HashSet<>(boundSlots);
+                for (QuantifiedExpr.QuantBinding b : q.bindings()) {
+                    if (containsLocalSlotVarRef(b.inExpr(), nextBound)) {
+                        yield true;
+                    }
+                    if (b.slotIndex() >= 0) {
+                        nextBound.add(b.slotIndex());
+                    }
+                }
+                yield containsLocalSlotVarRef(q.satisfiesExpr(), nextBound);
+            }
             default -> true;
         };
     }
 
-    private static boolean anyContainsLocalSlot(List<? extends XPathNode> nodes) {
+    private static boolean anyContainsLocalSlot(List<? extends XPathNode> nodes, Set<Integer> boundSlots) {
         if (nodes == null) {
             return false;
         }
         for (XPathNode n : nodes) {
-            if (containsLocalSlotVarRef(n)) {
+            if (containsLocalSlotVarRef(n, boundSlots)) {
                 return true;
             }
         }
         return false;
     }
 
-    private static boolean anyStepContainsLocalSlot(List<StepExpr> steps) {
+    private static boolean anyStepContainsLocalSlot(List<StepExpr> steps, Set<Integer> boundSlots) {
         if (steps == null) {
             return false;
         }
         for (StepExpr s : steps) {
-            if (containsLocalSlotVarRef(s)) {
+            if (containsLocalSlotVarRef(s, boundSlots)) {
                 return true;
             }
         }

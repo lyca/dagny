@@ -45,11 +45,26 @@ public record AccumulatorDefinition(
         this(name, qnameKey, asType, asSequenceType, initialValue, initialValueAst, streamable, rules, 0);
     }
 
+    private static CompiledStylesheet resolveCompiledStylesheet(Controller ctrl) {
+        if (ctrl != null && ctrl.activeCompiledStylesheet() != null) {
+            return ctrl.activeCompiledStylesheet();
+        }
+        return TransformRuntime.getActiveStylesheet();
+    }
+
     @Override
     public Sequence evaluateInitialValue(NodeStore store, int rootNode, Controller ctrl) {
         if (initialValueAst == null) return Sequence.empty();
-        XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, store, rootNode, 1, 1, Map.of());
-        Sequence res = XPathEvaluator.eval(initialValueAst, ctx);
+        Controller effCtrl = ctrl != null ? ctrl : TransformRuntime.getController();
+        CompiledStylesheet compiled = resolveCompiledStylesheet(effCtrl);
+        int xpathIdx = (effCtrl != null && compiled != null) ? compiled.compiledXPathIndex(this, 0) : -1;
+        Sequence res;
+        if (xpathIdx >= 0) {
+            res = compiled.invokeCompiledXPath(xpathIdx, effCtrl, store, rootNode);
+        } else {
+            XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(effCtrl, store, rootNode, 1, 1, Map.of());
+            res = XPathEvaluator.eval(initialValueAst, ctx);
+        }
         if (asSequenceType != null) {
             res = TypeValidator.validateAndCoerce(name, res, asType, "XPTY0004");
         }
@@ -59,23 +74,31 @@ public record AccumulatorDefinition(
     @Override
     public Sequence evaluateInitialValue(Controller ctrl) {
         if (initialValueAst == null) return Sequence.empty();
+        Controller effCtrl = ctrl != null ? ctrl : TransformRuntime.getController();
         String evalKey = System.identityHashCode(this) + "#" + qnameKey;
-        if (ctrl != null) {
-            if (ctrl.currentlyEvaluatingAccumulators().contains(evalKey)) {
+        if (effCtrl != null) {
+            if (effCtrl.currentlyEvaluatingAccumulators().contains(evalKey)) {
                 throw new XsltDynamicError("XTDE0640", "Circular dependency detected for accumulator: " + name);
             }
-            ctrl.currentlyEvaluatingAccumulators().add(evalKey);
+            effCtrl.currentlyEvaluatingAccumulators().add(evalKey);
         }
         try {
-            XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, null, 1, 1, Map.of());
-            Sequence res = XPathEvaluator.eval(initialValueAst, ctx);
+            CompiledStylesheet compiled = resolveCompiledStylesheet(effCtrl);
+            int xpathIdx = (effCtrl != null && compiled != null) ? compiled.compiledXPathIndex(this, 0) : -1;
+            Sequence res;
+            if (xpathIdx >= 0) {
+                res = compiled.invokeCompiledXPath(xpathIdx, effCtrl, null, NodeStore.NULL_NODE);
+            } else {
+                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(effCtrl, null, 1, 1, Map.of());
+                res = XPathEvaluator.eval(initialValueAst, ctx);
+            }
             if (asSequenceType != null) {
                 res = TypeValidator.validateAndCoerce(name, res, asType, "XPTY0004");
             }
             return res;
         } finally {
-            if (ctrl != null) {
-                ctrl.currentlyEvaluatingAccumulators().remove(evalKey);
+            if (effCtrl != null) {
+                effCtrl.currentlyEvaluatingAccumulators().remove(evalKey);
             }
         }
     }
@@ -111,12 +134,21 @@ public record AccumulatorDefinition(
     }
 
     private AccumulatorRule findMatchingRule(NodeStore store, int nodeId, String phase, Controller ctrl) {
+        Controller effCtrl = ctrl != null ? ctrl : TransformRuntime.getController();
+        CompiledStylesheet compiled = resolveCompiledStylesheet(effCtrl);
         AccumulatorRule bestRule = null;
         double bestPriority = Double.NEGATIVE_INFINITY;
         for (AccumulatorRule rule : rules) {
             if (phase.equals(rule.phase())) {
-                boolean matches = rule.matchAst() != null
-                        && PatternMatcher.matches(rule.matchAst(), ctrl, store, nodeId, Map.of());
+                boolean matches = false;
+                if (rule.matchAst() != null) {
+                    int patternIdx = compiled != null ? compiled.compiledPatternIndex(rule) : -1;
+                    if (patternIdx >= 0) {
+                        matches = compiled.invokeCompiledPattern(patternIdx, effCtrl, store, nodeId);
+                    } else {
+                        matches = PatternMatcher.matches(rule.matchAst(), effCtrl, store, nodeId, Map.of());
+                    }
+                }
                 if (matches) {
                     if (bestRule == null || rule.priority() >= bestPriority) {
                         bestRule = rule;
@@ -147,25 +179,35 @@ public record AccumulatorDefinition(
     }
 
     private Sequence evaluateRule(NodeStore store, int nodeId, AccumulatorRule rule, Sequence currentVal, Controller ctrl) {
-        Map<String, Sequence> vars = new HashMap<>();
-        vars.put("value", currentVal);
+        Controller effCtrl = ctrl != null ? ctrl : TransformRuntime.getController();
+        CompiledStylesheet compiled = resolveCompiledStylesheet(effCtrl);
         Sequence res;
         if (rule.selectAst() != null) {
-            XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, store, nodeId, 1, 1, vars);
-            res = XPathEvaluator.eval(rule.selectAst(), ctx);
+            int xpathIdx = (effCtrl != null && compiled != null) ? compiled.compiledXPathIndex(rule, 0) : -1;
+            if (xpathIdx >= 0) {
+                effCtrl.pushFrame();
+                effCtrl.bindVariable("value", currentVal);
+                try {
+                    res = compiled.invokeCompiledXPath(xpathIdx, effCtrl, store, nodeId);
+                } finally {
+                    effCtrl.popFrame();
+                }
+            } else {
+                Map<String, Sequence> vars = new HashMap<>();
+                vars.put("value", currentVal);
+                XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(effCtrl, store, nodeId, 1, 1, vars);
+                res = XPathEvaluator.eval(rule.selectAst(), ctx);
+            }
         } else if (rule.body() != null && !rule.body().isEmpty()) {
-            if (ctrl != null) {
-                CompiledStylesheet compiled = ctrl.activeCompiledStylesheet() != null
-                        ? ctrl.activeCompiledStylesheet()
-                        : TransformRuntime.getActiveStylesheet();
+            if (effCtrl != null) {
                 int bodyIdx = compiled != null ? compiled.compiledBodyIndex(rule) : -1;
                 if (bodyIdx >= 0) {
-                    ctrl.pushFrame();
-                    ctrl.bindVariable("value", currentVal);
+                    effCtrl.pushFrame();
+                    effCtrl.bindVariable("value", currentVal);
                     try {
-                        res = compiled.invokeCompiledBody(bodyIdx, ctrl, store, nodeId);
+                        res = compiled.invokeCompiledBody(bodyIdx, effCtrl, store, nodeId);
                     } finally {
-                        ctrl.popFrame();
+                        effCtrl.popFrame();
                     }
                 } else {
                     res = Sequence.empty();

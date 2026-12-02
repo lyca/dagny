@@ -317,8 +317,10 @@ final class InstructionAvtCompiler {
         cob.aload(valueSlot);
         cob.aload(selectSlot);
         cob.loadConstant(num.level() != null ? num.level() : "single");
-        BytecodeCompiler.emitPatternNode(cob, ctx.constantPool(), BytecodeCompiler.resolvePatternAst(num.countAst(), num.count(), null, ctx.stylesheet()), ctx.cdXPathNode());
-        BytecodeCompiler.emitPatternNode(cob, ctx.constantPool(), BytecodeCompiler.resolvePatternAst(num.fromAst(), num.from(), null, ctx.stylesheet()), ctx.cdXPathNode());
+        AuxExprPatternBytecodeCompiler.emitCompiledPatternRef(cob, ctx.constantPool(), num, 0,
+                BytecodeCompiler.resolvePatternAst(num.countAst(), num.count(), null, ctx.stylesheet()), ctx.cdXPathNode());
+        AuxExprPatternBytecodeCompiler.emitCompiledPatternRef(cob, ctx.constantPool(), num, 1,
+                BytecodeCompiler.resolvePatternAst(num.fromAst(), num.from(), null, ctx.stylesheet()), ctx.cdXPathNode());
         cob.aload(formatSlot);
         cob.aload(langSlot);
         cob.aload(letterValueSlot);

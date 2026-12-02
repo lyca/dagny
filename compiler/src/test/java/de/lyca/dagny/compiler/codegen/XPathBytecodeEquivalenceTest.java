@@ -573,6 +573,8 @@ class XPathBytecodeEquivalenceTest {
             "[1, (2, 3), ()]",
             "array {}",
             "array { 1 to 4 }",
+            "array { 'a', 1 to 3 }",
+            "array { item ! string(@id), total }?*",
             "array { item ! string(@id) }?*",
             "[10, 20, 30]?2",
             "([1, 2], [3, 4])?2",
@@ -700,5 +702,21 @@ class XPathBytecodeEquivalenceTest {
         assertSequencesEqual(evalInterpreter(normExpr, store, rootElem),
                 evalBytecode(normExpr, store, rootElem), "xs:normalizedString('abc') instance of xs:normalizedString");
         assertThat(evalBytecode(normExpr, store, rootElem).head().stringValue()).isEqualTo("true");
+    }
+
+    @Test
+    @DisplayName("Curly multi-item arrays and custom-prefixed standard F&O functions compile directly")
+    void testCurlyMultiItemArrayAndCustomPrefixFunctionsDirect() throws Throwable {
+        var fnNamespaces = java.util.Map.of("f", "http://www.w3.org/2005/xpath-functions", "custom", "urn:custom:fn");
+        XPathNode prefixedFn = XPathParser.parse("f:contains(@category, 'book')", null, fnNamespaces);
+        assertThat(XPathBytecodeCompiler.canEmitDirect(prefixedFn)).isTrue();
+        assertSequencesEqual(evalInterpreter(prefixedFn, store, rootElem), evalBytecode(prefixedFn, store, rootElem), "f:contains");
+
+        XPathNode customFn = XPathParser.parse("custom:contains(@category, 'book')", null, fnNamespaces);
+        assertThat(XPathBytecodeCompiler.canEmitDirect(customFn)).isFalse();
+
+        XPathNode curlyMulti = XPathParser.parse("array { 'x', 1 to 3 }");
+        assertThat(XPathBytecodeCompiler.canEmitDirect(curlyMulti)).isTrue();
+        assertSequencesEqual(evalInterpreter(curlyMulti, store, rootElem), evalBytecode(curlyMulti, store, rootElem), "array { 'x', 1 to 3 }");
     }
 }

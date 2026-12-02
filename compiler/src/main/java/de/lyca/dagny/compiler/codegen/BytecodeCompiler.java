@@ -5,6 +5,7 @@ import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.dispatch.RuleBook;
 import de.lyca.dagny.compiler.xslt.model.*;
 import de.lyca.dagny.runtime.nodestore.NamePool;
+import de.lyca.dagny.runtime.transform.CompiledBodyIndexTable;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Executable;
 
@@ -168,6 +169,12 @@ public final class BytecodeCompiler {
         constantPool.setSortBodyIndices(auxBodies.sortIndices());
 
         List<List<XsltInstruction>> allInstructionBodies = collectAllInstructionBodies(stylesheet, auxBodies);
+        AuxExprPatternBytecodeCompiler.AuxCollection auxExprPatterns =
+                AuxExprPatternBytecodeCompiler.collect(stylesheet, allInstructionBodies);
+        constantPool.setAuxExprPatterns(auxExprPatterns);
+        CompiledBodyIndexTable unifiedIndexTable = new CompiledBodyIndexTable(
+                auxBodies.allKeyed(), auxExprPatterns.xpathIndices(), auxExprPatterns.runtimePatternIndices());
+
         List<ForEachInstruction> forEachList = AstConstantBytecodeHelper.collectAll(allInstructionBodies, ForEachInstruction.class);
         Map<ForEachInstruction, Integer> forEachIndexMap = AstConstantBytecodeHelper.indexMap(forEachList);
         List<ForEachGroupInstruction> forEachGroupList = AstConstantBytecodeHelper.collectAll(allInstructionBodies, ForEachGroupInstruction.class);
@@ -232,9 +239,13 @@ public final class BytecodeCompiler {
 
             AuxBodyBytecodeCompiler.emitAuxBodyMethods(
                     clb, thisClass, cdCharSequence, cdHelper, cdXPathNode, cdAvt,
-                    constantPool, stylesheet, auxBodies,
+                    constantPool, stylesheet, auxBodies, unifiedIndexTable,
                     forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
                     sourceDocumentIndexMap, namedTemplateMethodMap, ctx, chunkManager
+            );
+
+            AuxExprPatternBytecodeCompiler.emitAuxExprAndPatternMethods(
+                    clb, thisClass, constantPool, unifiedIndexTable, auxExprPatterns
             );
 
             FlowInstructionCompiler.emitFlowMethods(

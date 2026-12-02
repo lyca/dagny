@@ -111,4 +111,20 @@ public interface CompiledStylesheet {
     default int compiledBodyIndex(Object key) {
         return -1;
     }
+
+    default Sequence invokeCompiledXPath(int index, Controller controller, NodeStore store, int contextNode) {
+        return Sequence.empty();
+    }
+
+    default int compiledXPathIndex(Object key, int slot) {
+        return -1;
+    }
+
+    default boolean invokeCompiledPattern(int index, Controller controller, NodeStore store, int contextNode) {
+        return false;
+    }
+
+    default int compiledPatternIndex(Object key) {
+        return -1;
+    }
 }

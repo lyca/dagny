@@ -4,6 +4,7 @@ import de.lyca.dagny.compiler.xpath.ast.ArrayConstructorExpr;
 import de.lyca.dagny.compiler.xpath.ast.LookupExpr;
 import de.lyca.dagny.compiler.xpath.ast.MapConstructorExpr;
 import de.lyca.dagny.compiler.xpath.ast.MapEntry;
+import de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr;
 import de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr;
 import de.lyca.dagny.compiler.xpath.ast.WildcardExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
@@ -58,9 +59,6 @@ final class XPathMapArrayBytecodeCompiler {
     static boolean isSupportedArrayConstructor(ArrayConstructorExpr ace, boolean requireDirect) {
         if (ace == null || ace.items() == null
                 || ace.items().size() > XPathCoreBytecodeHelper.MAX_INLINE_CONSTRUCTOR_ELEMENTS) {
-            return false;
-        }
-        if (ace.isCurly() && ace.items().size() > 1) {
             return false;
         }
         if (!requireDirect) {
@@ -133,7 +131,12 @@ final class XPathMapArrayBytecodeCompiler {
             return;
         }
         if (ace.isCurly()) {
-            XPathBytecodeCompiler.emitSubExpr(cob, items.get(0), pool, controllerSlot, storeSlot, contextNodeSlot);
+            if (items.size() == 1) {
+                XPathBytecodeCompiler.emitSubExpr(cob, items.get(0), pool, controllerSlot, storeSlot, contextNodeSlot);
+            } else {
+                XPathFlworBytecodeCompiler.emitSequenceConstructor(
+                        cob, new SequenceConstructorExpr(items), pool, controllerSlot, storeSlot, contextNodeSlot);
+            }
             cob.invokestatic(CD_ARRAY_ITEM, "ofItems",
                     MethodTypeDesc.of(CD_ARRAY_ITEM, XPathBytecodeCompiler.CD_SEQUENCE));
             return;

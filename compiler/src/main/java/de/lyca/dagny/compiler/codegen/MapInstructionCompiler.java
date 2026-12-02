@@ -260,13 +260,16 @@ final class MapInstructionCompiler {
 
             } else if (child instanceof ForEachInstruction fe && (fe.sorts() == null || fe.sorts().isEmpty())) {
                 XPathNode feSelectAst = BytecodeCompiler.resolveAst(fe.selectAst(), fe.select(), ctx.stylesheet());
-                cob.aload(2); // store
-                cob.iload(3); // contextNode
+                int selectSeqSlot = cob.allocateLocal(TypeKind.REFERENCE);
                 if (feSelectAst != null) {
-                    BytecodeCompiler.emitXPathNode(cob, ctx.constantPool(), feSelectAst, ctx.cdXPathNode());
+                    XPathBytecodeCompiler.emitXPathEvaluation(cob, feSelectAst, ctx.constantPool(), 1, 2, 3);
                 } else {
                     cob.aconst_null();
                 }
+                cob.astore(selectSeqSlot);
+                cob.aload(2); // store
+                cob.iload(3); // contextNode
+                cob.aload(selectSeqSlot);
                 cob.invokestatic(ctx.cdHelper(), "prepareForEach",
                         MethodTypeDesc.of(cdForEachExecutionState, ctx.cdNodeStore(), ConstantDescs.CD_int, ctx.cdXPathNode()));
                 int stateSlot = cob.allocateLocal(TypeKind.REFERENCE);

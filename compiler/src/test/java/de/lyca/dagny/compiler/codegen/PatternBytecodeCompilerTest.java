@@ -2,6 +2,9 @@ package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.compiler.xpath.analyzer.StaticNameResolver;
+import de.lyca.dagny.compiler.xpath.analyzer.StaticVariableScope;
+import de.lyca.dagny.runtime.transform.StaticContext;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
@@ -676,5 +679,72 @@ class PatternBytecodeCompilerTest {
                 + "<v2>[VAR-ITEM:VG]VO</v2>"
                 + "<d1>[DOC:e1]</d1>"
                 + "</out>");
+    }
+
+    @Test
+    void testExpandedPredicateCoverageAndApplyImportsNextMatchDirectDispatch(@TempDir Path tempDir) throws Exception {
+        Map<String, String> fnNs = Map.of("f", "http://www.w3.org/2005/xpath-functions");
+        var resolver = new StaticNameResolver(StaticContext.empty());
+        assertThat(PatternBytecodeCompiler.canEmitDirectPatternMatch(
+                XPathParser.parse("item[@id => starts-with('i')]", null, Map.of()), false)).isTrue();
+        assertThat(PatternBytecodeCompiler.canEmitDirectPatternMatch(
+                XPathParser.parse("item[@id ! contains(., 'i')]", null, Map.of()), false)).isTrue();
+        assertThat(PatternBytecodeCompiler.canEmitDirectPatternMatch(
+                XPathParser.parse("item[f:starts-with(@id, 'i')]", null, fnNs), false)).isTrue();
+        assertThat(PatternBytecodeCompiler.canEmitDirectPatternMatch(
+                resolver.resolve(XPathParser.parse("item[let $s := string(@id) return starts-with($s, 'i')]"), new StaticVariableScope()),
+                false)).isTrue();
+
+        Path imported = tempDir.resolve("base.xsl");
+        Files.writeString(imported, """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="item">BASE(<xsl:value-of select="@id"/>)</xsl:template>
+                </xsl:stylesheet>
+                """);
+
+        String mainXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:f="http://www.w3.org/2005/xpath-functions" exclude-result-prefixes="f">
+                    <xsl:import href="%s"/>
+                    <xsl:template match="/">
+                        <out>
+                            <imp><xsl:apply-templates select="root/imp/item"/></imp>
+                            <nm><xsl:apply-templates select="root/nm/item" mode="mNext"/></nm>
+                        </out>
+                    </xsl:template>
+                    <xsl:template match="item[@id => f:starts-with('a')]">
+                        <xsl:text>[IMP:</xsl:text><xsl:apply-imports/><xsl:text>]</xsl:text>
+                    </xsl:template>
+                    <xsl:template match="item[let $k := string(@id) return f:starts-with($k, 'n')]" mode="mNext" priority="2">
+                        <xsl:text>[HI:</xsl:text><xsl:next-match/><xsl:text>]</xsl:text>
+                    </xsl:template>
+                    <xsl:template match="item[@id ! contains(., '1')]" mode="mNext" priority="1">
+                        <xsl:text>LO(</xsl:text><xsl:value-of select="@id"/><xsl:text>)</xsl:text>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """.formatted(imported.toUri().toString());
+
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(mainXslt));
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        byte[] bytes = compiler.generateClassBytes(stylesheet, "de.lyca.dagny.runtime.transform.TestImportNextMatchDirect");
+        ClassModel model = ClassFile.of().parse(bytes);
+        for (MethodModel method : model.methods()) {
+            String name = method.methodName().stringValue();
+            if (name.startsWith("applyImports_batch_") || name.startsWith("nextMatch_batch_")) {
+                method.findAttribute(java.lang.classfile.Attributes.code()).ifPresent((CodeModel code) -> {
+                    for (var element : code) {
+                        if (element instanceof InvokeInstruction inv && "matchesPattern".equals(inv.name().stringValue())) {
+                            throw new AssertionError("Unexpected fallback matchesPattern in " + name);
+                        }
+                    }
+                });
+            }
+        }
+
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+        StringWriter writer = new StringWriter();
+        compiled.transform(new XmlTreeLoader().load(new StringReader("<root><imp><item id='a1'/></imp><nm><item id='n1'/></nm></root>")),
+                new XmlSerializer(writer));
+        assertThat(writer.toString()).endsWith("<out><imp>[IMP:BASE(a1)]</imp><nm>[HI:LO(n1)]</nm></out>");
     }
 }

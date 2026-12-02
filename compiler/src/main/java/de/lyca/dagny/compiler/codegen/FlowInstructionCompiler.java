@@ -26,9 +26,7 @@ import java.lang.constant.MethodTypeDesc;
 import java.util.List;
 import java.util.Map;
 
-import static de.lyca.dagny.compiler.codegen.BytecodeCompiler.emitPatternNode;
 import static de.lyca.dagny.compiler.codegen.BytecodeCompiler.emitSortSelectArray;
-import static de.lyca.dagny.compiler.codegen.BytecodeCompiler.emitXPathNode;
 import static de.lyca.dagny.compiler.codegen.BytecodeCompiler.isStreamableExpr;
 import static de.lyca.dagny.compiler.codegen.BytecodeCompiler.resolveAst;
 import static de.lyca.dagny.compiler.codegen.BytecodeCompiler.resolvePatternAst;
@@ -145,10 +143,14 @@ final class FlowInstructionCompiler {
                 cob.aload(2); // store
                 cob.iload(3); // contextNode
                 cob.aload(4); // select
-                emitXPathNode(cob, constantPool, resolveAst(feg.groupByAst(), feg.groupBy(), stylesheet), cdXPathNode);
-                emitXPathNode(cob, constantPool, resolveAst(feg.groupAdjacentAst(), feg.groupAdjacent(), stylesheet), cdXPathNode);
-                emitPatternNode(cob, constantPool, resolvePatternAst(feg.groupStartingWithAst(), feg.groupStartingWith(), null, stylesheet), cdXPathNode);
-                emitPatternNode(cob, constantPool, resolvePatternAst(feg.groupEndingWithAst(), feg.groupEndingWith(), null, stylesheet), cdXPathNode);
+                AuxExprPatternBytecodeCompiler.emitCompiledXPathRef(cob, constantPool, feg, 0,
+                        resolveAst(feg.groupByAst(), feg.groupBy(), stylesheet), cdXPathNode);
+                AuxExprPatternBytecodeCompiler.emitCompiledXPathRef(cob, constantPool, feg, 1,
+                        resolveAst(feg.groupAdjacentAst(), feg.groupAdjacent(), stylesheet), cdXPathNode);
+                AuxExprPatternBytecodeCompiler.emitCompiledPatternRef(cob, constantPool, feg, 0,
+                        resolvePatternAst(feg.groupStartingWithAst(), feg.groupStartingWith(), null, stylesheet), cdXPathNode);
+                AuxExprPatternBytecodeCompiler.emitCompiledPatternRef(cob, constantPool, feg, 1,
+                        resolvePatternAst(feg.groupEndingWithAst(), feg.groupEndingWith(), null, stylesheet), cdXPathNode);
                 cob.aload(collationSlot);
                 if (feg.defaultCollation() != null) cob.ldc(feg.defaultCollation()); else cob.aconst_null();
                 cob.loadConstant(feg.composite() ? 1 : 0);

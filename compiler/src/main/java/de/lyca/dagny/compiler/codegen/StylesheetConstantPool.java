@@ -41,6 +41,7 @@ public final class StylesheetConstantPool {
     private final Set<String> ambiguousFunctionKeys = new HashSet<>();
     private Map<String, String> stylesheetNamespaces = Map.of();
     private IdentityHashMap<SortInstruction, Integer> sortBodyIndices = new IdentityHashMap<>();
+    private AuxExprPatternBytecodeCompiler.AuxCollection auxExprPatterns;
     private ClassDesc inlineOwnerClass;
     private final IdentityHashMap<InlineFunctionExpr, Integer> inlineFunctionIndexMap = new IdentityHashMap<>();
     private final List<InlineFunctionExpr> inlineFunctions = new ArrayList<>();
@@ -52,6 +53,18 @@ public final class StylesheetConstantPool {
 
     public int sortBodyIndex(SortInstruction sort) {
         return sort != null ? sortBodyIndices.getOrDefault(sort, -1) : -1;
+    }
+
+    void setAuxExprPatterns(AuxExprPatternBytecodeCompiler.AuxCollection auxExprPatterns) {
+        this.auxExprPatterns = auxExprPatterns;
+    }
+
+    int compiledXPathIndex(Object key, int slot) {
+        return auxExprPatterns != null ? auxExprPatterns.xpathIndex(key, slot) : -1;
+    }
+
+    int compiledPatternIndex(Object key, int slot) {
+        return auxExprPatterns != null ? auxExprPatterns.patternIndex(key, slot) : -1;
     }
 
     Map<String, String> stylesheetNamespaces() {

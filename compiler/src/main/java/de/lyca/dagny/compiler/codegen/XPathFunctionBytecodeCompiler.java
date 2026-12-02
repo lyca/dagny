@@ -304,6 +304,13 @@ final class XPathFunctionBytecodeCompiler {
         if (prefix == null || prefix.isEmpty()) {
             return FunctionRegistry.FN_URI;
         }
+        if (fn.inScopeNamespaces() != null) {
+            String bound = fn.inScopeNamespaces().get(prefix);
+            if (bound != null && !bound.isEmpty()) {
+                String norm = FunctionRegistry.normalizeUri(bound);
+                return isStandardUri(norm) ? norm : null;
+            }
+        }
         return switch (prefix) {
             case "fn", "xpath" -> FunctionRegistry.FN_URI;
             case "math" -> FunctionRegistry.MATH_URI;

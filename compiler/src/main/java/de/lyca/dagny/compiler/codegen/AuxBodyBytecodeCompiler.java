@@ -47,7 +47,7 @@ final class AuxBodyBytecodeCompiler {
             IdentityHashMap<SortInstruction, Integer> sortIndices,
             IdentityHashMap<KeyDefinition, Integer> keyIndices,
             IdentityHashMap<AccumulatorRule, Integer> accRuleIndices,
-            CompiledBodyIndexTable lookupTable
+            IdentityHashMap<Object, Integer> allKeyed
     ) {
         int sortBodyIndex(SortInstruction sort) {
             return sort != null ? sortIndices.getOrDefault(sort, -1) : -1;
@@ -66,7 +66,7 @@ final class AuxBodyBytecodeCompiler {
         IdentityHashMap<Object, Integer> allKeyed = new IdentityHashMap<>();
 
         if (stylesheet == null) {
-            return new AuxBodyCollection(bodies, sortIndices, keyIndices, accRuleIndices, new CompiledBodyIndexTable(allKeyed));
+            return new AuxBodyCollection(bodies, sortIndices, keyIndices, accRuleIndices, allKeyed);
         }
 
         if (stylesheet.templates() != null) {
@@ -128,7 +128,7 @@ final class AuxBodyBytecodeCompiler {
             collectKeysAndAccumulators(pkg, bodies, sortIndices, keyIndices, accRuleIndices, allKeyed);
         }
 
-        return new AuxBodyCollection(bodies, sortIndices, keyIndices, accRuleIndices, new CompiledBodyIndexTable(allKeyed));
+        return new AuxBodyCollection(bodies, sortIndices, keyIndices, accRuleIndices, allKeyed);
     }
 
     static List<Stylesheet> collectUsedPackageStylesheets(Stylesheet stylesheet) {
@@ -246,6 +246,7 @@ final class AuxBodyBytecodeCompiler {
             StylesheetConstantPool constantPool,
             Stylesheet stylesheet,
             AuxBodyCollection auxBodies,
+            CompiledBodyIndexTable unifiedIndexTable,
             Map<ForEachInstruction, Integer> forEachIndexMap,
             Map<ForEachGroupInstruction, Integer> forEachGroupIndexMap,
             Map<IterateInstruction, Integer> iterateIndexMap,
@@ -317,7 +318,7 @@ final class AuxBodyBytecodeCompiler {
                 cob.ireturn();
                 return;
             }
-            int lookupIdx = constantPool.registerObject(auxBodies.lookupTable());
+            int lookupIdx = constantPool.registerObject(unifiedIndexTable);
             BytecodeCompiler.emitLoadConstant(cob, lookupIdx, CD_COMPILED_BODY_INDEX_TABLE);
             cob.aload(1);
             cob.invokevirtual(CD_COMPILED_BODY_INDEX_TABLE, "indexOf", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_Object));

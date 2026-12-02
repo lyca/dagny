@@ -1,0 +1,410 @@
+package de.lyca.dagny.compiler.codegen;
+
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.compiler.xslt.model.*;
+import de.lyca.dagny.runtime.transform.CompiledBodyIndexTable;
+import de.lyca.dagny.runtime.transform.CompiledPatternRef;
+import de.lyca.dagny.runtime.transform.CompiledXPathRef;
+
+import java.lang.classfile.ClassBuilder;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.CodeBuilder;
+import java.lang.classfile.Label;
+import java.lang.classfile.instruction.SwitchCase;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.MethodTypeDesc;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Compiles auxiliary XPath expressions and XSLT patterns (such as {@code xsl:sort/@select},
+ * {@code xsl:for-each-group}, {@code xsl:number}, {@code xsl:key}, {@code xsl:accumulator},
+ * {@code xsl:attribute-set}, and {@code xsl:merge}) directly into JVM bytecode methods on
+ * {@code CompiledStylesheet}, emitting {@link CompiledXPathRef} and {@link CompiledPatternRef}
+ * descriptors instead of bare AST constants wherever bytecode compilation applies.
+ */
+final class AuxExprPatternBytecodeCompiler {
+
+    private static final ClassDesc CD_COMPILED_BODY_INDEX_TABLE =
+            ClassDesc.of("de.lyca.dagny.runtime.transform.CompiledBodyIndexTable");
+    private static final ClassDesc CD_PATTERN_HELPER =
+            ClassDesc.of("de.lyca.dagny.runtime.transform.PatternRuntimeHelper");
+    private static final MethodTypeDesc MTD_INVOKE_COMPILED_XPATH = MethodTypeDesc.of(
+            MethodDescriptors.CD_SEQUENCE,
+            ConstantDescs.CD_int,
+            MethodDescriptors.CD_CONTROLLER,
+            MethodDescriptors.CD_NODE_STORE,
+            ConstantDescs.CD_int);
+    private static final MethodTypeDesc MTD_COMPILED_PATTERN = MethodTypeDesc.of(
+            ConstantDescs.CD_boolean,
+            MethodDescriptors.CD_CONTROLLER,
+            MethodDescriptors.CD_NODE_STORE,
+            ConstantDescs.CD_int);
+    private static final MethodTypeDesc MTD_INVOKE_COMPILED_PATTERN = MethodTypeDesc.of(
+            ConstantDescs.CD_boolean,
+            ConstantDescs.CD_int,
+            MethodDescriptors.CD_CONTROLLER,
+            MethodDescriptors.CD_NODE_STORE,
+            ConstantDescs.CD_int);
+
+    private AuxExprPatternBytecodeCompiler() {}
+
+    record AuxCollection(
+            List<XPathNode> xpathExprs,
+            List<XPathNode> patternExprs,
+            IdentityHashMap<Object, int[]> xpathIndices,
+            IdentityHashMap<Object, int[]> patternSlots,
+            IdentityHashMap<Object, Integer> runtimePatternIndices
+    ) {
+        int xpathIndex(Object key, int slot) {
+            if (key == null || slot < 0) return -1;
+            int[] arr = xpathIndices.get(key);
+            return (arr != null && slot < arr.length) ? arr[slot] : -1;
+        }
+
+        int patternIndex(Object key, int slot) {
+            if (key == null || slot < 0) return -1;
+            int[] arr = patternSlots.get(key);
+            return (arr != null && slot < arr.length) ? arr[slot] : -1;
+        }
+    }
+
+    static AuxCollection collect(Stylesheet stylesheet, List<List<XsltInstruction>> allInstructionBodies) {
+        List<XPathNode> xpathExprs = new ArrayList<>();
+        List<XPathNode> patternExprs = new ArrayList<>();
+        IdentityHashMap<Object, int[]> xpathIndices = new IdentityHashMap<>();
+        IdentityHashMap<Object, int[]> patternSlots = new IdentityHashMap<>();
+        IdentityHashMap<Object, Integer> runtimePatternIndices = new IdentityHashMap<>();
+
+        if (stylesheet == null) {
+            return new AuxCollection(xpathExprs, patternExprs, xpathIndices, patternSlots, runtimePatternIndices);
+        }
+
+        if (allInstructionBodies != null) {
+            for (List<XsltInstruction> body : allInstructionBodies) {
+                collectFromInstructions(body, stylesheet, xpathExprs, patternExprs, xpathIndices, patternSlots, runtimePatternIndices);
+            }
+        }
+
+        if (stylesheet.attributeSets() != null) {
+            for (AttributeSetDefinition asd : stylesheet.attributeSets()) {
+                if (asd.attributes() != null) {
+                    for (AttributeInstruction attr : asd.attributes()) {
+                        registerXPath(attr.selectAst(), attr, 0, 1, xpathExprs, xpathIndices);
+                    }
+                }
+            }
+        }
+
+        collectKeysAndAccumulators(stylesheet, xpathExprs, patternExprs, xpathIndices, patternSlots, runtimePatternIndices);
+        for (Stylesheet pkg : AuxBodyBytecodeCompiler.collectUsedPackageStylesheets(stylesheet)) {
+            collectKeysAndAccumulators(pkg, xpathExprs, patternExprs, xpathIndices, patternSlots, runtimePatternIndices);
+        }
+
+        return new AuxCollection(xpathExprs, patternExprs, xpathIndices, patternSlots, runtimePatternIndices);
+    }
+
+    private static void collectKeysAndAccumulators(
+            Stylesheet ss,
+            List<XPathNode> xpathExprs,
+            List<XPathNode> patternExprs,
+            IdentityHashMap<Object, int[]> xpathIndices,
+            IdentityHashMap<Object, int[]> patternSlots,
+            IdentityHashMap<Object, Integer> runtimePatternIndices
+    ) {
+        if (ss.keys() != null) {
+            for (KeyDefinition kd : ss.keys()) {
+                XPathNode matchAst = AstConstantBytecodeHelper.resolvePatternAst(kd.matchAst(), kd.match(), null, Map.of(), ss);
+                registerPattern(matchAst, kd, 0, 1, true, patternExprs, patternSlots, runtimePatternIndices);
+                if (kd.body() == null || kd.body().isEmpty()) {
+                    XPathNode useAst = AstConstantBytecodeHelper.resolveAst(kd.useAst(), kd.use(), null, Map.of(), ss);
+                    registerXPath(useAst, kd, 0, 1, xpathExprs, xpathIndices);
+                }
+            }
+        }
+        if (ss.accumulators() != null) {
+            for (AccumulatorDefinition acc : ss.accumulators()) {
+                registerXPath(acc.initialValueAst(), acc, 0, 1, xpathExprs, xpathIndices);
+                if (acc.rules() != null) {
+                    for (AccumulatorRule rule : acc.rules()) {
+                        registerPattern(rule.matchAst(), rule, 0, 1, true, patternExprs, patternSlots, runtimePatternIndices);
+                        registerXPath(rule.selectAst(), rule, 0, 1, xpathExprs, xpathIndices);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void collectFromInstructions(
+            List<XsltInstruction> instructions,
+            Stylesheet stylesheet,
+            List<XPathNode> xpathExprs,
+            List<XPathNode> patternExprs,
+            IdentityHashMap<Object, int[]> xpathIndices,
+            IdentityHashMap<Object, int[]> patternSlots,
+            IdentityHashMap<Object, Integer> runtimePatternIndices
+    ) {
+        if (instructions == null) return;
+        for (XsltInstruction inst : instructions) {
+            List<SortInstruction> sorts = switch (inst) {
+                case ApplyTemplatesInstruction ati -> ati.sorts();
+                case ForEachInstruction fe -> fe.sorts();
+                case ForEachGroupInstruction feg -> feg.sorts();
+                default -> null;
+            };
+            if (sorts != null) {
+                for (SortInstruction s : sorts) {
+                    if (s.body() == null || s.body().isEmpty()) {
+                        XPathNode selectAst = AstConstantBytecodeHelper.resolveAst(
+                                s.selectAst(), s.select(), s.xpathDefaultNamespace(), s.inScopeNamespaces(), stylesheet);
+                        registerXPath(selectAst, s, 0, 1, xpathExprs, xpathIndices);
+                    }
+                }
+            }
+            if (inst instanceof ForEachGroupInstruction feg) {
+                registerXPath(AstConstantBytecodeHelper.resolveAst(feg.groupByAst(), feg.groupBy(), null, Map.of(), stylesheet),
+                        feg, 0, 2, xpathExprs, xpathIndices);
+                registerXPath(AstConstantBytecodeHelper.resolveAst(feg.groupAdjacentAst(), feg.groupAdjacent(), null, Map.of(), stylesheet),
+                        feg, 1, 2, xpathExprs, xpathIndices);
+                registerPattern(AstConstantBytecodeHelper.resolvePatternAst(feg.groupStartingWithAst(), feg.groupStartingWith(), null, Map.of(), stylesheet),
+                        feg, 0, 2, false, patternExprs, patternSlots, runtimePatternIndices);
+                registerPattern(AstConstantBytecodeHelper.resolvePatternAst(feg.groupEndingWithAst(), feg.groupEndingWith(), null, Map.of(), stylesheet),
+                        feg, 1, 2, false, patternExprs, patternSlots, runtimePatternIndices);
+            } else if (inst instanceof NumberInstruction num) {
+                registerPattern(AstConstantBytecodeHelper.resolvePatternAst(num.countAst(), num.count(), null, Map.of(), stylesheet),
+                        num, 0, 2, false, patternExprs, patternSlots, runtimePatternIndices);
+                registerPattern(AstConstantBytecodeHelper.resolvePatternAst(num.fromAst(), num.from(), null, Map.of(), stylesheet),
+                        num, 1, 2, false, patternExprs, patternSlots, runtimePatternIndices);
+            } else if (inst instanceof MergeInstruction mi && mi.sources() != null) {
+                for (MergeSourceDefinition src : mi.sources()) {
+                    registerXPath(src.forEachItemAst(), src, 0, 3, xpathExprs, xpathIndices);
+                    registerXPath(src.forEachSourceAst(), src, 1, 3, xpathExprs, xpathIndices);
+                    registerXPath(src.selectAst(), src, 2, 3, xpathExprs, xpathIndices);
+                    if (src.mergeKeys() != null) {
+                        for (MergeKeyDefinition mk : src.mergeKeys()) {
+                            registerXPath(mk.selectAst(), mk, 0, 1, xpathExprs, xpathIndices);
+                        }
+                    }
+                }
+            }
+            DynamicContextRegistrar.visitChildren(inst, children ->
+                    collectFromInstructions(children, stylesheet, xpathExprs, patternExprs, xpathIndices, patternSlots, runtimePatternIndices));
+        }
+    }
+
+    private static void registerXPath(
+            XPathNode expr,
+            Object key,
+            int slot,
+            int slotCount,
+            List<XPathNode> xpathExprs,
+            IdentityHashMap<Object, int[]> xpathIndices
+    ) {
+        if (expr == null || key == null) return;
+        int[] slots = xpathIndices.computeIfAbsent(key, _ -> newSlots(slotCount));
+        if (slots[slot] >= 0) return;
+        int idx = xpathExprs.size();
+        xpathExprs.add(expr);
+        slots[slot] = idx;
+    }
+
+    private static void registerPattern(
+            XPathNode pattern,
+            Object key,
+            int slot,
+            int slotCount,
+            boolean exposeInRuntimeTable,
+            List<XPathNode> patternExprs,
+            IdentityHashMap<Object, int[]> patternSlots,
+            IdentityHashMap<Object, Integer> runtimePatternIndices
+    ) {
+        if (pattern == null || key == null) return;
+        if (!PatternBytecodeCompiler.canEmitDirectPatternMatch(pattern, true)) return;
+        int[] slots = patternSlots.computeIfAbsent(key, _ -> newSlots(slotCount));
+        if (slots[slot] >= 0) return;
+        int idx = patternExprs.size();
+        patternExprs.add(pattern);
+        slots[slot] = idx;
+        if (exposeInRuntimeTable) {
+            runtimePatternIndices.put(key, idx);
+        }
+    }
+
+    private static int[] newSlots(int count) {
+        int[] arr = new int[count];
+        Arrays.fill(arr, -1);
+        return arr;
+    }
+
+    static void emitCompiledXPathRef(
+            CodeBuilder cob, StylesheetConstantPool pool, Object key, int slot, XPathNode fallbackAst, ClassDesc cdXPathNode
+    ) {
+        if (fallbackAst == null) {
+            cob.aconst_null();
+            return;
+        }
+        int idx = pool != null ? pool.compiledXPathIndex(key, slot) : -1;
+        if (idx >= 0) {
+            AstConstantBytecodeHelper.emitLoadConstant(cob, pool.registerObject(new CompiledXPathRef(idx, fallbackAst)), ConstantDescs.CD_Object);
+        } else {
+            AstConstantBytecodeHelper.emitXPathNode(cob, pool, fallbackAst, cdXPathNode);
+        }
+    }
+
+    static void emitCompiledPatternRef(
+            CodeBuilder cob, StylesheetConstantPool pool, Object key, int slot, XPathNode fallbackPattern, ClassDesc cdXPathNode
+    ) {
+        if (fallbackPattern == null) {
+            cob.aconst_null();
+            return;
+        }
+        int idx = pool != null ? pool.compiledPatternIndex(key, slot) : -1;
+        if (idx >= 0) {
+            AstConstantBytecodeHelper.emitLoadConstant(cob, pool.registerObject(new CompiledPatternRef(idx, fallbackPattern)), ConstantDescs.CD_Object);
+        } else {
+            AstConstantBytecodeHelper.emitPatternNode(cob, pool, fallbackPattern, cdXPathNode);
+        }
+    }
+
+    static void emitAuxExprAndPatternMethods(
+            ClassBuilder clb,
+            ClassDesc thisClass,
+            StylesheetConstantPool constantPool,
+            CompiledBodyIndexTable unifiedIndexTable,
+            AuxCollection collection
+    ) {
+        List<XPathNode> xpathExprs = collection.xpathExprs();
+        for (int i = 0; i < xpathExprs.size(); i++) {
+            final XPathNode expr = xpathExprs.get(i);
+            clb.withMethodBody("compiledXPath_" + i, MethodDescriptors.MTD_XPATH_CHUNK, ClassFile.ACC_PRIVATE, cob -> {
+                cob.aload(1);
+                cob.invokestatic(MethodDescriptors.CD_TRANSFORM_FUNCTION_HELPER, "ensureController",
+                        MethodTypeDesc.of(MethodDescriptors.CD_CONTROLLER, MethodDescriptors.CD_CONTROLLER));
+                cob.astore(1);
+                XPathBytecodeCompiler.emitXPathEvaluation(cob, expr, constantPool, 1, 2, 3);
+                cob.areturn();
+            });
+        }
+
+        clb.withMethodBody("invokeCompiledXPath", MTD_INVOKE_COMPILED_XPATH, ClassFile.ACC_PUBLIC, cob -> {
+            int count = xpathExprs.size();
+            if (count == 0) {
+                cob.invokestatic(MethodDescriptors.CD_SEQUENCE, "empty", MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE), true);
+                cob.areturn();
+                return;
+            }
+            Label defLabel = cob.newLabel();
+            List<SwitchCase> cases = new ArrayList<>(count);
+            Map<Integer, Label> caseLabels = new HashMap<>();
+            for (int i = 0; i < count; i++) {
+                Label l = cob.newLabel();
+                caseLabels.put(i, l);
+                cases.add(SwitchCase.of(i, l));
+            }
+            cob.iload(1);
+            cob.tableswitch(0, count - 1, defLabel, cases);
+            for (int i = 0; i < count; i++) {
+                cob.labelBinding(caseLabels.get(i));
+                cob.aload(0);
+                cob.aload(2);
+                cob.aload(3);
+                cob.iload(4);
+                cob.invokevirtual(thisClass, "compiledXPath_" + i, MethodDescriptors.MTD_XPATH_CHUNK);
+                cob.areturn();
+            }
+            cob.labelBinding(defLabel);
+            cob.invokestatic(MethodDescriptors.CD_SEQUENCE, "empty", MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE), true);
+            cob.areturn();
+        });
+
+        clb.withMethodBody("compiledXPathIndex", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_Object, ConstantDescs.CD_int), ClassFile.ACC_PUBLIC, cob -> {
+            if (collection.xpathIndices().isEmpty()) {
+                cob.iconst_m1();
+                cob.ireturn();
+                return;
+            }
+            int lookupIdx = constantPool.registerObject(unifiedIndexTable);
+            BytecodeCompiler.emitLoadConstant(cob, lookupIdx, CD_COMPILED_BODY_INDEX_TABLE);
+            cob.aload(1);
+            cob.iload(2);
+            cob.invokevirtual(CD_COMPILED_BODY_INDEX_TABLE, "xpathIndexOf", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_Object, ConstantDescs.CD_int));
+            cob.ireturn();
+        });
+
+        List<XPathNode> patternExprs = collection.patternExprs();
+        for (int i = 0; i < patternExprs.size(); i++) {
+            final XPathNode pattern = patternExprs.get(i);
+            clb.withMethodBody("compiledPattern_" + i, MTD_COMPILED_PATTERN, ClassFile.ACC_PRIVATE, cob -> {
+                cob.aload(1);
+                cob.invokestatic(MethodDescriptors.CD_TRANSFORM_FUNCTION_HELPER, "ensureController",
+                        MethodTypeDesc.of(MethodDescriptors.CD_CONTROLLER, MethodDescriptors.CD_CONTROLLER));
+                cob.astore(1);
+                Label failLabel = cob.newLabel();
+                cob.aload(2);
+                cob.iload(3);
+                cob.invokestatic(CD_PATTERN_HELPER, "isValidNode",
+                        MethodTypeDesc.of(ConstantDescs.CD_boolean, MethodDescriptors.CD_NODE_STORE, ConstantDescs.CD_int));
+                cob.ifeq(failLabel);
+                boolean emitted = PatternBytecodeCompiler.tryEmitDirectPatternMatch(
+                        cob, pattern, (byte) -1, false, failLabel, MethodDescriptors.CD_NODE_STORE, constantPool);
+                if (!emitted) {
+                    throw new IllegalStateException("Expected direct pattern match compilation for pattern: " + pattern);
+                }
+                cob.iconst_1();
+                cob.ireturn();
+                cob.labelBinding(failLabel);
+                cob.iconst_0();
+                cob.ireturn();
+            });
+        }
+
+        clb.withMethodBody("invokeCompiledPattern", MTD_INVOKE_COMPILED_PATTERN, ClassFile.ACC_PUBLIC, cob -> {
+            int count = patternExprs.size();
+            if (count == 0) {
+                cob.iconst_0();
+                cob.ireturn();
+                return;
+            }
+            Label defLabel = cob.newLabel();
+            List<SwitchCase> cases = new ArrayList<>(count);
+            Map<Integer, Label> caseLabels = new HashMap<>();
+            for (int i = 0; i < count; i++) {
+                Label l = cob.newLabel();
+                caseLabels.put(i, l);
+                cases.add(SwitchCase.of(i, l));
+            }
+            cob.iload(1);
+            cob.tableswitch(0, count - 1, defLabel, cases);
+            for (int i = 0; i < count; i++) {
+                cob.labelBinding(caseLabels.get(i));
+                cob.aload(0);
+                cob.aload(2);
+                cob.aload(3);
+                cob.iload(4);
+                cob.invokevirtual(thisClass, "compiledPattern_" + i, MTD_COMPILED_PATTERN);
+                cob.ireturn();
+            }
+            cob.labelBinding(defLabel);
+            cob.iconst_0();
+            cob.ireturn();
+        });
+
+        clb.withMethodBody("compiledPatternIndex", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_Object), ClassFile.ACC_PUBLIC, cob -> {
+            if (collection.runtimePatternIndices().isEmpty()) {
+                cob.iconst_m1();
+                cob.ireturn();
+                return;
+            }
+            int lookupIdx = constantPool.registerObject(unifiedIndexTable);
+            BytecodeCompiler.emitLoadConstant(cob, lookupIdx, CD_COMPILED_BODY_INDEX_TABLE);
+            cob.aload(1);
+            cob.invokevirtual(CD_COMPILED_BODY_INDEX_TABLE, "patternIndexOf", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_Object));
+            cob.ireturn();
+        });
+    }
+}

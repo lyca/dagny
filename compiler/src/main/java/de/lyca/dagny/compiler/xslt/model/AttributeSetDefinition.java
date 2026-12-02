@@ -3,6 +3,7 @@ package de.lyca.dagny.compiler.xslt.model;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
+import de.lyca.dagny.runtime.transform.CompiledXPathRef;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.xdm.Sequence;
@@ -36,6 +37,10 @@ public record AttributeSetDefinition(
     public void apply(NodeStore store, int contextNode, XmlSerializer serializer, Controller ctrl) {
         if (attributes == null || attributes.isEmpty() || serializer == null) return;
         Controller c = ctrl != null ? ctrl : Controller.current();
+        CompiledStylesheet compiled = c != null ? c.activeCompiledStylesheet() : null;
+        if (compiled == null) {
+            compiled = TransformRuntime.getActiveStylesheet();
+        }
         for (AttributeInstruction attr : attributes) {
             boolean pushedBase = attr.baseUri() != null && c != null;
             if (pushedBase) {
@@ -60,13 +65,11 @@ public record AttributeSetDefinition(
                 }
                 String val = "";
                 if (attr.selectAst() != null && c != null) {
-                    Sequence seq = c.evalSequence(store, contextNode, attr.selectAst());
+                    int xpathIdx = compiled != null ? compiled.compiledXPathIndex(attr, 0) : -1;
+                    Object selectRef = xpathIdx >= 0 ? new CompiledXPathRef(xpathIdx, attr.selectAst()) : attr.selectAst();
+                    Sequence seq = c.evalSequence(store, contextNode, selectRef);
                     val = TransformRuntime.constructSimpleContent(seq, sep);
                 } else if (attr.children() != null && !attr.children().isEmpty()) {
-                    CompiledStylesheet compiled = c != null ? c.activeCompiledStylesheet() : null;
-                    if (compiled == null) {
-                        compiled = TransformRuntime.getActiveStylesheet();
-                    }
                     int bodyIdx = compiled != null ? compiled.compiledBodyIndex(attr) : -1;
                     if (bodyIdx >= 0) {
                         Sequence seq = compiled.invokeCompiledBody(bodyIdx, c, store, contextNode);

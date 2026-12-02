@@ -2,9 +2,9 @@ package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import static de.lyca.dagny.compiler.codegen.BytecodeCompiler.emitXPathNode;
-import static de.lyca.dagny.compiler.codegen.BytecodeCompiler.emitPatternNode;
 import static de.lyca.dagny.compiler.codegen.BytecodeCompiler.resolvePatternAst;
 import de.lyca.dagny.compiler.xslt.dispatch.RuleBook;
+import de.lyca.dagny.compiler.xslt.model.ModeDeclaration;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.compiler.xslt.model.TemplateRule;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
@@ -133,6 +133,11 @@ final class TemplateDispatchCompiler {
 
             // Synthesize applyTemplates(Controller, NodeStore, int, String, XmlSerializer)V
             clb.withMethodBody("applyTemplates", applyTemplatesType, ClassFile.ACC_PUBLIC, cob -> {
+                cob.aload(1); // controller
+                cob.invokestatic(MethodDescriptors.CD_TRANSFORM_FUNCTION_HELPER, "ensureController",
+                        MethodTypeDesc.of(cdController, cdController));
+                cob.astore(1);
+
                 cob.aload(1); // controller
                 cob.iload(3); // contextNode
                 cob.invokestatic(cdHelper, "checkContextItemPresent", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_int));
@@ -276,12 +281,12 @@ final class TemplateDispatchCompiler {
                             cob.ifeq(nextRule);
                         }
 
-                        cob.aload(2); // store
-                        cob.iload(3); // contextNode
-                        BytecodeCompiler.emitPatternNode(cob, constantPool, BytecodeCompiler.resolvePatternAst(r.patternAst(), r.matchPattern(), r.xpathDefaultNamespace(), stylesheet), cdXPathNode);
-                        cob.invokestatic(cdHelper, "matchesPattern",
-                                MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
-                        cob.ifeq(nextRule);
+                        XPathNode resolvedPattern = resolvePatternAst(
+                                r.patternAst(), r.matchPattern(), r.xpathDefaultNamespace(), r.inScopeNamespaces(), stylesheet);
+                        PatternBytecodeCompiler.emitPatternCheck(
+                                cob, resolvedPattern, NodeKind.ANY, false,
+                                isModePotentiallyStreamable(stylesheet, r.mode()),
+                                nextRule, cdNodeStore, cdHelper, cdXPathNode, constantPool);
 
                         cob.aload(4); // mode
                         cob.invokestatic(cdHelper, "pushMode", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
@@ -304,6 +309,11 @@ final class TemplateDispatchCompiler {
 
             // Synthesize applyImports(Controller, NodeStore, int, String, XmlSerializer)V
             clb.withMethodBody("applyImports", applyTemplatesType, ClassFile.ACC_PUBLIC, cob -> {
+                cob.aload(1); // controller
+                cob.invokestatic(MethodDescriptors.CD_TRANSFORM_FUNCTION_HELPER, "ensureController",
+                        MethodTypeDesc.of(cdController, cdController));
+                cob.astore(1);
+
                 cob.aload(4); // mode
                 cob.invokestatic(cdHelper, "normalizeMode", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String));
                 cob.astore(4);
@@ -398,11 +408,12 @@ final class TemplateDispatchCompiler {
                             cob.ifeq(nextRule);
                         }
 
-                        cob.aload(2); // store
-                        cob.iload(3); // contextNode
-                        BytecodeCompiler.emitPatternNode(cob, constantPool, BytecodeCompiler.resolvePatternAst(r.patternAst(), r.matchPattern(), r.xpathDefaultNamespace(), r.inScopeNamespaces(), stylesheet), cdXPathNode);
-                        cob.invokestatic(cdHelper, "matchesPattern", MethodTypeDesc.of(ConstantDescs.CD_boolean, cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
-                        cob.ifeq(nextRule);
+                        XPathNode resolvedPattern = resolvePatternAst(
+                                r.patternAst(), r.matchPattern(), r.xpathDefaultNamespace(), r.inScopeNamespaces(), stylesheet);
+                        PatternBytecodeCompiler.emitPatternCheck(
+                                cob, resolvedPattern, NodeKind.ANY, false,
+                                isModePotentiallyStreamable(stylesheet, r.mode()),
+                                nextRule, cdNodeStore, cdHelper, cdXPathNode, constantPool);
 
                         // Matched!
                         cob.aload(4); // mode
@@ -426,6 +437,11 @@ final class TemplateDispatchCompiler {
 
             // Synthesize nextMatch(Controller, NodeStore, int, String, XmlSerializer)V
             clb.withMethodBody("nextMatch", applyTemplatesType, ClassFile.ACC_PUBLIC, cob -> {
+                cob.aload(1); // controller
+                cob.invokestatic(MethodDescriptors.CD_TRANSFORM_FUNCTION_HELPER, "ensureController",
+                        MethodTypeDesc.of(cdController, cdController));
+                cob.astore(1);
+
                 cob.aload(1); // controller
                 cob.iload(3); // contextNode
                 cob.invokestatic(cdHelper, "validateNextMatchContext", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_int));
@@ -750,7 +766,34 @@ final class TemplateDispatchCompiler {
                 cob.invokevirtual(thisClass, "executeBuiltinRule", applyTemplatesType);
                 cob.return_();
             });
+    }
 
-
+    private static boolean isModePotentiallyStreamable(Stylesheet stylesheet, String modeName) {
+        if (stylesheet == null || stylesheet.modes() == null) {
+            return false;
+        }
+        if ("#all".equals(modeName)) {
+            for (ModeDeclaration md : stylesheet.modes()) {
+                if (md.streamable()) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        boolean isDefault = "#default".equals(modeName);
+        for (ModeDeclaration md : stylesheet.modes()) {
+            if (!md.streamable()) {
+                continue;
+            }
+            String mdName = md.name();
+            if (isDefault) {
+                if (mdName == null || "#unnamed".equals(mdName) || "#default".equals(mdName)) {
+                    return true;
+                }
+            } else if (modeName != null && modeName.equals(mdName)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

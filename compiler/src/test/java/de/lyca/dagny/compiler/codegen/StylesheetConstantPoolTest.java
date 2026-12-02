@@ -8,6 +8,7 @@ import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
+import de.lyca.dagny.runtime.transform.CompiledPatternRef;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.StringValue;
@@ -138,7 +139,7 @@ class StylesheetConstantPoolTest {
     }
 
     @Test
-    void testMatchPatternsBoundInConstantPool() throws Exception {
+    void testDirectMatchPatternsCompiledWithoutConstantPoolFallback() throws Exception {
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
                     <xsl:template match="/">
@@ -166,12 +167,12 @@ class StylesheetConstantPoolTest {
         List<Object> constants = pool.build();
         assertThat(constants).isNotEmpty();
 
-        // Verify that patterns were registered in the constant pool
+        // Verify that direct match patterns are compiled into bytecode without constant pool AST fallback
         boolean hasBookPattern = constants.stream()
                 .filter(c -> c instanceof XPathNode)
                 .map(Object::toString)
                 .anyMatch(s -> s.contains("book"));
-        assertThat(hasBookPattern).isTrue();
+        assertThat(hasBookPattern).isFalse();
 
         String xml = """
                 <catalog>
@@ -216,12 +217,17 @@ class StylesheetConstantPoolTest {
         assertThat(compiled).isNotNull();
         List<Object> constants = pool.build();
 
-        // Verify group-starting-with pattern is registered in the constant pool
-        boolean hasH2Pattern = constants.stream()
-                .filter(c -> c instanceof XPathNode)
+        // Verify group-starting-with pattern is bound as a CompiledPatternRef instead of a bare XPathNode
+        boolean hasCompiledH2PatternRef = constants.stream()
+                .filter(CompiledPatternRef.class::isInstance)
+                .map(CompiledPatternRef.class::cast)
+                .anyMatch(ref -> ref.index() >= 0 && String.valueOf(ref.fallbackAst()).contains("h2"));
+        boolean hasBareH2XPathNode = constants.stream()
+                .filter(XPathNode.class::isInstance)
                 .map(Object::toString)
                 .anyMatch(s -> s.contains("h2"));
-        assertThat(hasH2Pattern).isTrue();
+        assertThat(hasCompiledH2PatternRef).isTrue();
+        assertThat(hasBareH2XPathNode).isFalse();
 
         String xml = """
                 <doc>

@@ -22,61 +22,92 @@ public final class ControllerEvaluationHelper {
         return TransformRuntime.getActiveStylesheet();
     }
 
+    private static Object unwrapAst(Object ast) {
+        if (ast instanceof CompiledXPathRef ref) {
+            return ref.fallbackAst();
+        }
+        if (ast instanceof CompiledPatternRef ref) {
+            return ref.fallbackAst();
+        }
+        return ast;
+    }
+
     public static Sequence evalSequence(Controller ctrl, NodeStore store, int contextNode, Object ast) {
         if (ast == null) return Sequence.empty();
         if (ast instanceof Sequence seq) return seq;
-        int curPos = ctrl.currentPosition();
-        int curSz = ctrl.currentSize();
+        Controller effCtrl = TransformFunctionHelper.ensureController(ctrl);
+        int curPos = effCtrl != null ? effCtrl.currentPosition() : 0;
+        int curSz = effCtrl != null ? effCtrl.currentSize() : 0;
         int pos = curPos > 0 ? curPos : 1;
         int sz = curSz > 0 ? curSz : 1;
-        if (TransientNodeRegistry.isSyntheticId(contextNode)) {
-            Item item = ctrl.getSyntheticItem(contextNode);
-            if (item != null) return evalSequenceWithFocus(ctrl, item, pos, sz, ast);
+        if (TransientNodeRegistry.isSyntheticId(contextNode) && effCtrl != null) {
+            Item item = effCtrl.getSyntheticItem(contextNode);
+            if (item != null) return evalSequenceWithFocus(effCtrl, item, pos, sz, ast);
         }
-        if (contextNode == NodeStore.NULL_NODE && ctrl.currentIterationItem() != null) {
-            return evalSequenceWithFocus(ctrl, ctrl.currentIterationItem(), pos, sz, ast);
+        if (contextNode == NodeStore.NULL_NODE && effCtrl != null && effCtrl.currentIterationItem() != null) {
+            return evalSequenceWithFocus(effCtrl, effCtrl.currentIterationItem(), pos, sz, ast);
         }
-        if ((store == null || contextNode < 0) && ctrl.hasStreamContext()) {
-            StreamedNodeItem sni = ctrl.currentStreamedNode();
-            if (sni != null) return evalSequenceWithFocus(ctrl, sni, pos, sz, ast);
+        if ((store == null || contextNode < 0) && effCtrl != null && effCtrl.hasStreamContext()) {
+            StreamedNodeItem sni = effCtrl.currentStreamedNode();
+            if (sni != null) return evalSequenceWithFocus(effCtrl, sni, pos, sz, ast);
         }
         if (ast instanceof CompiledBodyRef ref) {
-            CompiledStylesheet cs = resolveCompiledStylesheet(ctrl);
-            return cs != null ? cs.invokeCompiledBody(ref.index(), ctrl, store, contextNode) : Sequence.empty();
+            CompiledStylesheet cs = resolveCompiledStylesheet(effCtrl);
+            return cs != null ? cs.invokeCompiledBody(ref.index(), effCtrl, store, contextNode) : Sequence.empty();
         }
-        Controller.XPathEvaluatorBridge bridge = ctrl.xpathEvaluatorBridge();
-        if (bridge != null) {
-            return bridge.evaluate(ast, store, contextNode, pos, sz, Collections.emptyMap());
+        if (ast instanceof CompiledXPathRef ref && ref.index() >= 0) {
+            CompiledStylesheet cs = resolveCompiledStylesheet(effCtrl);
+            if (cs != null && effCtrl != null) {
+                return cs.invokeCompiledXPath(ref.index(), effCtrl, store, contextNode);
+            }
+        }
+        Object fallbackAst = unwrapAst(ast);
+        Controller.XPathEvaluatorBridge bridge = effCtrl != null ? effCtrl.xpathEvaluatorBridge() : null;
+        if (bridge != null && fallbackAst != null) {
+            return bridge.evaluate(fallbackAst, store, contextNode, pos, sz, Collections.emptyMap());
         }
         return Sequence.empty();
     }
 
     public static Sequence evalSequenceWithFocus(Controller ctrl, NodeStore store, int contextNode, int position, int last, Object ast) {
         if (ast == null) return Sequence.empty();
-        if (TransientNodeRegistry.isSyntheticId(contextNode)) {
-            Item item = ctrl.getSyntheticItem(contextNode);
-            if (item != null) return evalSequenceWithFocus(ctrl, item, position, last, ast);
+        Controller effCtrl = TransformFunctionHelper.ensureController(ctrl);
+        if (TransientNodeRegistry.isSyntheticId(contextNode) && effCtrl != null) {
+            Item item = effCtrl.getSyntheticItem(contextNode);
+            if (item != null) return evalSequenceWithFocus(effCtrl, item, position, last, ast);
         }
-        if ((store == null || contextNode < 0) && ctrl.hasStreamContext()) {
-            StreamedNodeItem sni = ctrl.currentStreamedNode();
-            if (sni != null) return evalSequenceWithFocus(ctrl, sni, position, last, ast);
+        if ((store == null || contextNode < 0) && effCtrl != null && effCtrl.hasStreamContext()) {
+            StreamedNodeItem sni = effCtrl.currentStreamedNode();
+            if (sni != null) return evalSequenceWithFocus(effCtrl, sni, position, last, ast);
         }
         if (ast instanceof CompiledBodyRef ref) {
-            CompiledStylesheet cs = resolveCompiledStylesheet(ctrl);
+            CompiledStylesheet cs = resolveCompiledStylesheet(effCtrl);
             if (cs == null) return Sequence.empty();
-            if (ctrl != null) {
-                ctrl.pushIteration(position, last);
+            if (effCtrl != null) {
+                effCtrl.pushIteration(position, last);
                 try {
-                    return cs.invokeCompiledBody(ref.index(), ctrl, store, contextNode);
+                    return cs.invokeCompiledBody(ref.index(), effCtrl, store, contextNode);
                 } finally {
-                    ctrl.popIteration();
+                    effCtrl.popIteration();
                 }
             }
             return cs.invokeCompiledBody(ref.index(), null, store, contextNode);
         }
-        Controller.XPathEvaluatorBridge bridge = ctrl.xpathEvaluatorBridge();
-        if (bridge != null) {
-            return bridge.evaluate(ast, store, contextNode, position, last, Collections.emptyMap());
+        if (ast instanceof CompiledXPathRef ref && ref.index() >= 0) {
+            CompiledStylesheet cs = resolveCompiledStylesheet(effCtrl);
+            if (cs != null && effCtrl != null) {
+                effCtrl.pushIteration(position, last);
+                try {
+                    return cs.invokeCompiledXPath(ref.index(), effCtrl, store, contextNode);
+                } finally {
+                    effCtrl.popIteration();
+                }
+            }
+        }
+        Object fallbackAst = unwrapAst(ast);
+        Controller.XPathEvaluatorBridge bridge = effCtrl != null ? effCtrl.xpathEvaluatorBridge() : null;
+        if (bridge != null && fallbackAst != null) {
+            return bridge.evaluate(fallbackAst, store, contextNode, position, last, Collections.emptyMap());
         }
         return Sequence.empty();
     }
@@ -86,26 +117,28 @@ public final class ControllerEvaluationHelper {
         if (item instanceof NodeItem ni) {
             return evalSequenceWithFocus(ctrl, ni.nodeStore(), ni.nodeId(), position, last, ast);
         }
+        Controller effCtrl = TransformFunctionHelper.ensureController(ctrl);
         if (ast instanceof CompiledBodyRef ref) {
-            CompiledStylesheet cs = resolveCompiledStylesheet(ctrl);
+            CompiledStylesheet cs = resolveCompiledStylesheet(effCtrl);
             if (cs == null) return Sequence.empty();
-            if (ctrl != null) {
+            if (effCtrl != null) {
                 if (item instanceof StreamedNodeItem) {
-                    ctrl.pushIteration(position, last);
+                    effCtrl.pushIteration(position, last);
                 } else {
-                    ctrl.pushIteration(position, last, item);
+                    effCtrl.pushIteration(position, last, item);
                 }
                 try {
-                    return cs.invokeCompiledBody(ref.index(), ctrl, null, NodeStore.NULL_NODE);
+                    return cs.invokeCompiledBody(ref.index(), effCtrl, null, NodeStore.NULL_NODE);
                 } finally {
-                    ctrl.popIteration();
+                    effCtrl.popIteration();
                 }
             }
             return cs.invokeCompiledBody(ref.index(), null, null, NodeStore.NULL_NODE);
         }
-        Controller.XPathEvaluatorBridge bridge = ctrl.xpathEvaluatorBridge();
-        if (bridge != null) {
-            return bridge.evaluateItem(ctrl, ast, item, position, last, Collections.emptyMap());
+        Object fallbackAst = unwrapAst(ast);
+        Controller.XPathEvaluatorBridge bridge = effCtrl != null ? effCtrl.xpathEvaluatorBridge() : null;
+        if (bridge != null && fallbackAst != null) {
+            return bridge.evaluateItem(effCtrl, fallbackAst, item, position, last, Collections.emptyMap());
         }
         return Sequence.empty();
     }
@@ -116,21 +149,29 @@ public final class ControllerEvaluationHelper {
 
     public static boolean matchesPattern(Controller ctrl, NodeStore store, int contextNode, Object patternAst, Item current) {
         if (patternAst == null) return false;
-        if (TransientNodeRegistry.isSyntheticId(contextNode)) {
-            Item item = ctrl.getSyntheticItem(contextNode);
-            if (item != null) return matchesPattern(ctrl, item, patternAst);
+        Controller effCtrl = TransformFunctionHelper.ensureController(ctrl);
+        if (TransientNodeRegistry.isSyntheticId(contextNode) && effCtrl != null) {
+            Item item = effCtrl.getSyntheticItem(contextNode);
+            if (item != null) return matchesPattern(effCtrl, item, patternAst);
         }
-        if (contextNode == NodeStore.NULL_NODE && ctrl.currentIterationItem() != null) {
-            return matchesPattern(ctrl, ctrl.currentIterationItem(), patternAst);
+        if (contextNode == NodeStore.NULL_NODE && effCtrl != null && effCtrl.currentIterationItem() != null) {
+            return matchesPattern(effCtrl, effCtrl.currentIterationItem(), patternAst);
         }
-        if ((store == null || contextNode < 0) && ctrl.hasStreamContext()) {
-            StreamedNodeItem sni = ctrl.currentStreamedNode();
-            if (sni != null) return matchesPattern(ctrl, sni, patternAst);
+        if ((store == null || contextNode < 0) && effCtrl != null && effCtrl.hasStreamContext()) {
+            StreamedNodeItem sni = effCtrl.currentStreamedNode();
+            if (sni != null) return matchesPattern(effCtrl, sni, patternAst);
         }
         if (store == null || contextNode < 0) return false;
-        Controller.PatternMatcherBridge bridge = ctrl.patternMatcherBridge();
-        if (bridge != null) {
-            return bridge.matches(patternAst, store, contextNode, current);
+        if (current == null && patternAst instanceof CompiledPatternRef ref && ref.index() >= 0) {
+            CompiledStylesheet cs = resolveCompiledStylesheet(effCtrl);
+            if (cs != null) {
+                return cs.invokeCompiledPattern(ref.index(), effCtrl, store, contextNode);
+            }
+        }
+        Object fallbackPattern = unwrapAst(patternAst);
+        Controller.PatternMatcherBridge bridge = effCtrl != null ? effCtrl.patternMatcherBridge() : null;
+        if (bridge != null && fallbackPattern != null) {
+            return bridge.matches(fallbackPattern, store, contextNode, current);
         }
         return false;
     }
@@ -140,9 +181,11 @@ public final class ControllerEvaluationHelper {
         if (item instanceof NodeItem ni) {
             return matchesPattern(ctrl, ni.nodeStore(), ni.nodeId(), patternAst);
         }
-        Controller.PatternMatcherBridge bridge = ctrl.patternMatcherBridge();
-        if (bridge != null) {
-            return bridge.matchesItem(ctrl, patternAst, item);
+        Controller effCtrl = TransformFunctionHelper.ensureController(ctrl);
+        Object fallbackPattern = unwrapAst(patternAst);
+        Controller.PatternMatcherBridge bridge = effCtrl != null ? effCtrl.patternMatcherBridge() : null;
+        if (bridge != null && fallbackPattern != null) {
+            return bridge.matchesItem(effCtrl, fallbackPattern, item);
         }
         return false;
     }

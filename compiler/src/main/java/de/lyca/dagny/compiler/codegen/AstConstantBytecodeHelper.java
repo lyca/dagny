@@ -263,7 +263,8 @@ final class AstConstantBytecodeHelper {
                 }
                 emitLoadConstant(cob, pool.registerObject(new CompiledBodyRef(bodyIdx)), ConstantDescs.CD_Object);
             } else {
-                emitXPathNode(cob, pool, resolveAst(s.selectAst(), s.select(), s.xpathDefaultNamespace(), s.inScopeNamespaces(), stylesheet), cdXPathNode);
+                XPathNode selectAst = resolveAst(s.selectAst(), s.select(), s.xpathDefaultNamespace(), s.inScopeNamespaces(), stylesheet);
+                AuxExprPatternBytecodeCompiler.emitCompiledXPathRef(cob, pool, s, 0, selectAst, cdXPathNode);
             }
             cob.aastore();
         }

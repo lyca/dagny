@@ -1,6 +1,7 @@
 package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xpath.ast.*;
+import de.lyca.dagny.runtime.fn.FunctionRegistry;
 
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.Label;
@@ -182,8 +183,7 @@ final class PatternCompositeBytecodeCompiler {
     }
 
     private static boolean isRootFunction(FunctionCallExpr fn) {
-        String ns = fn.namespaceUri();
-        return (ns == null || ns.isEmpty() || "http://www.w3.org/2005/xpath-functions".equals(ns))
+        return FunctionRegistry.FN_URI.equals(XPathFunctionBytecodeCompiler.effectiveUri(fn))
                 && ROOT_FUNCTIONS.contains(fn.localName());
     }
 
