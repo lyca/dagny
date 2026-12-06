@@ -184,10 +184,25 @@ class XPathBytecodeEquivalenceTest {
             "0 + 0",
             "0 * 100",
             "100 - 0"
+            , "9223372036854775807 + 1"
+            , "(-9223372036854775807 - 1) - 1"
+            , "(-9223372036854775807 - 1) * -1"
+            , "-(-9223372036854775807 - 1)"
+            , "(-9223372036854775807 - 1) idiv -1"
+            , "(-9223372036854775807 - 1) mod -1"
+            , "9223372036854775807 * 2"
+            , "9223372036854775807 + 1 = 9223372036854775808"
+            , "(9223372036854775807 + 1) > 9223372036854775807"
     })
     @DisplayName("Arithmetic expressions produce identical results between bytecode and interpreter")
     void testArithmeticEquivalence(String expr) throws Throwable {
         assertEquivalent(expr);
+    }
+
+    @Test
+    @DisplayName("Integer overflow via variable matches direct literal arithmetic")
+    void testIntegerOverflowVariableEquivalence() throws Throwable {
+        assertResolvedEquivalent("let $max := 9223372036854775807 return $max + 1");
     }
 
     // --- Comparison Equivalence Tests ---

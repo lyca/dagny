@@ -35,6 +35,14 @@ public final class BigIntegerValue implements IntegerItem {
         return new BigIntegerValue(value, schemaTypeName);
     }
 
+    public static BigIntegerValue of(String value) {
+        return of(new BigInteger(value));
+    }
+
+    public static BigIntegerValue of(String value, String schemaTypeName) {
+        return of(new BigInteger(value), schemaTypeName);
+    }
+
     public BigInteger value() {
         return value;
     }

@@ -9,6 +9,7 @@ import de.lyca.dagny.compiler.xpath.ast.VariableRefExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.runtime.error.StructuredQName;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
+import de.lyca.dagny.runtime.xdm.BigIntegerValue;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.DecimalValue;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
@@ -41,6 +42,7 @@ final class XPathCoreBytecodeHelper {
     static boolean isSupportedLiteral(AtomicItem val) {
         return val instanceof StringValue
                 || val instanceof IntegerValue
+                || val instanceof BigIntegerValue
                 || val instanceof DoubleValue
                 || val instanceof BooleanValue
                 || val instanceof DecimalValue
@@ -71,6 +73,19 @@ final class XPathCoreBytecodeHelper {
             } else {
                 cob.invokestatic(XPathBytecodeCompiler.CD_INTEGER_VALUE, "of",
                         MethodTypeDesc.of(XPathBytecodeCompiler.CD_INTEGER_VALUE, ConstantDescs.CD_long));
+            }
+            return true;
+        }
+        if (val instanceof BigIntegerValue bv) {
+            cob.loadConstant(bv.stringValue());
+            if (bv.schemaTypeName() != null) {
+                cob.loadConstant(bv.schemaTypeName());
+                cob.invokestatic(XPathBytecodeCompiler.CD_BIG_INTEGER_VALUE, "of",
+                        MethodTypeDesc.of(XPathBytecodeCompiler.CD_BIG_INTEGER_VALUE,
+                                ConstantDescs.CD_String, ConstantDescs.CD_String));
+            } else {
+                cob.invokestatic(XPathBytecodeCompiler.CD_BIG_INTEGER_VALUE, "of",
+                        MethodTypeDesc.of(XPathBytecodeCompiler.CD_BIG_INTEGER_VALUE, ConstantDescs.CD_String));
             }
             return true;
         }

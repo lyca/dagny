@@ -56,7 +56,9 @@ public final class XPathBytecodeCompiler {
     public static final ClassDesc CD_XPATH_NODE = ConstantDescs.CD_Object;
     public static final ClassDesc CD_TRANSFORM_RUNTIME = ClassDesc.of("de.lyca.dagny.runtime.transform.TransformRuntime");
     public static final ClassDesc CD_STRING_VALUE = ClassDesc.of("de.lyca.dagny.runtime.xdm.StringValue");
+    public static final ClassDesc CD_INTEGER_ITEM = ClassDesc.of("de.lyca.dagny.runtime.xdm.IntegerItem");
     public static final ClassDesc CD_INTEGER_VALUE = ClassDesc.of("de.lyca.dagny.runtime.xdm.IntegerValue");
+    public static final ClassDesc CD_BIG_INTEGER_VALUE = ClassDesc.of("de.lyca.dagny.runtime.xdm.BigIntegerValue");
     public static final ClassDesc CD_DOUBLE_VALUE = ClassDesc.of("de.lyca.dagny.runtime.xdm.DoubleValue");
     public static final ClassDesc CD_BOOLEAN_VALUE = ClassDesc.of("de.lyca.dagny.runtime.xdm.BooleanValue");
     public static final ClassDesc CD_DECIMAL_VALUE = ClassDesc.of("de.lyca.dagny.runtime.xdm.DecimalValue");

@@ -20,6 +20,8 @@ import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.xdm.BigIntegerValue;
+import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.DecimalValue;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
@@ -33,17 +35,17 @@ import java.io.StringWriter;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
 import java.lang.classfile.Opcode;
-import java.lang.classfile.instruction.OperatorInstruction;
 import java.lang.classfile.instruction.InvokeInstruction;
+import java.lang.classfile.instruction.OperatorInstruction;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.List;
-import de.lyca.dagny.runtime.xdm.BooleanValue;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -136,11 +138,12 @@ class XPathPrimitiveBytecodeCompilerTest {
     }
 
     @Test
-    @DisplayName("canEmitLong accepts integer arithmetic chains, position/last/count and rejects div or double")
+    @DisplayName("canEmitLong accepts integer arithmetic chains, position/last/count and rejects div, double, or overflowable ops")
     void testCanEmitLongClassification() {
         assertThat(XPathPrimitiveBytecodeCompiler.canEmitLong(XPathParser.parse("1 + 2 * 3 - 4 idiv 2 mod 3"), null)).isTrue();
         assertThat(XPathPrimitiveBytecodeCompiler.canEmitLong(XPathParser.parse("-(position() + last())"), null)).isTrue();
         assertThat(XPathPrimitiveBytecodeCompiler.canEmitLong(XPathParser.parse("count((1, 2, 3)) + 1"), null)).isTrue();
+        assertThat(XPathPrimitiveBytecodeCompiler.canEmitLong(XPathParser.parse("9223372036854775807 + 1"), null)).isFalse();
         assertThat(XPathPrimitiveBytecodeCompiler.canEmitLong(XPathParser.parse("10 div 3"), null)).isFalse();
         assertThat(XPathPrimitiveBytecodeCompiler.canEmitLong(new LiteralExpr(DoubleValue.of(1.5)), null)).isFalse();
         assertThat(XPathPrimitiveBytecodeCompiler.canEmitLong(new LiteralExpr(StringValue.of("1")), null)).isFalse();
@@ -168,37 +171,45 @@ class XPathPrimitiveBytecodeCompilerTest {
     }
 
     @Test
-    @DisplayName("Unboxed long arithmetic throws FOAR0002 on overflow and FOAR0001 on division by zero")
-    void testLongOverflowAndDivisionByZeroErrors() throws Throwable {
+    @DisplayName("Long overflow promotes to BigIntegerValue while division by zero raises FOAR0001")
+    void testLongOverflowPromotionAndDivisionByZeroErrors() throws Throwable {
         CompiledExpr addOverflow = compileDirectExpr(new BinaryExpr(
                 BinaryOp.PLUS, new LiteralExpr(IntegerValue.of(Long.MAX_VALUE)), new LiteralExpr(IntegerValue.of(1L))));
-        assertThatThrownBy(() -> addOverflow.eval(new Controller(), null, -1))
-                .isInstanceOf(XsltDynamicError.class)
-                .extracting(e -> ((XsltDynamicError) e).errorCode()).isEqualTo("FOAR0002");
+        assertThat(addOverflow.eval(new Controller(), null, -1))
+                .isEqualTo(BigIntegerValue.of(BigInteger.valueOf(Long.MAX_VALUE).add(BigInteger.ONE)));
+        assertThat(invokedMethods(addOverflow.bytecode()))
+                .contains("de/lyca/dagny/runtime/transform/PrimitiveMathRuntimeHelper#addLongOrBig");
 
         CompiledExpr subOverflow = compileDirectExpr(new BinaryExpr(
                 BinaryOp.MINUS, new LiteralExpr(IntegerValue.of(Long.MIN_VALUE)), new LiteralExpr(IntegerValue.of(1L))));
-        assertThatThrownBy(() -> subOverflow.eval(new Controller(), null, -1))
-                .isInstanceOf(XsltDynamicError.class)
-                .extracting(e -> ((XsltDynamicError) e).errorCode()).isEqualTo("FOAR0002");
+        assertThat(subOverflow.eval(new Controller(), null, -1))
+                .isEqualTo(BigIntegerValue.of(BigInteger.valueOf(Long.MIN_VALUE).subtract(BigInteger.ONE)));
+        assertThat(invokedMethods(subOverflow.bytecode()))
+                .contains("de/lyca/dagny/runtime/transform/PrimitiveMathRuntimeHelper#subLongOrBig");
 
         CompiledExpr mulOverflow = compileDirectExpr(new BinaryExpr(
                 BinaryOp.MULTIPLY, new LiteralExpr(IntegerValue.of(Long.MAX_VALUE)), new LiteralExpr(IntegerValue.of(2L))));
-        assertThatThrownBy(() -> mulOverflow.eval(new Controller(), null, -1))
-                .isInstanceOf(XsltDynamicError.class)
-                .extracting(e -> ((XsltDynamicError) e).errorCode()).isEqualTo("FOAR0002");
+        assertThat(mulOverflow.eval(new Controller(), null, -1))
+                .isEqualTo(BigIntegerValue.of(BigInteger.valueOf(Long.MAX_VALUE).multiply(BigInteger.TWO)));
+        assertThat(invokedMethods(mulOverflow.bytecode()))
+                .contains("de/lyca/dagny/runtime/transform/PrimitiveMathRuntimeHelper#mulLongOrBig");
 
         CompiledExpr negOverflow = compileDirectExpr(new UnaryExpr(
                 UnaryOp.MINUS, new LiteralExpr(IntegerValue.of(Long.MIN_VALUE))));
-        assertThatThrownBy(() -> negOverflow.eval(new Controller(), null, -1))
-                .isInstanceOf(XsltDynamicError.class)
-                .extracting(e -> ((XsltDynamicError) e).errorCode()).isEqualTo("FOAR0002");
+        assertThat(negOverflow.eval(new Controller(), null, -1))
+                .isEqualTo(BigIntegerValue.of(BigInteger.valueOf(Long.MIN_VALUE).negate()));
+        assertThat(invokedMethods(negOverflow.bytecode()))
+                .contains("de/lyca/dagny/runtime/transform/PrimitiveMathRuntimeHelper#negLongOrBig");
 
         CompiledExpr idivOverflow = compileDirectExpr(new BinaryExpr(
                 BinaryOp.IDIV, new LiteralExpr(IntegerValue.of(Long.MIN_VALUE)), new LiteralExpr(IntegerValue.of(-1L))));
-        assertThatThrownBy(() -> idivOverflow.eval(new Controller(), null, -1))
-                .isInstanceOf(XsltDynamicError.class)
-                .extracting(e -> ((XsltDynamicError) e).errorCode()).isEqualTo("FOAR0002");
+        assertThat(idivOverflow.eval(new Controller(), null, -1))
+                .isEqualTo(BigIntegerValue.of(BigInteger.valueOf(Long.MIN_VALUE).negate()));
+        assertThat(invokedMethods(idivOverflow.bytecode()))
+                .contains("de/lyca/dagny/runtime/transform/PrimitiveMathRuntimeHelper#idivLongOrBig");
+
+        CompiledTest overflowCmp = compileTestExpr(XPathParser.parse("9223372036854775807 + 1 = 9223372036854775808"));
+        assertThat(overflowCmp.eval(new Controller(), null, -1)).isTrue();
 
         CompiledExpr modMinDivNegOne = compileDirectExpr(new BinaryExpr(
                 BinaryOp.MOD, new LiteralExpr(IntegerValue.of(Long.MIN_VALUE)), new LiteralExpr(IntegerValue.of(-1L))));

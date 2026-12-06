@@ -5,6 +5,10 @@ package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.fn.MathFunctions;
+import de.lyca.dagny.runtime.xdm.BigIntegerValue;
+import de.lyca.dagny.runtime.xdm.IntegerItem;
+import de.lyca.dagny.runtime.xdm.IntegerValue;
+import de.lyca.dagny.runtime.xdm.NumericOperations;
 import de.lyca.dagny.runtime.xdm.RangeSequence;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
@@ -12,7 +16,8 @@ import java.math.BigInteger;
 
 /**
  * Unboxed primitive runtime helpers for compiled XPath integer and floating-point fast-paths.
- * Happy paths perform zero heap allocations and preserve W3C XPath 3.1 / XSLT 3.0 error codes.
+ * Happy paths perform zero heap allocations and preserve W3C XPath 3.1 / XSLT 3.0 error codes
+ * as well as {@link BigIntegerValue} promotion on 64-bit {@code xs:integer} overflow.
  */
 public final class PrimitiveMathRuntimeHelper {
 
@@ -26,11 +31,27 @@ public final class PrimitiveMathRuntimeHelper {
         }
     }
 
+    public static IntegerItem addLongOrBig(long a, long b) {
+        try {
+            return IntegerValue.of(Math.addExact(a, b));
+        } catch (ArithmeticException e) {
+            return BigIntegerValue.of(BigInteger.valueOf(a).add(BigInteger.valueOf(b)));
+        }
+    }
+
     public static long subLong(long a, long b) {
         try {
             return Math.subtractExact(a, b);
         } catch (ArithmeticException e) {
             throw new XsltDynamicError("FOAR0002", "Integer subtraction overflow: " + a + " - " + b, e);
+        }
+    }
+
+    public static IntegerItem subLongOrBig(long a, long b) {
+        try {
+            return IntegerValue.of(Math.subtractExact(a, b));
+        } catch (ArithmeticException e) {
+            return BigIntegerValue.of(BigInteger.valueOf(a).subtract(BigInteger.valueOf(b)));
         }
     }
 
@@ -42,11 +63,26 @@ public final class PrimitiveMathRuntimeHelper {
         }
     }
 
+    public static IntegerItem mulLongOrBig(long a, long b) {
+        try {
+            return IntegerValue.of(Math.multiplyExact(a, b));
+        } catch (ArithmeticException e) {
+            return BigIntegerValue.of(BigInteger.valueOf(a).multiply(BigInteger.valueOf(b)));
+        }
+    }
+
     public static long negLong(long a) {
         if (a == Long.MIN_VALUE) {
             throw new XsltDynamicError("FOAR0002", "Integer negation overflow: -" + a);
         }
         return -a;
+    }
+
+    public static IntegerItem negLongOrBig(long a) {
+        if (a == Long.MIN_VALUE) {
+            return BigIntegerValue.of(NumericOperations.BIG_LONG_MIN.negate());
+        }
+        return IntegerValue.of(-a);
     }
 
     public static long idivLong(long a, long b) {
@@ -57,6 +93,16 @@ public final class PrimitiveMathRuntimeHelper {
             throw new XsltDynamicError("FOAR0002", "Integer division overflow: " + a + " idiv " + b);
         }
         return a / b;
+    }
+
+    public static IntegerItem idivLongOrBig(long a, long b) {
+        if (b == 0L) {
+            throw new XsltDynamicError("FOAR0001", "Division by zero");
+        }
+        if (a == Long.MIN_VALUE && b == -1L) {
+            return BigIntegerValue.of(NumericOperations.BIG_LONG_MIN.negate());
+        }
+        return IntegerValue.of(a / b);
     }
 
     public static long modLong(long a, long b) {
