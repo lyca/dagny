@@ -27,13 +27,11 @@ import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.Label;
-import java.lang.classfile.instruction.SwitchCase;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -308,36 +306,24 @@ final class AuxExprPatternBytecodeCompiler {
             });
         }
 
-        clb.withMethodBody("invokeCompiledXPath", MTD_INVOKE_COMPILED_XPATH, ClassFile.ACC_PUBLIC, cob -> {
-            int count = xpathExprs.size();
-            if (count == 0) {
-                cob.invokestatic(MethodDescriptors.CD_SEQUENCE, "empty", MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE), true);
-                cob.areturn();
-                return;
-            }
-            Label defLabel = cob.newLabel();
-            List<SwitchCase> cases = new ArrayList<>(count);
-            Map<Integer, Label> caseLabels = new HashMap<>();
-            for (int i = 0; i < count; i++) {
-                Label l = cob.newLabel();
-                caseLabels.put(i, l);
-                cases.add(SwitchCase.of(i, l));
-            }
-            cob.iload(1);
-            cob.tableswitch(0, count - 1, defLabel, cases);
-            for (int i = 0; i < count; i++) {
-                cob.labelBinding(caseLabels.get(i));
-                cob.aload(0);
-                cob.aload(2);
-                cob.aload(3);
-                cob.iload(4);
-                cob.invokevirtual(thisClass, "compiledXPath_" + i, MethodDescriptors.MTD_XPATH_CHUNK);
-                cob.areturn();
-            }
-            cob.labelBinding(defLabel);
-            cob.invokestatic(MethodDescriptors.CD_SEQUENCE, "empty", MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE), true);
-            cob.areturn();
-        });
+        PartitionedSwitchEmitter.emit(
+                clb,
+                thisClass,
+                "invokeCompiledXPath",
+                MTD_INVOKE_COMPILED_XPATH,
+                xpathExprs.size(),
+                (cob, i) -> {
+                    cob.aload(0);
+                    cob.aload(2);
+                    cob.aload(3);
+                    cob.iload(4);
+                    cob.invokevirtual(thisClass, "compiledXPath_" + i, MethodDescriptors.MTD_XPATH_CHUNK);
+                    cob.areturn();
+                },
+                cob -> {
+                    cob.invokestatic(MethodDescriptors.CD_SEQUENCE, "empty", MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE), true);
+                    cob.areturn();
+                });
 
         clb.withMethodBody("compiledXPathIndex", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_Object, ConstantDescs.CD_int), ClassFile.ACC_PUBLIC, cob -> {
             if (collection.xpathIndices().isEmpty()) {
@@ -380,36 +366,24 @@ final class AuxExprPatternBytecodeCompiler {
             });
         }
 
-        clb.withMethodBody("invokeCompiledPattern", MTD_INVOKE_COMPILED_PATTERN, ClassFile.ACC_PUBLIC, cob -> {
-            int count = patternExprs.size();
-            if (count == 0) {
-                cob.iconst_0();
-                cob.ireturn();
-                return;
-            }
-            Label defLabel = cob.newLabel();
-            List<SwitchCase> cases = new ArrayList<>(count);
-            Map<Integer, Label> caseLabels = new HashMap<>();
-            for (int i = 0; i < count; i++) {
-                Label l = cob.newLabel();
-                caseLabels.put(i, l);
-                cases.add(SwitchCase.of(i, l));
-            }
-            cob.iload(1);
-            cob.tableswitch(0, count - 1, defLabel, cases);
-            for (int i = 0; i < count; i++) {
-                cob.labelBinding(caseLabels.get(i));
-                cob.aload(0);
-                cob.aload(2);
-                cob.aload(3);
-                cob.iload(4);
-                cob.invokevirtual(thisClass, "compiledPattern_" + i, MTD_COMPILED_PATTERN);
-                cob.ireturn();
-            }
-            cob.labelBinding(defLabel);
-            cob.iconst_0();
-            cob.ireturn();
-        });
+        PartitionedSwitchEmitter.emit(
+                clb,
+                thisClass,
+                "invokeCompiledPattern",
+                MTD_INVOKE_COMPILED_PATTERN,
+                patternExprs.size(),
+                (cob, i) -> {
+                    cob.aload(0);
+                    cob.aload(2);
+                    cob.aload(3);
+                    cob.iload(4);
+                    cob.invokevirtual(thisClass, "compiledPattern_" + i, MTD_COMPILED_PATTERN);
+                    cob.ireturn();
+                },
+                cob -> {
+                    cob.iconst_0();
+                    cob.ireturn();
+                });
 
         clb.withMethodBody("compiledPatternIndex", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_Object), ClassFile.ACC_PUBLIC, cob -> {
             if (collection.runtimePatternIndices().isEmpty()) {

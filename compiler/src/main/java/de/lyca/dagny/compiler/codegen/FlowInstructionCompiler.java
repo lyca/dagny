@@ -407,15 +407,40 @@ final class FlowInstructionCompiler {
                 cob.return_();
             });
 
-            clb.withMethodBody("iterateBody_" + iterIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
-                cob.invokestatic(cdHelper, "enterIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void));
-                emitInstructions(cob, thisClass, iter.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence,
-                        cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap,
-                        iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap,
-                        namedTemplateMethodMap, stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager);
-                cob.invokestatic(cdHelper, "exitIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void));
-                cob.return_();
-            });
+            if (InstructionChunker.hasBreak(iter.body())) {
+                clb.withMethodBody("iterateBodyRaw_" + iterIdx, templateType, ClassFile.ACC_PRIVATE, cob -> {
+                    emitInstructions(cob, thisClass, iter.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence,
+                            cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap,
+                            iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap,
+                            namedTemplateMethodMap, stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager);
+                    cob.return_();
+                });
+                clb.withMethodBody("iterateBody_" + iterIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
+                    cob.invokestatic(cdHelper, "enterIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.trying(tryBlock -> {
+                        tryBlock.aload(0).aload(1).aload(2).iload(3).aload(4);
+                        tryBlock.invokevirtual(thisClass, "iterateBodyRaw_" + iterIdx, templateType);
+                        tryBlock.invokestatic(cdHelper, "exitIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    }, catches -> catches.catchingAll(catchBlock -> {
+                        int exSlot = catchBlock.allocateLocal(TypeKind.REFERENCE);
+                        catchBlock.astore(exSlot);
+                        catchBlock.invokestatic(cdHelper, "exitIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        catchBlock.aload(exSlot);
+                        catchBlock.athrow();
+                    }));
+                    cob.return_();
+                });
+            } else {
+                clb.withMethodBody("iterateBody_" + iterIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
+                    cob.invokestatic(cdHelper, "enterIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    emitInstructions(cob, thisClass, iter.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence,
+                            cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap,
+                            iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap,
+                            namedTemplateMethodMap, stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager);
+                    cob.invokestatic(cdHelper, "exitIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.return_();
+                });
+            }
 
             if (iter.onCompletion() != null) {
                 clb.withMethodBody("iterateOnCompletion_" + iterIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {

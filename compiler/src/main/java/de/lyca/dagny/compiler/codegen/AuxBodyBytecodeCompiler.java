@@ -30,14 +30,11 @@ import de.lyca.dagny.runtime.transform.CompiledBodyIndexTable;
 import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
-import java.lang.classfile.Label;
 import java.lang.classfile.TypeKind;
-import java.lang.classfile.instruction.SwitchCase;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -304,36 +301,24 @@ final class AuxBodyBytecodeCompiler {
         }
 
         // Synthesize invokeCompiledBody(int, Controller, NodeStore, int)Sequence
-        clb.withMethodBody("invokeCompiledBody", MTD_INVOKE_COMPILED_BODY, ClassFile.ACC_PUBLIC, cob -> {
-            int count = bodies.size();
-            if (count == 0) {
-                cob.invokestatic(MethodDescriptors.CD_SEQUENCE, "empty", MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE), true);
-                cob.areturn();
-                return;
-            }
-            Label defLabel = cob.newLabel();
-            List<SwitchCase> cases = new ArrayList<>(count);
-            Map<Integer, Label> caseLabels = new HashMap<>();
-            for (int i = 0; i < count; i++) {
-                Label l = cob.newLabel();
-                caseLabels.put(i, l);
-                cases.add(SwitchCase.of(i, l));
-            }
-            cob.iload(1); // index
-            cob.tableswitch(0, count - 1, defLabel, cases);
-            for (int i = 0; i < count; i++) {
-                cob.labelBinding(caseLabels.get(i));
-                cob.aload(0); // this
-                cob.aload(2); // controller
-                cob.aload(3); // store
-                cob.iload(4); // contextNode
-                cob.invokevirtual(thisClass, "compiledBody_" + i, MTD_COMPILED_BODY);
-                cob.areturn();
-            }
-            cob.labelBinding(defLabel);
-            cob.invokestatic(MethodDescriptors.CD_SEQUENCE, "empty", MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE), true);
-            cob.areturn();
-        });
+        PartitionedSwitchEmitter.emit(
+                clb,
+                thisClass,
+                "invokeCompiledBody",
+                MTD_INVOKE_COMPILED_BODY,
+                bodies.size(),
+                (cob, i) -> {
+                    cob.aload(0); // this
+                    cob.aload(2); // controller
+                    cob.aload(3); // store
+                    cob.iload(4); // contextNode
+                    cob.invokevirtual(thisClass, "compiledBody_" + i, MTD_COMPILED_BODY);
+                    cob.areturn();
+                },
+                cob -> {
+                    cob.invokestatic(MethodDescriptors.CD_SEQUENCE, "empty", MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE), true);
+                    cob.areturn();
+                });
 
         // Synthesize compiledBodyIndex(Object)int
         clb.withMethodBody("compiledBodyIndex", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_Object), ClassFile.ACC_PUBLIC, cob -> {

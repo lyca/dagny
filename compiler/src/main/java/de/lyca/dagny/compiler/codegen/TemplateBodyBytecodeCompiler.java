@@ -21,12 +21,10 @@ import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.Label;
 import java.lang.classfile.TypeKind;
-import java.lang.classfile.instruction.SwitchCase;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -374,34 +372,22 @@ final class TemplateBodyBytecodeCompiler {
             String targetPrefix,
             int count
     ) {
-        clb.withMethodBody(methodName, dispatchType, ClassFile.ACC_PUBLIC, cob -> {
-            if (count == 0) {
-                cob.return_();
-                return;
-            }
-            Label defLabel = cob.newLabel();
-            List<SwitchCase> cases = new ArrayList<>(count);
-            Map<Integer, Label> caseLabels = new HashMap<>();
-            for (int i = 0; i < count; i++) {
-                Label l = cob.newLabel();
-                caseLabels.put(i, l);
-                cases.add(SwitchCase.of(i, l));
-            }
-            cob.iload(1); // index
-            cob.tableswitch(0, count - 1, defLabel, cases);
-            for (int i = 0; i < count; i++) {
-                cob.labelBinding(caseLabels.get(i));
-                cob.aload(0); // this
-                cob.aload(2); // controller
-                cob.aload(3); // store
-                cob.iload(4); // contextNode
-                cob.aload(5); // serializer
-                cob.invokevirtual(thisClass, targetPrefix + i, templateType);
-                cob.return_();
-            }
-            cob.labelBinding(defLabel);
-            cob.return_();
-        });
+        PartitionedSwitchEmitter.emit(
+                clb,
+                thisClass,
+                methodName,
+                dispatchType,
+                count,
+                (cob, i) -> {
+                    cob.aload(0); // this
+                    cob.aload(2); // controller
+                    cob.aload(3); // store
+                    cob.iload(4); // contextNode
+                    cob.aload(5); // serializer
+                    cob.invokevirtual(thisClass, targetPrefix + i, templateType);
+                    cob.return_();
+                },
+                cob -> cob.return_());
     }
 
     private static boolean definitelyEmitsBytecode(List<XsltInstruction> instructions) {
