@@ -57,6 +57,14 @@ class XdmCoercionTest {
         assertThat(XdmCoercion.effectiveBooleanValue(DoubleValue.of(-0.0))).isFalse();
         assertThat(XdmCoercion.effectiveBooleanValue(DoubleValue.of(Double.NaN))).isFalse();
         assertThat(XdmCoercion.effectiveBooleanValue(DoubleValue.of(0.0001))).isTrue();
+        assertThat(XdmCoercion.effectiveBooleanValue(FloatValue.of(0.0f))).isFalse();
+        assertThat(XdmCoercion.effectiveBooleanValue(FloatValue.of(-0.0f))).isFalse();
+        assertThat(XdmCoercion.effectiveBooleanValue(FloatValue.NaN)).isFalse();
+        assertThat(XdmCoercion.effectiveBooleanValue(FloatValue.of(0.1f))).isTrue();
+        assertThat(XdmCoercion.effectiveBooleanValue(DecimalValue.of("1e-400"))).isTrue();
+        assertThat(XdmCoercion.effectiveBooleanValue(DecimalValue.of("0.000"))).isFalse();
+        assertThat(XdmCoercion.effectiveBooleanValue(BigIntegerValue.of(new BigInteger("100000000000000000000")))).isTrue();
+        assertThat(XdmCoercion.effectiveBooleanValue(BigIntegerValue.of(BigInteger.ZERO))).isFalse();
     }
 
     @Test

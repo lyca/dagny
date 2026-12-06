@@ -218,6 +218,49 @@ public class MapItemTest {
     }
 
     @Test
+    void sameKeyGregorianEquivalenceAndHashAlignment() {
+        // Timezone presence status difference -> not equal
+        GregorianValue noTz = GregorianValue.parse("2024", AtomicType.G_YEAR);
+        GregorianValue withTz = GregorianValue.parse("2024Z", AtomicType.G_YEAR);
+        assertThat(new MapItem.ItemKey(noTz)).isNotEqualTo(new MapItem.ItemKey(withTz));
+
+        // Distinct Gregorian primitive types do not collide even when normalized instant matches
+        GregorianValue gy = GregorianValue.parse("1972Z", AtomicType.G_YEAR);
+        GregorianValue gym = GregorianValue.parse("1972-01Z", AtomicType.G_YEAR_MONTH);
+        GregorianValue gm = GregorianValue.parse("--01Z", AtomicType.G_MONTH);
+        GregorianValue gmd = GregorianValue.parse("--01-01Z", AtomicType.G_MONTH_DAY);
+        GregorianValue gd = GregorianValue.parse("---01Z", AtomicType.G_DAY);
+        assertThat(new MapItem.ItemKey(gy))
+                .isNotEqualTo(new MapItem.ItemKey(gym))
+                .isNotEqualTo(new MapItem.ItemKey(gm))
+                .isNotEqualTo(new MapItem.ItemKey(gmd))
+                .isNotEqualTo(new MapItem.ItemKey(gd));
+
+        // Equivalent UTC-normalized instants across different timezone offsets
+        GregorianValue dayMinus12 = GregorianValue.parse("---01-12:00", AtomicType.G_DAY);
+        GregorianValue dayPlus12 = GregorianValue.parse("---02+12:00", AtomicType.G_DAY);
+        MapItem.ItemKey kdMinus = new MapItem.ItemKey(dayMinus12);
+        MapItem.ItemKey kdPlus = new MapItem.ItemKey(dayPlus12);
+        assertThat(kdMinus).isEqualTo(kdPlus);
+        assertThat(kdMinus.hashCode()).isEqualTo(kdPlus.hashCode());
+
+        GregorianValue mdMinus12 = GregorianValue.parse("--03-01-12:00", AtomicType.G_MONTH_DAY);
+        GregorianValue mdPlus12 = GregorianValue.parse("--03-02+12:00", AtomicType.G_MONTH_DAY);
+        MapItem.ItemKey kmdMinus = new MapItem.ItemKey(mdMinus12);
+        MapItem.ItemKey kmdPlus = new MapItem.ItemKey(mdPlus12);
+        assertThat(kmdMinus).isEqualTo(kmdPlus);
+        assertThat(kmdMinus.hashCode()).isEqualTo(kmdPlus.hashCode());
+
+        // Leap day --02-29 with timezone normalizes cleanly against 1972 leap reference year
+        GregorianValue leapDay = GregorianValue.parse("--02-29Z", AtomicType.G_MONTH_DAY);
+        GregorianValue leapDayZero = new GregorianValue(AtomicType.G_MONTH_DAY, 0, 2, 29, ZoneOffset.ofHours(0));
+        MapItem map = MapItem.EMPTY.put(dayMinus12, StringValue.of("day"))
+                .put(leapDay, StringValue.of("leap"));
+        assertThat(map.get(dayPlus12).head().stringValue()).isEqualTo("day");
+        assertThat(map.get(leapDayZero).head().stringValue()).isEqualTo("leap");
+    }
+
+    @Test
     void functionItemAsKeyRejected() {
         MapItem dummyMap = MapItem.EMPTY;
         assertThatThrownBy(() -> new MapItem.ItemKey(dummyMap))

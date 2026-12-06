@@ -363,6 +363,15 @@ public final class MapItem implements FunctionItem {
                             && dur1.totalSecondsBigDecimal().compareTo(dur2.totalSecondsBigDecimal()) == 0;
                 }
 
+                if (a1 instanceof GregorianValue g1 && a2 instanceof GregorianValue g2) {
+                    if (g1.type() != g2.type()) return false;
+                    if ((g1.offset() == null) != (g2.offset() == null)) return false;
+                    if (g1.offset() != null) {
+                        return gregorianInstant(g1).equals(gregorianInstant(g2));
+                    }
+                    return g1.year() == g2.year() && g1.month() == g2.month() && g1.day() == g2.day();
+                }
+
                 if (a1.atomicType() == a2.atomicType()) {
                     return a1.equals(a2);
                 }
@@ -481,9 +490,23 @@ public final class MapItem implements FunctionItem {
                     return Objects.hash(dur.totalMonthsLong(), normSec);
                 }
 
+                if (a instanceof GregorianValue g) {
+                    if (g.offset() != null) {
+                        return Objects.hash(g.type(), gregorianInstant(g)) ^ 0x47474747;
+                    }
+                    return Objects.hash(g.type(), g.year(), g.month(), g.day()) ^ 0x47474747;
+                }
+
                 return a.hashCode();
             }
             return item.hashCode();
+        }
+
+        private static Instant gregorianInstant(GregorianValue g) {
+            int y = g.year() != 0 ? g.year() : 1972;
+            int m = g.month() != 0 ? g.month() : 1;
+            int d = g.day() != 0 ? g.day() : 1;
+            return LocalDate.of(y, m, d).atStartOfDay().atOffset(g.offset()).toInstant();
         }
     }
 

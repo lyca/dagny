@@ -8,6 +8,13 @@ import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.xdm.ArrayItem;
+import de.lyca.dagny.runtime.xdm.AtomicType;
+import de.lyca.dagny.runtime.xdm.BigIntegerValue;
+import de.lyca.dagny.runtime.xdm.BooleanValue;
+import de.lyca.dagny.runtime.xdm.DecimalValue;
+import de.lyca.dagny.runtime.xdm.DoubleValue;
+import de.lyca.dagny.runtime.xdm.DurationValue;
+import de.lyca.dagny.runtime.xdm.FloatValue;
 import de.lyca.dagny.runtime.xdm.FunctionItem;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.MapItem;
@@ -18,6 +25,7 @@ import de.lyca.dagny.runtime.xdm.StringValue;
 import org.junit.jupiter.api.Test;
 
 import java.io.StringReader;
+import java.math.BigInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -167,5 +175,63 @@ class TransformExpressionHelperTest {
         assertThatThrownBy(() -> RuntimeCopyAndAttributeHelper.constructSimpleContent(MapItem.EMPTY, " "))
                 .isInstanceOf(XsltTypeError.class)
                 .hasMessageContaining("FOTY0013");
+    }
+
+    @Test
+    void testLosslessRangeAndDurationComparisons() {
+        RangeSequence singleAbove53Bit = new RangeSequence(9007199254740992L, 9007199254740992L);
+        IntegerValue int2Pow53Plus1 = IntegerValue.of(9007199254740993L);
+        assertThat(TransformComparisonHelper.compare(
+                int2Pow53Plus1, singleAbove53Bit, TransformExpressionHelper.CompareOp.EQ, false, false, null))
+                .isEqualTo(BooleanValue.FALSE);
+        assertThat(TransformComparisonHelper.compare(
+                singleAbove53Bit, int2Pow53Plus1, TransformExpressionHelper.CompareOp.EQ, false, false, null))
+                .isEqualTo(BooleanValue.FALSE);
+
+        BigIntegerValue big2Pow53Plus1 = BigIntegerValue.of(new BigInteger("9007199254740993"));
+        assertThat(TransformComparisonHelper.compare(
+                big2Pow53Plus1, singleAbove53Bit, TransformExpressionHelper.CompareOp.EQ, false, false, null))
+                .isEqualTo(BooleanValue.FALSE);
+        RangeSequence rangeCovering = new RangeSequence(9007199254740992L, 9007199254740994L);
+        assertThat(TransformComparisonHelper.compare(
+                big2Pow53Plus1, rangeCovering, TransformExpressionHelper.CompareOp.EQ, false, false, null))
+                .isEqualTo(BooleanValue.TRUE);
+        assertThat(TransformComparisonHelper.compare(
+                DoubleValue.of(9007199254740992.0), new RangeSequence(9007199254740992L, 9007199254740993L),
+                TransformExpressionHelper.CompareOp.NE, false, false, null))
+                .isEqualTo(BooleanValue.FALSE);
+        assertThat(TransformComparisonHelper.compare(
+                FloatValue.of(16777216.0f), new RangeSequence(16777216L, 16777217L),
+                TransformExpressionHelper.CompareOp.NE, false, false, null))
+                .isEqualTo(BooleanValue.FALSE);
+
+        RangeSequence smallRange = new RangeSequence(1L, 2L);
+        DecimalValue tinyFracAboveOne = DecimalValue.of("1.00000000000000001");
+        assertThat(TransformComparisonHelper.compare(
+                tinyFracAboveOne, smallRange, TransformExpressionHelper.CompareOp.EQ, false, false, null))
+                .isEqualTo(BooleanValue.FALSE);
+        assertThat(TransformComparisonHelper.compare(
+                smallRange, tinyFracAboveOne, TransformExpressionHelper.CompareOp.EQ, false, false, null))
+                .isEqualTo(BooleanValue.FALSE);
+        assertThat(TransformComparisonHelper.compare(
+                DecimalValue.of("1.000"), smallRange, TransformExpressionHelper.CompareOp.EQ, false, false, null))
+                .isEqualTo(BooleanValue.TRUE);
+        assertThat(TransformComparisonHelper.compare(
+                tinyFracAboveOne, smallRange, TransformExpressionHelper.CompareOp.GT, false, false, null))
+                .isEqualTo(BooleanValue.TRUE);
+
+        DurationValue d1 = DurationValue.parse("P1000000000DT0.001S", AtomicType.DAY_TIME_DURATION);
+        DurationValue d2 = DurationValue.parse("P1000000000DT0.002S", AtomicType.DAY_TIME_DURATION);
+        assertThat(TransformComparisonHelper.compare(
+                d1, d2, TransformExpressionHelper.CompareOp.LT, true, false, null))
+                .isEqualTo(BooleanValue.TRUE);
+        assertThat(TransformComparisonHelper.compare(
+                d1, d2, TransformExpressionHelper.CompareOp.EQ, true, false, null))
+                .isEqualTo(BooleanValue.FALSE);
+        DurationValue dur1 = DurationValue.parse("P1000000000DT0.001S", AtomicType.DURATION);
+        DurationValue dur2 = DurationValue.parse("P1000000000DT0.002S", AtomicType.DURATION);
+        assertThat(TransformComparisonHelper.compare(
+                dur1, dur2, TransformExpressionHelper.CompareOp.EQ, true, false, null))
+                .isEqualTo(BooleanValue.FALSE);
     }
 }

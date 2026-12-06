@@ -13,14 +13,18 @@ import de.lyca.dagny.runtime.transform.TransformExpressionHelper.CompareOp;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.AtomicType;
+import de.lyca.dagny.runtime.xdm.BigIntegerValue;
 import de.lyca.dagny.runtime.xdm.BinaryValue;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.CompositeSequence;
 import de.lyca.dagny.runtime.xdm.DateTimeValue;
 import de.lyca.dagny.runtime.xdm.DateValue;
+import de.lyca.dagny.runtime.xdm.DecimalValue;
 import de.lyca.dagny.runtime.xdm.DoeStringValue;
 import de.lyca.dagny.runtime.xdm.DurationValue;
+import de.lyca.dagny.runtime.xdm.FloatValue;
 import de.lyca.dagny.runtime.xdm.GregorianValue;
+import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NumericItem;
 import de.lyca.dagny.runtime.xdm.NumericOperations;
@@ -34,6 +38,8 @@ import de.lyca.dagny.runtime.xdm.UntypedAtomic;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 import de.lyca.dagny.runtime.xdm.XsCastHelper;
 
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.Map;
@@ -231,6 +237,25 @@ public final class TransformComparisonHelper {
     }
 
     private static Boolean compareRangeFast(Item item, RangeSequence range, boolean itemOnLeft, CompareOp op, boolean bc) {
+        long S = range.start();
+        long E = range.end();
+        if (S > E) return false;
+
+        if (!bc) {
+            if (item instanceof IntegerValue iv) {
+                return compareLongRange(iv.value(), S, E, itemOnLeft, op);
+            }
+            if (item instanceof BigIntegerValue bv) {
+                return compareBigIntegerRange(bv.value(), S, E, itemOnLeft, op);
+            }
+            if (item instanceof DecimalValue dv) {
+                return compareBigDecimalRange(dv.value(), S, E, itemOnLeft, op);
+            }
+            if (item instanceof FloatValue fv) {
+                return compareFloatRange(fv.value(), S, E, itemOnLeft, op);
+            }
+        }
+
         double v;
         if (NumericOperations.isNumeric(item)) {
             v = ((AtomicItem) item).asDouble();
@@ -244,29 +269,75 @@ public final class TransformComparisonHelper {
             return null;
         }
 
-        long S = range.start();
-        long E = range.end();
-        if (S > E) return false;
-
         if (itemOnLeft) {
             return switch (op) {
-                case EQ -> (v == Math.floor(v)) && (v >= S && v <= E);
-                case NE -> (S < E) || (v != S);
-                case LT -> v < E;
-                case LE -> v <= E;
-                case GT -> v > S;
-                case GE -> v >= S;
+                case EQ -> (v == Math.floor(v)) && (v >= (double) S && v <= (double) E);
+                case NE -> ((double) S < (double) E) || (v != (double) S);
+                case LT -> v < (double) E;
+                case LE -> v <= (double) E;
+                case GT -> v > (double) S;
+                case GE -> v >= (double) S;
             };
         } else {
             return switch (op) {
-                case EQ -> (v == Math.floor(v)) && (v >= S && v <= E);
-                case NE -> (S < E) || (v != S);
-                case LT -> S < v;
-                case LE -> S <= v;
-                case GT -> E > v;
-                case GE -> E >= v;
+                case EQ -> (v == Math.floor(v)) && (v >= (double) S && v <= (double) E);
+                case NE -> ((double) S < (double) E) || (v != (double) S);
+                case LT -> (double) S < v;
+                case LE -> (double) S <= v;
+                case GT -> (double) E > v;
+                case GE -> (double) E >= v;
             };
         }
+    }
+
+    private static boolean compareLongRange(long v, long S, long E, boolean itemOnLeft, CompareOp op) {
+        return switch (op) {
+            case EQ -> v >= S && v <= E;
+            case NE -> (S < E) || (v != S);
+            case LT -> itemOnLeft ? v < E : S < v;
+            case LE -> itemOnLeft ? v <= E : S <= v;
+            case GT -> itemOnLeft ? v > S : E > v;
+            case GE -> itemOnLeft ? v >= S : E >= v;
+        };
+    }
+
+    private static boolean compareBigIntegerRange(BigInteger v, long S, long E, boolean itemOnLeft, CompareOp op) {
+        BigInteger bigS = BigInteger.valueOf(S);
+        BigInteger bigE = BigInteger.valueOf(E);
+        return switch (op) {
+            case EQ -> v.compareTo(bigS) >= 0 && v.compareTo(bigE) <= 0;
+            case NE -> (S < E) || (v.compareTo(bigS) != 0);
+            case LT -> itemOnLeft ? v.compareTo(bigE) < 0 : bigS.compareTo(v) < 0;
+            case LE -> itemOnLeft ? v.compareTo(bigE) <= 0 : bigS.compareTo(v) <= 0;
+            case GT -> itemOnLeft ? v.compareTo(bigS) > 0 : bigE.compareTo(v) > 0;
+            case GE -> itemOnLeft ? v.compareTo(bigS) >= 0 : bigE.compareTo(v) >= 0;
+        };
+    }
+
+    private static boolean compareBigDecimalRange(BigDecimal v, long S, long E, boolean itemOnLeft, CompareOp op) {
+        BigDecimal bdS = BigDecimal.valueOf(S);
+        BigDecimal bdE = BigDecimal.valueOf(E);
+        return switch (op) {
+            case EQ -> v.stripTrailingZeros().scale() <= 0 && v.compareTo(bdS) >= 0 && v.compareTo(bdE) <= 0;
+            case NE -> (S < E) || (v.compareTo(bdS) != 0);
+            case LT -> itemOnLeft ? v.compareTo(bdE) < 0 : bdS.compareTo(v) < 0;
+            case LE -> itemOnLeft ? v.compareTo(bdE) <= 0 : bdS.compareTo(v) <= 0;
+            case GT -> itemOnLeft ? v.compareTo(bdS) > 0 : bdE.compareTo(v) > 0;
+            case GE -> itemOnLeft ? v.compareTo(bdS) >= 0 : bdE.compareTo(v) >= 0;
+        };
+    }
+
+    private static boolean compareFloatRange(float v, long S, long E, boolean itemOnLeft, CompareOp op) {
+        float fS = (float) S;
+        float fE = (float) E;
+        return switch (op) {
+            case EQ -> (v == Math.floor(v)) && (v >= fS && v <= fE);
+            case NE -> (fS < fE) || (v != fS);
+            case LT -> itemOnLeft ? v < fE : fS < v;
+            case LE -> itemOnLeft ? v <= fE : fS <= v;
+            case GT -> itemOnLeft ? v > fS : fE > v;
+            case GE -> itemOnLeft ? v >= fS : fE >= v;
+        };
     }
 
     private static boolean compareAtomicPair(Item l, Item r, CompareOp op, boolean isValueComp, boolean bc,
@@ -468,17 +539,15 @@ public final class TransformComparisonHelper {
 
     private static int compareDuration(DurationValue dur1, DurationValue dur2, CompareOp op) {
         if (dur1.durationType() == AtomicType.YEAR_MONTH_DURATION && dur2.durationType() == AtomicType.YEAR_MONTH_DURATION) {
-            return Integer.compare(dur1.totalMonths(), dur2.totalMonths());
+            return Long.compare(dur1.totalMonthsLong(), dur2.totalMonthsLong());
         }
         if (dur1.durationType() == AtomicType.DAY_TIME_DURATION && dur2.durationType() == AtomicType.DAY_TIME_DURATION) {
-            return Double.compare(dur1.totalSeconds(), dur2.totalSeconds());
+            return dur1.totalSecondsBigDecimal().compareTo(dur2.totalSecondsBigDecimal());
         }
         if (op == CompareOp.EQ || op == CompareOp.NE) {
-            int m1 = dur1.totalMonths();
-            int m2 = dur2.totalMonths();
-            double s1 = dur1.totalSeconds();
-            double s2 = dur2.totalSeconds();
-            return (m1 == m2 && Double.compare(s1, s2) == 0) ? 0 : 1;
+            long m1 = dur1.totalMonthsLong();
+            long m2 = dur2.totalMonthsLong();
+            return (m1 == m2 && dur1.totalSecondsBigDecimal().compareTo(dur2.totalSecondsBigDecimal()) == 0) ? 0 : 1;
         }
         throw new XsltTypeError("XPTY0004", "xs:duration values can only be compared for equality, not ordering: " + dur1 + " vs " + dur2);
     }

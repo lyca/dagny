@@ -45,12 +45,20 @@ public final class XdmCoercion {
             return !head.stringValue().isEmpty();
         }
 
-        if (head instanceof AtomicItem atomic) {
-            AtomicType type = atomic.atomicType();
-            if (type == AtomicType.INTEGER || type == AtomicType.DOUBLE || type == AtomicType.FLOAT || type == AtomicType.DECIMAL) {
-                double val = atomic.asDouble();
-                return !Double.isNaN(val) && val != 0.0;
-            }
+        if (head instanceof NumericItem numeric) {
+            return switch (numeric) {
+                case IntegerValue iv -> iv.value() != 0L;
+                case BigIntegerValue bv -> bv.value().signum() != 0;
+                case DecimalValue dv -> dv.value().signum() != 0;
+                case FloatValue fv -> {
+                    float f = fv.value();
+                    yield !Float.isNaN(f) && f != 0.0f;
+                }
+                case DoubleValue dv -> {
+                    double d = dv.value();
+                    yield !Double.isNaN(d) && d != 0.0;
+                }
+            };
         }
 
         throw new XdmException("FORG0006", "Effective boolean value is not defined for " + head.getClass().getSimpleName());
