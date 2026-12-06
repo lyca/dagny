@@ -7,6 +7,10 @@ import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.serializer.CaptureSerializer;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
+import de.lyca.dagny.runtime.type.AttributeTest;
+import de.lyca.dagny.runtime.type.CommentTest;
+import de.lyca.dagny.runtime.type.SequenceType;
+import de.lyca.dagny.runtime.type.TextTest;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
@@ -19,29 +23,29 @@ final class TransformCaptureParamHelper {
 
     private TransformCaptureParamHelper() {}
 
-    static Sequence createLiteralValue(Controller ctrl, String text, String asTypeStr) {
-        if (text == null && asTypeStr != null && (asTypeStr.endsWith("*") || asTypeStr.endsWith("?"))) {
+    static Sequence createLiteralValue(Controller ctrl, String text, SequenceType asType) {
+        if (text == null && asType != null && asType.allowsEmpty()) {
             return Sequence.empty();
         }
         NamePool pool = (ctrl != null && ctrl.initialDocument() != null && ctrl.initialDocument().getNamePool() != null)
                 ? ctrl.initialDocument().getNamePool()
                 : NamePool.getDefault();
-        if (asTypeStr != null && asTypeStr.contains("text()")) {
+        if (asType != null && asType.itemType() instanceof TextTest) {
             FlatNodeStoreBuilder b = new FlatNodeStoreBuilder(pool);
             int tid = b.addRootText(text != null ? text : "");
             return Sequence.of(NodeItem.of(b.build(), tid));
         }
-        if (asTypeStr != null && asTypeStr.contains("comment()")) {
+        if (asType != null && asType.itemType() instanceof CommentTest) {
             FlatNodeStoreBuilder b = new FlatNodeStoreBuilder(pool);
             int cid = b.addRootComment(text != null ? text : "");
             return Sequence.of(NodeItem.of(b.build(), cid));
         }
-        if (asTypeStr != null && asTypeStr.contains("attribute()")) {
+        if (asType != null && asType.itemType() instanceof AttributeTest) {
             FlatNodeStoreBuilder b = new FlatNodeStoreBuilder(pool);
             int aid = b.addRootAttribute("", "", "attr", text != null ? text : "");
             return Sequence.of(NodeItem.of(b.build(), aid));
         }
-        if (asTypeStr == null && text != null) {
+        if (asType == null && text != null) {
             FlatNodeStoreBuilder b = new FlatNodeStoreBuilder(pool);
             String bu = DocumentRuntime.currentBaseUri(ctrl);
             if (bu != null) {
@@ -54,7 +58,7 @@ final class TransformCaptureParamHelper {
             b.endDocument();
             return Sequence.of(NodeItem.of(b.build(), 0));
         }
-        return (text == null || text.isEmpty()) && asTypeStr != null && (asTypeStr.endsWith("*") || asTypeStr.endsWith("?"))
+        return (text == null || text.isEmpty()) && asType != null && asType.allowsEmpty()
                 ? Sequence.empty()
                 : StringValue.of(text != null ? text : "");
     }
@@ -78,11 +82,11 @@ final class TransformCaptureParamHelper {
         }
     }
 
-    static void passCapturedParam(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {
+    static void passCapturedParam(Controller ctrl, String name, XmlSerializer capturedSerializer, SequenceType asType) {
         try {
-            Sequence val = extractCapturedSequence(capturedSerializer, asTypeStr, false);
-            if (asTypeStr != null) {
-                val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+            Sequence val = extractCapturedSequence(capturedSerializer, asType, false);
+            if (asType != null) {
+                val = TypeValidator.validateAndCoerce(name, val, asType, "XTTE0590");
             }
             ctrl.pendingParamsStack().peek().put(name, val);
         } finally {
@@ -90,11 +94,11 @@ final class TransformCaptureParamHelper {
         }
     }
 
-    static void passCapturedTunnelParam(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {
+    static void passCapturedTunnelParam(Controller ctrl, String name, XmlSerializer capturedSerializer, SequenceType asType) {
         try {
-            Sequence val = extractCapturedSequence(capturedSerializer, asTypeStr, false);
-            if (asTypeStr != null) {
-                val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+            Sequence val = extractCapturedSequence(capturedSerializer, asType, false);
+            if (asType != null) {
+                val = TypeValidator.validateAndCoerce(name, val, asType, "XTTE0590");
             }
             ctrl.tunnelStack().peek().put(name, val);
         } finally {
@@ -102,20 +106,20 @@ final class TransformCaptureParamHelper {
         }
     }
 
-    static void bindCapturedParam(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {
-        bindCapturedParam(ctrl, -1, name, capturedSerializer, asTypeStr);
+    static void bindCapturedParam(Controller ctrl, String name, XmlSerializer capturedSerializer, SequenceType asType) {
+        bindCapturedParam(ctrl, -1, name, capturedSerializer, asType);
     }
 
-    static void bindCapturedParam(Controller ctrl, int slotIndex, String name, XmlSerializer capturedSerializer, String asTypeStr) {
+    static void bindCapturedParam(Controller ctrl, int slotIndex, String name, XmlSerializer capturedSerializer, SequenceType asType) {
         try {
             Sequence val = ctrl.currentFrame().getParam(name);
             boolean supplied = val != null;
             if (!supplied) {
-                val = extractBoundCapturedSequence(ctrl, capturedSerializer, asTypeStr);
+                val = extractBoundCapturedSequence(ctrl, capturedSerializer, asType);
             }
-            if (asTypeStr != null) {
+            if (asType != null) {
                 String errCode = (!supplied && (capturedSerializer == null || (capturedSerializer instanceof CaptureSerializer cs && cs.getCapturedItems().isEmpty()))) ? "XTDE0700" : "XTTE0590";
-                val = TypeValidator.validateAndCoerce(name, val, asTypeStr, errCode);
+                val = TypeValidator.validateAndCoerce(name, val, asType, errCode);
             }
             if (slotIndex >= 0) {
                 ctrl.currentFrame().setSlot(slotIndex, val);
@@ -127,16 +131,16 @@ final class TransformCaptureParamHelper {
         }
     }
 
-    static void bindCapturedTunnelParam(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {
+    static void bindCapturedTunnelParam(Controller ctrl, String name, XmlSerializer capturedSerializer, SequenceType asType) {
         try {
             Sequence val = ctrl.tunnelStack().peek().get(name);
             boolean supplied = val != null;
             if (!supplied) {
-                val = extractBoundCapturedSequence(ctrl, capturedSerializer, asTypeStr);
+                val = extractBoundCapturedSequence(ctrl, capturedSerializer, asType);
             }
-            if (asTypeStr != null) {
+            if (asType != null) {
                 String errCode = (!supplied && (capturedSerializer == null || (capturedSerializer instanceof CaptureSerializer cs && cs.getCapturedItems().isEmpty()))) ? "XTDE0700" : "XTTE0590";
-                val = TypeValidator.validateAndCoerce(name, val, asTypeStr, errCode);
+                val = TypeValidator.validateAndCoerce(name, val, asType, errCode);
             }
             ctrl.currentFrame().setVariable(name, val);
         } finally {
@@ -144,18 +148,18 @@ final class TransformCaptureParamHelper {
         }
     }
 
-    static void bindCapturedVariable(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {
-        bindCapturedVariable(ctrl, -1, name, capturedSerializer, asTypeStr);
+    static void bindCapturedVariable(Controller ctrl, String name, XmlSerializer capturedSerializer, SequenceType asType) {
+        bindCapturedVariable(ctrl, -1, name, capturedSerializer, asType);
     }
 
-    static void bindCapturedVariable(Controller ctrl, int slotIndex, String name, XmlSerializer capturedSerializer, String asTypeStr) {
+    static void bindCapturedVariable(Controller ctrl, int slotIndex, String name, XmlSerializer capturedSerializer, SequenceType asType) {
         try {
             if (slotIndex < 0 && ctrl != null && ctrl.currentFrame() == ctrl.globalFrame() && ctrl.globalFrame().getVariable(name) != null) {
                 return;
             }
-            Sequence val = extractBoundCapturedSequence(ctrl, capturedSerializer, asTypeStr);
-            if (asTypeStr != null) {
-                val = TypeValidator.validateAndCoerce(name, val, asTypeStr);
+            Sequence val = extractBoundCapturedSequence(ctrl, capturedSerializer, asType);
+            if (asType != null) {
+                val = TypeValidator.validateAndCoerce(name, val, asType);
             }
             if (slotIndex >= 0) {
                 ctrl.bindVariable(slotIndex, val);
@@ -171,20 +175,20 @@ final class TransformCaptureParamHelper {
         }
     }
 
-    static void bindParam(de.lyca.dagny.runtime.nodestore.NodeStore store, int contextNode, String name, Object defaultSelectAst, String asTypeStr) {
-        bindParam(store, contextNode, -1, name, defaultSelectAst, asTypeStr);
+    static void bindParam(de.lyca.dagny.runtime.nodestore.NodeStore store, int contextNode, String name, Object defaultSelectAst, SequenceType asType) {
+        bindParam(store, contextNode, -1, name, defaultSelectAst, asType);
     }
 
-    static void bindParam(de.lyca.dagny.runtime.nodestore.NodeStore store, int contextNode, int slotIndex, String name, Object defaultSelectAst, String asTypeStr) {
+    static void bindParam(de.lyca.dagny.runtime.nodestore.NodeStore store, int contextNode, int slotIndex, String name, Object defaultSelectAst, SequenceType asType) {
         Controller ctrl = TransformRuntime.getController();
         Sequence val = ctrl.currentFrame().getParam(name);
         boolean supplied = val != null;
         if (!supplied) {
             val = defaultSelectAst != null ? ctrl.evalSequence(store, contextNode, defaultSelectAst) : Sequence.empty();
         }
-        if (asTypeStr != null) {
+        if (asType != null) {
             String errCode = (!supplied && defaultSelectAst == null) ? "XTDE0700" : "XTTE0590";
-            val = TransformRuntime.validateAndCoerce(name, val, asTypeStr, errCode);
+            val = TransformRuntime.validateAndCoerce(name, val, asType, errCode);
         }
         if (slotIndex >= 0) {
             ctrl.currentFrame().setSlot(slotIndex, val);
@@ -193,22 +197,22 @@ final class TransformCaptureParamHelper {
         }
     }
 
-    static void bindParamLiteral(String name, String text, String asTypeStr) {
-        bindParamLiteral(-1, name, text, asTypeStr);
+    static void bindParamLiteral(String name, String text, SequenceType asType) {
+        bindParamLiteral(-1, name, text, asType);
     }
 
-    static void bindParamLiteral(int slotIndex, String name, String text, String asTypeStr) {
+    static void bindParamLiteral(int slotIndex, String name, String text, SequenceType asType) {
         Controller ctrl = TransformRuntime.getController();
         Sequence val = ctrl.currentFrame().getParam(name);
         boolean supplied = val != null;
         if (!supplied) {
             Sequence captured = ctrl.lastCapturedSequence();
             ctrl.setLastCapturedSequence(null);
-            val = captured != null ? captured : createLiteralValue(ctrl, text, asTypeStr);
+            val = captured != null ? captured : createLiteralValue(ctrl, text, asType);
         }
-        if (asTypeStr != null) {
+        if (asType != null) {
             String errCode = (!supplied && (text == null || text.isEmpty())) ? "XTDE0700" : "XTTE0590";
-            val = TransformRuntime.validateAndCoerce(name, val, asTypeStr, errCode);
+            val = TransformRuntime.validateAndCoerce(name, val, asType, errCode);
         }
         if (slotIndex >= 0) {
             ctrl.currentFrame().setSlot(slotIndex, val);
@@ -217,11 +221,11 @@ final class TransformCaptureParamHelper {
         }
     }
 
-    static Sequence extractCapturedSequence(XmlSerializer capturedSerializer, String asTypeStr, boolean allowLiteralFallback) {
+    static Sequence extractCapturedSequence(XmlSerializer capturedSerializer, SequenceType asType, boolean allowLiteralFallback) {
         if (capturedSerializer instanceof CaptureSerializer cs) {
             if (cs.hasCapturedSequence()) {
                 return cs.getCapturedSequence();
-            } else if (asTypeStr != null && !asTypeStr.isBlank()) {
+            } else if (asType != null) {
                 return cs.toMergedSequence();
             } else {
                 return Sequence.of(cs.constructComplexContentDocument());
@@ -232,17 +236,17 @@ final class TransformCaptureParamHelper {
         return Sequence.empty();
     }
 
-    private static Sequence extractBoundCapturedSequence(Controller ctrl, XmlSerializer capturedSerializer, String asTypeStr) {
+    private static Sequence extractBoundCapturedSequence(Controller ctrl, XmlSerializer capturedSerializer, SequenceType asType) {
         if (capturedSerializer instanceof CaptureSerializer cs) {
             if (cs.getCapturedSequence() != null) {
                 return cs.getCapturedSequence();
-            } else if (asTypeStr != null && !asTypeStr.isBlank()) {
+            } else if (asType != null) {
                 return cs.toMergedSequence();
             } else {
                 return Sequence.of(cs.constructComplexContentDocument());
             }
         } else if (capturedSerializer != null) {
-            return createLiteralValue(ctrl, capturedSerializer.toString(), asTypeStr);
+            return createLiteralValue(ctrl, capturedSerializer.toString(), asType);
         }
         return Sequence.empty();
     }

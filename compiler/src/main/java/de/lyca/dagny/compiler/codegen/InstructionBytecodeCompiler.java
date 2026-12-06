@@ -760,8 +760,8 @@ final class InstructionBytecodeCompiler {
                 capParams.add(ConstantDescs.CD_String);
                 cob.aload(capSer);
                 capParams.add(ctx.cdXmlSerializer());
-                if (wp.asType() != null) cob.loadConstant(wp.asType().toString()); else cob.aconst_null();
-                capParams.add(ConstantDescs.CD_String);
+                XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, wp.asType(), ctx.constantPool());
+                capParams.add(MethodDescriptors.CD_SEQUENCE_TYPE);
                 cob.invokestatic(ctx.cdHelper(), "setNextIterateParamCaptured", MethodTypeDesc.of(ConstantDescs.CD_void, capParams));
                 continue;
             }
@@ -791,8 +791,8 @@ final class InstructionBytecodeCompiler {
                 params.add(ConstantDescs.CD_String);
             }
             if (wp.asType() != null) {
-                cob.loadConstant(wp.asType().toString());
-                params.add(ConstantDescs.CD_String);
+                XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, wp.asType(), ctx.constantPool());
+                params.add(MethodDescriptors.CD_SEQUENCE_TYPE);
             }
             String method = hasSelect ? "setNextIterateParam" : "setNextIterateParamLiteral";
             cob.invokestatic(ctx.cdHelper(), method, MethodTypeDesc.of(ConstantDescs.CD_void, params));

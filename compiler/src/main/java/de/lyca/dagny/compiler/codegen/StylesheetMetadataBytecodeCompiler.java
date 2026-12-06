@@ -92,13 +92,9 @@ final class StylesheetMetadataBytecodeCompiler {
                         );
                         cobVar.loadConstant(gv.name());
                         cobVar.aload(4); // serializer in slot 4
-                        if (gv.asType() != null) {
-                            cobVar.loadConstant(gv.asType().toString());
-                        } else {
-                            cobVar.aconst_null();
-                        }
+                        XPathTypeBytecodeCompiler.emitLoadSequenceType(cobVar, gv.asType(), constantPool);
                         cobVar.invokestatic(cdHelper, "bindCapturedVariable",
-                                MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, cdXmlSerializer, ConstantDescs.CD_String));
+                                MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, cdXmlSerializer, MethodDescriptors.CD_SEQUENCE_TYPE));
                         if (gv.baseUri() != null) {
                             cobVar.loadConstant(gv.baseUri());
                             cobVar.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));

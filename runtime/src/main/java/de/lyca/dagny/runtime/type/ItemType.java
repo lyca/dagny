@@ -21,6 +21,19 @@ public interface ItemType {
      */
     String typeName();
 
+    default boolean isNodeTest() {
+        return this instanceof AnyNodeType
+                || this instanceof ElementTest
+                || this instanceof AttributeTest
+                || this instanceof TextTest
+                || this instanceof CommentTest
+                || this instanceof PiTest
+                || this instanceof DocumentTest
+                || this instanceof NamespaceNodeTest
+                || this instanceof SchemaElementTest
+                || this instanceof SchemaAttributeTest;
+    }
+
     /**
      * Checks whether this ItemType is a subtype of the specified target ItemType.
      */

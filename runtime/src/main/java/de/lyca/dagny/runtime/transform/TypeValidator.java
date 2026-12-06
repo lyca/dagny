@@ -6,10 +6,14 @@ package de.lyca.dagny.runtime.transform;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.type.AnyItemType;
+import de.lyca.dagny.runtime.type.AtomicItemType;
 import de.lyca.dagny.runtime.type.FunctionTest;
+import de.lyca.dagny.runtime.type.ItemType;
 import de.lyca.dagny.runtime.type.Occurrence;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.type.SequenceTypeParser;
+import de.lyca.dagny.runtime.type.TextTest;
 import de.lyca.dagny.runtime.type.TypedFunctionTest;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
@@ -38,14 +42,11 @@ import de.lyca.dagny.runtime.xdm.XsCastHelper;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Validates and coerces runtime sequences against XDM SequenceTypes.
  */
 public final class TypeValidator {
-
-    private static final Map<String, SequenceType> SEQUENCE_TYPE_CACHE = new ConcurrentHashMap<>();
 
     private TypeValidator() {}
 
@@ -53,7 +54,7 @@ public final class TypeValidator {
         if (asTypeStr == null || asTypeStr.isBlank()) {
             return SequenceType.ANY;
         }
-        return SEQUENCE_TYPE_CACHE.computeIfAbsent(asTypeStr.trim(), SequenceTypeParser::parse);
+        return SequenceTypeParser.parse(asTypeStr.trim());
     }
 
     public static boolean matchesSequenceType(Controller ctrl, Sequence seq, SequenceType sequenceType) {
@@ -109,8 +110,28 @@ public final class TypeValidator {
         return XsCastHelper.castableSequence(seq, targetType, allowsEmpty, ns);
     }
 
-    public static Sequence validateAndCoerce(String name, Sequence val, String asTypeStr) {
-        return validateAndCoerce(name, val, asTypeStr, "XTTE0570");
+    public static Sequence castToAtomicType(Controller ctrl, Sequence seq, AtomicType targetType, boolean allowsEmpty) {
+        Controller eff = ctrl != null ? ctrl : Controller.current();
+        Map<String, String> ns = eff != null ? eff.stylesheetNamespaces() : null;
+        return XsCastHelper.castSequence(seq, targetType, allowsEmpty, ns);
+    }
+
+    public static boolean castableAsAtomicType(Controller ctrl, Sequence seq, AtomicType targetType, boolean allowsEmpty) {
+        Controller eff = ctrl != null ? ctrl : Controller.current();
+        Map<String, String> ns = eff != null ? eff.stylesheetNamespaces() : null;
+        return XsCastHelper.castableSequence(seq, targetType, allowsEmpty, ns);
+    }
+
+    public static Sequence castToAtomicItemType(Controller ctrl, Sequence seq, AtomicItemType targetType, boolean allowsEmpty) {
+        Controller eff = ctrl != null ? ctrl : Controller.current();
+        Map<String, String> ns = eff != null ? eff.stylesheetNamespaces() : null;
+        return XsCastHelper.castSequence(seq, targetType, allowsEmpty, ns);
+    }
+
+    public static boolean castableAsAtomicItemType(Controller ctrl, Sequence seq, AtomicItemType targetType, boolean allowsEmpty) {
+        Controller eff = ctrl != null ? ctrl : Controller.current();
+        Map<String, String> ns = eff != null ? eff.stylesheetNamespaces() : null;
+        return XsCastHelper.castableSequence(seq, targetType, allowsEmpty, ns);
     }
 
     public static Sequence validateAndCoerce(String name, Sequence val, SequenceType st) {
@@ -138,7 +159,7 @@ public final class TypeValidator {
         String code = desc.startsWith("with-param") ? "XTTE0590" : "XPTY0004";
         Sequence coerced;
         try {
-            coerced = coerceFunctionParamToType(val, asType.toString());
+            coerced = coerceFunctionParamToType(val, asType);
         } catch (XsltDynamicError de) {
             if (isCastError(de)) {
                 throw new XsltTypeError(code, "Argument for " + desc + " (" + val + ") does not match declared type " + asType, de);
@@ -181,7 +202,7 @@ public final class TypeValidator {
         String code = desc.startsWith("xsl:evaluate") ? "XPTY0004" : "XTTE0780";
         Sequence coerced;
         try {
-            coerced = coerceToType(val, asType.toString());
+            coerced = coerceToType(val, asType);
         } catch (XsltDynamicError de) {
             if (isCastError(de)) {
                 throw new XsltTypeError(code, "Result of " + desc + " (" + val + ") does not match declared return type " + asType, de);
@@ -269,7 +290,7 @@ public final class TypeValidator {
                             if (wrapperType != null && !wrapperType.matches(a)) {
                                 Sequence coercedArg;
                                 try {
-                                    coercedArg = coerceFunctionParamToType(a, wrapperType.toString());
+                                    coercedArg = coerceFunctionParamToType(a, wrapperType);
                                 } catch (XsltDynamicError de) {
                                     if (isCastError(de)) {
                                         throw new XsltTypeError("XPTY0004", "Argument " + (i + 1) + " (" + a + ") cannot be converted to wrapper type " + wrapperType, de);
@@ -287,7 +308,7 @@ public final class TypeValidator {
                             if (fnType != null && !fnType.matches(a)) {
                                 Sequence coercedArg;
                                 try {
-                                    coercedArg = coerceFunctionParamToType(a, fnType.toString());
+                                    coercedArg = coerceFunctionParamToType(a, fnType);
                                 } catch (XsltDynamicError de) {
                                     if (isCastError(de)) {
                                         throw new XsltTypeError("XPTY0004", "Argument " + (i + 1) + " (" + a + ") cannot be converted to function parameter type " + fnType, de);
@@ -308,7 +329,7 @@ public final class TypeValidator {
                     if (tft.returnType() != null && !tft.returnType().matches(res)) {
                         Sequence coercedRes;
                         try {
-                            coercedRes = coerceToType(res, tft.returnType().toString());
+                            coercedRes = coerceToType(res, tft.returnType());
                         } catch (XsltDynamicError de) {
                             if (isCastError(de)) {
                                 throw new XsltTypeError("XPTY0004", "Return value (" + res + ") cannot be converted to " + tft.returnType(), de);
@@ -336,7 +357,7 @@ public final class TypeValidator {
             throw new XsltDynamicError("XTTE0505", "Template result must not be empty");
         }
         if (expectedType.matches(seq)) return seq;
-        if (expectedType.toString().contains("text()")) {
+        if (expectedType.itemType() instanceof TextTest) {
             List<Item> textItems = new ArrayList<>();
             SequenceIterator it = seq.iterate();
             boolean allText = true;
@@ -361,14 +382,6 @@ public final class TypeValidator {
         return validateAndCoerce(templateName, seq, expectedType, "XTTE0505");
     }
 
-    public static Sequence validateAndCoerce(String name, Sequence val, String asTypeStr, String errorCode) {
-        if (asTypeStr == null || asTypeStr.isBlank()) {
-            return val != null ? val : Sequence.empty();
-        }
-        SequenceType st = SEQUENCE_TYPE_CACHE.computeIfAbsent(asTypeStr.trim(), SequenceTypeParser::parse);
-        return validateAndCoerce(name, val, st, errorCode);
-    }
-
     public static Sequence validateAndCoerce(String name, Sequence val, SequenceType st, String errorCode) {
         String code = errorCode != null ? errorCode : "XTTE0570";
         if (st == null || st == SequenceType.ANY) {
@@ -389,7 +402,7 @@ public final class TypeValidator {
         if (st.matches(val)) {
             return val;
         }
-        if (st.toString().contains("text()")) {
+        if (st.itemType() instanceof TextTest) {
             List<Item> textItems = new ArrayList<>();
             SequenceIterator it = val.iterate();
             boolean allText = true;
@@ -413,7 +426,7 @@ public final class TypeValidator {
         }
         Sequence coerced;
         try {
-            coerced = coerceToType(val, st.toString());
+            coerced = coerceToType(val, st);
         } catch (XsltDynamicError de) {
             if (isCastError(de)) {
                 throwTypeOrDynamicError(code, "Value for " + name + " (" + val + ") does not match declared type " + st);
@@ -439,51 +452,35 @@ public final class TypeValidator {
         throw new XsltTypeError(code, message);
     }
 
-    private static Sequence coerceFunctionParamToType(Sequence seq, String asType) {
-        if (asType == null || asType.isEmpty() || seq == null || seq.isEmpty()) {
+    private static Sequence coerceFunctionParamToType(Sequence seq, SequenceType asType) {
+        if (asType == null || seq == null || seq.isEmpty()) {
             return seq != null ? seq : Sequence.empty();
         }
-        String baseType = asType.trim();
-        if (baseType.endsWith("?") || baseType.endsWith("*") || baseType.endsWith("+")) {
-            baseType = baseType.substring(0, baseType.length() - 1).trim();
-        }
-        if (seq.size() == 1 && seq.head() instanceof StringValue sv) {
-            String cleanType = baseType;
-            if (cleanType.startsWith("Q{http://www.w3.org/2001/XMLSchema}")) {
-                cleanType = cleanType.substring("Q{http://www.w3.org/2001/XMLSchema}".length());
-            } else if (cleanType.startsWith("xs:") || cleanType.startsWith("xsd:")) {
-                cleanType = cleanType.substring(cleanType.indexOf(":") + 1);
-            }
-            return switch (cleanType) {
-                case "anyURI" -> Sequence.of(AnyUriValue.of(sv.value()));
-                case "untypedAtomic" -> Sequence.of(UntypedAtomic.of(sv.value()));
-                case "normalizedString", "token", "language", "NMTOKEN", "Name", "NCName", "ID", "IDREF", "ENTITY" -> {
-                    Item c = NodeSequence.castStringToTargetType(sv.value(), baseType);
-                    yield c != null ? Sequence.of(c) : seq;
-                }
+        if (seq.size() == 1 && seq.head() instanceof StringValue sv && asType.itemType() instanceof AtomicItemType ait) {
+            return switch (ait) {
+                case ANY_URI -> Sequence.of(AnyUriValue.of(sv.value()));
+                case UNTYPED_ATOMIC -> Sequence.of(UntypedAtomic.of(sv.value()));
+                case NORMALIZED_STRING, TOKEN, LANGUAGE, NMTOKEN, NAME, NCNAME, ID, IDREF, ENTITY ->
+                        Sequence.of(NodeSequence.castStringToTargetType(sv.value(), ait));
                 default -> seq;
             };
         }
         return coerceToType(seq, asType);
     }
 
-    public static Sequence coerceToType(Sequence seq, String asType) {
-        if (asType == null || asType.isEmpty() || seq == null || seq.isEmpty()) {
+    public static Sequence coerceToType(Sequence seq, SequenceType asType) {
+        if (asType == null || seq == null || seq.isEmpty()) {
             return seq != null ? seq : Sequence.empty();
         }
-        String type = asType.trim();
-        String baseType = type;
-        if (baseType.endsWith("?") || baseType.endsWith("*") || baseType.endsWith("+")) {
-            baseType = baseType.substring(0, baseType.length() - 1).trim();
-        }
-        if (baseType.equals("item()") || baseType.equals("node()")) {
+        ItemType itemType = asType.itemType();
+        if (itemType == null || itemType == AnyItemType.INSTANCE || itemType.isNodeTest()) {
             return seq;
         }
         if (seq instanceof NodeSequence ns) {
-            return ns.atomize(baseType);
+            return ns.atomize(itemType);
         }
         if (seq.size() == 1) {
-            Item coerced = coerceItemToType(seq.head(), baseType);
+            Item coerced = coerceItemToType(seq.head(), itemType);
             return coerced != null ? Sequence.of(coerced) : seq;
         }
         Sequence.Builder b = Sequence.builder();
@@ -491,7 +488,7 @@ public final class TypeValidator {
         SequenceIterator it = seq.iterate();
         while (it.hasNext()) {
             Item item = it.next();
-            Item coerced = coerceItemToType(item, baseType);
+            Item coerced = coerceItemToType(item, itemType);
             if (coerced != null && coerced != item) {
                 b.add(coerced);
                 changed = true;
@@ -502,47 +499,43 @@ public final class TypeValidator {
         return changed ? b.build() : seq;
     }
 
-    public static Item coerceItemToType(Item item, String baseType) {
+    public static Item coerceItemToType(Item item, ItemType itemType) {
         if (item == null) return null;
-        if (baseType.equals("item()") || baseType.startsWith("node") || baseType.startsWith("element")
-                || baseType.startsWith("document-node") || baseType.startsWith("attribute") || baseType.startsWith("text") || baseType.startsWith("comment")) {
+        if (itemType == null || itemType == AnyItemType.INSTANCE || itemType.isNodeTest()) {
             return item;
         }
         if (item instanceof XdmNode ni) {
-            return NodeSequence.castStringToTargetType(ni.stringValue(), baseType);
+            return itemType instanceof AtomicItemType ait ? NodeSequence.castStringToTargetType(ni.stringValue(), ait) : item;
         }
         if (item instanceof UntypedAtomic ua) {
-            return NodeSequence.castStringToTargetType(ua.stringValue(), baseType);
+            return itemType instanceof AtomicItemType ait ? NodeSequence.castStringToTargetType(ua.stringValue(), ait) : item;
         }
         if (item instanceof StringValue sv) {
-            String cleanType = baseType;
-            if (cleanType.startsWith("Q{http://www.w3.org/2001/XMLSchema}")) {
-                cleanType = cleanType.substring("Q{http://www.w3.org/2001/XMLSchema}".length());
-            } else if (cleanType.startsWith("xs:") || cleanType.startsWith("xsd:")) {
-                cleanType = cleanType.substring(cleanType.indexOf(":") + 1);
+            if (itemType instanceof AtomicItemType ait) {
+                return switch (ait) {
+                    case ANY_URI -> AnyUriValue.of(sv.value());
+                    case UNTYPED_ATOMIC -> UntypedAtomic.of(sv.value());
+                    case NORMALIZED_STRING, TOKEN, LANGUAGE, NMTOKEN, NAME, NCNAME, ID, IDREF, ENTITY ->
+                            NodeSequence.castStringToTargetType(sv.value(), ait);
+                    default -> item;
+                };
             }
-            return switch (cleanType) {
-                case "anyURI" -> AnyUriValue.of(sv.value());
-                case "untypedAtomic" -> UntypedAtomic.of(sv.value());
-                case "normalizedString", "token", "language", "NMTOKEN", "Name", "NCName", "ID", "IDREF", "ENTITY" ->
-                        NodeSequence.castStringToTargetType(sv.value(), baseType);
-                default -> item;
-            };
+            return item;
         }
         if (item instanceof IntegerItem iv) {
-            if (baseType.equals("xs:double") || baseType.endsWith(":double")) {
+            if (itemType == AtomicItemType.DOUBLE) {
                 return DoubleValue.of(iv.asDouble());
             }
-            if (baseType.equals("xs:float") || baseType.endsWith(":float")) {
+            if (itemType == AtomicItemType.FLOAT) {
                 return FloatValue.of((float) iv.asDouble());
             }
-            if (baseType.equals("xs:decimal") || baseType.endsWith(":decimal")) {
+            if (itemType == AtomicItemType.DECIMAL) {
                 return DecimalValue.of(iv.asBigDecimal());
             }
             return item;
         }
         if (item instanceof DoubleValue dv) {
-            if (baseType.equals("xs:integer") || baseType.endsWith(":integer")) {
+            if (itemType == AtomicItemType.INTEGER) {
                 if (!Double.isNaN(dv.value()) && !Double.isInfinite(dv.value()) && dv.value() == (long) dv.value()) {
                     return IntegerValue.of((long) dv.value());
                 }
@@ -550,29 +543,29 @@ public final class TypeValidator {
             return item;
         }
         if (item instanceof DecimalValue dv) {
-            if (baseType.equals("xs:integer") || baseType.endsWith(":integer")) {
+            if (itemType == AtomicItemType.INTEGER) {
                 try {
                     return NumericOperations.toIntegerItem(dv.asBigDecimal().toBigIntegerExact());
                 } catch (ArithmeticException e) {
                     return item;
                 }
             }
-            if (baseType.equals("xs:double") || baseType.endsWith(":double")) {
+            if (itemType == AtomicItemType.DOUBLE) {
                 return DoubleValue.of(dv.asDouble());
             }
-            if (baseType.equals("xs:float") || baseType.endsWith(":float")) {
+            if (itemType == AtomicItemType.FLOAT) {
                 return FloatValue.of((float) dv.asDouble());
             }
             return item;
         }
         if (item instanceof FloatValue fv) {
-            if (baseType.equals("xs:double") || baseType.endsWith(":double")) {
+            if (itemType == AtomicItemType.DOUBLE) {
                 return DoubleValue.of(fv.asDouble());
             }
             return item;
         }
         if (item instanceof AnyUriValue au) {
-            if (baseType.equals("xs:string") || baseType.endsWith(":string")) {
+            if (itemType == AtomicItemType.STRING) {
                 return StringValue.of(au.stringValue());
             }
             return item;

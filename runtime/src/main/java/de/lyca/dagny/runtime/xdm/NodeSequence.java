@@ -5,6 +5,10 @@ package de.lyca.dagny.runtime.xdm;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.type.AnyItemType;
+import de.lyca.dagny.runtime.type.AnyNodeType;
+import de.lyca.dagny.runtime.type.AtomicItemType;
+import de.lyca.dagny.runtime.type.ItemType;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.type.TextTest;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
@@ -444,6 +448,29 @@ public final class NodeSequence implements Sequence {
     }
 
     /**
+     * Atomizes this node sequence and casts each item directly to the resolved ItemType.
+     */
+    public Sequence atomize(ItemType targetType) {
+        if (count == 0) {
+            return Sequence.empty();
+        }
+        if (targetType == null || targetType == AnyItemType.INSTANCE || targetType instanceof AnyNodeType || targetType == AtomicItemType.UNTYPED_ATOMIC) {
+            return atomize();
+        }
+        if (targetType instanceof AtomicItemType ait) {
+            if (count == 1) {
+                return Sequence.of(castStringToTargetType(nodeStore.getStringValue(nodeIds[0]), ait));
+            }
+            Item[] items = new Item[count];
+            for (int i = 0; i < count; i++) {
+                items[i] = castStringToTargetType(nodeStore.getStringValue(nodeIds[i]), ait);
+            }
+            return Sequence.of(items);
+        }
+        return atomize();
+    }
+
+    /**
      * Atomizes this node sequence with type checking against a target SequenceType.
      * If this sequence is empty, it is accepted without exception if the target SequenceType
      * allows zero items (? or *).
@@ -463,10 +490,10 @@ public final class NodeSequence implements Sequence {
             throw new XsltTypeError(errorCode != null ? errorCode : "XTTE0570",
                     "Empty sequence () does not match required type " + targetType);
         }
-        String typeName = targetType.itemType() != null ? targetType.itemType().typeName() : null;
-        Sequence atomized = atomize(typeName);
+        ItemType itemType = targetType.itemType();
+        Sequence atomized = atomize(itemType);
         if (!targetType.matches(atomized)) {
-            if ("text()".equals(typeName) || (targetType.itemType() instanceof TextTest)) {
+            if (itemType instanceof TextTest) {
                 return atomized;
             }
             throw new XsltTypeError(errorCode != null ? errorCode : "XTTE0570",
@@ -475,18 +502,30 @@ public final class NodeSequence implements Sequence {
         return atomized;
     }
 
+    public static Item castStringToTargetType(String raw, AtomicItemType targetType) {
+        if (raw == null) return UntypedAtomic.of("");
+        if (targetType == null || targetType == AtomicItemType.UNTYPED_ATOMIC) {
+            return UntypedAtomic.of(raw);
+        }
+        return castStringByLocalName(raw, targetType.localName(), targetType.typeName());
+    }
+
     /**
      * Casts an untyped string token into the designated primitive type using Java 25 Pattern Matching.
      */
     public static Item castStringToTargetType(String raw, String targetType) {
         if (raw == null) return UntypedAtomic.of("");
-        String str = raw.trim();
         String type = targetType != null ? targetType.trim() : "xs:untypedAtomic";
         if (type.startsWith("Q{http://www.w3.org/2001/XMLSchema}")) {
             type = type.substring("Q{http://www.w3.org/2001/XMLSchema}".length());
         } else if (type.startsWith("xs:") || type.startsWith("xsd:")) {
             type = type.substring(type.indexOf(':') + 1);
         }
+        return castStringByLocalName(raw, type, targetType);
+    }
+
+    private static Item castStringByLocalName(String raw, String type, String displayType) {
+        String str = raw.trim();
         try {
             return switch (type) {
                 case "duration" -> DurationValue.parse(str, AtomicType.DURATION);
@@ -538,7 +577,7 @@ public final class NodeSequence implements Sequence {
                     || "dayTimeDuration".equals(type) || "yearMonthDuration".equals(type) || "time".equals(type)) {
                 throw new XsltDynamicError("FODT0001", "Invalid " + type + ": " + raw, e);
             }
-            throw new XsltDynamicError("FORG0001", "Invalid lexical value '" + raw + "' for type " + targetType, e);
+            throw new XsltDynamicError("FORG0001", "Invalid lexical value '" + raw + "' for type " + displayType, e);
         }
     }
 }

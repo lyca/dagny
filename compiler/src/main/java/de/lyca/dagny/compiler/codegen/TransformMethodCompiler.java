@@ -111,7 +111,7 @@ final class TransformMethodCompiler {
                 bodyCob.invokestatic(cdHelper, "getInitialContextNode", MethodTypeDesc.of(ConstantDescs.CD_int, cdNodeStore));
                 bodyCob.istore(8); // initNode in slot 8
 
-                if (stylesheet.globalContextItemUse() != null || (stylesheet.globalContextItemAs() != null && !stylesheet.globalContextItemAs().isEmpty()) || stylesheet.libraryGlobalContextItemRequired()) {
+                if (stylesheet.globalContextItemUse() != null || stylesheet.globalContextItemAs() != null || stylesheet.libraryGlobalContextItemRequired()) {
                     bodyCob.aload(1); // controller
                     bodyCob.aload(2); // store
                     bodyCob.iload(8); // initNode
@@ -120,13 +120,9 @@ final class TransformMethodCompiler {
                     } else {
                         bodyCob.aconst_null();
                     }
-                    if (stylesheet.globalContextItemAs() != null && !stylesheet.globalContextItemAs().isEmpty()) {
-                        bodyCob.loadConstant(stylesheet.globalContextItemAs());
-                    } else {
-                        bodyCob.aconst_null();
-                    }
+                    XPathTypeBytecodeCompiler.emitLoadSequenceType(bodyCob, stylesheet.globalContextItemAs(), constantPool);
                     bodyCob.loadConstant(stylesheet.libraryGlobalContextItemRequired() ? 1 : 0);
-                    bodyCob.invokestatic(cdHelper, "validateGlobalContextItem", MethodTypeDesc.of(ConstantDescs.CD_int, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_boolean));
+                    bodyCob.invokestatic(cdHelper, "validateGlobalContextItem", MethodTypeDesc.of(ConstantDescs.CD_int, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, MethodDescriptors.CD_SEQUENCE_TYPE, ConstantDescs.CD_boolean));
                     bodyCob.istore(8);
                 }
 
@@ -345,9 +341,9 @@ final class TransformMethodCompiler {
                 cob.loadConstant(gv.name());
                 cob.loadConstant(sb.toString());
                 if (gv.asType() != null) {
-                    cob.loadConstant(gv.asType().toString());
+                    XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, gv.asType(), constantPool);
                     cob.invokevirtual(cdController, "bindVariableLiteral",
-                            MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                            MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, MethodDescriptors.CD_SEQUENCE_TYPE));
                 } else {
                     cob.invokevirtual(cdController, "bindVariableLiteral",
                             MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));

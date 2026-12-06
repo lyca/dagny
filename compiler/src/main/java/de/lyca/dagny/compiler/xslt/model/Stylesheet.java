@@ -6,6 +6,7 @@ package de.lyca.dagny.compiler.xslt.model;
 import de.lyca.dagny.runtime.loader.WhitespaceFilter;
 import java.util.LinkedHashMap;
 import de.lyca.dagny.runtime.serializer.OutputProperties;
+import de.lyca.dagny.runtime.type.SequenceType;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -39,7 +40,7 @@ public record Stylesheet(
         List<DecimalFormatDefinition> decimalFormats,
         String defaultCollation,
         String globalContextItemUse,
-        String globalContextItemAs,
+        SequenceType globalContextItemAs,
         boolean libraryGlobalContextItemRequired
 ) {
     public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions, List<ModeDeclaration> modes, List<AttributeSetDefinition> attributeSets, List<KeyDefinition> keys, List<NamespaceAliasDefinition> namespaceAliases, List<OutputDefinition> outputs, List<CharacterMapDefinition> characterMaps, List<WhitespaceRule> whitespaceRules, String defaultMode, String baseUri, de.lyca.dagny.runtime.nodestore.FlatNodeStore stylesheetStore, boolean isPackage, String packageName, String packageVersion, List<ExposeDeclaration> exposeDeclarations, boolean declaredModesRequired, List<AccumulatorDefinition> accumulators, List<DecimalFormatDefinition> decimalFormats, String defaultCollation) {

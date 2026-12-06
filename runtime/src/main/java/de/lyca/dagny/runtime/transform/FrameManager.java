@@ -5,6 +5,7 @@ package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
 import java.util.ArrayDeque;
@@ -141,21 +142,21 @@ public final class FrameManager {
         return f != null ? f.getVariable(name) : null;
     }
 
-    public void bindVariable(NodeStore store, int contextNode, String name, Object ast, String asTypeStr) {
+    public void bindVariable(NodeStore store, int contextNode, String name, Object ast, SequenceType asType) {
         if (variableBinder != null) {
-            variableBinder.bindVariable(owner, store, contextNode, name, ast, asTypeStr);
+            variableBinder.bindVariable(owner, store, contextNode, name, ast, asType);
         }
     }
 
-    public void bindVariableLiteral(String name, String text, String asTypeStr) {
+    public void bindVariableLiteral(String name, String text, SequenceType asType) {
         if (variableBinder != null) {
-            variableBinder.bindVariableLiteral(owner, name, text, asTypeStr);
+            variableBinder.bindVariableLiteral(owner, name, text, asType);
         }
     }
 
-    public void bindVariableLiteral(int slotIndex, String name, String text, String asTypeStr) {
+    public void bindVariableLiteral(int slotIndex, String name, String text, SequenceType asType) {
         if (variableBinder != null) {
-            variableBinder.bindVariableLiteral(owner, slotIndex, name, text, asTypeStr);
+            variableBinder.bindVariableLiteral(owner, slotIndex, name, text, asType);
         }
     }
 

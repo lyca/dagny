@@ -740,7 +740,7 @@ public final class ModuleReader {
             String asStr = getEffectiveAttribute(store, elemId, attributeOverrides, "as").trim();
             SequenceType asType = LoaderUtils.parseSequenceType(asStr, store, elemId, activeXpathNs);
             String errCode = !isParam ? "XTTE0570" : (staticParameters.containsKey(name) ? "XTTE0590" : "XTDE0050");
-            val = TypeValidator.validateAndCoerce(name, val, asType.toString(), errCode);
+            val = TypeValidator.validateAndCoerce(name, val, asType, errCode);
         }
 
         if (staticVars.containsKey(name)) {

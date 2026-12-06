@@ -14,6 +14,7 @@ import de.lyca.dagny.runtime.serializer.ResultDocumentHandler;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.streaming.StreamContext;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
+import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
@@ -102,10 +103,10 @@ public final class Controller {
     }
 
     public interface VariableBinder {
-        void bindVariable(Controller controller, NodeStore store, int contextNode, String name, Object ast, String asTypeStr);
-        void bindVariableLiteral(Controller controller, String name, String text, String asTypeStr);
-        default void bindVariableLiteral(Controller controller, int slotIndex, String name, String text, String asTypeStr) {
-            bindVariableLiteral(controller, name, text, asTypeStr);
+        void bindVariable(Controller controller, NodeStore store, int contextNode, String name, Object ast, SequenceType asType);
+        void bindVariableLiteral(Controller controller, String name, String text, SequenceType asType);
+        default void bindVariableLiteral(Controller controller, int slotIndex, String name, String text, SequenceType asType) {
+            bindVariableLiteral(controller, name, text, asType);
         }
     }
 
@@ -649,13 +650,13 @@ public final class Controller {
     public void bindVariable(String name, Sequence value) { frameManager.bindVariable(name, value); }
     public Sequence lookupVariable(String name) { return frameManager.lookupVariable(name); }
     public void bindVariable(NodeStore store, int contextNode, String name, Object ast) { bindVariable(store, contextNode, name, ast, null); }
-    public void bindVariable(NodeStore store, int contextNode, String name, Object ast, String asTypeStr) { frameManager.bindVariable(store, contextNode, name, ast, asTypeStr); }
+    public void bindVariable(NodeStore store, int contextNode, String name, Object ast, SequenceType asType) { frameManager.bindVariable(store, contextNode, name, ast, asType); }
     public void bindVariable(NodeStore store, int contextNode, String name, Sequence seq) { bindVariable(store, contextNode, name, (Object) seq, null); }
-    public void bindVariable(NodeStore store, int contextNode, String name, Sequence seq, String asTypeStr) { bindVariable(store, contextNode, name, (Object) seq, asTypeStr); }
+    public void bindVariable(NodeStore store, int contextNode, String name, Sequence seq, SequenceType asType) { bindVariable(store, contextNode, name, (Object) seq, asType); }
     public void bindVariableLiteral(String name, String text) { bindVariableLiteral(name, text, null); }
-    public void bindVariableLiteral(String name, String text, String asTypeStr) { frameManager.bindVariableLiteral(name, text, asTypeStr); }
+    public void bindVariableLiteral(String name, String text, SequenceType asType) { frameManager.bindVariableLiteral(name, text, asType); }
     public void bindVariableLiteral(int slotIndex, String name, String text) { bindVariableLiteral(slotIndex, name, text, null); }
-    public void bindVariableLiteral(int slotIndex, String name, String text, String asTypeStr) { frameManager.bindVariableLiteral(slotIndex, name, text, asTypeStr); }
+    public void bindVariableLiteral(int slotIndex, String name, String text, SequenceType asType) { frameManager.bindVariableLiteral(slotIndex, name, text, asType); }
     public void setParam(String name, Sequence value) { frameManager.setParam(name, value); }
     public Sequence getParam(String name) { return frameManager.getParam(name); }
     public void setTunnelParam(String name, Sequence value) { frameManager.setTunnelParam(name, value); }

@@ -14,7 +14,6 @@ import de.lyca.dagny.runtime.serializer.OutputProperties;
 import de.lyca.dagny.runtime.serializer.RecordingXmlSerializer;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.type.SequenceType;
-import de.lyca.dagny.runtime.type.SequenceTypeParser;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.FunctionItem;
 import de.lyca.dagny.runtime.xdm.Item;
@@ -519,7 +518,7 @@ public final class TransformInstructionHelper {
         throw new XsltDynamicError("XTDE3052", "Cannot invoke abstract function: " + name);
     }
 
-    public static void validateContextItem(Controller ctrl, NodeStore store, int contextNode, String asTypeStr, String use) {
+    public static void validateContextItem(Controller ctrl, NodeStore store, int contextNode, SequenceType asType, String use) {
         Item contextItem = null;
         if (ctrl != null && ctrl.isFocusReset()) {
             contextItem = null;
@@ -536,17 +535,10 @@ public final class TransformInstructionHelper {
             }
             return;
         }
-        if (asTypeStr != null && !asTypeStr.isEmpty()) {
+        if (asType != null) {
             Sequence seq = Sequence.of(contextItem);
-            try {
-                SequenceType st = SequenceTypeParser.parse(asTypeStr);
-                if (!st.matches(seq)) {
-                    throw new XsltDynamicError("XTTE0590", "Context item does not match required type " + asTypeStr + ": " + contextItem);
-                }
-            } catch (XsltDynamicError e) {
-                throw e;
-            } catch (Exception e) {
-                throw new XsltDynamicError("XTTE0590", "Context item does not match required type " + asTypeStr + ": " + contextItem, e);
+            if (!asType.matches(seq)) {
+                throw new XsltDynamicError("XTTE0590", "Context item does not match required type " + asType + ": " + contextItem);
             }
         }
     }

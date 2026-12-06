@@ -9,6 +9,7 @@ import de.lyca.dagny.compiler.xslt.model.ParamInstruction;
 import de.lyca.dagny.compiler.xslt.model.TextInstruction;
 import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
+import de.lyca.dagny.runtime.type.SequenceType;
 
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.Label;
@@ -46,7 +47,7 @@ final class VariableBytecodeCompiler {
                 cob.aload(1); // controller
                 emitBindLiteral(cob, ctx.cdController(), "bindVariableLiteral", true,
                         var.slotIndex(), var.name(), serializeStaticText(var.body()),
-                        var.asType() != null ? var.asType().toString() : null);
+                        var.asType(), ctx.constantPool());
             } else {
                 int oldSer = cob.allocateLocal(TypeKind.REFERENCE);
                 cob.aload(4);
@@ -62,13 +63,13 @@ final class VariableBytecodeCompiler {
                 }
                 cob.loadConstant(var.name());
                 cob.aload(4);
-                if (var.asType() != null) cob.loadConstant(var.asType().toString()); else cob.aconst_null();
+                XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, var.asType(), ctx.constantPool());
                 if (var.slotIndex() >= 0) {
                     cob.invokestatic(ctx.cdHelper(), "bindCapturedVariable",
-                            MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_String, ctx.cdXmlSerializer(), ConstantDescs.CD_String));
+                            MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_String, ctx.cdXmlSerializer(), MethodDescriptors.CD_SEQUENCE_TYPE));
                 } else {
                     cob.invokestatic(ctx.cdHelper(), "bindCapturedVariable",
-                            MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ctx.cdXmlSerializer(), ConstantDescs.CD_String));
+                            MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ctx.cdXmlSerializer(), MethodDescriptors.CD_SEQUENCE_TYPE));
                 }
                 cob.aload(oldSer);
                 cob.astore(4);
@@ -142,9 +143,9 @@ final class VariableBytecodeCompiler {
                 ctx.emitInstructions(cob, param.body());
                 cob.loadConstant(param.name());
                 cob.aload(4);
-                if (param.asType() != null) cob.loadConstant(param.asType().toString()); else cob.aconst_null();
+                XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, param.asType(), ctx.constantPool());
                 cob.invokestatic(ctx.cdHelper(), "bindCapturedTunnelParam",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ctx.cdXmlSerializer(), ConstantDescs.CD_String));
+                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ctx.cdXmlSerializer(), MethodDescriptors.CD_SEQUENCE_TYPE));
                 cob.aload(oldSer);
                 cob.astore(4);
                 cob.goto_(doneTunnel);
@@ -183,7 +184,7 @@ final class VariableBytecodeCompiler {
             if (allText) {
                 emitBindLiteral(cob, ctx.cdHelper(), "bindParamLiteral", false,
                         param.slotIndex(), param.name(), serializeStaticText(param.body()),
-                        param.asType() != null ? param.asType().toString() : null);
+                        param.asType(), ctx.constantPool());
             } else {
                 Label paramBound = cob.newLabel();
                 Label doneParam = cob.newLabel();
@@ -198,13 +199,13 @@ final class VariableBytecodeCompiler {
                 cob.invokestatic(ctx.cdHelper(), "createCaptureSerializer", MethodTypeDesc.of(ctx.cdXmlSerializer(), ConstantDescs.CD_boolean));
                 cob.astore(4);
                 ctx.emitInstructions(cob, param.body());
-                emitBindCapturedParamCall(cob, ctx.cdHelper(), ctx.cdXmlSerializer(), param, true);
+                emitBindCapturedParamCall(cob, ctx.cdHelper(), ctx.cdXmlSerializer(), ctx.constantPool(), param, true);
                 cob.aload(oldSer);
                 cob.astore(4);
                 cob.goto_(doneParam);
 
                 cob.labelBinding(paramBound);
-                emitBindCapturedParamCall(cob, ctx.cdHelper(), ctx.cdXmlSerializer(), param, false);
+                emitBindCapturedParamCall(cob, ctx.cdHelper(), ctx.cdXmlSerializer(), ctx.constantPool(), param, false);
                 cob.labelBinding(doneParam);
             }
         }
@@ -221,9 +222,9 @@ final class VariableBytecodeCompiler {
             cob.aconst_null();
         }
         if (param.asType() != null) {
-            cob.loadConstant(param.asType().toString());
+            XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, param.asType(), ctx.constantPool());
             cob.invokestatic(ctx.cdHelper(), "bindTunnelParam",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdNodeStore(), ConstantDescs.CD_int, ConstantDescs.CD_String, ctx.cdXPathNode(), ConstantDescs.CD_String));
+                    MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdNodeStore(), ConstantDescs.CD_int, ConstantDescs.CD_String, ctx.cdXPathNode(), MethodDescriptors.CD_SEQUENCE_TYPE));
         } else {
             cob.invokestatic(ctx.cdHelper(), "bindTunnelParam",
                     MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdNodeStore(), ConstantDescs.CD_int, ConstantDescs.CD_String, ctx.cdXPathNode()));
@@ -231,7 +232,8 @@ final class VariableBytecodeCompiler {
     }
 
     private static void emitBindLiteral(CodeBuilder cob, ClassDesc owner, String methodName, boolean virtual,
-                                        int slotIndex, String name, String literal, String asType) {
+                                        int slotIndex, String name, String literal, SequenceType asType,
+                                        StylesheetConstantPool constantPool) {
         List<ClassDesc> params = new ArrayList<>(4);
         if (slotIndex >= 0) {
             cob.loadConstant(slotIndex);
@@ -242,8 +244,8 @@ final class VariableBytecodeCompiler {
         cob.loadConstant(literal);
         params.add(ConstantDescs.CD_String);
         if (asType != null) {
-            cob.loadConstant(asType);
-            params.add(ConstantDescs.CD_String);
+            XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, asType, constantPool);
+            params.add(MethodDescriptors.CD_SEQUENCE_TYPE);
         }
         MethodTypeDesc desc = MethodTypeDesc.of(ConstantDescs.CD_void, params);
         if (virtual) cob.invokevirtual(owner, methodName, desc);
@@ -271,26 +273,26 @@ final class VariableBytecodeCompiler {
         }
         params.add(cdXPathNode);
         if (param.asType() != null) {
-            cob.loadConstant(param.asType().toString());
-            params.add(ConstantDescs.CD_String);
+            XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, param.asType(), constantPool);
+            params.add(MethodDescriptors.CD_SEQUENCE_TYPE);
         }
         cob.invokestatic(cdHelper, "bindParam", MethodTypeDesc.of(ConstantDescs.CD_void, params));
     }
 
     private static void emitBindCapturedParamCall(CodeBuilder cob, ClassDesc cdHelper, ClassDesc cdXmlSerializer,
-                                                  ParamInstruction param, boolean loadSerializer) {
+                                                  StylesheetConstantPool constantPool, ParamInstruction param, boolean loadSerializer) {
         if (param.slotIndex() >= 0) {
             cob.loadConstant(param.slotIndex());
         }
         cob.loadConstant(param.name());
         if (loadSerializer) cob.aload(4); else cob.aconst_null();
-        if (param.asType() != null) cob.loadConstant(param.asType().toString()); else cob.aconst_null();
+        XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, param.asType(), constantPool);
         if (param.slotIndex() >= 0) {
             cob.invokestatic(cdHelper, "bindCapturedParam",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer, ConstantDescs.CD_String));
+                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer, MethodDescriptors.CD_SEQUENCE_TYPE));
         } else {
             cob.invokestatic(cdHelper, "bindCapturedParam",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, cdXmlSerializer, ConstantDescs.CD_String));
+                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, cdXmlSerializer, MethodDescriptors.CD_SEQUENCE_TYPE));
         }
     }
 
@@ -304,7 +306,7 @@ final class VariableBytecodeCompiler {
                 tryBlock.loadConstant(var.name());
                 emitVariableSelectOrDefault(tryBlock, constantPool, var, selectAst, contextNodeSlot);
                 tryBlock.invokestatic(cdHelper, "bindEvaluatedVariable",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_int, ConstantDescs.CD_String, CD_SEQUENCE, ConstantDescs.CD_String));
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_int, ConstantDescs.CD_String, CD_SEQUENCE, MethodDescriptors.CD_SEQUENCE_TYPE));
             }, catches -> catches.catching(ClassDesc.of("java.lang.Throwable"), catchBlock -> {
                 int exSlot = catchBlock.allocateLocal(TypeKind.REFERENCE);
                 catchBlock.astore(exSlot);
@@ -329,7 +331,7 @@ final class VariableBytecodeCompiler {
             tryBlock.loadConstant(var.name());
             emitVariableSelectOrDefault(tryBlock, constantPool, var, selectAst, contextNodeSlot);
             tryBlock.invokestatic(cdHelper, "bindEvaluatedVariable",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_String, CD_SEQUENCE, ConstantDescs.CD_String));
+                    MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_String, CD_SEQUENCE, MethodDescriptors.CD_SEQUENCE_TYPE));
         }, catches -> catches.catching(ClassDesc.of("java.lang.Throwable"), catchBlock -> {
             int exSlot = catchBlock.allocateLocal(TypeKind.REFERENCE);
             catchBlock.astore(exSlot);
@@ -358,7 +360,7 @@ final class VariableBytecodeCompiler {
             tryBlock.invokestatic(XPathBytecodeCompiler.CD_STRING_VALUE, "of",
                     MethodTypeDesc.of(XPathBytecodeCompiler.CD_STRING_VALUE, ConstantDescs.CD_String));
         }
-        if (var.asType() != null) tryBlock.loadConstant(var.asType().toString()); else tryBlock.aconst_null();
+        XPathTypeBytecodeCompiler.emitLoadSequenceType(tryBlock, var.asType(), constantPool);
     }
 
     private static String serializeStaticText(List<XsltInstruction> body) {

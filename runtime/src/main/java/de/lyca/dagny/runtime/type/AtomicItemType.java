@@ -68,20 +68,25 @@ public enum AtomicItemType implements ItemType {
 
     static {
         for (AtomicItemType t : values()) {
-            String name = t.typeName;
-            int colon = name.indexOf(':');
-            BY_LOCAL_NAME.put(colon >= 0 ? name.substring(colon + 1) : name, t);
+            BY_LOCAL_NAME.put(t.localName, t);
         }
     }
 
     private final String typeName;
+    private final String localName;
     private final AtomicType targetAtomicType;
     private final AtomicItemType parent;
 
     AtomicItemType(String typeName, AtomicType targetAtomicType, AtomicItemType parent) {
         this.typeName = typeName;
+        int colon = typeName.indexOf(':');
+        this.localName = colon >= 0 ? typeName.substring(colon + 1) : typeName;
         this.targetAtomicType = targetAtomicType;
         this.parent = parent;
+    }
+
+    public String localName() {
+        return localName;
     }
 
     public AtomicType targetAtomicType() {

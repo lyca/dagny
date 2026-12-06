@@ -6,6 +6,7 @@ package de.lyca.dagny.runtime.transform;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
+import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
@@ -185,14 +186,14 @@ public final class IterateRuntime {
         }
     }
 
-    public static void bindIterateParam(Controller ctrl, NodeStore store, int contextNode, String name, Object ast, String asTypeStr) {
-        bindIterateParam(ctrl, store, contextNode, -1, name, ast, asTypeStr);
+    public static void bindIterateParam(Controller ctrl, NodeStore store, int contextNode, String name, Object ast, SequenceType asType) {
+        bindIterateParam(ctrl, store, contextNode, -1, name, ast, asType);
     }
 
-    public static void bindIterateParam(Controller ctrl, NodeStore store, int contextNode, int slotIndex, String name, Object ast, String asTypeStr) {
+    public static void bindIterateParam(Controller ctrl, NodeStore store, int contextNode, int slotIndex, String name, Object ast, SequenceType asType) {
         Sequence val = ast != null ? ctrl.evalSequence(store, contextNode, ast) : Sequence.empty();
-        if (asTypeStr != null) {
-            val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+        if (asType != null) {
+            val = TypeValidator.validateAndCoerce(name, val, asType, "XTTE0590");
         }
         if (slotIndex >= 0) {
             ctrl.currentFrame().setSlot(slotIndex, val);
@@ -205,19 +206,19 @@ public final class IterateRuntime {
         }
     }
 
-    public static void bindIterateParamLiteral(Controller ctrl, String name, String value, String asTypeStr) {
-        bindIterateParamLiteral(ctrl, -1, name, value, asTypeStr);
+    public static void bindIterateParamLiteral(Controller ctrl, String name, String value, SequenceType asType) {
+        bindIterateParamLiteral(ctrl, -1, name, value, asType);
     }
 
-    public static void bindIterateParamLiteral(Controller ctrl, int slotIndex, String name, String value, String asTypeStr) {
+    public static void bindIterateParamLiteral(Controller ctrl, int slotIndex, String name, String value, SequenceType asType) {
         Sequence val;
-        if (value == null && asTypeStr != null) {
+        if (value == null && asType != null) {
             val = Sequence.empty();
         } else {
-            val = TransformCaptureParamHelper.createLiteralValue(ctrl, value, asTypeStr);
+            val = TransformCaptureParamHelper.createLiteralValue(ctrl, value, asType);
         }
-        if (asTypeStr != null) {
-            val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+        if (asType != null) {
+            val = TypeValidator.validateAndCoerce(name, val, asType, "XTTE0590");
         }
         if (slotIndex >= 0) {
             ctrl.currentFrame().setSlot(slotIndex, val);
@@ -230,14 +231,14 @@ public final class IterateRuntime {
         }
     }
 
-    public static void setNextIterateParam(Controller ctrl, NodeStore store, int contextNode, String name, Object ast, String asTypeStr) {
-        setNextIterateParam(ctrl, store, contextNode, -1, name, ast, asTypeStr);
+    public static void setNextIterateParam(Controller ctrl, NodeStore store, int contextNode, String name, Object ast, SequenceType asType) {
+        setNextIterateParam(ctrl, store, contextNode, -1, name, ast, asType);
     }
 
-    public static void setNextIterateParam(Controller ctrl, NodeStore store, int contextNode, int slotIndex, String name, Object ast, String asTypeStr) {
+    public static void setNextIterateParam(Controller ctrl, NodeStore store, int contextNode, int slotIndex, String name, Object ast, SequenceType asType) {
         Sequence val = ast != null ? ctrl.evalSequence(store, contextNode, ast) : Sequence.empty();
-        if (asTypeStr != null) {
-            val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+        if (asType != null) {
+            val = TypeValidator.validateAndCoerce(name, val, asType, "XTTE0590");
         }
         IterateScope scope = (IterateScope) ctrl.iterateStack().peek();
         if (scope != null) {
@@ -245,19 +246,19 @@ public final class IterateRuntime {
         }
     }
 
-    public static void setNextIterateParamLiteral(Controller ctrl, String name, String value, String asTypeStr) {
-        setNextIterateParamLiteral(ctrl, -1, name, value, asTypeStr);
+    public static void setNextIterateParamLiteral(Controller ctrl, String name, String value, SequenceType asType) {
+        setNextIterateParamLiteral(ctrl, -1, name, value, asType);
     }
 
-    public static void setNextIterateParamLiteral(Controller ctrl, int slotIndex, String name, String value, String asTypeStr) {
+    public static void setNextIterateParamLiteral(Controller ctrl, int slotIndex, String name, String value, SequenceType asType) {
         Sequence val;
-        if (value == null && asTypeStr != null) {
+        if (value == null && asType != null) {
             val = Sequence.empty();
         } else {
-            val = TransformCaptureParamHelper.createLiteralValue(ctrl, value, asTypeStr);
+            val = TransformCaptureParamHelper.createLiteralValue(ctrl, value, asType);
         }
-        if (asTypeStr != null) {
-            val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+        if (asType != null) {
+            val = TypeValidator.validateAndCoerce(name, val, asType, "XTTE0590");
         }
         IterateScope scope = (IterateScope) ctrl.iterateStack().peek();
         if (scope != null) {
@@ -265,15 +266,15 @@ public final class IterateRuntime {
         }
     }
 
-    public static void setNextIterateParamCaptured(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) {
-        setNextIterateParamCaptured(ctrl, -1, name, capturedSerializer, asTypeStr);
+    public static void setNextIterateParamCaptured(Controller ctrl, String name, XmlSerializer capturedSerializer, SequenceType asType) {
+        setNextIterateParamCaptured(ctrl, -1, name, capturedSerializer, asType);
     }
 
-    public static void setNextIterateParamCaptured(Controller ctrl, int slotIndex, String name, XmlSerializer capturedSerializer, String asTypeStr) {
+    public static void setNextIterateParamCaptured(Controller ctrl, int slotIndex, String name, XmlSerializer capturedSerializer, SequenceType asType) {
         try {
-            Sequence val = TransformCaptureParamHelper.extractCapturedSequence(capturedSerializer, asTypeStr, false);
-            if (asTypeStr != null) {
-                val = TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+            Sequence val = TransformCaptureParamHelper.extractCapturedSequence(capturedSerializer, asType, false);
+            if (asType != null) {
+                val = TypeValidator.validateAndCoerce(name, val, asType, "XTTE0590");
             }
             IterateScope scope = (IterateScope) ctrl.iterateStack().peek();
             if (scope != null) {

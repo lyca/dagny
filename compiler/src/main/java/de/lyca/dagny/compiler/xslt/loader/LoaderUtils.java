@@ -1024,7 +1024,7 @@ public final class LoaderUtils {
                 }
                 if (!asType.matches(staticVal)) {
                     try {
-                        TypeValidator.validateAndCoerce(name, staticVal, asType.toString(), errCode);
+                        TypeValidator.validateAndCoerce(name, staticVal, asType, errCode);
                     } catch (Exception e) {
                         throw new XsltTypeError(errCode,
                                 "Static value (" + staticVal + ") of $" + name + " does not match declared type " + asType);

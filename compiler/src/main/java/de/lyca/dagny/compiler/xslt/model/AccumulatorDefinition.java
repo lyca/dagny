@@ -69,7 +69,7 @@ public record AccumulatorDefinition(
             res = XPathEvaluator.eval(initialValueAst, ctx);
         }
         if (asSequenceType != null) {
-            res = TypeValidator.validateAndCoerce(name, res, asType, "XPTY0004");
+            res = TypeValidator.validateAndCoerce(name, res, asSequenceType, "XPTY0004");
         }
         return res;
     }
@@ -96,7 +96,7 @@ public record AccumulatorDefinition(
                 res = XPathEvaluator.eval(initialValueAst, ctx);
             }
             if (asSequenceType != null) {
-                res = TypeValidator.validateAndCoerce(name, res, asType, "XPTY0004");
+                res = TypeValidator.validateAndCoerce(name, res, asSequenceType, "XPTY0004");
             }
             return res;
         } finally {
@@ -223,7 +223,7 @@ public record AccumulatorDefinition(
         }
 
         if (asSequenceType != null) {
-            res = TypeValidator.validateAndCoerce(name, res, asType, "XPTY0004");
+            res = TypeValidator.validateAndCoerce(name, res, asSequenceType, "XPTY0004");
         }
         return res;
     }
@@ -282,7 +282,7 @@ public record AccumulatorDefinition(
             }
 
             if (asSequenceType != null) {
-                res = TypeValidator.validateAndCoerce(name, res, asType, "XPTY0004");
+                res = TypeValidator.validateAndCoerce(name, res, asSequenceType, "XPTY0004");
             }
             return res;
         } finally {

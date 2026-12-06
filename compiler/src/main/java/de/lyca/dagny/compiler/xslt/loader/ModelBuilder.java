@@ -183,7 +183,7 @@ public class ModelBuilder {
         int contextItemCount = 0;
         boolean contextItemAbsent = false;
         String contextItemUse = null;
-        String contextItemAs = null;
+        SequenceType contextItemAs = null;
         for (int c = store.getFirstChild(elemId); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
             if (context.isExcluded(c)) continue;
             if (store.getNodeKind(c) != NodeKind.ELEMENT) continue;
@@ -217,8 +217,7 @@ public class ModelBuilder {
                             throw new XsltStaticError("XTSE0020", "Occurrence indicator not allowed in xsl:context-item/@as: " + as);
                         }
                         try {
-                            SequenceType parsedAs = LoaderUtils.parseSequenceType(as, store, c, context.xpathDefaultNamespace());
-                            contextItemAs = parsedAs != null ? parsedAs.toString() : as;
+                            contextItemAs = LoaderUtils.parseSequenceType(as, store, c, context.xpathDefaultNamespace());
                         } catch (Exception e) {
                             throw new XsltStaticError("XTSE0020", "Invalid sequence type in xsl:context-item/@as: " + as, e);
                         }

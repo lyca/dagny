@@ -83,13 +83,9 @@ final class WithParamCompiler {
             cob.loadConstant(wp.name());
             XPathNode selectAst = BytecodeCompiler.resolveAst(wp.selectAst(), wp.select(), ctx.stylesheet());
             XPathBytecodeCompiler.emitXPathEvaluation(cob, selectAst, ctx.constantPool(), 1, 2, 3);
-            if (wp.asType() != null) {
-                cob.loadConstant(wp.asType().toString());
-            } else {
-                cob.aconst_null();
-            }
+            XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, wp.asType(), ctx.constantPool());
             cob.invokestatic(ctx.cdHelper(), methodValueName,
-                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, cdSequence, ConstantDescs.CD_String));
+                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, cdSequence, MethodDescriptors.CD_SEQUENCE_TYPE));
         } else if (wp.asType() == null && wp.body() != null && !wp.body().isEmpty() && wp.body().stream().allMatch(BytecodeCompiler::isTrulyStatic)) {
             StringBuilder sb = new StringBuilder();
             for (XsltInstruction child : wp.body()) {
@@ -99,9 +95,9 @@ final class WithParamCompiler {
             cob.loadConstant(wp.name());
             cob.loadConstant(sb.toString());
             if (wp.asType() != null) {
-                cob.loadConstant(wp.asType().toString());
+                XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, wp.asType(), ctx.constantPool());
                 cob.invokestatic(ctx.cdHelper(), methodLiteralName,
-                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, MethodDescriptors.CD_SEQUENCE_TYPE));
             } else {
                 cob.invokestatic(ctx.cdHelper(), methodLiteralName,
                         MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
@@ -110,9 +106,9 @@ final class WithParamCompiler {
             if (wp.asType() != null) {
                 cob.loadConstant(wp.name());
                 cob.invokestatic(cdSequence, "empty", MethodTypeDesc.of(cdSequence), true);
-                cob.loadConstant(wp.asType().toString());
+                XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, wp.asType(), ctx.constantPool());
                 cob.invokestatic(ctx.cdHelper(), methodValueName,
-                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, cdSequence, ConstantDescs.CD_String));
+                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, cdSequence, MethodDescriptors.CD_SEQUENCE_TYPE));
             } else {
                 cob.loadConstant(wp.name());
                 cob.loadConstant("");
@@ -134,13 +130,9 @@ final class WithParamCompiler {
             cob.invokestatic(ctx.cdHelper(), "exitTemporaryOutputState", MethodTypeDesc.of(ConstantDescs.CD_void));
             cob.loadConstant(wp.name());
             cob.aload(4);
-            if (wp.asType() != null) {
-                cob.loadConstant(wp.asType().toString());
-            } else {
-                cob.aconst_null();
-            }
+            XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, wp.asType(), ctx.constantPool());
             cob.invokestatic(ctx.cdHelper(), methodCapturedName,
-                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ctx.cdXmlSerializer(), ConstantDescs.CD_String));
+                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ctx.cdXmlSerializer(), MethodDescriptors.CD_SEQUENCE_TYPE));
             cob.aload(oldSer);
             cob.astore(4);
         }

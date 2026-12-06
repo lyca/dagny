@@ -99,12 +99,8 @@ final class TemplateBodyBytecodeCompiler {
                 cob.loadConstant(ruleRank);
                 cob.loadConstant(rule.declarationId());
                 cob.loadConstant(rule.priority());
-                if (rule.asType() != null) {
-                    cob.loadConstant(rule.asType().toString());
-                } else {
-                    cob.aconst_null();
-                }
-                cob.invokestatic(cdHelper, "enterTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_double, ConstantDescs.CD_String));
+                XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, rule.asType(), constantPool);
+                cob.invokestatic(cdHelper, "enterTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_double, MethodDescriptors.CD_SEQUENCE_TYPE));
                 if (rule.backwardsCompatible()) {
                     cob.iconst_1();
                     cob.invokestatic(cdHelper, "pushBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_boolean));
@@ -148,13 +144,9 @@ final class TemplateBodyBytecodeCompiler {
                             tryBlock.aload(1); // controller
                             tryBlock.aload(2); // store
                             tryBlock.iload(3); // contextNode
-                            if (rule.contextItemAs() != null) {
-                                tryBlock.loadConstant(rule.contextItemAs());
-                            } else {
-                                tryBlock.aconst_null();
-                            }
+                            XPathTypeBytecodeCompiler.emitLoadSequenceType(tryBlock, rule.contextItemAs(), constantPool);
                             tryBlock.loadConstant(rule.contextItemUse() != null ? rule.contextItemUse() : "required");
-                            tryBlock.invokestatic(cdHelper, "validateContextItem", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                            tryBlock.invokestatic(cdHelper, "validateContextItem", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, MethodDescriptors.CD_SEQUENCE_TYPE, ConstantDescs.CD_String));
                         } else if (rule.asType() == null && !definitelyEmitsBytecode(rule.body())) {
                             tryBlock.nop();
                         }

@@ -274,15 +274,15 @@ final class FlowInstructionCompiler {
                         XPathBytecodeCompiler.emitXPathEvaluation(cob, paramSelectAst, constantPool, 1, 2, 3);
                         if (param.slotIndex() >= 0) {
                             if (param.asType() != null) {
-                                cob.loadConstant(param.asType().toString());
-                                cob.invokestatic(cdHelper, "bindIterateParam", MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode, ConstantDescs.CD_String));
+                                XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, param.asType(), constantPool);
+                                cob.invokestatic(cdHelper, "bindIterateParam", MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode, MethodDescriptors.CD_SEQUENCE_TYPE));
                             } else {
                                 cob.invokestatic(cdHelper, "bindIterateParam", MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode));
                             }
                         } else {
                             if (param.asType() != null) {
-                                cob.loadConstant(param.asType().toString());
-                                cob.invokestatic(cdHelper, "bindIterateParam", MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode, ConstantDescs.CD_String));
+                                XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, param.asType(), constantPool);
+                                cob.invokestatic(cdHelper, "bindIterateParam", MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode, MethodDescriptors.CD_SEQUENCE_TYPE));
                             } else {
                                 cob.invokestatic(cdHelper, "bindIterateParam", MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode));
                             }
@@ -304,15 +304,15 @@ final class FlowInstructionCompiler {
                         }
                         if (param.slotIndex() >= 0) {
                             if (param.asType() != null) {
-                                cob.loadConstant(param.asType().toString());
-                                cob.invokestatic(cdHelper, "bindIterateParamLiteral", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                                XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, param.asType(), constantPool);
+                                cob.invokestatic(cdHelper, "bindIterateParamLiteral", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, MethodDescriptors.CD_SEQUENCE_TYPE));
                             } else {
                                 cob.invokestatic(cdHelper, "bindIterateParamLiteral", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
                             }
                         } else {
                             if (param.asType() != null) {
-                                cob.loadConstant(param.asType().toString());
-                                cob.invokestatic(cdHelper, "bindIterateParamLiteral", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                                XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, param.asType(), constantPool);
+                                cob.invokestatic(cdHelper, "bindIterateParamLiteral", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, MethodDescriptors.CD_SEQUENCE_TYPE));
                             } else {
                                 cob.invokestatic(cdHelper, "bindIterateParamLiteral", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
                             }

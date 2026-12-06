@@ -11,7 +11,6 @@ import de.lyca.dagny.runtime.serializer.RecordingXmlSerializer;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.type.SequenceType;
-import de.lyca.dagny.runtime.type.SequenceTypeParser;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
@@ -314,7 +313,7 @@ final class TransformDispatchSupport {
         return store != null ? store.getDocumentNode() : -1;
     }
 
-    static int validateGlobalContextItem(Controller ctrl, NodeStore store, int initNode, String use, String asTypeStr, boolean libraryRequired) {
+    static int validateGlobalContextItem(Controller ctrl, NodeStore store, int initNode, String use, SequenceType asType, boolean libraryRequired) {
         if (libraryRequired) {
             throw new XsltDynamicError("XTTE0590", "Used library package specifies xsl:global-context-item use='required'");
         }
@@ -337,11 +336,10 @@ final class TransformDispatchSupport {
             }
             return initNode;
         }
-        if (asTypeStr != null && !asTypeStr.isEmpty()) {
+        if (asType != null) {
             Sequence seq = Sequence.of(contextItem);
-            SequenceType st = SequenceTypeParser.parse(asTypeStr);
-            if (!st.matches(seq)) {
-                throw new XsltDynamicError("XTTE0590", "Global context item does not match required type " + asTypeStr + ": " + contextItem);
+            if (!asType.matches(seq)) {
+                throw new XsltDynamicError("XTTE0590", "Global context item does not match required type " + asType + ": " + contextItem);
             }
         }
         return initNode;

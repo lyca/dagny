@@ -169,7 +169,7 @@ final class TemplateAndFunctionStaticChecker {
                                         }
                                     } else if (!targetParam.asType().matches(staticVal)) {
                                         try {
-                                            TypeValidator.validateAndCoerce(wp.name(), staticVal, targetParam.asType().toString(), "XTTE0590");
+                                            TypeValidator.validateAndCoerce(wp.name(), staticVal, targetParam.asType(), "XTTE0590");
                                         } catch (Exception e) {
                                             throw new XsltTypeError("XTTE0590",
                                                     "Static value (" + staticVal + ") of with-param $" + wp.name() + " does not match declared type " + targetParam.asType());

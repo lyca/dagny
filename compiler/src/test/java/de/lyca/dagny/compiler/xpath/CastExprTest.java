@@ -215,4 +215,41 @@ class CastExprTest {
         compiled.transform(store, new XmlSerializer(sw));
         assertThat(sw.toString()).contains("qn=\"urn:example:ns\"", "b64=\"TWFu\"");
     }
+
+    @Test
+    void testPreBoundCastPrimitiveDerivedAndSpecialTypesInCompiledStylesheet() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                                xmlns:p="urn:cast:test">
+                    <xsl:template match="/">
+                        <out
+                            intVal="{'-42' cast as xs:int}"
+                            intOk="{'-42' castable as xs:int}"
+                            ncOk="{'validName' castable as xs:NCName}"
+                            ncBad="{'not:nc' castable as xs:NCName}"
+                            ncVal="{'nc_ok' cast as xs:NCName}"
+                            qnameUri="{namespace-uri-from-QName(xs:QName('p:node'))}"
+                            errEmpty="{empty(() cast as xs:error?)}"
+                            errCastable="{'x' castable as xs:error}"/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        FlatNodeStore store = new XmlTreeLoader().load(new StringReader("<dummy/>"));
+        CompiledStylesheet compiled = new BytecodeCompiler().compile(stylesheet);
+        StringWriter sw = new StringWriter();
+        compiled.transform(store, new XmlSerializer(sw));
+        assertThat(sw.toString()).contains(
+                "intVal=\"-42\"",
+                "intOk=\"true\"",
+                "ncOk=\"true\"",
+                "ncBad=\"false\"",
+                "ncVal=\"nc_ok\"",
+                "qnameUri=\"urn:cast:test\"",
+                "errEmpty=\"true\"",
+                "errCastable=\"false\"");
+    }
 }

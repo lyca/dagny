@@ -6,6 +6,7 @@ package de.lyca.dagny.runtime.transform;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltException;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
 
@@ -25,15 +26,15 @@ public final class ParamAndVariableHelper {
 
     public static final Controller.VariableBinder VARIABLE_BINDER = new Controller.VariableBinder() {
         @Override
-        public void bindVariable(Controller ctrl, NodeStore store, int contextNode, String name, Object ast, String asTypeStr) {
+        public void bindVariable(Controller ctrl, NodeStore store, int contextNode, String name, Object ast, SequenceType asType) {
             if (!shouldEvaluateVariable(ctrl, name)) {
                 return;
             }
             try {
                 Sequence val = (ast != null)
                         ? ctrl.evalSequence(store, contextNode, ast)
-                        : (asTypeStr != null ? Sequence.empty() : StringValue.EMPTY);
-                bindEvaluatedVariable(ctrl, name, val, asTypeStr);
+                        : (asType != null ? Sequence.empty() : StringValue.EMPTY);
+                bindEvaluatedVariable(ctrl, name, val, asType);
             } catch (Throwable t) {
                 handleVariableEvaluationError(ctrl, name, t);
             } finally {
@@ -42,12 +43,12 @@ public final class ParamAndVariableHelper {
         }
 
         @Override
-        public void bindVariableLiteral(Controller ctrl, String name, String text, String asTypeStr) {
-            bindVariableLiteral(ctrl, -1, name, text, asTypeStr);
+        public void bindVariableLiteral(Controller ctrl, String name, String text, SequenceType asType) {
+            bindVariableLiteral(ctrl, -1, name, text, asType);
         }
 
         @Override
-        public void bindVariableLiteral(Controller ctrl, int slotIndex, String name, String text, String asTypeStr) {
+        public void bindVariableLiteral(Controller ctrl, int slotIndex, String name, String text, SequenceType asType) {
             boolean isGlobal = slotIndex < 0 && ctrl.currentFrame() == ctrl.globalFrame();
             if (isGlobal && ctrl.globalFrame().getVariable(name) != null) {
                 return;
@@ -59,10 +60,10 @@ public final class ParamAndVariableHelper {
                 if (captured != null) {
                     val = captured;
                 } else {
-                    val = TransformCaptureParamHelper.createLiteralValue(ctrl, text, asTypeStr);
+                    val = TransformCaptureParamHelper.createLiteralValue(ctrl, text, asType);
                 }
-                if (asTypeStr != null) {
-                    val = validateAndCoerce(name, val, asTypeStr, "XTTE0570");
+                if (asType != null) {
+                    val = validateAndCoerce(name, val, asType, "XTTE0570");
                 }
                 bindSlotOrName(ctrl, slotIndex, name, val);
             } catch (XsltDynamicError e) {
@@ -97,16 +98,16 @@ public final class ParamAndVariableHelper {
         return true;
     }
 
-    public static void bindEvaluatedVariable(Controller ctrl, String name, Sequence val, String asTypeStr) {
-        bindEvaluatedVariable(ctrl, -1, name, val, asTypeStr);
+    public static void bindEvaluatedVariable(Controller ctrl, String name, Sequence val, SequenceType asType) {
+        bindEvaluatedVariable(ctrl, -1, name, val, asType);
     }
 
-    public static void bindEvaluatedVariable(Controller ctrl, int slotIndex, String name, Sequence val, String asTypeStr) {
+    public static void bindEvaluatedVariable(Controller ctrl, int slotIndex, String name, Sequence val, SequenceType asType) {
         if (val == null) {
-            val = (asTypeStr != null) ? Sequence.empty() : StringValue.EMPTY;
+            val = (asType != null) ? Sequence.empty() : StringValue.EMPTY;
         }
-        if (asTypeStr != null) {
-            val = validateAndCoerce(name, val, asTypeStr, "XTTE0570");
+        if (asType != null) {
+            val = validateAndCoerce(name, val, asType, "XTTE0570");
         }
         bindSlotOrName(ctrl, slotIndex, name, val);
     }
@@ -157,33 +158,33 @@ public final class ParamAndVariableHelper {
         }
     }
 
-    public static void passParam(NodeStore store, int contextNode, String name, Object selectAst, String asTypeStr) {
+    public static void passParam(NodeStore store, int contextNode, String name, Object selectAst, SequenceType asType) {
         Sequence val = selectAst != null ? getController().evalSequence(store, contextNode, selectAst) : Sequence.empty();
-        if (asTypeStr != null) {
-            val = validateAndCoerce(name, val, asTypeStr);
+        if (asType != null) {
+            val = validateAndCoerce(name, val, asType);
         }
         getController().pendingParamsStack().peek().put(name, val);
     }
 
-    public static void passParamLiteral(String name, String text, String asTypeStr) {
-        Sequence val = TransformCaptureParamHelper.createLiteralValue(getController(), text, asTypeStr);
-        if (asTypeStr != null) {
-            val = validateAndCoerce(name, val, asTypeStr);
+    public static void passParamLiteral(String name, String text, SequenceType asType) {
+        Sequence val = TransformCaptureParamHelper.createLiteralValue(getController(), text, asType);
+        if (asType != null) {
+            val = validateAndCoerce(name, val, asType);
         }
         getController().pendingParamsStack().peek().put(name, val);
     }
 
-    public static void passParamValue(String name, Sequence val, String asTypeStr) {
-        if (asTypeStr != null) {
-            val = validateAndCoerce(name, val, asTypeStr);
+    public static void passParamValue(String name, Sequence val, SequenceType asType) {
+        if (asType != null) {
+            val = validateAndCoerce(name, val, asType);
         }
         getController().pendingParamsStack().peek().put(name, val);
     }
 
-    public static void passParamBody(NodeStore store, int contextNode, String name, BiFunction<NodeStore, Integer, Sequence> producer, String asTypeStr) {
+    public static void passParamBody(NodeStore store, int contextNode, String name, BiFunction<NodeStore, Integer, Sequence> producer, SequenceType asType) {
         Sequence val = producer != null ? producer.apply(store, contextNode) : Sequence.empty();
-        if (asTypeStr != null) {
-            val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+        if (asType != null) {
+            val = validateAndCoerce(name, val, asType, "XTTE0590");
         }
         getController().pendingParamsStack().peek().put(name, val);
     }
@@ -201,63 +202,63 @@ public final class ParamAndVariableHelper {
         }
     }
 
-    public static void passTunnelParam(NodeStore store, int contextNode, String name, Object selectAst, String asTypeStr) {
+    public static void passTunnelParam(NodeStore store, int contextNode, String name, Object selectAst, SequenceType asType) {
         Sequence val = selectAst != null ? getController().evalSequence(store, contextNode, selectAst) : Sequence.empty();
-        if (asTypeStr != null) {
-            val = validateAndCoerce(name, val, asTypeStr);
+        if (asType != null) {
+            val = validateAndCoerce(name, val, asType);
         }
         getController().tunnelStack().peek().put(name, val);
     }
 
-    public static void passTunnelParamLiteral(String name, String text, String asTypeStr) {
-        Sequence val = TransformCaptureParamHelper.createLiteralValue(getController(), text, asTypeStr);
-        if (asTypeStr != null) {
-            val = validateAndCoerce(name, val, asTypeStr);
+    public static void passTunnelParamLiteral(String name, String text, SequenceType asType) {
+        Sequence val = TransformCaptureParamHelper.createLiteralValue(getController(), text, asType);
+        if (asType != null) {
+            val = validateAndCoerce(name, val, asType);
         }
         getController().tunnelStack().peek().put(name, val);
     }
 
-    public static void passTunnelParamValue(String name, Sequence val, String asTypeStr) {
-        if (asTypeStr != null) {
-            val = validateAndCoerce(name, val, asTypeStr);
+    public static void passTunnelParamValue(String name, Sequence val, SequenceType asType) {
+        if (asType != null) {
+            val = validateAndCoerce(name, val, asType);
         }
         getController().tunnelStack().peek().put(name, val);
     }
 
-    public static void passTunnelParamBody(NodeStore store, int contextNode, String name, BiFunction<NodeStore, Integer, Sequence> producer, String asTypeStr) {
+    public static void passTunnelParamBody(NodeStore store, int contextNode, String name, BiFunction<NodeStore, Integer, Sequence> producer, SequenceType asType) {
         Sequence val = producer != null ? producer.apply(store, contextNode) : Sequence.empty();
-        if (asTypeStr != null) {
-            val = validateAndCoerce(name, val, asTypeStr, "XTTE0590");
+        if (asType != null) {
+            val = validateAndCoerce(name, val, asType, "XTTE0590");
         }
         getController().tunnelStack().peek().put(name, val);
     }
 
-    public static void bindTunnelParam(NodeStore store, int contextNode, String name, Object defaultSelectAst, String asTypeStr) {
+    public static void bindTunnelParam(NodeStore store, int contextNode, String name, Object defaultSelectAst, SequenceType asType) {
         Controller ctrl = getController();
         Sequence val = ctrl.tunnelStack().peek().get(name);
         boolean supplied = val != null;
         if (!supplied) {
             val = defaultSelectAst != null ? ctrl.evalSequence(store, contextNode, defaultSelectAst) : Sequence.empty();
         }
-        if (asTypeStr != null) {
+        if (asType != null) {
             String errCode = (!supplied && defaultSelectAst == null) ? "XTDE0700" : "XTTE0590";
-            val = validateAndCoerce(name, val, asTypeStr, errCode);
+            val = validateAndCoerce(name, val, asType, errCode);
         }
         ctrl.currentFrame().setVariable(name, val);
     }
 
-    public static void bindTunnelParamLiteral(String name, String text, String asTypeStr) {
+    public static void bindTunnelParamLiteral(String name, String text, SequenceType asType) {
         Controller ctrl = getController();
         Sequence val = ctrl.tunnelStack().peek().get(name);
         boolean supplied = val != null;
         if (!supplied) {
             Sequence captured = ctrl.lastCapturedSequence();
             ctrl.setLastCapturedSequence(null);
-            val = captured != null ? captured : TransformCaptureParamHelper.createLiteralValue(ctrl, text, asTypeStr);
+            val = captured != null ? captured : TransformCaptureParamHelper.createLiteralValue(ctrl, text, asType);
         }
-        if (asTypeStr != null) {
+        if (asType != null) {
             String errCode = (!supplied && (text == null || text.isEmpty())) ? "XTDE0700" : "XTTE0590";
-            val = validateAndCoerce(name, val, asTypeStr, errCode);
+            val = validateAndCoerce(name, val, asType, errCode);
         }
         ctrl.currentFrame().setVariable(name, val);
     }

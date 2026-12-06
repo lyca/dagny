@@ -24,6 +24,7 @@ import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.type.SequenceType;
 import org.xml.sax.InputSource;
 
 import javax.xml.transform.Source;
@@ -38,6 +39,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -45,6 +47,13 @@ import java.util.Set;
  * metadata collection, and top-level declaration merging.
  */
 final class ModuleIncludeHelper {
+
+    static final class GlobalContextItemDeclaration {
+        boolean declared;
+        String use;
+        SequenceType asType;
+        boolean libraryRequired;
+    }
 
     private ModuleIncludeHelper() {}
 
@@ -252,7 +261,7 @@ final class ModuleIncludeHelper {
             int elemId,
             ParseContext context,
             int countInModule,
-            Map<String, String> globalContextItemDeclaration
+            GlobalContextItemDeclaration globalContextItemDeclaration
     ) {
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("use", "as"), context.version(), context.attributeOverrides());
         LoaderUtils.validateEmptyElement(store, elemId, "xsl:global-context-item");
@@ -270,22 +279,22 @@ final class ModuleIncludeHelper {
         if (context.hasAttribute(store, elemId, "as") && as.isEmpty()) {
             throw new XsltStaticError("XTSE0020", "as attribute on xsl:global-context-item cannot be empty");
         }
-        String normalizedAs = "";
+        SequenceType parsedAs = null;
         if (!as.isEmpty()) {
             if (as.endsWith("?") || as.endsWith("*") || as.endsWith("+")) {
                 throw new XsltStaticError("XTSE0020", "Occurrence indicator not allowed on xsl:global-context-item/@as: " + as);
             }
-            normalizedAs = LoaderUtils.parseSequenceType(as, store, elemId, context.xpathDefaultNamespace()).toString();
+            parsedAs = LoaderUtils.parseSequenceType(as, store, elemId, context.xpathDefaultNamespace());
         }
-        if (globalContextItemDeclaration.containsKey("use")) {
-            String prevUse = globalContextItemDeclaration.get("use");
-            String prevAs = globalContextItemDeclaration.getOrDefault("as", "");
-            if (!prevUse.equals(use) || !prevAs.replaceAll("\\s+", "").equals(normalizedAs.replaceAll("\\s+", ""))) {
+        if (globalContextItemDeclaration.declared) {
+            if (!Objects.equals(globalContextItemDeclaration.use, use)
+                    || !Objects.equals(globalContextItemDeclaration.asType, parsedAs)) {
                 throw new XsltStaticError("XTSE3087", "Inconsistent xsl:global-context-item declarations across modules");
             }
         } else {
-            globalContextItemDeclaration.put("use", use);
-            globalContextItemDeclaration.put("as", normalizedAs);
+            globalContextItemDeclaration.declared = true;
+            globalContextItemDeclaration.use = use;
+            globalContextItemDeclaration.asType = parsedAs;
         }
     }
 

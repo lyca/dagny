@@ -7,7 +7,10 @@ import de.lyca.dagny.compiler.xpath.ast.CastExpr;
 import de.lyca.dagny.compiler.xpath.ast.CastableExpr;
 import de.lyca.dagny.compiler.xpath.ast.InstanceOfExpr;
 import de.lyca.dagny.compiler.xpath.ast.TreatExpr;
+import de.lyca.dagny.runtime.type.AtomicItemType;
 import de.lyca.dagny.runtime.type.SequenceType;
+import de.lyca.dagny.runtime.xdm.AtomicType;
+import de.lyca.dagny.runtime.xdm.XsCastHelper;
 
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.TypeKind;
@@ -44,6 +47,34 @@ final class XPathTypeBytecodeCompiler {
             MethodDescriptors.CD_CONTROLLER,
             MethodDescriptors.CD_SEQUENCE,
             ConstantDescs.CD_String,
+            ConstantDescs.CD_boolean);
+
+    private static final MethodTypeDesc MTD_CAST_ATOMIC_TYPE = MethodTypeDesc.of(
+            MethodDescriptors.CD_SEQUENCE,
+            MethodDescriptors.CD_CONTROLLER,
+            MethodDescriptors.CD_SEQUENCE,
+            MethodDescriptors.CD_ATOMIC_TYPE,
+            ConstantDescs.CD_boolean);
+
+    private static final MethodTypeDesc MTD_CASTABLE_ATOMIC_TYPE = MethodTypeDesc.of(
+            ConstantDescs.CD_boolean,
+            MethodDescriptors.CD_CONTROLLER,
+            MethodDescriptors.CD_SEQUENCE,
+            MethodDescriptors.CD_ATOMIC_TYPE,
+            ConstantDescs.CD_boolean);
+
+    private static final MethodTypeDesc MTD_CAST_ATOMIC_ITEM_TYPE = MethodTypeDesc.of(
+            MethodDescriptors.CD_SEQUENCE,
+            MethodDescriptors.CD_CONTROLLER,
+            MethodDescriptors.CD_SEQUENCE,
+            MethodDescriptors.CD_ATOMIC_ITEM_TYPE,
+            ConstantDescs.CD_boolean);
+
+    private static final MethodTypeDesc MTD_CASTABLE_ATOMIC_ITEM_TYPE = MethodTypeDesc.of(
+            ConstantDescs.CD_boolean,
+            MethodDescriptors.CD_CONTROLLER,
+            MethodDescriptors.CD_SEQUENCE,
+            MethodDescriptors.CD_ATOMIC_ITEM_TYPE,
             ConstantDescs.CD_boolean);
 
     private XPathTypeBytecodeCompiler() {}
@@ -104,7 +135,23 @@ final class XPathTypeBytecodeCompiler {
         cob.astore(seqSlot);
         cob.aload(controllerSlot);
         cob.aload(seqSlot);
-        cob.loadConstant(expr.singleType().targetType());
+        String targetType = expr.singleType().targetType();
+        String clean = XsCastHelper.stripXsPrefix(targetType);
+        AtomicType primitive = XsCastHelper.toPrimitiveAtomicType(clean);
+        if (primitive != null) {
+            emitLoadAtomicType(cob, primitive, pool);
+            if (expr.singleType().allowsEmpty()) cob.iconst_1(); else cob.iconst_0();
+            cob.invokestatic(MethodDescriptors.CD_TYPE_VALIDATOR, "castToAtomicType", MTD_CAST_ATOMIC_TYPE);
+            return;
+        }
+        AtomicItemType derived = AtomicItemType.fromSchemaTypeName(clean);
+        if (derived != null && derived != AtomicItemType.ANY_ATOMIC_TYPE && derived != AtomicItemType.NOTATION) {
+            emitLoadAtomicItemType(cob, derived, pool);
+            if (expr.singleType().allowsEmpty()) cob.iconst_1(); else cob.iconst_0();
+            cob.invokestatic(MethodDescriptors.CD_TYPE_VALIDATOR, "castToAtomicItemType", MTD_CAST_ATOMIC_ITEM_TYPE);
+            return;
+        }
+        cob.loadConstant(targetType);
         if (expr.singleType().allowsEmpty()) cob.iconst_1(); else cob.iconst_0();
         cob.invokestatic(MethodDescriptors.CD_TYPE_VALIDATOR, "castAs", MTD_CAST_AS);
     }
@@ -123,12 +170,32 @@ final class XPathTypeBytecodeCompiler {
         cob.astore(seqSlot);
         cob.aload(controllerSlot);
         cob.aload(seqSlot);
-        cob.loadConstant(expr.singleType().targetType());
+        String targetType = expr.singleType().targetType();
+        String clean = XsCastHelper.stripXsPrefix(targetType);
+        AtomicType primitive = XsCastHelper.toPrimitiveAtomicType(clean);
+        if (primitive != null) {
+            emitLoadAtomicType(cob, primitive, pool);
+            if (expr.singleType().allowsEmpty()) cob.iconst_1(); else cob.iconst_0();
+            cob.invokestatic(MethodDescriptors.CD_TYPE_VALIDATOR, "castableAsAtomicType", MTD_CASTABLE_ATOMIC_TYPE);
+            return;
+        }
+        AtomicItemType derived = AtomicItemType.fromSchemaTypeName(clean);
+        if (derived != null && derived != AtomicItemType.ANY_ATOMIC_TYPE && derived != AtomicItemType.NOTATION) {
+            emitLoadAtomicItemType(cob, derived, pool);
+            if (expr.singleType().allowsEmpty()) cob.iconst_1(); else cob.iconst_0();
+            cob.invokestatic(MethodDescriptors.CD_TYPE_VALIDATOR, "castableAsAtomicItemType", MTD_CASTABLE_ATOMIC_ITEM_TYPE);
+            return;
+        }
+        cob.loadConstant(targetType);
         if (expr.singleType().allowsEmpty()) cob.iconst_1(); else cob.iconst_0();
         cob.invokestatic(MethodDescriptors.CD_TYPE_VALIDATOR, "castableAs", MTD_CASTABLE_AS);
     }
 
-    private static void emitLoadSequenceType(CodeBuilder cob, SequenceType sequenceType, StylesheetConstantPool pool) {
+    static void emitLoadSequenceType(CodeBuilder cob, SequenceType sequenceType, StylesheetConstantPool pool) {
+        if (sequenceType == null) {
+            cob.aconst_null();
+            return;
+        }
         if (pool != null) {
             int idx = pool.registerObject(sequenceType);
             BytecodeCompiler.emitLoadConstant(cob, idx, MethodDescriptors.CD_SEQUENCE_TYPE);
@@ -136,6 +203,24 @@ final class XPathTypeBytecodeCompiler {
             cob.loadConstant(sequenceType.toString());
             cob.invokestatic(MethodDescriptors.CD_TYPE_VALIDATOR, "parseSequenceType",
                     MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE_TYPE, ConstantDescs.CD_String));
+        }
+    }
+
+    static void emitLoadAtomicType(CodeBuilder cob, AtomicType atomicType, StylesheetConstantPool pool) {
+        if (pool != null) {
+            int idx = pool.registerObject(atomicType);
+            BytecodeCompiler.emitLoadConstant(cob, idx, MethodDescriptors.CD_ATOMIC_TYPE);
+        } else {
+            cob.getstatic(MethodDescriptors.CD_ATOMIC_TYPE, atomicType.name(), MethodDescriptors.CD_ATOMIC_TYPE);
+        }
+    }
+
+    static void emitLoadAtomicItemType(CodeBuilder cob, AtomicItemType atomicItemType, StylesheetConstantPool pool) {
+        if (pool != null) {
+            int idx = pool.registerObject(atomicItemType);
+            BytecodeCompiler.emitLoadConstant(cob, idx, MethodDescriptors.CD_ATOMIC_ITEM_TYPE);
+        } else {
+            cob.getstatic(MethodDescriptors.CD_ATOMIC_ITEM_TYPE, atomicItemType.name(), MethodDescriptors.CD_ATOMIC_ITEM_TYPE);
         }
     }
 }

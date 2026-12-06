@@ -21,6 +21,8 @@ final class MethodDescriptors {
     static final ClassDesc CD_SEQUENCE = ClassDesc.of("de.lyca.dagny.runtime.xdm.Sequence");
     static final ClassDesc CD_SEQUENCE_ARRAY = CD_SEQUENCE.arrayType();
     static final ClassDesc CD_SEQUENCE_TYPE = ClassDesc.of("de.lyca.dagny.runtime.type.SequenceType");
+    static final ClassDesc CD_ATOMIC_TYPE = ClassDesc.of("de.lyca.dagny.runtime.xdm.AtomicType");
+    static final ClassDesc CD_ATOMIC_ITEM_TYPE = ClassDesc.of("de.lyca.dagny.runtime.type.AtomicItemType");
     static final ClassDesc CD_TRANSFORM_RUNTIME = ClassDesc.of("de.lyca.dagny.runtime.transform.TransformRuntime");
     static final ClassDesc CD_TRANSFORM_FUNCTION_HELPER = ClassDesc.of("de.lyca.dagny.runtime.transform.TransformFunctionHelper");
     static final ClassDesc CD_TYPE_VALIDATOR = ClassDesc.of("de.lyca.dagny.runtime.transform.TypeValidator");

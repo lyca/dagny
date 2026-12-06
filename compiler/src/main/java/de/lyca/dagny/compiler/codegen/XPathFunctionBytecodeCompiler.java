@@ -7,6 +7,7 @@ import de.lyca.dagny.compiler.xpath.ast.ArrowExpr;
 import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
+import de.lyca.dagny.runtime.xdm.AtomicType;
 
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.Label;
@@ -171,12 +172,12 @@ final class XPathFunctionBytecodeCompiler {
 
         if (FunctionRegistry.XS_URI.equals(effUri) && "QName".equals(localName) && arity == 1) {
             XPathBytecodeCompiler.emitSubExpr(cob, args.get(0), pool, controllerSlot, storeSlot, contextNodeSlot);
-            cob.loadConstant("QName");
+            XPathTypeBytecodeCompiler.emitLoadAtomicType(cob, AtomicType.QNAME, pool);
             cob.iconst_1();
             XPathSpecialFunctionBytecodeHelper.emitNamespacesMap(cob, fn, pool);
             cob.invokestatic(ClassDesc.of("de.lyca.dagny.runtime.xdm.XsCastHelper"), "castSequence",
                     MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_SEQUENCE,
-                            ConstantDescs.CD_String, ConstantDescs.CD_boolean, ClassDesc.of("java.util.Map")));
+                            MethodDescriptors.CD_ATOMIC_TYPE, ConstantDescs.CD_boolean, ClassDesc.of("java.util.Map")));
             return;
         }
 

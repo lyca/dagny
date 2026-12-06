@@ -8,7 +8,6 @@ import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.serializer.CaptureSerializer;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.type.SequenceType;
-import de.lyca.dagny.runtime.type.SequenceTypeParser;
 import de.lyca.dagny.runtime.xdm.DoeStringValue;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
@@ -21,7 +20,6 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 import static de.lyca.dagny.runtime.transform.TransformRuntime.getController;
 
@@ -31,11 +29,9 @@ import static de.lyca.dagny.runtime.transform.TransformRuntime.getController;
  */
 public final class RuntimeTemplateHelper {
 
-    private static final Map<String, SequenceType> SEQUENCE_TYPE_CACHE = new ConcurrentHashMap<>();
-
     private RuntimeTemplateHelper() {}
 
-    public static void enterTemplate(Controller controller, int contextNode, int precedence, int minPrecedence, int ruleRank, int declId, double priority, String asTypeStr) {
+    public static void enterTemplate(Controller controller, int contextNode, int precedence, int minPrecedence, int ruleRank, int declId, double priority, SequenceType asType) {
         Controller ctrl = controller != null ? controller : getController();
         if (ctrl.frameCount() > 5000) {
             throw new XsltDynamicError("XTDE0640", "Exceeded maximum template recursion depth (circular dependency detected)");
@@ -66,9 +62,6 @@ public final class RuntimeTemplateHelper {
             }
         }
         pendingStack.push(new HashMap<>());
-        SequenceType asType = (asTypeStr != null && !asTypeStr.isBlank())
-                ? SEQUENCE_TYPE_CACHE.computeIfAbsent(asTypeStr.trim(), SequenceTypeParser::parse)
-                : null;
         ctrl.templateFrameStack().push(new TemplateFrame(asType, asType != null ? new ArrayList<>() : null));
     }
 

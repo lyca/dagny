@@ -150,12 +150,12 @@ public final class TransformRuntime {
     public static void initStylesheet(String className) {}
 
     // --- Template Frame Operations ---
-    public static void enterTemplate(Controller controller, int contextNode, int precedence, int minPrecedence, int ruleRank, int declId, double priority, String asTypeStr) { RuntimeTemplateHelper.enterTemplate(controller, contextNode, precedence, minPrecedence, ruleRank, declId, priority, asTypeStr); }
-    public static void enterTemplate(int precedence, int minPrecedence, int ruleRank, int declId, double priority, String asTypeStr) { RuntimeTemplateHelper.enterTemplate(getController(), -1, precedence, minPrecedence, ruleRank, declId, priority, asTypeStr); }
-    public static void enterTemplate(int precedence, int minPrecedence, int ruleRank, String asTypeStr) { RuntimeTemplateHelper.enterTemplate(getController(), -1, precedence, minPrecedence, ruleRank, -1, 0.0, asTypeStr); }
-    public static void enterTemplate(int precedence, String asTypeStr) { RuntimeTemplateHelper.enterTemplate(getController(), -1, precedence, precedence, -1, -1, 0.0, asTypeStr); }
+    public static void enterTemplate(Controller controller, int contextNode, int precedence, int minPrecedence, int ruleRank, int declId, double priority, SequenceType asType) { RuntimeTemplateHelper.enterTemplate(controller, contextNode, precedence, minPrecedence, ruleRank, declId, priority, asType); }
+    public static void enterTemplate(int precedence, int minPrecedence, int ruleRank, int declId, double priority, SequenceType asType) { RuntimeTemplateHelper.enterTemplate(getController(), -1, precedence, minPrecedence, ruleRank, declId, priority, asType); }
+    public static void enterTemplate(int precedence, int minPrecedence, int ruleRank, SequenceType asType) { RuntimeTemplateHelper.enterTemplate(getController(), -1, precedence, minPrecedence, ruleRank, -1, 0.0, asType); }
+    public static void enterTemplate(int precedence, SequenceType asType) { RuntimeTemplateHelper.enterTemplate(getController(), -1, precedence, precedence, -1, -1, 0.0, asType); }
     public static void enterTemplate() { RuntimeTemplateHelper.enterTemplate(getController(), -1, 0, 0, -1, -1, 0.0, null); }
-    public static void enterTemplate(Controller controller, int precedence, int minPrecedence, int ruleRank, int declId, double priority, String asTypeStr) { RuntimeTemplateHelper.enterTemplate(controller, -1, precedence, minPrecedence, ruleRank, declId, priority, asTypeStr); }
+    public static void enterTemplate(Controller controller, int precedence, int minPrecedence, int ruleRank, int declId, double priority, SequenceType asType) { RuntimeTemplateHelper.enterTemplate(controller, -1, precedence, minPrecedence, ruleRank, declId, priority, asType); }
     public static void validateApplyImportsContext(Controller controller, int contextNode) { RuntimeTemplateHelper.validateApplyImportsContext(controller, contextNode); }
     public static void validateNextMatchContext(Controller controller, int contextNode) { RuntimeTemplateHelper.validateNextMatchContext(controller, contextNode); }
     public static void exitTemplate(Controller controller, XmlSerializer serializer) { RuntimeTemplateHelper.exitTemplate(controller, serializer); }
@@ -197,51 +197,51 @@ public final class TransformRuntime {
     public static void pushPendingParams() { getController().pushPendingParams(); }
     public static void popPendingParams() { getController().popPendingParams(); }
     public static void passParam(NodeStore store, int contextNode, String name, Object selectAst) { passParam(store, contextNode, name, selectAst, null); }
-    public static void passParam(NodeStore store, int contextNode, String name, Object selectAst, String asTypeStr) { ParamAndVariableHelper.passParam(store, contextNode, name, selectAst, asTypeStr); }
+    public static void passParam(NodeStore store, int contextNode, String name, Object selectAst, SequenceType asType) { ParamAndVariableHelper.passParam(store, contextNode, name, selectAst, asType); }
     public static void passParamLiteral(String name, String text) { passParamLiteral(name, text, null); }
-    public static void passParamLiteral(String name, String text, String asTypeStr) { ParamAndVariableHelper.passParamLiteral(name, text, asTypeStr); }
-    public static void passParamValue(String name, Sequence val, String asTypeStr) { ParamAndVariableHelper.passParamValue(name, val, asTypeStr); }
-    public static void passCapturedParam(String name, XmlSerializer capturedSerializer, String asTypeStr) { TransformCaptureParamHelper.passCapturedParam(getController(), name, capturedSerializer, asTypeStr); }
-    public static void passParamBody(NodeStore store, int contextNode, String name, BiFunction<NodeStore, Integer, Sequence> producer, String asTypeStr) { ParamAndVariableHelper.passParamBody(store, contextNode, name, producer, asTypeStr); }
+    public static void passParamLiteral(String name, String text, SequenceType asType) { ParamAndVariableHelper.passParamLiteral(name, text, asType); }
+    public static void passParamValue(String name, Sequence val, SequenceType asType) { ParamAndVariableHelper.passParamValue(name, val, asType); }
+    public static void passCapturedParam(String name, XmlSerializer capturedSerializer, SequenceType asType) { TransformCaptureParamHelper.passCapturedParam(getController(), name, capturedSerializer, asType); }
+    public static void passParamBody(NodeStore store, int contextNode, String name, BiFunction<NodeStore, Integer, Sequence> producer, SequenceType asType) { ParamAndVariableHelper.passParamBody(store, contextNode, name, producer, asType); }
     public static Sequence evaluateWithParam(NodeStore store, int contextNode, BiFunction<NodeStore, Integer, Sequence> producer) { return producer != null ? producer.apply(store, contextNode) : Sequence.empty(); }
     public static void bindParam(NodeStore store, int contextNode, String name, Object defaultSelectAst) { bindParam(store, contextNode, name, defaultSelectAst, null); }
-    public static void bindParam(NodeStore store, int contextNode, String name, Object defaultSelectAst, String asTypeStr) { TransformCaptureParamHelper.bindParam(store, contextNode, name, defaultSelectAst, asTypeStr); }
+    public static void bindParam(NodeStore store, int contextNode, String name, Object defaultSelectAst, SequenceType asType) { TransformCaptureParamHelper.bindParam(store, contextNode, name, defaultSelectAst, asType); }
     public static void bindParam(NodeStore store, int contextNode, int slotIndex, String name, Object defaultSelectAst) { bindParam(store, contextNode, slotIndex, name, defaultSelectAst, null); }
-    public static void bindParam(NodeStore store, int contextNode, int slotIndex, String name, Object defaultSelectAst, String asTypeStr) { TransformCaptureParamHelper.bindParam(store, contextNode, slotIndex, name, defaultSelectAst, asTypeStr); }
+    public static void bindParam(NodeStore store, int contextNode, int slotIndex, String name, Object defaultSelectAst, SequenceType asType) { TransformCaptureParamHelper.bindParam(store, contextNode, slotIndex, name, defaultSelectAst, asType); }
     public static void bindParamLiteral(String name, String text) { bindParamLiteral(name, text, null); }
-    public static void bindParamLiteral(String name, String text, String asTypeStr) { TransformCaptureParamHelper.bindParamLiteral(name, text, asTypeStr); }
+    public static void bindParamLiteral(String name, String text, SequenceType asType) { TransformCaptureParamHelper.bindParamLiteral(name, text, asType); }
     public static void bindParamLiteral(int slotIndex, String name, String text) { bindParamLiteral(slotIndex, name, text, null); }
-    public static void bindParamLiteral(int slotIndex, String name, String text, String asTypeStr) { TransformCaptureParamHelper.bindParamLiteral(slotIndex, name, text, asTypeStr); }
+    public static void bindParamLiteral(int slotIndex, String name, String text, SequenceType asType) { TransformCaptureParamHelper.bindParamLiteral(slotIndex, name, text, asType); }
     public static void pushTunnelParams() { ParamAndVariableHelper.pushTunnelParams(); }
     public static void popTunnelParams() { ParamAndVariableHelper.popTunnelParams(); }
     public static void passTunnelParam(NodeStore store, int contextNode, String name, Object selectAst) { passTunnelParam(store, contextNode, name, selectAst, null); }
-    public static void passTunnelParam(NodeStore store, int contextNode, String name, Object selectAst, String asTypeStr) { ParamAndVariableHelper.passTunnelParam(store, contextNode, name, selectAst, asTypeStr); }
+    public static void passTunnelParam(NodeStore store, int contextNode, String name, Object selectAst, SequenceType asType) { ParamAndVariableHelper.passTunnelParam(store, contextNode, name, selectAst, asType); }
     public static void passTunnelParamLiteral(String name, String text) { passTunnelParamLiteral(name, text, null); }
-    public static void passTunnelParamLiteral(String name, String text, String asTypeStr) { ParamAndVariableHelper.passTunnelParamLiteral(name, text, asTypeStr); }
-    public static void passTunnelParamValue(String name, Sequence val, String asTypeStr) { ParamAndVariableHelper.passTunnelParamValue(name, val, asTypeStr); }
-    public static void passCapturedTunnelParam(String name, XmlSerializer capturedSerializer, String asTypeStr) { TransformCaptureParamHelper.passCapturedTunnelParam(getController(), name, capturedSerializer, asTypeStr); }
-    public static void passTunnelParamBody(NodeStore store, int contextNode, String name, BiFunction<NodeStore, Integer, Sequence> producer, String asTypeStr) { ParamAndVariableHelper.passTunnelParamBody(store, contextNode, name, producer, asTypeStr); }
+    public static void passTunnelParamLiteral(String name, String text, SequenceType asType) { ParamAndVariableHelper.passTunnelParamLiteral(name, text, asType); }
+    public static void passTunnelParamValue(String name, Sequence val, SequenceType asType) { ParamAndVariableHelper.passTunnelParamValue(name, val, asType); }
+    public static void passCapturedTunnelParam(String name, XmlSerializer capturedSerializer, SequenceType asType) { TransformCaptureParamHelper.passCapturedTunnelParam(getController(), name, capturedSerializer, asType); }
+    public static void passTunnelParamBody(NodeStore store, int contextNode, String name, BiFunction<NodeStore, Integer, Sequence> producer, SequenceType asType) { ParamAndVariableHelper.passTunnelParamBody(store, contextNode, name, producer, asType); }
     public static void bindTunnelParam(NodeStore store, int contextNode, String name, Object defaultSelectAst) { bindTunnelParam(store, contextNode, name, defaultSelectAst, null); }
-    public static void bindTunnelParam(NodeStore store, int contextNode, String name, Object defaultSelectAst, String asTypeStr) { ParamAndVariableHelper.bindTunnelParam(store, contextNode, name, defaultSelectAst, asTypeStr); }
+    public static void bindTunnelParam(NodeStore store, int contextNode, String name, Object defaultSelectAst, SequenceType asType) { ParamAndVariableHelper.bindTunnelParam(store, contextNode, name, defaultSelectAst, asType); }
     public static void bindTunnelParamLiteral(String name, String text) { bindTunnelParamLiteral(name, text, null); }
-    public static void bindTunnelParamLiteral(String name, String text, String asTypeStr) { ParamAndVariableHelper.bindTunnelParamLiteral(name, text, asTypeStr); }
+    public static void bindTunnelParamLiteral(String name, String text, SequenceType asType) { ParamAndVariableHelper.bindTunnelParamLiteral(name, text, asType); }
     public static boolean isParamBound(String name) { return ParamAndVariableHelper.isParamBound(name); }
     public static boolean isTunnelParamBound(String name) { return ParamAndVariableHelper.isTunnelParamBound(name); }
     public static void checkRequiredParam(String name) { ParamAndVariableHelper.checkRequiredParam(name); }
     public static void checkRequiredTunnelParam(String name) { ParamAndVariableHelper.checkRequiredTunnelParam(name); }
     public static void bindAbstractVariable(String name) { getController().bindVariable(name, new AbstractVariableSequence(name)); }
-    public static void bindCapturedParam(String name, XmlSerializer capturedSerializer, String asTypeStr) { TransformCaptureParamHelper.bindCapturedParam(getController(), name, capturedSerializer, asTypeStr); }
-    public static void bindCapturedParam(int slotIndex, String name, XmlSerializer capturedSerializer, String asTypeStr) { TransformCaptureParamHelper.bindCapturedParam(getController(), slotIndex, name, capturedSerializer, asTypeStr); }
-    public static void bindCapturedTunnelParam(String name, XmlSerializer capturedSerializer, String asTypeStr) { TransformCaptureParamHelper.bindCapturedTunnelParam(getController(), name, capturedSerializer, asTypeStr); }
-    public static void bindCapturedVariable(String name, XmlSerializer capturedSerializer, String asTypeStr) { TransformCaptureParamHelper.bindCapturedVariable(getController(), name, capturedSerializer, asTypeStr); }
-    public static void bindCapturedVariable(int slotIndex, String name, XmlSerializer capturedSerializer, String asTypeStr) { TransformCaptureParamHelper.bindCapturedVariable(getController(), slotIndex, name, capturedSerializer, asTypeStr); }
+    public static void bindCapturedParam(String name, XmlSerializer capturedSerializer, SequenceType asType) { TransformCaptureParamHelper.bindCapturedParam(getController(), name, capturedSerializer, asType); }
+    public static void bindCapturedParam(int slotIndex, String name, XmlSerializer capturedSerializer, SequenceType asType) { TransformCaptureParamHelper.bindCapturedParam(getController(), slotIndex, name, capturedSerializer, asType); }
+    public static void bindCapturedTunnelParam(String name, XmlSerializer capturedSerializer, SequenceType asType) { TransformCaptureParamHelper.bindCapturedTunnelParam(getController(), name, capturedSerializer, asType); }
+    public static void bindCapturedVariable(String name, XmlSerializer capturedSerializer, SequenceType asType) { TransformCaptureParamHelper.bindCapturedVariable(getController(), name, capturedSerializer, asType); }
+    public static void bindCapturedVariable(int slotIndex, String name, XmlSerializer capturedSerializer, SequenceType asType) { TransformCaptureParamHelper.bindCapturedVariable(getController(), slotIndex, name, capturedSerializer, asType); }
     public static void startEvaluatingVariable(String name) { ParamAndVariableHelper.startEvaluatingVariable(name); }
     public static void finishEvaluatingVariable(String name) { ParamAndVariableHelper.finishEvaluatingVariable(name); }
     public static boolean isVariableEvaluating(String name) { return ParamAndVariableHelper.isVariableEvaluating(name); }
     public static String currentlyEvaluatingVariable() { return ParamAndVariableHelper.currentlyEvaluatingVariable(); }
     public static boolean shouldEvaluateVariable(Controller ctrl, String name) { return ParamAndVariableHelper.shouldEvaluateVariable(ctrl, name); }
-    public static void bindEvaluatedVariable(Controller ctrl, String name, Sequence val, String asTypeStr) { ParamAndVariableHelper.bindEvaluatedVariable(ctrl, name, val, asTypeStr); }
-    public static void bindEvaluatedVariable(Controller ctrl, int slotIndex, String name, Sequence val, String asTypeStr) { ParamAndVariableHelper.bindEvaluatedVariable(ctrl, slotIndex, name, val, asTypeStr); }
+    public static void bindEvaluatedVariable(Controller ctrl, String name, Sequence val, SequenceType asType) { ParamAndVariableHelper.bindEvaluatedVariable(ctrl, name, val, asType); }
+    public static void bindEvaluatedVariable(Controller ctrl, int slotIndex, String name, Sequence val, SequenceType asType) { ParamAndVariableHelper.bindEvaluatedVariable(ctrl, slotIndex, name, val, asType); }
     public static void handleVariableEvaluationError(Controller ctrl, String name, Throwable t) { ParamAndVariableHelper.handleVariableEvaluationError(ctrl, name, t); }
     public static void handleVariableEvaluationError(Controller ctrl, int slotIndex, String name, Throwable t) { ParamAndVariableHelper.handleVariableEvaluationError(ctrl, slotIndex, name, t); }
     public static void finishVariableEvaluation(Controller ctrl, String name) { ParamAndVariableHelper.finishVariableEvaluation(ctrl, name); }
@@ -270,25 +270,25 @@ public final class TransformRuntime {
     public static IterateRuntime.IterateExecutionState prepareIterate(NodeStore store, int contextNode, Object ast) { return IterateRuntime.prepareIterate(getController(), store, contextNode, ast); }
     public static IterateRuntime.IterateExecutionState prepareIterate(Controller ctrl, NodeStore store, int contextNode, Object ast) { return IterateRuntime.prepareIterate(ctrl, store, contextNode, ast); }
     public static void bindIterateParam(NodeStore store, int contextNode, String name, Object ast) { IterateRuntime.bindIterateParam(getController(), store, contextNode, name, ast, null); }
-    public static void bindIterateParam(NodeStore store, int contextNode, String name, Object ast, String asTypeStr) { IterateRuntime.bindIterateParam(getController(), store, contextNode, name, ast, asTypeStr); }
+    public static void bindIterateParam(NodeStore store, int contextNode, String name, Object ast, SequenceType asType) { IterateRuntime.bindIterateParam(getController(), store, contextNode, name, ast, asType); }
     public static void bindIterateParam(NodeStore store, int contextNode, int slotIndex, String name, Object ast) { IterateRuntime.bindIterateParam(getController(), store, contextNode, slotIndex, name, ast, null); }
-    public static void bindIterateParam(NodeStore store, int contextNode, int slotIndex, String name, Object ast, String asTypeStr) { IterateRuntime.bindIterateParam(getController(), store, contextNode, slotIndex, name, ast, asTypeStr); }
+    public static void bindIterateParam(NodeStore store, int contextNode, int slotIndex, String name, Object ast, SequenceType asType) { IterateRuntime.bindIterateParam(getController(), store, contextNode, slotIndex, name, ast, asType); }
     public static void bindIterateParamLiteral(String name, String value) { IterateRuntime.bindIterateParamLiteral(getController(), name, value, null); }
-    public static void bindIterateParamLiteral(String name, String value, String asTypeStr) { IterateRuntime.bindIterateParamLiteral(getController(), name, value, asTypeStr); }
+    public static void bindIterateParamLiteral(String name, String value, SequenceType asType) { IterateRuntime.bindIterateParamLiteral(getController(), name, value, asType); }
     public static void bindIterateParamLiteral(int slotIndex, String name, String value) { IterateRuntime.bindIterateParamLiteral(getController(), slotIndex, name, value, null); }
-    public static void bindIterateParamLiteral(int slotIndex, String name, String value, String asTypeStr) { IterateRuntime.bindIterateParamLiteral(getController(), slotIndex, name, value, asTypeStr); }
+    public static void bindIterateParamLiteral(int slotIndex, String name, String value, SequenceType asType) { IterateRuntime.bindIterateParamLiteral(getController(), slotIndex, name, value, asType); }
     public static void setNextIterateParam(NodeStore store, int contextNode, String name, Object ast) { IterateRuntime.setNextIterateParam(getController(), store, contextNode, name, ast, null); }
-    public static void setNextIterateParam(NodeStore store, int contextNode, String name, Object ast, String asTypeStr) { IterateRuntime.setNextIterateParam(getController(), store, contextNode, name, ast, asTypeStr); }
+    public static void setNextIterateParam(NodeStore store, int contextNode, String name, Object ast, SequenceType asType) { IterateRuntime.setNextIterateParam(getController(), store, contextNode, name, ast, asType); }
     public static void setNextIterateParam(NodeStore store, int contextNode, int slotIndex, String name, Object ast) { IterateRuntime.setNextIterateParam(getController(), store, contextNode, slotIndex, name, ast, null); }
-    public static void setNextIterateParam(NodeStore store, int contextNode, int slotIndex, String name, Object ast, String asTypeStr) { IterateRuntime.setNextIterateParam(getController(), store, contextNode, slotIndex, name, ast, asTypeStr); }
+    public static void setNextIterateParam(NodeStore store, int contextNode, int slotIndex, String name, Object ast, SequenceType asType) { IterateRuntime.setNextIterateParam(getController(), store, contextNode, slotIndex, name, ast, asType); }
     public static void setNextIterateParamLiteral(String name, String value) { IterateRuntime.setNextIterateParamLiteral(getController(), name, value, null); }
-    public static void setNextIterateParamLiteral(String name, String value, String asTypeStr) { IterateRuntime.setNextIterateParamLiteral(getController(), name, value, asTypeStr); }
+    public static void setNextIterateParamLiteral(String name, String value, SequenceType asType) { IterateRuntime.setNextIterateParamLiteral(getController(), name, value, asType); }
     public static void setNextIterateParamLiteral(int slotIndex, String name, String value) { IterateRuntime.setNextIterateParamLiteral(getController(), slotIndex, name, value, null); }
-    public static void setNextIterateParamLiteral(int slotIndex, String name, String value, String asTypeStr) { IterateRuntime.setNextIterateParamLiteral(getController(), slotIndex, name, value, asTypeStr); }
-    public static void setNextIterateParamCaptured(String name, XmlSerializer capturedSerializer, String asTypeStr) { IterateRuntime.setNextIterateParamCaptured(getController(), name, capturedSerializer, asTypeStr); }
-    public static void setNextIterateParamCaptured(int slotIndex, String name, XmlSerializer capturedSerializer, String asTypeStr) { IterateRuntime.setNextIterateParamCaptured(getController(), slotIndex, name, capturedSerializer, asTypeStr); }
-    public static void setNextIterateParamCaptured(Controller ctrl, String name, XmlSerializer capturedSerializer, String asTypeStr) { IterateRuntime.setNextIterateParamCaptured(ctrl != null ? ctrl : getController(), name, capturedSerializer, asTypeStr); }
-    public static void setNextIterateParamCaptured(Controller ctrl, int slotIndex, String name, XmlSerializer capturedSerializer, String asTypeStr) { IterateRuntime.setNextIterateParamCaptured(ctrl != null ? ctrl : getController(), slotIndex, name, capturedSerializer, asTypeStr); }
+    public static void setNextIterateParamLiteral(int slotIndex, String name, String value, SequenceType asType) { IterateRuntime.setNextIterateParamLiteral(getController(), slotIndex, name, value, asType); }
+    public static void setNextIterateParamCaptured(String name, XmlSerializer capturedSerializer, SequenceType asType) { IterateRuntime.setNextIterateParamCaptured(getController(), name, capturedSerializer, asType); }
+    public static void setNextIterateParamCaptured(int slotIndex, String name, XmlSerializer capturedSerializer, SequenceType asType) { IterateRuntime.setNextIterateParamCaptured(getController(), slotIndex, name, capturedSerializer, asType); }
+    public static void setNextIterateParamCaptured(Controller ctrl, String name, XmlSerializer capturedSerializer, SequenceType asType) { IterateRuntime.setNextIterateParamCaptured(ctrl != null ? ctrl : getController(), name, capturedSerializer, asType); }
+    public static void setNextIterateParamCaptured(Controller ctrl, int slotIndex, String name, XmlSerializer capturedSerializer, SequenceType asType) { IterateRuntime.setNextIterateParamCaptured(ctrl != null ? ctrl : getController(), slotIndex, name, capturedSerializer, asType); }
     public static void advanceIterateParams() { IterateRuntime.advanceIterateParams(getController()); }
     public static void enterIterateBody() { enterTemplateRuleAbsent(); pushScope(); }
     public static void exitIterateBody() { popScope(); exitTemplateRuleAbsent(); }
@@ -398,8 +398,8 @@ public final class TransformRuntime {
     public static void applyAttributeSets(String className, NodeStore store, int contextNode, String[] setNames, XmlSerializer serializer) { TransformDispatchSupport.applyAttributeSets(store, contextNode, setNames, serializer); }
 
     // --- Type Validation & Coercion ---
-    public static Sequence validateAndCoerce(String name, Sequence val, String asTypeStr) { return TypeValidator.validateAndCoerce(name, val, asTypeStr, "XTTE0570"); }
-    public static Sequence validateAndCoerce(String name, Sequence val, String asTypeStr, String errorCode) { return TypeValidator.validateAndCoerce(name, val, asTypeStr, errorCode); }
+    public static Sequence validateAndCoerce(String name, Sequence val, SequenceType asType) { return TypeValidator.validateAndCoerce(name, val, asType, "XTTE0570"); }
+    public static Sequence validateAndCoerce(String name, Sequence val, SequenceType asType, String errorCode) { return TypeValidator.validateAndCoerce(name, val, asType, errorCode); }
     public static Sequence validateAndCoerceTemplateReturn(String templateName, Sequence result, SequenceType expectedType) { return TypeValidator.validateAndCoerceTemplateReturn(templateName, result, expectedType); }
     public static Sequence validateAndCoerceTemplateReturn(String name, Sequence result, SequenceType expectedType, String errorCode) { return TypeValidator.validateAndCoerce(name, result, expectedType, errorCode); }
 
@@ -471,8 +471,8 @@ public final class TransformRuntime {
     public static FunctionDefinition getFunctionByQName(String uri, String local, int arity) { return TransformDispatchSupport.getFunctionByQName(uri, local, arity); }
     public static Sequence executeFunction(NodeStore store, int contextNode, String name, List<Sequence> args) { return TransformInstructionHelper.executeFunction(getController(), store, contextNode, name, args); }
     public static void throwAbstractFunctionError(String name) { TransformInstructionHelper.throwAbstractFunctionError(name); }
-    public static void validateContextItem(Controller ctrl, NodeStore store, int contextNode, String asTypeStr, String use) { TransformInstructionHelper.validateContextItem(ctrl, store, contextNode, asTypeStr, use); }
-    public static int validateGlobalContextItem(Controller ctrl, NodeStore store, int initNode, String use, String asTypeStr, boolean libraryRequired) { return TransformDispatchSupport.validateGlobalContextItem(ctrl, store, initNode, use, asTypeStr, libraryRequired); }
+    public static void validateContextItem(Controller ctrl, NodeStore store, int contextNode, SequenceType asType, String use) { TransformInstructionHelper.validateContextItem(ctrl, store, contextNode, asType, use); }
+    public static int validateGlobalContextItem(Controller ctrl, NodeStore store, int initNode, String use, SequenceType asType, boolean libraryRequired) { return TransformDispatchSupport.validateGlobalContextItem(ctrl, store, initNode, use, asType, libraryRequired); }
     public static void emitCapturedDocument(XmlSerializer captureSerializer, XmlSerializer targetSerializer) { TransformInstructionHelper.emitCapturedDocument(captureSerializer, targetSerializer); }
     public static void throwAbstractTemplateError(String name) { TransformInstructionHelper.throwAbstractTemplateError(name); }
     public static void throwInitialModePrivateOrNotFound(String name) { TransformInstructionHelper.throwInitialModePrivateOrNotFound(name); }

@@ -78,7 +78,7 @@ public final class PrecedenceResolver {
     public Stylesheet resolve(InputSource source, String systemId) throws Exception {
         Set<String> visitedUris = new HashSet<>();
         AtomicInteger precedenceCounter = new AtomicInteger(0);
-        Map<String, String> globalContextItemDeclaration = new HashMap<>();
+        ModuleIncludeHelper.GlobalContextItemDeclaration globalContextItemDeclaration = new ModuleIncludeHelper.GlobalContextItemDeclaration();
         List<RawModeDeclaration> allRawModes = new ArrayList<>();
         Set<String> seenInputTypeAnnotations = new HashSet<>();
         return resolveModule(source, systemId, visitedUris, precedenceCounter, allRawModes, globalContextItemDeclaration, seenInputTypeAnnotations, false);
@@ -90,7 +90,7 @@ public final class PrecedenceResolver {
             Set<String> visitedUris,
             AtomicInteger precedenceCounter,
             List<RawModeDeclaration> allRawModes,
-            Map<String, String> globalContextItemDeclaration,
+            ModuleIncludeHelper.GlobalContextItemDeclaration globalContextItemDeclaration,
             Set<String> seenInputTypeAnnotations,
             boolean isImported) throws Exception {
 
@@ -175,7 +175,7 @@ public final class PrecedenceResolver {
 
             validateModule(loaded, st, context, isImported);
 
-            if ("absent".equals(st.globalContextItemDeclaration.get("use"))) {
+            if ("absent".equals(st.globalContextItemDeclaration.use)) {
                 for (int gi = 0; gi < st.globalVariables.size(); gi++) {
                     st.globalVariables.set(gi, st.globalVariables.get(gi).withContextItemAbsent(true));
                 }
@@ -209,9 +209,9 @@ public final class PrecedenceResolver {
                     st.accumulators,
                     st.decimalFormats,
                     loaded.defaultCollation(),
-                    st.globalContextItemDeclaration.get("use"),
-                    st.globalContextItemDeclaration.get("as"),
-                    "true".equals(st.globalContextItemDeclaration.get("libraryRequired")));
+                    st.globalContextItemDeclaration.use,
+                    st.globalContextItemDeclaration.asType,
+                    st.globalContextItemDeclaration.libraryRequired);
 
             TextNodeCompiler.stripWhitespace(stylesheet);
             if (!isImported) {
@@ -237,7 +237,7 @@ public final class PrecedenceResolver {
             List<RawModeDeclaration> allRawModes,
             Map<String, ModuleReader.LoadedModule> parsedModules,
             List<Stylesheet> collectedImports,
-            Map<String, String> globalContextItemDeclaration,
+            ModuleIncludeHelper.GlobalContextItemDeclaration globalContextItemDeclaration,
             Set<String> seenInputTypeAnnotations) throws Exception {
 
         LoaderUtils.validateAllowedAttributes(store, includeElemId, Set.of("href"), "3.0", attrOverrides);
@@ -508,7 +508,7 @@ public final class PrecedenceResolver {
                         isPrimary ? st.overriddenAttributeSets : new HashSet<>(),
                         this.staticParameters, this.uriResolver, this.streamingFallback);
                 if (usedPkg != null && ("required".equals(usedPkg.globalContextItemUse()) || usedPkg.libraryGlobalContextItemRequired())) {
-                    st.globalContextItemDeclaration.put("libraryRequired", "true");
+                    st.globalContextItemDeclaration.libraryRequired = true;
                 }
                 return context.withUsedPackagePrivate(st.usedPackagePrivates.functions(), st.usedPackagePrivates.templates(),
                                 st.usedPackagePrivates.variables(), st.usedPackagePrivates.attributeSets())
@@ -759,7 +759,7 @@ public final class PrecedenceResolver {
         final Set<String> declaredAccumulators;
         final List<ExposeDeclaration> exposeDeclarations = new ArrayList<>();
         final List<RawModeDeclaration> allRawModes;
-        final Map<String, String> globalContextItemDeclaration;
+        final ModuleIncludeHelper.GlobalContextItemDeclaration globalContextItemDeclaration;
         final Set<String> declaredFunctions;
         final Set<String> declaredTemplates;
         final Set<String> declaredVariables;
@@ -782,7 +782,7 @@ public final class PrecedenceResolver {
         int globalContextItemCount = 0;
 
         ModuleState(Map<String, String> initialNs, Set<String> initialModes,
-                    List<RawModeDeclaration> allRawModes, Map<String, String> globalContextItemDeclaration) {
+                    List<RawModeDeclaration> allRawModes, ModuleIncludeHelper.GlobalContextItemDeclaration globalContextItemDeclaration) {
             this.namespaces = new HashMap<>(initialNs);
             this.declaredFunctionKeys = new HashSet<>();
             this.namespaceAliases = new ArrayList<>();
