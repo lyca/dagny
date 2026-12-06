@@ -27,8 +27,10 @@ import de.lyca.dagny.runtime.xdm.XdmCoercion;
 import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Helper class handling dynamic XSLT instructions (dynamic attributes, comments,
@@ -262,7 +264,7 @@ public final class TransformInstructionHelper {
         if (setNames == null || setNames.length == 0 || allSets == null || allSets.isEmpty()) return;
         for (String setName : setNames) {
             if (setName != null && !setName.isBlank()) {
-                applyAttributeSetRecursive(allSets, setName.trim(), store, contextNode, serializer, ctrl);
+                applyAttributeSetRecursive(allSets, setName.trim(), store, contextNode, serializer, ctrl, new HashSet<>());
             }
         }
     }
@@ -276,24 +278,33 @@ public final class TransformInstructionHelper {
         return defLocal.equals(reqLocal);
     }
 
-    private static void applyAttributeSetRecursive(List<? extends AttributeSetDefinition> allSets, String setName, NodeStore store, int contextNode, XmlSerializer serializer, Controller ctrl) {
+    private static void applyAttributeSetRecursive(List<? extends AttributeSetDefinition> allSets, String setName, NodeStore store, int contextNode, XmlSerializer serializer, Controller ctrl, Set<String> activeSets) {
         List<AttributeSetDefinition> matching = new ArrayList<>();
         for (AttributeSetDefinition def : allSets) {
             if (attributeSetNameMatches(def.name(), setName)) {
                 matching.add(def);
             }
         }
+        if (matching.isEmpty()) return;
         matching.sort(Comparator.comparingInt(AttributeSetDefinition::importPrecedence));
-        for (AttributeSetDefinition def : matching) {
-            if ("abstract".equals(def.visibility())) {
-                throw new XsltDynamicError("XTDE3052", "Cannot evaluate abstract attribute-set: " + setName);
-            }
-            if (def.useAttributeSets() != null) {
-                for (String used : def.useAttributeSets()) {
-                    applyAttributeSetRecursive(allSets, used, store, contextNode, serializer, ctrl);
+        String activeKey = matching.get(0).name();
+        if (!activeSets.add(activeKey)) {
+            throw new XsltDynamicError("XTDE0640", "Circular reference in xsl:attribute-set: " + setName);
+        }
+        try {
+            for (AttributeSetDefinition def : matching) {
+                if ("abstract".equals(def.visibility())) {
+                    throw new XsltDynamicError("XTDE3052", "Cannot evaluate abstract attribute-set: " + setName);
                 }
+                if (def.useAttributeSets() != null) {
+                    for (String used : def.useAttributeSets()) {
+                        applyAttributeSetRecursive(allSets, used, store, contextNode, serializer, ctrl, activeSets);
+                    }
+                }
+                def.apply(store, contextNode, serializer, ctrl);
             }
-            def.apply(store, contextNode, serializer, ctrl);
+        } finally {
+            activeSets.remove(activeKey);
         }
     }
 

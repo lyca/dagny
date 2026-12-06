@@ -6,6 +6,8 @@ package de.lyca.dagny.compiler.xslt;
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
+import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -176,9 +178,9 @@ public class AttributeSetTest {
     }
 
     @Test
-    void testCircularAttributeSetDetection() {
-        String xslt = """
-                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+    void testCircularAttributeSetDetection() throws Exception {
+        String xslt20 = """
+                <xsl:stylesheet version="2.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
                     <xsl:attribute-set name="setA" use-attribute-sets="setB">
                         <xsl:attribute name="a">1</xsl:attribute>
                     </xsl:attribute-set>
@@ -192,8 +194,17 @@ public class AttributeSetTest {
                 """;
 
         XsltLoader loader = new XsltLoader();
-        assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .hasMessageContaining("XTSE0720");
+        assertThatThrownBy(() -> loader.load(new StringReader(xslt20)))
+                .isInstanceOf(XsltStaticError.class)
+                .extracting(e -> ((XsltStaticError) e).errorCode())
+                .isEqualTo("XTSE0720");
+
+        String xslt30 = xslt20.replace("version=\"2.0\"", "version=\"3.0\"");
+        Stylesheet sheet30 = loader.load(new StringReader(xslt30));
+        assertThatThrownBy(() -> runTransform(sheet30, "<root/>"))
+                .isInstanceOf(XsltDynamicError.class)
+                .extracting(e -> ((XsltDynamicError) e).errorCode())
+                .isEqualTo("XTDE0640");
     }
 
     @Test

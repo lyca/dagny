@@ -778,6 +778,10 @@ public final class ModuleReader {
                 }
                 throw se;
             }
+            if (e instanceof XsltException xe) {
+                SourceLocation loc = xe.location().isKnown() ? xe.location() : elemLoc;
+                throw new XsltStaticError(xe.code(), loc, xe.getMessage(), xe.errorObject(), xe);
+            }
             throw new XsltStaticError("XTSE0550", elemLoc, "Error evaluating use-when expression '" + expr + "': " + e.getMessage(), e);
         }
     }

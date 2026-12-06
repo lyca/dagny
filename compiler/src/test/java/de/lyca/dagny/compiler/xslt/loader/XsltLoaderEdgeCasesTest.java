@@ -297,7 +297,7 @@ class XsltLoaderEdgeCasesTest {
     }
 
     @Test
-    void testUseWhenDynamicEvaluationFailureThrowsXTSE0550() {
+    void testUseWhenDynamicEvaluationFailurePreservesErrorCode() {
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
                                 xmlns:xs="http://www.w3.org/2001/XMLSchema">
@@ -311,7 +311,7 @@ class XsltLoaderEdgeCasesTest {
                 .isInstanceOf(XsltStaticError.class)
                 .satisfies(e -> {
                     XsltStaticError err = (XsltStaticError) e;
-                    assertThat(err.getErrorCode()).isEqualTo("XTSE0550");
+                    assertThat(err.getErrorCode()).isEqualTo("FORG0001");
                     assertThat(err.location().line()).isEqualTo(3);
                 });
     }

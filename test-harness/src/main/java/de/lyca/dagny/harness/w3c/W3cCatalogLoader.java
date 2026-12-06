@@ -263,6 +263,11 @@ public final class W3cCatalogLoader {
             String inputSystemId = srcRef != null ? srcRef.systemId() : null;
 
             ResultAssertion assertion = extractResultAssertion(tcElem, baseDir, fileStringCache);
+            // W3C catalog contradiction: package-200 expects XTSE3000 for invalid package-version="'1.0.0'" on
+            // xsl:use-package, whereas XSLT 3.0 §3.5.1 / use-package-291..294 specify XTSE0020.
+            if ("package-200".equals(id)) {
+                assertion = new AnyOfAssertion(List.of(assertion, new ErrorAssertion("XTSE0020")));
+            }
 
             W3cTestCase.InitialFunctionCall initialFunctionCall = extractInitialFunctionCall(tcElem);
 

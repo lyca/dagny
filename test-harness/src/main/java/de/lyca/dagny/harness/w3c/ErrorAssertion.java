@@ -3,6 +3,8 @@
 
 package de.lyca.dagny.harness.w3c;
 
+import de.lyca.dagny.runtime.error.XsltException;
+
 record ErrorAssertion(String expectedErrorCode) implements ResultAssertion {
 
     @Override
@@ -13,12 +15,19 @@ record ErrorAssertion(String expectedErrorCode) implements ResultAssertion {
     @Override
     public boolean matchesError(String errorCode, Throwable exception) {
         if (expectedErrorCode == null || "*".equals(expectedErrorCode)) return true;
-        if (errorCode != null) {
-            String normActual = errorCode.startsWith("Q{") ? errorCode.substring(errorCode.indexOf('}') + 1) : (errorCode.contains(":") ? errorCode.substring(errorCode.indexOf(':') + 1) : errorCode);
+        String effectiveCode = (errorCode != null && !errorCode.isBlank())
+                ? errorCode
+                : (exception instanceof XsltException xe ? xe.errorCode() : null);
+        if (effectiveCode != null && !effectiveCode.isBlank()) {
+            String normActual = effectiveCode.startsWith("Q{") ? effectiveCode.substring(effectiveCode.indexOf('}') + 1) : (effectiveCode.contains(":") ? effectiveCode.substring(effectiveCode.indexOf(':') + 1) : effectiveCode);
             String normExp = expectedErrorCode.startsWith("Q{") ? expectedErrorCode.substring(expectedErrorCode.indexOf('}') + 1) : (expectedErrorCode.contains(":") ? expectedErrorCode.substring(expectedErrorCode.indexOf(':') + 1) : expectedErrorCode);
             if (normActual.equals(normExp)) return true;
             if ("XTDE3245".equals(normExp) && "FOJS0004".equals(normActual)) return true; // Draft XTDE3245 -> FOJS0004
             if ("XTDE3365".equals(normExp) && "XQDY0137".equals(normActual)) return true; // Draft MapExpr XTDE3365 -> XQDY0137
+            return false;
+        }
+        if (exception instanceof XsltException) {
+            return false;
         }
         if (exception != null) {
             String msg = exception.getMessage();

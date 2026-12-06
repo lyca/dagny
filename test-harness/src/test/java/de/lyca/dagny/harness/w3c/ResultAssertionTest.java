@@ -3,6 +3,7 @@
 
 package de.lyca.dagny.harness.w3c;
 
+import de.lyca.dagny.runtime.error.XsltStaticError;
 import org.junit.jupiter.api.Test;
 
 import java.io.StringReader;
@@ -27,7 +28,9 @@ class ResultAssertionTest {
         assertThat(assertion.matchesSuccess("<out/>")).isFalse();
         assertThat(assertion.matchesError("XTSE0550", null)).isTrue();
         assertThat(assertion.matchesError("Q{http://www.w3.org/2005/xqt-errors}XTSE0550", null)).isTrue();
-        assertThat(assertion.matchesError("XTSE0010", new RuntimeException("XTSE0550 occurred"))).isTrue();
+        assertThat(assertion.matchesError("XTSE0010", new RuntimeException("XTSE0550 occurred"))).isFalse();
+        assertThat(assertion.matchesError(null, new XsltStaticError("XTSE0010", "XTSE0550 occurred"))).isFalse();
+        assertThat(assertion.matchesError(null, new RuntimeException("XTSE0550 occurred"))).isTrue();
         assertThat(assertion.matchesError("XTSE0010", new RuntimeException("Unrelated"))).isFalse();
 
         ErrorAssertion wildcard = new ErrorAssertion("*");

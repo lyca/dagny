@@ -36,20 +36,16 @@ public final class VersionRanges {
         if (expr == null || expr.isBlank()) {
             return new VersionRanges(List.of(new AnyRange()));
         }
-        try {
-            String[] parts = expr.split(",");
-            List<Range> list = new ArrayList<>(parts.length);
-            for (String part : parts) {
-                String p = part.trim();
-                if (p.isEmpty()) {
-                    throw new XsltStaticError("XTSE3000", "Empty version range component: " + expr);
-                }
-                list.add(parseSingleRange(p));
+        String[] parts = expr.split(",");
+        List<Range> list = new ArrayList<>(parts.length);
+        for (String part : parts) {
+            String p = part.trim();
+            if (p.isEmpty()) {
+                throw new XsltStaticError("XTSE3000", "Empty version range component: " + expr);
             }
-            return new VersionRanges(list);
-        } catch (XsltStaticError e) {
-            throw new XsltStaticError("XTSE3000", e.getMessage());
+            list.add(parseSingleRange(p));
         }
+        return new VersionRanges(list);
     }
 
     private static Range parseSingleRange(String str) {

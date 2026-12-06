@@ -647,8 +647,16 @@ public final class PrecedenceResolver {
     }
 
     private void validateModule(ModuleReader.LoadedModule loaded, ModuleState st, ParseContext context, boolean isImported) {
+        boolean isBc = false;
+        try {
+            isBc = Double.parseDouble(loaded.version()) < 3.0;
+        } catch (Exception ignored) {
+        }
+
         if (!isImported) {
-            staticChecker.validateNoCircularAttributeSets(st.attributeSets);
+            if (isBc) {
+                staticChecker.validateNoCircularAttributeSets(st.attributeSets);
+            }
             staticChecker.validateAttributeSetReferences(st.attributeSets, st.templates, st.functions, st.globalVariables);
             staticChecker.validateNoCircularCharacterMaps(st.characterMaps);
             staticChecker.validateDuplicateCharacterMaps(st.characterMaps);
@@ -676,12 +684,6 @@ public final class PrecedenceResolver {
                 visibleTemplates, visibleFunctions, visibleVariables, visibleAttributeSets, context);
 
         staticChecker.validateDeclaredModes(loaded.declaredModesRequired(), loaded.defaultMode(), st.declaredModeNames);
-
-        boolean isBc = false;
-        try {
-            isBc = Double.parseDouble(loaded.version()) < 3.0;
-        } catch (Exception ignored) {
-        }
 
         if (!isImported) {
             staticChecker.validateUseAccumulators(st.allRawModes, st.declaredAccumulators, st.accumulators);
