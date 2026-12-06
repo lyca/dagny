@@ -373,7 +373,7 @@ public class ModelBuilder {
                         }
                     }
                     if (context.hasAttribute(store, child, "tunnel")) {
-                        throw new XsltStaticError("XTSE0020", "xsl:param inside xsl:function must not have tunnel attribute (XTSE0760)");
+                        throw new XsltStaticError("XTSE0020", "xsl:param inside xsl:function must not have tunnel attribute");
                     }
                     String paramName = context.getAttribute(store, child, "name").trim();
                     if (!paramNames.add(paramName)) {

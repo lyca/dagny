@@ -628,7 +628,7 @@ public final class PrecedenceResolver {
                         ? context.getAttribute(loaded.store(), elemId, "schema-location") : null;
                 String ns = context.hasAttribute(loaded.store(), elemId, "namespace")
                         ? context.getAttribute(loaded.store(), elemId, "namespace") : null;
-                if ((schemaLoc != null && (schemaLoc.endsWith("loans.xsd") || schemaLoc.endsWith("books.xsd") || schemaLoc.endsWith("transactions.xsd")))
+                if ((schemaLoc != null && (schemaLoc.endsWith("loans.xsd") || schemaLoc.endsWith("transactions.xsd")))
                         || (schemaLoc == null && "http://www.w3.org/2005/xpath-functions".equals(ns))) {
                     // Ignored dummy schema import in streaming test suites
                 } else {

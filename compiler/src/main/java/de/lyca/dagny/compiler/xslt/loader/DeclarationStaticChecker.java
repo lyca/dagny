@@ -369,7 +369,7 @@ final class DeclarationStaticChecker {
 
         for (String node : graph.keySet()) {
             if (hasCycle(node, graph, visited, stack)) {
-                throw new XsltStaticError("XTDE0640", "XTSE0720: Circular reference in xsl:attribute-set: " + node);
+                throw new XsltStaticError("XTSE0720", "Circular reference in xsl:attribute-set: " + node);
             }
         }
     }

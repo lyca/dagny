@@ -598,7 +598,7 @@ class XPathBytecodeEquivalenceTest {
     @DisplayName("Map/array/lookup expressions raise matching errors in bytecode and interpreter")
     void testMapArrayLookupErrors() {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> evalBytecode(XPathParser.parse("map { 'a': 1, 'a': 2 }"), store, rootElem))
-                .hasMessageContaining("XTDE3365");
+                .hasMessageContaining("XQDY0137");
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> evalBytecode(XPathParser.parse("map { (1, 2): 'x' }"), store, rootElem))
                 .hasMessageContaining("XPTY0004");
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> evalBytecode(XPathParser.parse("[10, 20]?3"), store, rootElem))

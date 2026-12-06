@@ -53,7 +53,7 @@ public final class MapArrayRuntimeHelper {
         }
         MapItem.ItemKey ik = new MapItem.ItemKey(keyItem);
         if (builder.containsKey(ik)) {
-            throw new XsltDynamicError("XTDE3365", "Duplicate key in map constructor (XQDY0137): " + keyItem);
+            throw new XsltDynamicError("XQDY0137", "Duplicate key in map constructor: " + keyItem);
         }
         builder.put(ik, valSeq != null ? valSeq : Sequence.empty());
     }

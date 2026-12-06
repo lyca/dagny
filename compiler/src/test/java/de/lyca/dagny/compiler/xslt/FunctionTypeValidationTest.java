@@ -38,7 +38,7 @@ class FunctionTypeValidationTest {
         return writer.toString();
     }
 
-    // --- XTSE0760: xsl:param in xsl:function must not specify default value or tunnel='yes' ---
+    // --- XTSE0760: xsl:param in xsl:function must not specify default value (select or content); tunnel='yes' -> XTSE0020 ---
 
     @Test
     void testParamWithSelectAttributeFailsStaticCheck() {
@@ -88,7 +88,8 @@ class FunctionTypeValidationTest {
                 """;
         assertThatThrownBy(() -> loadStylesheet(xslt))
                 .isInstanceOf(XsltStaticError.class)
-                .hasMessageContaining("XTSE0760");
+                .extracting(e -> ((XsltStaticError) e).errorCode())
+                .isEqualTo("XTSE0020");
     }
 
     // --- XTSE0770: duplicate parameter names in xsl:function or duplicate functions ---

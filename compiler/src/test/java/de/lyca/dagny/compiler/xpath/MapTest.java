@@ -162,6 +162,45 @@ public class MapTest {
     }
 
     @Test
+    void testTryCatchDistinguishesMapConstructorXQDY0137FromXslMapXTDE3365() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:err="http://www.w3.org/2005/xqt-errors"
+                                exclude-result-prefixes="err">
+                    <xsl:template match="/">
+                        <out>
+                            <ctor>
+                                <xsl:try>
+                                    <xsl:sequence select="map{1:'a', 1:'b'}"/>
+                                    <xsl:catch errors="err:XTDE3365">wrong-xtde3365</xsl:catch>
+                                    <xsl:catch errors="err:XQDY0137">
+                                        <xsl:value-of select="local-name-from-QName($err:code)"/>
+                                    </xsl:catch>
+                                </xsl:try>
+                            </ctor>
+                            <xslmap>
+                                <xsl:try>
+                                    <xsl:map>
+                                        <xsl:map-entry key="1" select="'a'"/>
+                                        <xsl:map-entry key="1" select="'b'"/>
+                                    </xsl:map>
+                                    <xsl:catch errors="err:XQDY0137">wrong-xqdy0137</xsl:catch>
+                                    <xsl:catch errors="err:XTDE3365">
+                                        <xsl:value-of select="local-name-from-QName($err:code)"/>
+                                    </xsl:catch>
+                                </xsl:try>
+                            </xslmap>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        String res = runTransform(stylesheet, "<root/>");
+        assertThat(res).contains("<ctor>XQDY0137</ctor><xslmap>XTDE3365</xslmap>");
+    }
+
+    @Test
     void testMapConstructorEmptyKeyThrowsXPTY0004() throws Exception {
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">

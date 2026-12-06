@@ -18,6 +18,7 @@ record ErrorAssertion(String expectedErrorCode) implements ResultAssertion {
             String normExp = expectedErrorCode.startsWith("Q{") ? expectedErrorCode.substring(expectedErrorCode.indexOf('}') + 1) : (expectedErrorCode.contains(":") ? expectedErrorCode.substring(expectedErrorCode.indexOf(':') + 1) : expectedErrorCode);
             if (normActual.equals(normExp)) return true;
             if ("XTDE3245".equals(normExp) && "FOJS0004".equals(normActual)) return true; // Draft XTDE3245 -> FOJS0004
+            if ("XTDE3365".equals(normExp) && "XQDY0137".equals(normActual)) return true; // Draft MapExpr XTDE3365 -> XQDY0137
         }
         if (exception != null) {
             String msg = exception.getMessage();
