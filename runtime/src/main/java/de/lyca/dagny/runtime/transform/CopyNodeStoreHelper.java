@@ -110,10 +110,10 @@ public final class CopyNodeStoreHelper {
             copyNodeToBuilder(src, c, builder, nodeMap, copyNamespaces);
         }
         builder.endDocument();
-        var store = builder.build();
         if (src.getDtdMetadata() != null) {
-            store.setDtdMetadata(src.getDtdMetadata().copyEntitiesOnly());
+            builder.setDtdMetadata(src.getDtdMetadata().copyEntitiesOnly());
         }
+        var store = builder.build();
         return store;
     }
 

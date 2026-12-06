@@ -384,14 +384,13 @@ public final class XmlTreeLoader {
             }
         }
 
-        FlatNodeStore store = builder.build();
         if (entityBaseUris != null) {
-            store.setEntityBaseUris(entityBaseUris);
+            builder.setEntityBaseUris(entityBaseUris);
         }
         if (dtdMetadata != null) {
-            store.setDtdMetadata(dtdMetadata);
+            builder.setDtdMetadata(dtdMetadata);
         }
-        return store;
+        return builder.build();
     }
 
     private static String normalizeFileUri(String sysId) {

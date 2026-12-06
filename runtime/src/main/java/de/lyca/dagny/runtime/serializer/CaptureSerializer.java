@@ -178,10 +178,10 @@ public final class CaptureSerializer extends XmlSerializer {
         }
         if (hasDocumentRoot && elementDepth == 0 && elemBuilder != null) {
             elemBuilder.endDocument();
-            FlatNodeStore store = elemBuilder.build();
             if (capturedDtdMetadata != null) {
-                store.setDtdMetadata(capturedDtdMetadata.copyEntitiesOnly());
+                elemBuilder.setDtdMetadata(capturedDtdMetadata.copyEntitiesOnly());
             }
+            FlatNodeStore store = elemBuilder.build();
             capturedItems.add(NodeItem.of(store, store.getDocumentNode()));
             elemBuilder = null;
             hasDocumentRoot = false;
@@ -774,10 +774,10 @@ public final class CaptureSerializer extends XmlSerializer {
             }
         }
         b.endDocument();
-        FlatNodeStore store = b.build();
         if (docDtd != null) {
-            store.setDtdMetadata(docDtd.copyEntitiesOnly());
+            b.setDtdMetadata(docDtd.copyEntitiesOnly());
         }
+        FlatNodeStore store = b.build();
         return NodeItem.of(store, store.getDocumentNode());
     }
 

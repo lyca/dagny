@@ -500,10 +500,10 @@ public class StaxStreamCursor implements AutoCloseable {
         DtdMetadata[] matDtd = { dtdMetadata != null ? dtdMetadata.copyEntitiesOnly() : null };
         int rootElemId = copyCurrentElementAndSubtree(builder, targetDepth, matDtd);
         builder.endDocument();
-        FlatNodeStore store = builder.build();
         if (matDtd[0] != null) {
-            store.setDtdMetadata(matDtd[0]);
+            builder.setDtdMetadata(matDtd[0]);
         }
+        FlatNodeStore store = builder.build();
         return NodeItem.of(store, rootElemId);
     }
 
@@ -542,10 +542,10 @@ public class StaxStreamCursor implements AutoCloseable {
         }
         builder.endDocument();
 
-        FlatNodeStore store = builder.build();
         if (matDtd[0] != null) {
-            store.setDtdMetadata(matDtd[0]);
+            builder.setDtdMetadata(matDtd[0]);
         }
+        FlatNodeStore store = builder.build();
         return NodeItem.of(store, targetNodeId);
     }
 
@@ -582,10 +582,10 @@ public class StaxStreamCursor implements AutoCloseable {
                 builder.endElement();
             }
             builder.endDocument();
-            FlatNodeStore store = builder.build();
             if (dtdMetadata != null) {
-                store.setDtdMetadata(dtdMetadata.copyEntitiesOnly());
+                builder.setDtdMetadata(dtdMetadata.copyEntitiesOnly());
             }
+            FlatNodeStore store = builder.build();
             return NodeItem.of(store, targetNodeId != -1 ? targetNodeId : store.getDocumentNode());
         }
         FlatNodeStoreBuilder builder = createBuilder();
@@ -626,10 +626,10 @@ public class StaxStreamCursor implements AutoCloseable {
             builder.endElement();
         }
         builder.endDocument();
-        FlatNodeStore store = builder.build();
         if (dtdMetadata != null) {
-            store.setDtdMetadata(dtdMetadata.copyEntitiesOnly());
+            builder.setDtdMetadata(dtdMetadata.copyEntitiesOnly());
         }
+        FlatNodeStore store = builder.build();
         return NodeItem.of(store, targetNodeId);
     }
 
@@ -666,11 +666,11 @@ public class StaxStreamCursor implements AutoCloseable {
             }
         }
         builder.endDocument();
-        FlatNodeStore store = builder.build();
         DtdMetadata finalDtd = matDtd[0] != null ? matDtd[0] : dtdMetadata;
         if (finalDtd != null) {
-            store.setDtdMetadata(finalDtd);
+            builder.setDtdMetadata(finalDtd);
         }
+        FlatNodeStore store = builder.build();
         return NodeItem.of(store, store.getDocumentNode());
     }
 

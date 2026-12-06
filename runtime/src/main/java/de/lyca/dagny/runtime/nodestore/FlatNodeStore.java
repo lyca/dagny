@@ -7,7 +7,8 @@ import de.lyca.dagny.runtime.axis.NodeFilter;
 import de.lyca.dagny.runtime.error.SourceLocation;
 
 import java.io.IOException;
-import java.util.Arrays;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
 import java.util.BitSet;
 import java.util.HashMap;
 import java.util.Map;
@@ -21,6 +22,17 @@ import java.util.function.IntConsumer;
 public final class FlatNodeStore implements NodeStore {
 
     public static final int VIRTUAL_NS_BIT = 0x4000_0000;
+
+    private static final VarHandle CACHE_VH;
+
+    static {
+        try {
+            CACHE_VH = MethodHandles.lookup().findVarHandle(
+                    FlatNodeStore.class, "virtualNsCache", VirtualNamespaceCache.class);
+        } catch (ReflectiveOperationException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
 
     private final int[] parent;
     private final int[] prevSibling;
@@ -40,14 +52,8 @@ public final class FlatNodeStore implements NodeStore {
     private final int[] lineNumbers;
     private final int[] columnNumbers;
 
-    // Virtual namespace node state (lazily populated per element on namespace access)
-    private final Object virtualNsLock = new Object();
-    private volatile int[][] elemVirtualNs;
-    private volatile int[] virtualNsElem;
-    private volatile int[] virtualNsPrefixCode;
-    private volatile int[] virtualNsUriCode;
-    private volatile int[] virtualNsNameCode;
-    private volatile int virtualNsTotal = 0;
+    // Lock-free lazy virtual namespace cache
+    private volatile VirtualNamespaceCache virtualNsCache;
 
     private final BitSet cdataNodes;
     private final char[] textBuffer;
@@ -55,8 +61,8 @@ public final class FlatNodeStore implements NodeStore {
     private final int nodeCount;
     private final String documentUri;
     private final String baseUri;
-    private Map<Integer, String> entityBaseUris;
-    private DtdMetadata dtdMetadata;
+    private final Map<Integer, String> entityBaseUris;
+    private final DtdMetadata dtdMetadata;
     private static final java.util.concurrent.atomic.AtomicLong DOCUMENT_ID_GENERATOR = new java.util.concurrent.atomic.AtomicLong(1);
     private static final int[] SINGLE_NULL_NODE_ARRAY = { NULL_NODE };
     private static final int[] SINGLE_ZERO_ARRAY = { 0 };
@@ -73,14 +79,14 @@ public final class FlatNodeStore implements NodeStore {
             int[] nameCode, int[] textOffset, int[] subtreeEnd, int[] nsDeclStart, int[] nsDeclCount,
             int[] nsPrefixCodes, int[] nsUriCodes, char[] textBuffer, NamePool namePool, int nodeCount) {
         this(parent, prevSibling, firstAttribute, nodeKind, nameCode, textOffset, subtreeEnd,
-                nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes, textBuffer, namePool, nodeCount, null, null, null, null, null);
+                nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes, textBuffer, namePool, nodeCount, null, null, null, null, null, null, null);
     }
 
     public FlatNodeStore(int[] parent, int[] prevSibling, int[] firstAttribute, byte[] nodeKind,
             int[] nameCode, int[] textOffset, int[] subtreeEnd, int[] nsDeclStart, int[] nsDeclCount,
             int[] nsPrefixCodes, int[] nsUriCodes, char[] textBuffer, NamePool namePool, int nodeCount, String documentUri) {
         this(parent, prevSibling, firstAttribute, nodeKind, nameCode, textOffset, subtreeEnd,
-                nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes, textBuffer, namePool, nodeCount, documentUri, documentUri, null, null, null);
+                nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes, textBuffer, namePool, nodeCount, documentUri, documentUri, null, null, null, null, null);
     }
 
     public FlatNodeStore(int[] parent, int[] prevSibling, int[] firstAttribute, byte[] nodeKind,
@@ -88,7 +94,7 @@ public final class FlatNodeStore implements NodeStore {
             int[] nsPrefixCodes, int[] nsUriCodes, char[] textBuffer, NamePool namePool, int nodeCount,
             String documentUri, String baseUri) {
         this(parent, prevSibling, firstAttribute, nodeKind, nameCode, textOffset, subtreeEnd,
-                nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes, textBuffer, namePool, nodeCount, documentUri, baseUri, null, null, null);
+                nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes, textBuffer, namePool, nodeCount, documentUri, baseUri, null, null, null, null, null);
     }
 
     public FlatNodeStore(int[] parent, int[] prevSibling, int[] firstAttribute, byte[] nodeKind,
@@ -96,13 +102,23 @@ public final class FlatNodeStore implements NodeStore {
             int[] nsPrefixCodes, int[] nsUriCodes, char[] textBuffer, NamePool namePool, int nodeCount,
             String documentUri, String baseUri, int[] lineNumbers, int[] columnNumbers) {
         this(parent, prevSibling, firstAttribute, nodeKind, nameCode, textOffset, subtreeEnd,
-                nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes, textBuffer, namePool, nodeCount, documentUri, baseUri, lineNumbers, columnNumbers, null);
+                nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes, textBuffer, namePool, nodeCount, documentUri, baseUri, lineNumbers, columnNumbers, null, null, null);
     }
 
     public FlatNodeStore(int[] parent, int[] prevSibling, int[] firstAttribute, byte[] nodeKind,
             int[] nameCode, int[] textOffset, int[] subtreeEnd, int[] nsDeclStart, int[] nsDeclCount,
             int[] nsPrefixCodes, int[] nsUriCodes, char[] textBuffer, NamePool namePool, int nodeCount,
             String documentUri, String baseUri, int[] lineNumbers, int[] columnNumbers, BitSet cdataNodes) {
+        this(parent, prevSibling, firstAttribute, nodeKind, nameCode, textOffset, subtreeEnd,
+                nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes, textBuffer, namePool, nodeCount,
+                documentUri, baseUri, lineNumbers, columnNumbers, cdataNodes, null, null);
+    }
+
+    public FlatNodeStore(int[] parent, int[] prevSibling, int[] firstAttribute, byte[] nodeKind,
+            int[] nameCode, int[] textOffset, int[] subtreeEnd, int[] nsDeclStart, int[] nsDeclCount,
+            int[] nsPrefixCodes, int[] nsUriCodes, char[] textBuffer, NamePool namePool, int nodeCount,
+            String documentUri, String baseUri, int[] lineNumbers, int[] columnNumbers, BitSet cdataNodes,
+            Map<Integer, String> entityBaseUris, DtdMetadata dtdMetadata) {
         this.parent = Objects.requireNonNull(parent);
         this.prevSibling = Objects.requireNonNull(prevSibling);
         this.firstAttribute = Objects.requireNonNull(firstAttribute);
@@ -122,6 +138,8 @@ public final class FlatNodeStore implements NodeStore {
         this.lineNumbers = lineNumbers;
         this.columnNumbers = columnNumbers;
         this.cdataNodes = cdataNodes;
+        this.entityBaseUris = (entityBaseUris == null || entityBaseUris.isEmpty()) ? Map.of() : Map.copyOf(entityBaseUris);
+        this.dtdMetadata = dtdMetadata;
         this.documentId = DOCUMENT_ID_GENERATOR.getAndIncrement();
     }
 
@@ -129,34 +147,41 @@ public final class FlatNodeStore implements NodeStore {
         return (nodeId & VIRTUAL_NS_BIT) != 0 && nodeId >= 0;
     }
 
-    private void checkVirtualNsIndex(int nsIndex) {
-        if (nsIndex < 0 || nsIndex >= virtualNsTotal) {
-            throw new IndexOutOfBoundsException("virtual nsIndex: " + nsIndex + ", total: " + virtualNsTotal);
+    private VirtualNamespaceCache getOrCreateCache() {
+        VirtualNamespaceCache cache = (VirtualNamespaceCache) CACHE_VH.getAcquire(this);
+        if (cache != null) {
+            return cache;
         }
+        VirtualNamespaceCache fresh = new VirtualNamespaceCache(
+                nodeCount, parent, nodeKind, nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes, namePool);
+        if (CACHE_VH.compareAndSet(this, null, fresh)) {
+            return fresh;
+        }
+        return (VirtualNamespaceCache) CACHE_VH.getAcquire(this);
+    }
+
+    private VirtualNamespaceCache requireCache(int virtualId) {
+        VirtualNamespaceCache cache = (VirtualNamespaceCache) CACHE_VH.getAcquire(this);
+        if (cache == null) {
+            throw new IndexOutOfBoundsException("virtual nsIndex: " + (virtualId & ~VIRTUAL_NS_BIT) + ", total: 0");
+        }
+        return cache;
     }
 
     private int getVirtualNsParent(int virtualId) {
-        int nsIndex = virtualId & ~VIRTUAL_NS_BIT;
-        checkVirtualNsIndex(nsIndex);
-        return virtualNsElem[nsIndex];
+        return requireCache(virtualId).getParent(virtualId);
     }
 
     private int getVirtualNsPrefixCode(int virtualId) {
-        int nsIndex = virtualId & ~VIRTUAL_NS_BIT;
-        checkVirtualNsIndex(nsIndex);
-        return virtualNsPrefixCode[nsIndex];
+        return requireCache(virtualId).getPrefixCode(virtualId);
     }
 
     private int getVirtualNsUriCode(int virtualId) {
-        int nsIndex = virtualId & ~VIRTUAL_NS_BIT;
-        checkVirtualNsIndex(nsIndex);
-        return virtualNsUriCode[nsIndex];
+        return requireCache(virtualId).getUriCode(virtualId);
     }
 
     private int getVirtualNsNameCode(int virtualId) {
-        int nsIndex = virtualId & ~VIRTUAL_NS_BIT;
-        checkVirtualNsIndex(nsIndex);
-        return virtualNsNameCode[nsIndex];
+        return requireCache(virtualId).getNameCode(virtualId);
     }
 
     private String getVirtualNsUri(int virtualId) {
@@ -165,143 +190,12 @@ public final class FlatNodeStore implements NodeStore {
         return uri != null ? uri : "";
     }
 
-    private void ensureVirtualNsCapacity(int required) {
-        if (virtualNsElem == null) {
-            int cap = Math.max(16, required);
-            virtualNsElem = new int[cap];
-            virtualNsPrefixCode = new int[cap];
-            virtualNsUriCode = new int[cap];
-            virtualNsNameCode = new int[cap];
-            return;
-        }
-        if (required > virtualNsElem.length) {
-            int newCap = Math.max(virtualNsElem.length * 2, required + 16);
-            virtualNsElem = Arrays.copyOf(virtualNsElem, newCap);
-            virtualNsPrefixCode = Arrays.copyOf(virtualNsPrefixCode, newCap);
-            virtualNsUriCode = Arrays.copyOf(virtualNsUriCode, newCap);
-            virtualNsNameCode = Arrays.copyOf(virtualNsNameCode, newCap);
-        }
-    }
-
-    private int[] getOrCreateVirtualNamespaces(int elemId) {
-        int[][] table = this.elemVirtualNs;
-        if (table != null) {
-            int[] cached = table[elemId];
-            if (cached != null) {
-                return cached;
-            }
-        }
-        synchronized (virtualNsLock) {
-            if (this.elemVirtualNs == null) {
-                this.elemVirtualNs = new int[nodeCount][];
-            }
-            int[] cached = this.elemVirtualNs[elemId];
-            if (cached != null) {
-                return cached;
-            }
-            int[] computed = computeVirtualNamespaces(elemId);
-            this.elemVirtualNs[elemId] = computed;
-            return computed;
-        }
-    }
-
-    private int[] computeVirtualNamespaces(int elemId) {
-        int[] prefixBuf = new int[16];
-        int[] uriBuf = new int[16];
-        int count = 0;
-
-        int curr = elemId;
-        while (curr != NULL_NODE) {
-            if (nodeKind[curr] == NodeKind.ELEMENT) {
-                int countDecl = nsDeclCount[curr];
-                if (countDecl > 0) {
-                    int start = nsDeclStart[curr];
-                    int end = start + countDecl;
-                    for (int i = start; i < end; i++) {
-                        int pCode = nsPrefixCodes[i];
-                        int uCode = nsUriCodes[i];
-                        boolean seen = false;
-                        for (int j = 0; j < count; j++) {
-                            if (prefixBuf[j] == pCode) {
-                                seen = true;
-                                break;
-                            }
-                        }
-                        if (!seen) {
-                            if (count == prefixBuf.length) {
-                                prefixBuf = Arrays.copyOf(prefixBuf, prefixBuf.length * 2);
-                                uriBuf = Arrays.copyOf(uriBuf, uriBuf.length * 2);
-                            }
-                            prefixBuf[count] = pCode;
-                            uriBuf[count] = uCode;
-                            count++;
-                        }
-                    }
-                }
-            }
-            curr = parent[curr];
-        }
-
-        int xmlPrefixCode = namePool.findPrefixCode("xml");
-        boolean seenXml = false;
-        for (int j = 0; j < count; j++) {
-            if (prefixBuf[j] == xmlPrefixCode) {
-                seenXml = true;
-                break;
-            }
-        }
-        if (!seenXml) {
-            if (count == prefixBuf.length) {
-                prefixBuf = Arrays.copyOf(prefixBuf, prefixBuf.length * 2);
-                uriBuf = Arrays.copyOf(uriBuf, uriBuf.length * 2);
-            }
-            prefixBuf[count] = xmlPrefixCode;
-            uriBuf[count] = NamePool.URI_XML;
-            count++;
-        }
-
-        int validCount = 0;
-        for (int i = 0; i < count; i++) {
-            int uCode = uriBuf[i];
-            if (uCode != NamePool.URI_NONE) {
-                String uri = namePool.getUriByCode(uCode);
-                if (uri != null && !uri.isEmpty()) {
-                    validCount++;
-                }
-            }
-        }
-
-        int[] result = new int[validCount];
-        int idx = 0;
-        for (int i = 0; i < count; i++) {
-            int uCode = uriBuf[i];
-            if (uCode != NamePool.URI_NONE) {
-                String uri = namePool.getUriByCode(uCode);
-                if (uri != null && !uri.isEmpty()) {
-                    int pCode = prefixBuf[i];
-                    String prefix = namePool.getPrefixByCode(pCode);
-                    int code = namePool.findOrAllocateUnqualified(prefix != null ? prefix : "");
-
-                    int nsIndex = virtualNsTotal++;
-                    ensureVirtualNsCapacity(virtualNsTotal);
-                    virtualNsElem[nsIndex] = elemId;
-                    virtualNsPrefixCode[nsIndex] = pCode;
-                    virtualNsUriCode[nsIndex] = uCode;
-                    virtualNsNameCode[nsIndex] = code;
-
-                    result[idx++] = VIRTUAL_NS_BIT | nsIndex;
-                }
-            }
-        }
-        return result;
-    }
-
     @Override
     public void iterateNamespaces(int elemId, NodeFilter filter, IntConsumer consumer) {
         if (elemId < 0 || elemId >= nodeCount || nodeKind[elemId] != NodeKind.ELEMENT) {
             return;
         }
-        int[] nsNodes = getOrCreateVirtualNamespaces(elemId);
+        int[] nsNodes = getOrCreateCache().getOrCreate(elemId);
         for (int id : nsNodes) {
             if (filter.test(this, id)) {
                 consumer.accept(id);
@@ -314,14 +208,10 @@ public final class FlatNodeStore implements NodeStore {
         if (elemId < 0 || elemId >= nodeCount || nodeKind[elemId] != NodeKind.ELEMENT) {
             return;
         }
-        int[] nsNodes = getOrCreateVirtualNamespaces(elemId);
+        int[] nsNodes = getOrCreateCache().getOrCreate(elemId);
         for (int id : nsNodes) {
             consumer.accept(id);
         }
-    }
-
-    public void setEntityBaseUris(Map<Integer, String> entityBaseUris) {
-        this.entityBaseUris = entityBaseUris;
     }
 
     @Override
@@ -342,7 +232,7 @@ public final class FlatNodeStore implements NodeStore {
             case NodeKind.NAMESPACE -> { return null; }
             case NodeKind.PROCESSING_INSTRUCTION -> {
                 int p = parent[nodeId];
-                if (entityBaseUris != null) {
+                if (!entityBaseUris.isEmpty()) {
                     String ent = entityBaseUris.get(nodeId);
                     String pEnt = (p != NULL_NODE) ? entityBaseUris.get(p) : null;
                     if (ent != null && (pEnt == null || !ent.equals(pEnt))) return ent;
@@ -358,7 +248,7 @@ public final class FlatNodeStore implements NodeStore {
                 int p = parent[nodeId];
                 String docBase = baseUri != null ? baseUri : documentUri;
                 String parentBase = (p != NULL_NODE) ? getBaseUri(p) : docBase;
-                if (entityBaseUris != null) {
+                if (!entityBaseUris.isEmpty()) {
                     String ent = entityBaseUris.get(nodeId);
                     if (ent != null) {
                         String pEnt = (p != NULL_NODE) ? entityBaseUris.get(p) : null;
@@ -844,7 +734,6 @@ public final class FlatNodeStore implements NodeStore {
 
     public char[] getTextBuffer() { return textBuffer; } public boolean hasSourceLocations() { return lineNumbers != null && columnNumbers != null; } public int[] getLineNumbers() { return lineNumbers; } public int[] getColumnNumbers() { return columnNumbers; }
     @Override public DtdMetadata getDtdMetadata() { return dtdMetadata; }
-    public void setDtdMetadata(DtdMetadata dtdMetadata) { this.dtdMetadata = dtdMetadata; }
 
     @Override
     public int getLineNumber(int nodeId) {
@@ -898,7 +787,7 @@ public final class FlatNodeStore implements NodeStore {
             }
         }
         int entNode = nodeKind[nodeId] == NodeKind.ELEMENT ? nodeId : parent[nodeId];
-        String entUri = (entityBaseUris != null && entNode != NULL_NODE) ? entityBaseUris.get(entNode) : null;
+        String entUri = (!entityBaseUris.isEmpty() && entNode != NULL_NODE) ? entityBaseUris.get(entNode) : null;
         String uri = entUri != null ? entUri : (documentUri != null ? documentUri : baseUri);
         if (uri == null && line < 0 && col < 0) {
             return SourceLocation.UNKNOWN;

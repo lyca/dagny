@@ -105,10 +105,10 @@ public final class NodeCopyAndSnapshotFunctions {
                 nodeMap.put(srcId, 0);
                 copyChildren(src, srcId, builder, nodeMap);
                 builder.endDocument();
-                FlatNodeStore store = builder.build();
                 if (src.getDtdMetadata() != null) {
-                    store.setDtdMetadata(src.getDtdMetadata().copyEntitiesOnly());
+                    builder.setDtdMetadata(src.getDtdMetadata().copyEntitiesOnly());
                 }
+                FlatNodeStore store = builder.build();
                 propagateAccumulators(src, srcId, store, nodeMap);
                 return NodeItem.of(store, 0);
             }
@@ -298,8 +298,8 @@ public final class NodeCopyAndSnapshotFunctions {
                     if (ak == NodeKind.ELEMENT) builder.endElement();
                     else if (ak == NodeKind.DOCUMENT) builder.endDocument();
                 }
+                if (hasDoc && src.getDtdMetadata() != null) builder.setDtdMetadata(src.getDtdMetadata().copyEntitiesOnly());
                 FlatNodeStore store = builder.build();
-                if (hasDoc && src.getDtdMetadata() != null) store.setDtdMetadata(src.getDtdMetadata().copyEntitiesOnly());
                 propagateAccumulators(src, srcId, store, nodeMap);
                 int[] foundNsId = { parentElemId };
                 String targetPrefix = nsPrefix;
@@ -322,10 +322,10 @@ public final class NodeCopyAndSnapshotFunctions {
                 builder.endDocument();
             }
         }
-        FlatNodeStore store = builder.build();
         if (hasDoc && src.getDtdMetadata() != null) {
-            store.setDtdMetadata(src.getDtdMetadata().copyEntitiesOnly());
+            builder.setDtdMetadata(src.getDtdMetadata().copyEntitiesOnly());
         }
+        FlatNodeStore store = builder.build();
         propagateAccumulators(src, srcId, store, nodeMap);
         return NodeItem.of(store, targetNodeId);
     }

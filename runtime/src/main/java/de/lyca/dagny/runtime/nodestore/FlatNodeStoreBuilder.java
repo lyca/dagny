@@ -5,6 +5,7 @@ package de.lyca.dagny.runtime.nodestore;
 
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -52,6 +53,8 @@ public final class FlatNodeStoreBuilder {
 
     private String documentUri;
     private String baseUri;
+    private Map<Integer, String> entityBaseUris;
+    private DtdMetadata dtdMetadata;
 
     public FlatNodeStoreBuilder setDocumentUri(String documentUri) {
         this.documentUri = documentUri;
@@ -66,6 +69,9 @@ public final class FlatNodeStoreBuilder {
     public String getBaseUri() {
         return baseUri;
     }
+
+    public FlatNodeStoreBuilder setEntityBaseUris(Map<Integer, String> entityBaseUris) { this.entityBaseUris = entityBaseUris; return this; }
+    public FlatNodeStoreBuilder setDtdMetadata(DtdMetadata dtdMetadata) { this.dtdMetadata = dtdMetadata; return this; }
 
     public FlatNodeStoreBuilder trackSourceLocations(boolean track) {
         this.trackSourceLocations = track;
@@ -835,6 +841,6 @@ public final class FlatNodeStoreBuilder {
         return new FlatNodeStore(finalParent, finalPrevSibling, finalFirstAttribute, finalNodeKind,
                 finalNameCode, finalTextOffset, finalSubtreeEnd, finalNsDeclStart, finalNsDeclCount,
                 finalNsPrefixCodes, finalNsUriCodes, finalTextBuffer, namePool, nodeCount,
-                documentUri, baseUri, finalLineNumbers, finalColumnNumbers, cdataNodes);
+                documentUri, baseUri, finalLineNumbers, finalColumnNumbers, cdataNodes, entityBaseUris, dtdMetadata);
     }
 }
