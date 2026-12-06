@@ -4,9 +4,12 @@
 package de.lyca.dagny.runtime.nodestore;
 
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Two-Tier NamePool for zero-allocation QName lookups and comparisons.
@@ -128,27 +131,31 @@ public final class NamePool {
         return DEFAULT_INSTANCE;
     }
 
-    private final NamePool parent;
+    private NamePool parent;
+    private final boolean unshared;
+    private final ReentrantLock allocationLock;
+    private volatile FrozenNamePool frozenSnapshot;
+
     private final int parentUriBound;
     private final int parentPrefixBound;
     private final int parentLocalNameBound;
     private final int parentDynamicBound;
 
-    private final ConcurrentHashMap<String, Integer> uriToCode = new ConcurrentHashMap<>();
+    private volatile Map<String, Integer> uriToCode;
     private final AtomicInteger nextUriCode;
-    private volatile String[] uriArray = new String[64];
+    private volatile String[] uriArray;
 
-    private final ConcurrentHashMap<String, Integer> prefixToCode = new ConcurrentHashMap<>();
+    private volatile Map<String, Integer> prefixToCode;
     private final AtomicInteger nextPrefixCode;
-    private volatile String[] prefixArray = new String[64];
+    private volatile String[] prefixArray;
 
-    private final ConcurrentHashMap<String, Integer> localNameToCode = new ConcurrentHashMap<>();
+    private volatile Map<String, Integer> localNameToCode;
     private final AtomicInteger nextLocalNameCode;
-    private volatile String[] localNameArray = new String[2048];
+    private volatile String[] localNameArray;
 
-    private final ConcurrentHashMap<Long, Integer> qNameToCode = new ConcurrentHashMap<>();
+    private volatile Map<Long, Integer> qNameToCode;
     private final AtomicInteger nextDynamicCode;
-    private volatile QNameEntry[] qNameArray = new QNameEntry[2048];
+    private volatile QNameEntry[] qNameArray;
 
     public record QNameEntry(int prefixCode, int uriCode, int localNameCode, String prefix, String uri, String localName) {
         public int fingerprint() {
@@ -168,25 +175,37 @@ public final class NamePool {
 
     public NamePool() {
         this.parent = null;
+        this.unshared = false;
+        this.allocationLock = new ReentrantLock();
         this.parentUriBound = 0;
         this.parentPrefixBound = 0;
         this.parentLocalNameBound = 0;
         this.parentDynamicBound = 0;
+        this.uriToCode = new ConcurrentHashMap<>();
+        this.uriArray = new String[64];
+        this.prefixToCode = new ConcurrentHashMap<>();
+        this.prefixArray = new String[64];
+        this.localNameToCode = new ConcurrentHashMap<>();
+        this.localNameArray = new String[2048];
+        this.qNameToCode = new ConcurrentHashMap<>();
+        this.qNameArray = new QNameEntry[2048];
         this.nextUriCode = new AtomicInteger(10);
         this.nextPrefixCode = new AtomicInteger(1);
         this.nextLocalNameCode = new AtomicInteger(1);
         this.nextDynamicCode = new AtomicInteger(DYNAMIC_BASE);
-        registerBuiltInUris();
-        registerBuiltInPrefixes();
-        registerBuiltInNames();
+        NamePoolBuiltIns.registerAll(this);
+        nextPrefixCode.set(6);
     }
 
-    private NamePool(NamePool parent) {
-        this.parent = Objects.requireNonNull(parent, "parent must not be null");
-        this.parentUriBound = Math.max(10, parent.nextUriCode.get());
-        this.parentPrefixBound = Math.max(6, parent.nextPrefixCode.get());
-        this.parentLocalNameBound = Math.max(1, parent.nextLocalNameCode.get());
-        this.parentDynamicBound = Math.max(DYNAMIC_BASE, parent.nextDynamicCode.get());
+    private NamePool(NamePool parent, boolean unshared) {
+        Objects.requireNonNull(parent, "parent must not be null");
+        this.parent = parent;
+        this.unshared = unshared;
+        this.allocationLock = unshared ? null : new ReentrantLock();
+        this.parentUriBound = parent.uriBound();
+        this.parentPrefixBound = parent.prefixBound();
+        this.parentLocalNameBound = parent.localNameBound();
+        this.parentDynamicBound = parent.dynamicBound();
         this.nextUriCode = new AtomicInteger(this.parentUriBound);
         this.nextPrefixCode = new AtomicInteger(this.parentPrefixBound);
         this.nextLocalNameCode = new AtomicInteger(this.parentLocalNameBound);
@@ -194,161 +213,179 @@ public final class NamePool {
     }
 
     public NamePool createChildPool() {
-        return new NamePool(this);
+        return new NamePool(this, false);
+    }
+
+    /**
+     * Creates a lightweight, thread-exclusive per-transform overlay whose dynamic allocations
+     * start at this pool's current bounds and avoid synchronization or {@link ConcurrentHashMap} overhead.
+     */
+    public NamePool createTransformOverlay() {
+        return new NamePool(this, true);
     }
 
     public NamePool getParent() {
         return parent;
     }
 
-    private synchronized void putUri(int code, String uri) {
-        String[] arr = this.uriArray;
-        if (code >= arr.length) {
-            int newCap = Math.max(code + 64, arr.length * 2);
-            arr = Arrays.copyOf(arr, newCap);
-        }
-        arr[code] = uri;
-        this.uriArray = arr;
+    public boolean isFrozen() {
+        return frozenSnapshot != null;
     }
 
-    private synchronized void putPrefix(int code, String prefix) {
-        String[] arr = this.prefixArray;
-        if (code >= arr.length) {
-            int newCap = Math.max(code + 64, arr.length * 2);
-            arr = Arrays.copyOf(arr, newCap);
-        }
-        arr[code] = prefix;
-        this.prefixArray = arr;
+    public boolean isUnshared() {
+        return unshared;
     }
 
-    private synchronized void putLocalName(int code, String localName) {
-        String[] arr = this.localNameArray;
-        if (code >= arr.length) {
-            int newCap = Math.max(code + 1024, arr.length * 2);
-            arr = Arrays.copyOf(arr, newCap);
+    public boolean isDescendantOf(NamePool ancestor) {
+        if (ancestor == null) {
+            return false;
         }
-        arr[code] = localName;
-        this.localNameArray = arr;
+        for (NamePool cur = this; cur != null; cur = cur.parent) {
+            if (cur == ancestor) {
+                return true;
+            }
+        }
+        return false;
     }
 
-    private synchronized void putQNameEntry(int code, QNameEntry entry) {
+    /**
+     * Freezes this pool into a flat, immutable {@link FrozenNamePool} snapshot covering
+     * {@code [0 .. bound)}, releasing all mutable maps and parent references.
+     */
+    public void freeze() {
+        if (this.frozenSnapshot != null) {
+            return;
+        }
+        if (this == DEFAULT_INSTANCE) {
+            throw new IllegalStateException("Cannot freeze default NamePool");
+        }
+        ReentrantLock lock = this.allocationLock;
+        if (lock != null) {
+            lock.lock();
+        }
+        try {
+            if (this.frozenSnapshot != null) {
+                return;
+            }
+            this.frozenSnapshot = FrozenNamePool.from(this);
+            this.parent = null;
+            this.uriToCode = null;
+            this.prefixToCode = null;
+            this.localNameToCode = null;
+            this.qNameToCode = null;
+            this.uriArray = null;
+            this.prefixArray = null;
+            this.localNameArray = null;
+            this.qNameArray = null;
+        } finally {
+            if (lock != null) {
+                lock.unlock();
+            }
+        }
+    }
+
+    int uriBound() {
+        FrozenNamePool snap = this.frozenSnapshot;
+        return snap != null ? snap.uriBound() : Math.max(10, nextUriCode.get());
+    }
+
+    int prefixBound() {
+        FrozenNamePool snap = this.frozenSnapshot;
+        return snap != null ? snap.prefixBound() : Math.max(6, nextPrefixCode.get());
+    }
+
+    int localNameBound() {
+        FrozenNamePool snap = this.frozenSnapshot;
+        return snap != null ? snap.localNameBound() : Math.max(1, nextLocalNameCode.get());
+    }
+
+    int dynamicBound() {
+        FrozenNamePool snap = this.frozenSnapshot;
+        return snap != null ? snap.dynamicBound() : Math.max(DYNAMIC_BASE, nextDynamicCode.get());
+    }
+
+    private Map<String, Integer> ensureUriMap() {
+        Map<String, Integer> map = this.uriToCode;
+        if (map == null) {
+            map = unshared ? new HashMap<>(16) : new ConcurrentHashMap<>();
+            this.uriToCode = map;
+        }
+        return map;
+    }
+
+    private Map<String, Integer> ensurePrefixMap() {
+        Map<String, Integer> map = this.prefixToCode;
+        if (map == null) {
+            map = unshared ? new HashMap<>(16) : new ConcurrentHashMap<>();
+            this.prefixToCode = map;
+        }
+        return map;
+    }
+
+    private Map<String, Integer> ensureLocalNameMap() {
+        Map<String, Integer> map = this.localNameToCode;
+        if (map == null) {
+            map = unshared ? new HashMap<>(64) : new ConcurrentHashMap<>();
+            this.localNameToCode = map;
+        }
+        return map;
+    }
+
+    private Map<Long, Integer> ensureQNameMap() {
+        Map<Long, Integer> map = this.qNameToCode;
+        if (map == null) {
+            map = unshared ? new HashMap<>(64) : new ConcurrentHashMap<>();
+            this.qNameToCode = map;
+        }
+        return map;
+    }
+
+    private void putUri(int code, String uri) {
+        this.uriArray = setStringSlot(this.uriArray, code - parentUriBound, uri, 16, parent == null ? 64 : 16);
+    }
+
+    private void putPrefix(int code, String prefix) {
+        this.prefixArray = setStringSlot(this.prefixArray, code - parentPrefixBound, prefix, 16, parent == null ? 64 : 16);
+    }
+
+    private void putLocalName(int code, String localName) {
+        this.localNameArray = setStringSlot(this.localNameArray, code - parentLocalNameBound, localName, 64, parent == null ? 1024 : 64);
+    }
+
+    private static String[] setStringSlot(String[] arr, int idx, String val, int initMin, int step) {
+        if (arr == null) {
+            arr = new String[Math.max(initMin, idx + Math.min(32, initMin))];
+        } else if (idx >= arr.length) {
+            arr = Arrays.copyOf(arr, Math.max(idx + step, arr.length * 2));
+        }
+        arr[idx] = val;
+        return arr;
+    }
+
+    private void putQNameEntry(int code, QNameEntry entry) {
+        int idx = code - parentDynamicBound;
         QNameEntry[] arr = this.qNameArray;
-        if (code >= arr.length) {
-            int newCap = Math.max(code + 1024, arr.length * 2);
-            arr = Arrays.copyOf(arr, newCap);
+        if (arr == null) {
+            arr = new QNameEntry[Math.max(64, idx + 32)];
+        } else if (idx >= arr.length) {
+            int step = parent == null ? 1024 : 64;
+            arr = Arrays.copyOf(arr, Math.max(idx + step, arr.length * 2));
         }
-        arr[code] = entry;
+        arr[idx] = entry;
         this.qNameArray = arr;
     }
 
-    private void registerBuiltInUris() {
-        registerUri(URI_NONE, NS_NONE);
-        registerUri(URI_XML, NS_XML);
-        registerUri(URI_XMLNS, NS_XMLNS);
-        registerUri(URI_XHTML, NS_XHTML);
-        registerUri(URI_SVG, NS_SVG);
-        registerUri(URI_XSLT, NS_XSLT);
-        registerUri(URI_XPATH_FUNCTIONS, NS_XPATH_FUNCTIONS);
-        registerUri(URI_XML_SCHEMA, NS_XML_SCHEMA);
-        registerUri(URI_XML_SCHEMA_INSTANCE, NS_XML_SCHEMA_INSTANCE);
-    }
-
-    private void registerUri(int code, String uri) {
+    void registerUri(int code, String uri) {
         uriToCode.put(uri, code);
         putUri(code, uri);
     }
 
-    private void registerBuiltInPrefixes() {
-        registerPrefix(0, "");
-        registerPrefix(1, "xml");
-        registerPrefix(2, "xmlns");
-        registerPrefix(3, "xsl");
-        registerPrefix(4, "xs");
-        registerPrefix(5, "fn");
-        nextPrefixCode.set(6);
-    }
-
-    private void registerPrefix(int code, String prefix) {
+    void registerPrefix(int code, String prefix) {
         prefixToCode.put(prefix, code);
         putPrefix(code, prefix);
     }
 
-    private void registerBuiltInNames() {
-        registerSystemName(HTML_HTML, "", NS_NONE, "html");
-        registerSystemName(HTML_HEAD, "", NS_NONE, "head");
-        registerSystemName(HTML_BODY, "", NS_NONE, "body");
-        registerSystemName(HTML_DIV, "", NS_NONE, "div");
-        registerSystemName(HTML_SPAN, "", NS_NONE, "span");
-        registerSystemName(HTML_P, "", NS_NONE, "p");
-        registerSystemName(HTML_A, "", NS_NONE, "a");
-        registerSystemName(HTML_UL, "", NS_NONE, "ul");
-        registerSystemName(HTML_OL, "", NS_NONE, "ol");
-        registerSystemName(HTML_LI, "", NS_NONE, "li");
-        registerSystemName(HTML_TABLE, "", NS_NONE, "table");
-        registerSystemName(HTML_TR, "", NS_NONE, "tr");
-        registerSystemName(HTML_TD, "", NS_NONE, "td");
-        registerSystemName(HTML_TH, "", NS_NONE, "th");
-        registerSystemName(HTML_H1, "", NS_NONE, "h1");
-        registerSystemName(HTML_H2, "", NS_NONE, "h2");
-        registerSystemName(HTML_H3, "", NS_NONE, "h3");
-        registerSystemName(HTML_H4, "", NS_NONE, "h4");
-        registerSystemName(HTML_H5, "", NS_NONE, "h5");
-        registerSystemName(HTML_H6, "", NS_NONE, "h6");
-        registerSystemName(HTML_IMG, "", NS_NONE, "img");
-        registerSystemName(HTML_INPUT, "", NS_NONE, "input");
-        registerSystemName(HTML_FORM, "", NS_NONE, "form");
-        registerSystemName(HTML_BUTTON, "", NS_NONE, "button");
-        registerSystemName(HTML_SCRIPT, "", NS_NONE, "script");
-        registerSystemName(HTML_STYLE, "", NS_NONE, "style");
-        registerSystemName(HTML_META, "", NS_NONE, "meta");
-        registerSystemName(HTML_LINK, "", NS_NONE, "link");
-
-        registerSystemName(ATTR_ID, "", NS_NONE, "id");
-        registerSystemName(ATTR_CLASS, "", NS_NONE, "class");
-        registerSystemName(ATTR_STYLE, "", NS_NONE, "style");
-        registerSystemName(ATTR_NAME, "", NS_NONE, "name");
-        registerSystemName(ATTR_TYPE, "", NS_NONE, "type");
-        registerSystemName(ATTR_VALUE, "", NS_NONE, "value");
-        registerSystemName(ATTR_HREF, "", NS_NONE, "href");
-        registerSystemName(ATTR_SRC, "", NS_NONE, "src");
-
-        registerSystemName(XSL_STYLESHEET, "xsl", NS_XSLT, "stylesheet");
-        registerSystemName(XSL_TRANSFORM, "xsl", NS_XSLT, "transform");
-        registerSystemName(XSL_TEMPLATE, "xsl", NS_XSLT, "template");
-        registerSystemName(XSL_APPLY_TEMPLATES, "xsl", NS_XSLT, "apply-templates");
-        registerSystemName(XSL_CALL_TEMPLATE, "xsl", NS_XSLT, "call-template");
-        registerSystemName(XSL_VALUE_OF, "xsl", NS_XSLT, "value-of");
-        registerSystemName(XSL_FOR_EACH, "xsl", NS_XSLT, "for-each");
-        registerSystemName(XSL_IF, "xsl", NS_XSLT, "if");
-        registerSystemName(XSL_CHOOSE, "xsl", NS_XSLT, "choose");
-        registerSystemName(XSL_WHEN, "xsl", NS_XSLT, "when");
-        registerSystemName(XSL_OTHERWISE, "xsl", NS_XSLT, "otherwise");
-        registerSystemName(XSL_VARIABLE, "xsl", NS_XSLT, "variable");
-        registerSystemName(XSL_PARAM, "xsl", NS_XSLT, "param");
-        registerSystemName(XSL_WITH_PARAM, "xsl", NS_XSLT, "with-param");
-        registerSystemName(XSL_ELEMENT, "xsl", NS_XSLT, "element");
-        registerSystemName(XSL_ATTRIBUTE, "xsl", NS_XSLT, "attribute");
-        registerSystemName(XSL_TEXT, "xsl", NS_XSLT, "text");
-        registerSystemName(XSL_COPY, "xsl", NS_XSLT, "copy");
-        registerSystemName(XSL_COPY_OF, "xsl", NS_XSLT, "copy-of");
-        registerSystemName(XSL_SEQUENCE, "xsl", NS_XSLT, "sequence");
-        registerSystemName(XSL_OUTPUT, "xsl", NS_XSLT, "output");
-
-        registerSystemName(XS_STRING, "xs", NS_XML_SCHEMA, "string");
-        registerSystemName(XS_BOOLEAN, "xs", NS_XML_SCHEMA, "boolean");
-        registerSystemName(XS_DECIMAL, "xs", NS_XML_SCHEMA, "decimal");
-        registerSystemName(XS_INTEGER, "xs", NS_XML_SCHEMA, "integer");
-        registerSystemName(XS_DOUBLE, "xs", NS_XML_SCHEMA, "double");
-        registerSystemName(XS_FLOAT, "xs", NS_XML_SCHEMA, "float");
-        registerSystemName(XS_DATE, "xs", NS_XML_SCHEMA, "date");
-        registerSystemName(XS_TIME, "xs", NS_XML_SCHEMA, "time");
-        registerSystemName(XS_DATE_TIME, "xs", NS_XML_SCHEMA, "dateTime");
-        registerSystemName(XS_DURATION, "xs", NS_XML_SCHEMA, "duration");
-        registerSystemName(XS_ANY_URI, "xs", NS_XML_SCHEMA, "anyURI");
-        registerSystemName(XS_QNAME, "xs", NS_XML_SCHEMA, "QName");
-    }
-
-    private void registerSystemName(int code, String prefix, String uri, String localName) {
+    void registerSystemName(int code, String prefix, String uri, String localName) {
         int pCode = allocatePrefixCode(prefix);
         int uCode = allocateUriCode(uri);
         int lCode = allocateLocalNameCode(localName);
@@ -357,7 +394,7 @@ public final class NamePool {
         putQNameEntry(code, new QNameEntry(pCode, uCode, lCode, prefix, uri, localName));
     }
 
-    private static long packKey(int prefixCode, int uriCode, int localNameCode) {
+    static long packKey(int prefixCode, int uriCode, int localNameCode) {
         return (((long) prefixCode) << 42) | (((long) uriCode) << 24) | (localNameCode & 0xFFFFFFL);
     }
 
@@ -365,27 +402,43 @@ public final class NamePool {
         if (uri == null || uri.isEmpty()) {
             return URI_NONE;
         }
-        Integer code = uriToCode.get(uri);
-        if (code != null) {
-            return code;
+        FrozenNamePool snap = this.frozenSnapshot;
+        if (snap != null) {
+            return snap.findUriCode(uri);
         }
-        if (parent != null) {
-            int parentCode = parent.findUriCode(uri);
+        Map<String, Integer> map = this.uriToCode;
+        if (map != null) {
+            Integer code = map.get(uri);
+            if (code != null) {
+                return code;
+            }
+        }
+        NamePool p = this.parent;
+        if (p != null) {
+            int parentCode = p.findUriCode(uri);
             return (parentCode >= 0 && parentCode < parentUriBound) ? parentCode : -1;
         }
         return -1;
     }
 
-    int findPrefixCode(String prefix) {
+    public int findPrefixCode(String prefix) {
         if (prefix == null || prefix.isEmpty()) {
             return 0;
         }
-        Integer code = prefixToCode.get(prefix);
-        if (code != null) {
-            return code;
+        FrozenNamePool snap = this.frozenSnapshot;
+        if (snap != null) {
+            return snap.findPrefixCode(prefix);
         }
-        if (parent != null) {
-            int parentCode = parent.findPrefixCode(prefix);
+        Map<String, Integer> map = this.prefixToCode;
+        if (map != null) {
+            Integer code = map.get(prefix);
+            if (code != null) {
+                return code;
+            }
+        }
+        NamePool p = this.parent;
+        if (p != null) {
+            int parentCode = p.findPrefixCode(prefix);
             return (parentCode >= 0 && parentCode < parentPrefixBound) ? parentCode : -1;
         }
         return -1;
@@ -395,18 +448,30 @@ public final class NamePool {
         if (localName == null) {
             return -1;
         }
-        Integer code = localNameToCode.get(localName);
-        if (code != null) {
-            return code;
+        FrozenNamePool snap = this.frozenSnapshot;
+        if (snap != null) {
+            return snap.findLocalNameCode(localName);
         }
-        if (parent != null) {
-            int parentCode = parent.findLocalNameCode(localName);
+        Map<String, Integer> map = this.localNameToCode;
+        if (map != null) {
+            Integer code = map.get(localName);
+            if (code != null) {
+                return code;
+            }
+        }
+        NamePool p = this.parent;
+        if (p != null) {
+            int parentCode = p.findLocalNameCode(localName);
             return (parentCode >= 0 && parentCode < parentLocalNameBound) ? parentCode : -1;
         }
         return -1;
     }
 
     public int findFingerprint(String uri, String localName) {
+        FrozenNamePool snap = this.frozenSnapshot;
+        if (snap != null) {
+            return snap.findFingerprint(uri, localName);
+        }
         if (localName == null) {
             return -1;
         }
@@ -415,25 +480,48 @@ public final class NamePool {
             return -1;
         }
         int lCode = findLocalNameCode(localName);
-        if (lCode < 0) {
-            return -1;
-        }
-        if (lCode > MAX_LOCAL_NAME_CODE || uCode > MAX_URI_CODE) {
+        if (lCode < 0 || lCode > MAX_LOCAL_NAME_CODE || uCode > MAX_URI_CODE) {
             return -1;
         }
         return (uCode << 20) | (lCode & 0xFFFFF);
     }
 
     Integer findQNameCode(long key) {
-        Integer code = qNameToCode.get(key);
-        if (code != null) {
-            return code;
+        FrozenNamePool snap = this.frozenSnapshot;
+        if (snap != null) {
+            return snap.findQNameCode(key);
         }
-        if (parent != null) {
-            Integer parentCode = parent.findQNameCode(key);
+        Map<Long, Integer> map = this.qNameToCode;
+        if (map != null) {
+            Integer code = map.get(key);
+            if (code != null) {
+                return code;
+            }
+        }
+        NamePool p = this.parent;
+        if (p != null) {
+            Integer parentCode = p.findQNameCode(key);
             return (parentCode != null && parentCode < parentDynamicBound) ? parentCode : null;
         }
         return null;
+    }
+
+    /**
+     * Resolves an unqualified QName code without allocating if this pool is frozen.
+     */
+    public int findOrAllocateUnqualified(String localName) {
+        String l = localName == null ? "" : localName;
+        int lCode = findLocalNameCode(l);
+        if (lCode >= 0) {
+            Integer existing = findQNameCode(packKey(0, URI_NONE, lCode));
+            if (existing != null) {
+                return existing;
+            }
+        }
+        if (this.frozenSnapshot != null) {
+            return NULL_NAME;
+        }
+        return allocate("", "", l);
     }
 
     public int allocateUriCode(String uri) {
@@ -444,18 +532,47 @@ public final class NamePool {
         if (existing >= 0) {
             return existing;
         }
-        return uriToCode.computeIfAbsent(uri, u -> {
-            int parentCode = parent != null ? parent.findUriCode(u) : -1;
-            if (parentCode >= 0 && parentCode < parentUriBound) {
-                return parentCode;
+        if (this.frozenSnapshot != null) {
+            throw new IllegalStateException("Cannot allocate URI in frozen NamePool: " + uri);
+        }
+        ReentrantLock lock = this.allocationLock;
+        if (lock != null) {
+            lock.lock();
+        }
+        try {
+            FrozenNamePool snap = this.frozenSnapshot;
+            if (snap != null) {
+                int recheck = snap.findUriCode(uri);
+                if (recheck >= 0) {
+                    return recheck;
+                }
+                throw new IllegalStateException("Cannot allocate URI in frozen NamePool: " + uri);
             }
-            int c = nextUriCode.getAndIncrement();
+            Map<String, Integer> map = ensureUriMap();
+            Integer mapped = map.get(uri);
+            if (mapped != null) {
+                return mapped;
+            }
+            NamePool p = this.parent;
+            if (p != null) {
+                int parentCode = p.findUriCode(uri);
+                if (parentCode >= 0 && parentCode < parentUriBound) {
+                    return parentCode;
+                }
+            }
+            int c = nextUriCode.get();
             if (c > MAX_URI_CODE) {
                 throw new IllegalStateException("NamePool capacity exceeded: uriCode " + c + " > " + MAX_URI_CODE);
             }
-            putUri(c, u);
+            putUri(c, uri);
+            map.put(uri, c);
+            nextUriCode.set(c + 1);
             return c;
-        });
+        } finally {
+            if (lock != null) {
+                lock.unlock();
+            }
+        }
     }
 
     public int allocatePrefixCode(String prefix) {
@@ -466,18 +583,47 @@ public final class NamePool {
         if (existing >= 0) {
             return existing;
         }
-        return prefixToCode.computeIfAbsent(prefix, p -> {
-            int parentCode = parent != null ? parent.findPrefixCode(p) : -1;
-            if (parentCode >= 0 && parentCode < parentPrefixBound) {
-                return parentCode;
+        if (this.frozenSnapshot != null) {
+            throw new IllegalStateException("Cannot allocate prefix in frozen NamePool: " + prefix);
+        }
+        ReentrantLock lock = this.allocationLock;
+        if (lock != null) {
+            lock.lock();
+        }
+        try {
+            FrozenNamePool snap = this.frozenSnapshot;
+            if (snap != null) {
+                int recheck = snap.findPrefixCode(prefix);
+                if (recheck >= 0) {
+                    return recheck;
+                }
+                throw new IllegalStateException("Cannot allocate prefix in frozen NamePool: " + prefix);
             }
-            int c = nextPrefixCode.getAndIncrement();
+            Map<String, Integer> map = ensurePrefixMap();
+            Integer mapped = map.get(prefix);
+            if (mapped != null) {
+                return mapped;
+            }
+            NamePool p = this.parent;
+            if (p != null) {
+                int parentCode = p.findPrefixCode(prefix);
+                if (parentCode >= 0 && parentCode < parentPrefixBound) {
+                    return parentCode;
+                }
+            }
+            int c = nextPrefixCode.get();
             if (c > MAX_PREFIX_CODE) {
                 throw new IllegalStateException("NamePool capacity exceeded: prefixCode " + c + " > " + MAX_PREFIX_CODE);
             }
-            putPrefix(c, p);
+            putPrefix(c, prefix);
+            map.put(prefix, c);
+            nextPrefixCode.set(c + 1);
             return c;
-        });
+        } finally {
+            if (lock != null) {
+                lock.unlock();
+            }
+        }
     }
 
     public int allocateLocalNameCode(String localName) {
@@ -488,18 +634,47 @@ public final class NamePool {
         if (existing >= 0) {
             return existing;
         }
-        return localNameToCode.computeIfAbsent(localName, l -> {
-            int parentCode = parent != null ? parent.findLocalNameCode(l) : -1;
-            if (parentCode >= 0 && parentCode < parentLocalNameBound) {
-                return parentCode;
+        if (this.frozenSnapshot != null) {
+            throw new IllegalStateException("Cannot allocate localName in frozen NamePool: " + localName);
+        }
+        ReentrantLock lock = this.allocationLock;
+        if (lock != null) {
+            lock.lock();
+        }
+        try {
+            FrozenNamePool snap = this.frozenSnapshot;
+            if (snap != null) {
+                int recheck = snap.findLocalNameCode(localName);
+                if (recheck >= 0) {
+                    return recheck;
+                }
+                throw new IllegalStateException("Cannot allocate localName in frozen NamePool: " + localName);
             }
-            int c = nextLocalNameCode.getAndIncrement();
+            Map<String, Integer> map = ensureLocalNameMap();
+            Integer mapped = map.get(localName);
+            if (mapped != null) {
+                return mapped;
+            }
+            NamePool p = this.parent;
+            if (p != null) {
+                int parentCode = p.findLocalNameCode(localName);
+                if (parentCode >= 0 && parentCode < parentLocalNameBound) {
+                    return parentCode;
+                }
+            }
+            int c = nextLocalNameCode.get();
             if (c > MAX_LOCAL_NAME_CODE) {
                 throw new IllegalStateException("NamePool capacity exceeded: localNameCode " + c + " > " + MAX_LOCAL_NAME_CODE);
             }
-            putLocalName(c, l);
+            putLocalName(c, localName);
+            map.put(localName, c);
+            nextLocalNameCode.set(c + 1);
             return c;
-        });
+        } finally {
+            if (lock != null) {
+                lock.unlock();
+            }
+        }
     }
 
     public int allocate(String prefix, String uri, String localName) {
@@ -514,15 +689,45 @@ public final class NamePool {
         if (existing != null) {
             return existing;
         }
-
-        int newCode = nextDynamicCode.getAndIncrement();
-        QNameEntry entry = new QNameEntry(pCode, uCode, lCode, p, u, localName);
-        putQNameEntry(newCode, entry);
-        Integer previous = qNameToCode.putIfAbsent(key, newCode);
-        if (previous != null) {
-            return previous;
+        if (this.frozenSnapshot != null) {
+            throw new IllegalStateException("Cannot allocate QName in frozen NamePool: " + localName);
         }
-        return newCode;
+        ReentrantLock lock = this.allocationLock;
+        if (lock != null) {
+            lock.lock();
+        }
+        try {
+            FrozenNamePool snap = this.frozenSnapshot;
+            if (snap != null) {
+                Integer recheck = snap.findQNameCode(key);
+                if (recheck != null) {
+                    return recheck;
+                }
+                throw new IllegalStateException("Cannot allocate QName in frozen NamePool: " + localName);
+            }
+            Map<Long, Integer> map = ensureQNameMap();
+            Integer mapped = map.get(key);
+            if (mapped != null) {
+                return mapped;
+            }
+            NamePool par = this.parent;
+            if (par != null) {
+                Integer parentCode = par.findQNameCode(key);
+                if (parentCode != null && parentCode < parentDynamicBound) {
+                    return parentCode;
+                }
+            }
+            int newCode = nextDynamicCode.get();
+            QNameEntry entry = new QNameEntry(pCode, uCode, lCode, p, u, localName);
+            putQNameEntry(newCode, entry);
+            map.put(key, newCode);
+            nextDynamicCode.set(newCode + 1);
+            return newCode;
+        } finally {
+            if (lock != null) {
+                lock.unlock();
+            }
+        }
     }
 
     public int allocate(String localName) {
@@ -530,58 +735,30 @@ public final class NamePool {
     }
 
     public QNameEntry getEntry(int nameCode) {
+        if (nameCode < 0) {
+            return null;
+        }
+        FrozenNamePool snap = this.frozenSnapshot;
+        if (snap != null) {
+            return snap.getEntry(nameCode);
+        }
+        if (nameCode < parentDynamicBound) {
+            NamePool p = this.parent;
+            return p != null ? p.getEntry(nameCode) : null;
+        }
         QNameEntry[] arr = this.qNameArray;
-        if (nameCode >= 0 && nameCode < arr.length) {
-            QNameEntry entry = arr[nameCode];
-            if (entry != null) {
-                return entry;
-            }
-        }
-        if (parent != null && nameCode < parentDynamicBound) {
-            return parent.getEntry(nameCode);
-        }
-        return null;
+        int idx = nameCode - parentDynamicBound;
+        return (arr != null && idx < arr.length) ? arr[idx] : null;
     }
 
-    public String getLocalName(int nameCode) {
-        QNameEntry entry = getEntry(nameCode);
-        return entry != null ? entry.localName() : null;
-    }
-
-    public String getUri(int nameCode) {
-        QNameEntry entry = getEntry(nameCode);
-        return entry != null ? entry.uri() : null;
-    }
-
-    public String getPrefix(int nameCode) {
-        QNameEntry entry = getEntry(nameCode);
-        return entry != null ? entry.prefix() : null;
-    }
-
-    public String getQName(int nameCode) {
-        QNameEntry entry = getEntry(nameCode);
-        return entry != null ? entry.qName() : null;
-    }
-
-    public int getLocalNameCode(int nameCode) {
-        QNameEntry entry = getEntry(nameCode);
-        return entry != null ? entry.localNameCode() : -1;
-    }
-
-    public int getUriCode(int nameCode) {
-        QNameEntry entry = getEntry(nameCode);
-        return entry != null ? entry.uriCode() : -1;
-    }
-
-    public int getPrefixCode(int nameCode) {
-        QNameEntry entry = getEntry(nameCode);
-        return entry != null ? entry.prefixCode() : -1;
-    }
-
-    public int getFingerprint(int nameCode) {
-        QNameEntry entry = getEntry(nameCode);
-        return entry != null ? entry.fingerprint() : -1;
-    }
+    public String getLocalName(int nameCode) { QNameEntry e = getEntry(nameCode); return e != null ? e.localName() : null; }
+    public String getUri(int nameCode) { QNameEntry e = getEntry(nameCode); return e != null ? e.uri() : null; }
+    public String getPrefix(int nameCode) { QNameEntry e = getEntry(nameCode); return e != null ? e.prefix() : null; }
+    public String getQName(int nameCode) { QNameEntry e = getEntry(nameCode); return e != null ? e.qName() : null; }
+    public int getLocalNameCode(int nameCode) { QNameEntry e = getEntry(nameCode); return e != null ? e.localNameCode() : -1; }
+    public int getUriCode(int nameCode) { QNameEntry e = getEntry(nameCode); return e != null ? e.uriCode() : -1; }
+    public int getPrefixCode(int nameCode) { QNameEntry e = getEntry(nameCode); return e != null ? e.prefixCode() : -1; }
+    public int getFingerprint(int nameCode) { QNameEntry e = getEntry(nameCode); return e != null ? e.fingerprint() : -1; }
 
     public int getFingerprint(String uri, String localName) {
         int uCode = allocateUriCode(uri);
@@ -593,44 +770,53 @@ public final class NamePool {
     }
 
     public String getUriByCode(int uriCode) {
+        if (uriCode < 0) {
+            return null;
+        }
+        FrozenNamePool snap = this.frozenSnapshot;
+        if (snap != null) {
+            return snap.getUriByCode(uriCode);
+        }
+        if (uriCode < parentUriBound) {
+            NamePool p = this.parent;
+            return p != null ? p.getUriByCode(uriCode) : null;
+        }
         String[] arr = this.uriArray;
-        if (uriCode >= 0 && uriCode < arr.length) {
-            String uri = arr[uriCode];
-            if (uri != null) {
-                return uri;
-            }
-        }
-        if (parent != null && uriCode < parentUriBound) {
-            return parent.getUriByCode(uriCode);
-        }
-        return null;
+        int idx = uriCode - parentUriBound;
+        return (arr != null && idx < arr.length) ? arr[idx] : null;
     }
 
     public String getPrefixByCode(int prefixCode) {
+        if (prefixCode < 0) {
+            return null;
+        }
+        FrozenNamePool snap = this.frozenSnapshot;
+        if (snap != null) {
+            return snap.getPrefixByCode(prefixCode);
+        }
+        if (prefixCode < parentPrefixBound) {
+            NamePool p = this.parent;
+            return p != null ? p.getPrefixByCode(prefixCode) : null;
+        }
         String[] arr = this.prefixArray;
-        if (prefixCode >= 0 && prefixCode < arr.length) {
-            String prefix = arr[prefixCode];
-            if (prefix != null) {
-                return prefix;
-            }
-        }
-        if (parent != null && prefixCode < parentPrefixBound) {
-            return parent.getPrefixByCode(prefixCode);
-        }
-        return null;
+        int idx = prefixCode - parentPrefixBound;
+        return (arr != null && idx < arr.length) ? arr[idx] : null;
     }
 
     public String getLocalNameByCode(int localNameCode) {
+        if (localNameCode < 0) {
+            return null;
+        }
+        FrozenNamePool snap = this.frozenSnapshot;
+        if (snap != null) {
+            return snap.getLocalNameByCode(localNameCode);
+        }
+        if (localNameCode < parentLocalNameBound) {
+            NamePool p = this.parent;
+            return p != null ? p.getLocalNameByCode(localNameCode) : null;
+        }
         String[] arr = this.localNameArray;
-        if (localNameCode >= 0 && localNameCode < arr.length) {
-            String localName = arr[localNameCode];
-            if (localName != null) {
-                return localName;
-            }
-        }
-        if (parent != null && localNameCode < parentLocalNameBound) {
-            return parent.getLocalNameByCode(localNameCode);
-        }
-        return null;
+        int idx = localNameCode - parentLocalNameBound;
+        return (arr != null && idx < arr.length) ? arr[idx] : null;
     }
 }

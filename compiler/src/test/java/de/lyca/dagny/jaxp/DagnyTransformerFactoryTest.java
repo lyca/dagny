@@ -134,14 +134,18 @@ class DagnyTransformerFactoryTest {
         DagnyTemplates t1 = (DagnyTemplates) f1.newTemplates(new StreamSource(new StringReader(xslt)));
         DagnyTemplates t2 = (DagnyTemplates) f2.newTemplates(new StreamSource(new StringReader(xslt)));
 
-        assertThat(t1.getNamePool()).isSameAs(f1.getNamePool());
-        assertThat(t2.getNamePool()).isSameAs(f2.getNamePool());
+        assertThat(f1.getNamePool().isFrozen()).isFalse();
+        assertThat(f2.getNamePool().isFrozen()).isFalse();
+        assertThat(t1.getNamePool().isFrozen()).isTrue();
+        assertThat(t2.getNamePool().isFrozen()).isTrue();
+        assertThat(t1.getNamePool()).isNotSameAs(f1.getNamePool());
+        assertThat(t2.getNamePool()).isNotSameAs(f2.getNamePool());
 
         DagnyTransformer tr1 = (DagnyTransformer) t1.newTransformer();
         DagnyTransformer tr2 = (DagnyTransformer) t2.newTransformer();
 
-        assertThat(tr1.getNamePool()).isSameAs(f1.getNamePool());
-        assertThat(tr2.getNamePool()).isSameAs(f2.getNamePool());
+        assertThat(tr1.getNamePool()).isNotSameAs(t1.getNamePool()).matches(p -> p.isDescendantOf(t1.getNamePool()));
+        assertThat(tr2.getNamePool()).isNotSameAs(t2.getNamePool()).matches(p -> p.isDescendantOf(t2.getNamePool()));
     }
 
     @Test
@@ -160,17 +164,19 @@ class DagnyTransformerFactoryTest {
 
         String xml = "<input-element input-attr='val'/>";
 
-        Transformer transformer = factory.newTransformer(new StreamSource(new StringReader(xslt)));
-        assertThat(((DagnyTransformer) transformer).getNamePool()).isSameAs(customPool);
+        DagnyTemplates templates = (DagnyTemplates) factory.newTemplates(new StreamSource(new StringReader(xslt)));
+        DagnyTransformer transformer = (DagnyTransformer) templates.newTransformer();
+        assertThat(templates.getNamePool().isFrozen()).isTrue();
+        assertThat(transformer.getNamePool()).isNotSameAs(templates.getNamePool());
+        assertThat(transformer.getNamePool().isDescendantOf(templates.getNamePool())).isTrue();
 
         StringWriter writer = new StringWriter();
         transformer.transform(new StreamSource(new StringReader(xml)), new StreamResult(writer));
 
         assertThat(writer.toString()).contains("<target-element");
-        int inputElemCode = customPool.allocate("", "", "input-element");
-        assertThat(customPool.getLocalName(inputElemCode)).isEqualTo("input-element");
-        int targetElemCode = customPool.allocate("", "", "target-element");
-        assertThat(customPool.getLocalName(targetElemCode)).isEqualTo("target-element");
+        assertThat(customPool.findLocalNameCode("input-element")).isEqualTo(-1);
+        assertThat(templates.getNamePool().findLocalNameCode("input-element")).isEqualTo(-1);
+        assertThat(transformer.getNamePool().findLocalNameCode("input-element")).isGreaterThanOrEqualTo(0);
     }
 
     @Test

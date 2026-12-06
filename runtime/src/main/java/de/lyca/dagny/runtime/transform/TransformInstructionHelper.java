@@ -388,25 +388,23 @@ public final class TransformInstructionHelper {
     }
 
     static int getFingerprint(NodeStore store, int contextNode) {
+        Controller ctrl = TransformRuntime.getController();
         if (store != null && contextNode >= 0) {
-            Controller ctrl = TransformRuntime.getController();
-            NamePool targetPool = ctrl != null ? ctrl.namePool() : null;
-            if (targetPool == null || targetPool == store.getNamePool()) {
+            if (ctrl == null) {
                 return store.getFingerprint(contextNode);
             }
-            int code = store.getNameCode(contextNode);
-            if (code == NamePool.NULL_NAME) {
-                return -1;
+            NamePool targetPool = ctrl.baseNamePool();
+            NamePool storePool = store.getNamePool();
+            if (targetPool == null || storePool == null || storePool == targetPool || storePool.isDescendantOf(targetPool)) {
+                return store.getFingerprint(contextNode);
             }
-            String local = store.getLocalName(contextNode);
-            String uri = store.getUri(contextNode);
-            return targetPool.getFingerprint(uri, local);
+            return ctrl.remapFingerprint(store, contextNode);
         }
-        Controller ctrl = TransformRuntime.getController();
         if (ctrl != null && ctrl.hasStreamContext()) {
             de.lyca.dagny.runtime.streaming.StreamedNodeItem sni = ctrl.streamContext().currentNode();
             if (sni != null) {
-                return ctrl.namePool().getFingerprint(sni.uri(), sni.localName());
+                NamePool targetPool = ctrl.baseNamePool();
+                return targetPool != null ? targetPool.findFingerprint(sni.uri(), sni.localName()) : -1;
             }
         }
         return -1;

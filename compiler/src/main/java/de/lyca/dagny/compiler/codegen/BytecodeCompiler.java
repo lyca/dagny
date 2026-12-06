@@ -68,11 +68,20 @@ public final class BytecodeCompiler {
     }
 
     public CompiledStylesheet compile(Stylesheet stylesheet, StylesheetConstantPool constantPool) {
+        return compile(stylesheet, constantPool, this.namePool.createChildPool());
+    }
+
+    public CompiledStylesheet compile(Stylesheet stylesheet, NamePool compilePool) {
+        return compile(stylesheet, new StylesheetConstantPool(), compilePool);
+    }
+
+    public CompiledStylesheet compile(Stylesheet stylesheet, StylesheetConstantPool constantPool, NamePool compilePool) {
+        NamePool targetPool = compilePool != null ? compilePool : this.namePool.createChildPool();
         String className = "de.lyca.dagny.runtime.transform.GeneratedStylesheet_" + CLASS_COUNTER.getAndIncrement();
-        Executable executable = buildExecutable(stylesheet, this.namePool);
+        Executable executable = buildExecutable(stylesheet, targetPool);
         int execIdx = constantPool.registerObject(executable);
         try {
-            byte[] bytes = generateClassBytes(stylesheet, className, constantPool, executable, execIdx);
+            byte[] bytes = generateClassBytes(stylesheet, className, constantPool, executable, execIdx, targetPool);
             List<Object> constants = constantPool.build();
             MethodHandles.Lookup lookup = MethodHandles.privateLookupIn(CompiledStylesheet.class, MethodHandles.lookup())
                     .defineHiddenClassWithClassData(bytes, constants, true, MethodHandles.Lookup.ClassOption.NESTMATE);
@@ -80,6 +89,9 @@ public final class BytecodeCompiler {
             Constructor<?> constructor = clazz.getDeclaredConstructor();
             CompiledStylesheet compiled = (CompiledStylesheet) constructor.newInstance();
             executable.bindCompiledStylesheet(compiled);
+            if (targetPool != NamePool.getDefault() && !targetPool.isFrozen()) {
+                targetPool.freeze();
+            }
             return compiled;
         } catch (Throwable e) {
             if (e instanceof RuntimeException re) throw re;
@@ -102,6 +114,11 @@ public final class BytecodeCompiler {
     }
 
     public byte[] generateClassBytes(Stylesheet stylesheet, String className, StylesheetConstantPool constantPool, Executable executable, int execIdx) {
+        NamePool pool = executable != null && executable.namePool() != null ? executable.namePool() : this.namePool;
+        return generateClassBytes(stylesheet, className, constantPool, executable, execIdx, pool);
+    }
+
+    public byte[] generateClassBytes(Stylesheet stylesheet, String className, StylesheetConstantPool constantPool, Executable executable, int execIdx, NamePool compilationNamePool) {
         ClassDesc thisClass = ClassDesc.of(className);
         ClassDesc superClass = ConstantDescs.CD_Object;
         ClassDesc compiledStylesheetInterface = ClassDesc.of("de.lyca.dagny.runtime.transform.CompiledStylesheet");
@@ -216,7 +233,8 @@ public final class BytecodeCompiler {
             originalIndexToRank.put(sortedRules.get(rank).originalIndex(), rank);
         }
 
-        RuleBook ruleBook = RuleBook.fromStylesheet(stylesheet, namePool);
+        NamePool rulePool = compilationNamePool != null ? compilationNamePool : this.namePool;
+        RuleBook ruleBook = RuleBook.fromStylesheet(stylesheet, rulePool);
         boolean hasFailMode = stylesheet.modes().isEmpty() || stylesheet.modes().stream().anyMatch(m -> !"use-last".equals(m.onMultipleMatch()));
 
         return ClassFile.of().build(thisClass, clb -> {

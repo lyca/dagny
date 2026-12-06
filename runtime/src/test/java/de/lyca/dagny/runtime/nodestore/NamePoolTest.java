@@ -318,4 +318,79 @@ class NamePoolTest {
         assertThat(child.findUriCode("http://example.com/missing")).isEqualTo(-1);
         assertThat(child.findLocalNameCode("neverAllocated")).isEqualTo(-1);
     }
+
+    @Test
+    void testFreezeSnapshotFlattensParentAndRejectsMutations() {
+        NamePool parent = new NamePool();
+        int parentCode = parent.allocate("p", "http://example.com/parent", "sharedElem");
+
+        NamePool child = parent.createChildPool();
+        int childCode = child.allocate("c", "http://example.com/child", "compiledElem");
+
+        assertThat(child.isFrozen()).isFalse();
+        child.freeze();
+        assertThat(child.isFrozen()).isTrue();
+        child.freeze(); // idempotent
+
+        assertThat(child.getLocalName(parentCode)).isEqualTo("sharedElem");
+        assertThat(child.getUri(parentCode)).isEqualTo("http://example.com/parent");
+        assertThat(child.getLocalName(childCode)).isEqualTo("compiledElem");
+        assertThat(child.getUri(childCode)).isEqualTo("http://example.com/child");
+        assertThat(child.findFingerprint("http://example.com/parent", "sharedElem"))
+                .isEqualTo(parent.getFingerprint(parentCode));
+        assertThat(child.findFingerprint("http://example.com/child", "compiledElem"))
+                .isEqualTo(child.getFingerprint(childCode));
+        assertThat(child.findOrAllocateUnqualified("neverSeen")).isEqualTo(NamePool.NULL_NAME);
+
+        assertThatThrownBy(() -> child.allocate("x", "http://example.com/new", "newElem"))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> child.allocateUriCode("http://example.com/new"))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> child.allocateLocalNameCode("newElem"))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> NamePool.getDefault().freeze())
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void testTransformOverlayIsUnsharedAndDoesNotPolluteFrozenParent() {
+        NamePool base = new NamePool().createChildPool();
+        int baseCode = base.allocate("b", "http://example.com/base", "baseElem");
+        base.freeze();
+
+        NamePool overlay1 = base.createTransformOverlay();
+        NamePool overlay2 = base.createTransformOverlay();
+
+        assertThat(overlay1.isUnshared()).isTrue();
+        assertThat(overlay1.isFrozen()).isFalse();
+        assertThat(overlay1.isDescendantOf(base)).isTrue();
+
+        int dyn1 = overlay1.allocate("d1", "http://example.com/dyn1", "dynElem1");
+        int dyn2 = overlay2.allocate("d2", "http://example.com/dyn2", "dynElem2");
+
+        assertThat(overlay1.getEntry(baseCode)).isEqualTo(base.getEntry(baseCode));
+        assertThat(overlay1.getLocalName(dyn1)).isEqualTo("dynElem1");
+        assertThat(overlay2.getLocalName(dyn2)).isEqualTo("dynElem2");
+        assertThat(overlay1.findLocalNameCode("dynElem2")).isEqualTo(-1);
+        assertThat(base.findLocalNameCode("dynElem1")).isEqualTo(-1);
+        assertThat(base.findUriCode("http://example.com/dyn1")).isEqualTo(-1);
+    }
+
+    @Test
+    void testFingerprintRemappingTable() {
+        NamePool source = new NamePool();
+        int srcMatched = source.allocate("s", "http://example.com/ns", "widget");
+        int srcUnmatched = source.allocate("s", "http://example.com/other", "unknown");
+
+        NamePool target = new NamePool().createChildPool();
+        int tgtMatched = target.allocate("t", "http://example.com/ns", "widget");
+        target.freeze();
+
+        FingerprintRemappingTable table = new FingerprintRemappingTable(source, target);
+        int expectedFp = target.getFingerprint(tgtMatched);
+        assertThat(table.remap(source.getFingerprint(srcMatched))).isEqualTo(expectedFp);
+        assertThat(table.remap(source.getFingerprint(srcMatched))).isEqualTo(expectedFp);
+        assertThat(table.remap(source.getFingerprint(srcUnmatched))).isEqualTo(-1);
+        assertThat(table.remap(-1)).isEqualTo(-1);
+    }
 }

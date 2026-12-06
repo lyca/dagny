@@ -115,8 +115,20 @@ public final class XsltLoader {
             URIResolver uriResolver,
             boolean streamingFallback,
             boolean isSecondaryPackage) throws Exception {
+        return load(source, systemId, staticParameters, uriResolver, streamingFallback, isSecondaryPackage, this.namePool);
+    }
+
+    public Stylesheet load(
+            InputSource source,
+            String systemId,
+            Map<String, Sequence> staticParameters,
+            URIResolver uriResolver,
+            boolean streamingFallback,
+            boolean isSecondaryPackage,
+            NamePool compilationNamePool) throws Exception {
         Map<String, Sequence> params = staticParameters != null ? new HashMap<>(staticParameters) : new HashMap<>();
-        ModuleReader moduleReader = new ModuleReader(uriResolver, params, this.namePool);
+        NamePool effectivePool = compilationNamePool != null ? compilationNamePool : this.namePool;
+        ModuleReader moduleReader = new ModuleReader(uriResolver, params, effectivePool);
         PrecedenceResolver precedenceResolver = new PrecedenceResolver(
                 moduleReader,
                 this.modelBuilder,

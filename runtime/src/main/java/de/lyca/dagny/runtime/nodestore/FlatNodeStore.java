@@ -242,7 +242,7 @@ public final class FlatNodeStore implements NodeStore {
             curr = parent[curr];
         }
 
-        int xmlPrefixCode = namePool.allocatePrefixCode("xml");
+        int xmlPrefixCode = namePool.findPrefixCode("xml");
         boolean seenXml = false;
         for (int j = 0; j < count; j++) {
             if (prefixBuf[j] == xmlPrefixCode) {
@@ -280,7 +280,7 @@ public final class FlatNodeStore implements NodeStore {
                 if (uri != null && !uri.isEmpty()) {
                     int pCode = prefixBuf[i];
                     String prefix = namePool.getPrefixByCode(pCode);
-                    int code = namePool.allocate("", "", prefix != null ? prefix : "");
+                    int code = namePool.findOrAllocateUnqualified(prefix != null ? prefix : "");
 
                     int nsIndex = virtualNsTotal++;
                     ensureVirtualNsCapacity(virtualNsTotal);

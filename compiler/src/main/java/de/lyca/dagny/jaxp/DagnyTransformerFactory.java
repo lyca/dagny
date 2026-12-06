@@ -117,13 +117,14 @@ public final class DagnyTransformerFactory extends TransformerFactory {
                     this.supportsDynamicEvaluation,
                     this.supportsBackwardsCompatibility
             );
+            NamePool compilePool = this.namePool.createChildPool();
             Stylesheet stylesheet = ScopedValue.where(FunctionIntrospectionHelper.CURRENT_CAPABILITIES, caps)
-                    .call(() -> xsltLoader.load(inputSource, systemId, staticParamsSnapshot, resolver, fallback, false));
+                    .call(() -> xsltLoader.load(inputSource, systemId, staticParamsSnapshot, resolver, fallback, false, compilePool));
             CompiledStylesheet compiled = ScopedValue.where(FunctionIntrospectionHelper.CURRENT_CAPABILITIES, caps)
-                    .call(() -> bytecodeCompiler.compile(stylesheet));
+                    .call(() -> bytecodeCompiler.compile(stylesheet, compilePool));
             de.lyca.dagny.runtime.serializer.OutputProperties defaultProps = stylesheet.effectiveOutputProperties(null);
             Properties jaxpProps = toProperties(defaultProps);
-            return new DagnyTemplates(compiled, stylesheet, jaxpProps, staticParamsSnapshot, namePool, caps);
+            return new DagnyTemplates(compiled, stylesheet, jaxpProps, staticParamsSnapshot, compilePool, caps);
         } catch (Exception e) {
             if (errorListener != null) {
                 try {

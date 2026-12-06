@@ -37,13 +37,17 @@ public final class DagnyTemplates implements Templates {
         this.outputProperties = outputProperties != null ? outputProperties : new Properties();
         this.staticParameters = staticParameters != null ? new HashMap<>(staticParameters) : Map.of();
         Executable compiledExec = compiledStylesheet != null ? compiledStylesheet.getExecutable() : null;
-        this.namePool = namePool != null ? namePool
+        NamePool basePool = namePool != null ? namePool
                 : (compiledExec != null && compiledExec.namePool() != null
                         ? compiledExec.namePool()
                         : NamePool.getDefault().createChildPool());
         this.executable = (compiledExec != null && !compiledExec.isEmpty())
                 ? compiledExec
-                : buildExecutable(stylesheet, this.namePool);
+                : buildExecutable(stylesheet, basePool);
+        if (basePool != NamePool.getDefault() && !basePool.isFrozen()) {
+            basePool.freeze();
+        }
+        this.namePool = basePool;
         this.capabilities = capabilities != null ? capabilities : ProcessorCapabilities.DEFAULT;
     }
 
@@ -72,9 +76,10 @@ public final class DagnyTemplates implements Templates {
 
     @Override
     public Transformer newTransformer() throws TransformerConfigurationException {
+        NamePool overlay = namePool.createTransformOverlay();
         Controller controller = new Controller(executable);
-        controller.setNamePool(namePool);
-        DagnyTransformer transformer = new DagnyTransformer(compiledStylesheet, stylesheet, (Properties) outputProperties.clone(), controller, namePool);
+        controller.setNamePool(overlay);
+        DagnyTransformer transformer = new DagnyTransformer(compiledStylesheet, stylesheet, (Properties) outputProperties.clone(), controller, overlay);
         transformer.setStreamingEnabled(capabilities.streamingEnabled());
         transformer.setDynamicEvaluationEnabled(capabilities.dynamicEvaluationEnabled());
         transformer.setBackwardsCompatibilityEnabled(capabilities.backwardsCompatibilityEnabled());

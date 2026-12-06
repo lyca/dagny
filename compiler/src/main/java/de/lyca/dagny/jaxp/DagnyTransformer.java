@@ -17,7 +17,6 @@ import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.Item;
-import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
 
@@ -141,10 +140,11 @@ public final class DagnyTransformer extends Transformer {
         this.stylesheet = stylesheet;
         this.outputProperties = outputProperties != null ? outputProperties : new Properties();
         de.lyca.dagny.runtime.transform.Executable compiledExec = compiledStylesheet != null ? compiledStylesheet.getExecutable() : null;
-        this.namePool = namePool != null ? namePool
+        NamePool resolvedPool = namePool != null ? namePool
                 : (compiledExec != null && compiledExec.namePool() != null
                         ? compiledExec.namePool()
                         : NamePool.getDefault().createChildPool());
+        this.namePool = resolvedPool.isFrozen() ? resolvedPool.createTransformOverlay() : resolvedPool;
         this.controller = controller != null ? controller : new Controller();
         if (compiledExec != null) {
             this.controller.bindExecutableIfAbsent(compiledExec);
@@ -220,18 +220,12 @@ public final class DagnyTransformer extends Transformer {
         controller.setNamePool(this.namePool);
         controller.setActiveCompiledStylesheet(this.compiledStylesheet);
         this.primaryOutputWritten = false;
-        FlatNodeStore store;
+        NodeStore store;
         int defaultInitNode;
         if (configuredInitialSourceStore != null) {
-            if (configuredInitialSourceStore instanceof FlatNodeStore fns) {
-                store = fns;
-            } else {
-                store = FlatNodeStore.builder(namePool).build();
-            }
+            store = configuredInitialSourceStore;
             int srcNode = configuredInitialSourceNode >= 0 ? configuredInitialSourceNode : store.getDocumentNode();
-            defaultInitNode = (configuredInitialSourceStore == store)
-                    ? srcNode
-                    : controller.registerSyntheticItem(NodeItem.of(configuredInitialSourceStore, srcNode));
+            defaultInitNode = srcNode;
         } else {
             store = loadSourceToStore(xmlSource);
             defaultInitNode = (xmlSource != null && store != null) ? store.getDocumentNode() : -1;

@@ -336,8 +336,8 @@ public final class StreamedNodeItem implements XdmNode {
 
     public int getFingerprint() {
         de.lyca.dagny.runtime.transform.Controller ctrl = de.lyca.dagny.runtime.transform.Controller.current();
-        de.lyca.dagny.runtime.nodestore.NamePool pool = ctrl != null ? ctrl.namePool() : de.lyca.dagny.runtime.nodestore.NamePool.getDefault();
-        return pool.getFingerprint(uri, localName);
+        de.lyca.dagny.runtime.nodestore.NamePool pool = ctrl != null ? ctrl.baseNamePool() : de.lyca.dagny.runtime.nodestore.NamePool.getDefault();
+        return pool.findFingerprint(uri, localName);
     }
 
     @Override

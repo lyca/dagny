@@ -6,6 +6,7 @@ package de.lyca.dagny.runtime.transform;
 import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.fn.DecimalFormatResolver;
+import de.lyca.dagny.runtime.nodestore.FingerprintRemappingTable;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.OutputProperties;
@@ -150,6 +151,10 @@ public final class Controller {
     private DecimalFormatResolver decimalFormatResolver;
     private NamePool namePool;
     private Map<String, String> stylesheetNamespaces;
+    private NamePool lastRemapSourcePool;
+    private NamePool lastRemapTargetPool;
+    private FingerprintRemappingTable lastRemapTable;
+    private IdentityHashMap<NamePool, FingerprintRemappingTable> remapTables;
 
     private XPathEvaluatorBridge xpathEvaluatorBridge = defaultXPathEvaluatorBridge;
     private PatternMatcherBridge patternMatcherBridge = defaultPatternMatcherBridge;
@@ -236,11 +241,56 @@ public final class Controller {
 
     public NamePool namePool() {
         if (namePool != null) return namePool;
-        if (exec != null && exec.namePool() != null) return exec.namePool();
+        if (exec != null && exec.namePool() != null) {
+            NamePool ep = exec.namePool();
+            this.namePool = ep.isFrozen() ? ep.createTransformOverlay() : ep;
+            return this.namePool;
+        }
         return NamePool.getDefault();
     }
 
-    public void setNamePool(NamePool namePool) { this.namePool = namePool; }
+    public void setNamePool(NamePool namePool) {
+        this.namePool = (namePool != null && namePool.isFrozen()) ? namePool.createTransformOverlay() : namePool;
+    }
+
+    /**
+     * Returns the base compiled {@link NamePool} whose compile-time fingerprint IDs
+     * are embedded in bytecode dispatch tables.
+     */
+    public NamePool baseNamePool() {
+        if (exec != null && exec.namePool() != null) {
+            return exec.namePool();
+        }
+        return namePool();
+    }
+
+    /**
+     * Resolves a node fingerprint from an external {@link NodeStore} into the active
+     * compiled {@link NamePool} without mutating frozen pools or copying the store.
+     */
+    public int remapFingerprint(NodeStore store, int nodeId) {
+        int fp = store.getFingerprint(nodeId);
+        if (fp < 0) {
+            return -1;
+        }
+        NamePool sourcePool = store.getNamePool();
+        NamePool targetPool = baseNamePool();
+        if (sourcePool == null || targetPool == null || sourcePool == targetPool || sourcePool.isDescendantOf(targetPool)) {
+            return fp;
+        }
+        FingerprintRemappingTable table = this.lastRemapTable;
+        if (table == null || this.lastRemapSourcePool != sourcePool || this.lastRemapTargetPool != targetPool) {
+            table = (this.remapTables != null && this.lastRemapTargetPool == targetPool) ? this.remapTables.get(sourcePool) : null;
+            if (this.lastRemapTargetPool != targetPool && this.remapTables != null) this.remapTables.clear();
+            if (table == null) {
+                table = new FingerprintRemappingTable(sourcePool, targetPool);
+                if (this.remapTables == null) this.remapTables = new IdentityHashMap<>(4);
+                this.remapTables.put(sourcePool, table);
+            }
+            this.lastRemapSourcePool = sourcePool; this.lastRemapTargetPool = targetPool; this.lastRemapTable = table;
+        }
+        return table.remap(fp);
+    }
 
     // --- Transactional Snapshots & TryScope ---
     public Deque<TryScope> tryScopeStack() { return tryScopeStack; }
@@ -309,7 +359,10 @@ public final class Controller {
     }
 
     private void bindExecutableInternal(Executable executable) {
-        if (this.namePool == null && executable.namePool() != null) this.namePool = executable.namePool();
+        if (this.namePool == null && executable.namePool() != null) {
+            NamePool ep = executable.namePool();
+            this.namePool = ep.isFrozen() ? ep.createTransformOverlay() : ep;
+        }
         if (executable.staticContext() != null && executable.staticContext().defaultCollation() != null) {
             stacks.setDefaultCollation(executable.staticContext().defaultCollation());
         }
@@ -697,6 +750,10 @@ public final class Controller {
         initialContextNodeSet = false;
         defaultLanguage = "en";
         randomSeed = null;
+        lastRemapSourcePool = null;
+        lastRemapTargetPool = null;
+        lastRemapTable = null;
+        if (remapTables != null) remapTables.clear();
         if (this.exec != null && !this.exec.isEmpty()) bindExecutableInternal(this.exec);
     }
 
