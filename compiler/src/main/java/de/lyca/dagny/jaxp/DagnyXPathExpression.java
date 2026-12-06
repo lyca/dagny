@@ -11,6 +11,7 @@ import de.lyca.dagny.jaxp.xpath.DagnyXPathResultConverter;
 import de.lyca.dagny.runtime.error.StructuredQName;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.transform.CompilerServices;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
@@ -109,8 +110,12 @@ public final class DagnyXPathExpression implements XPathExpression {
         return execute(input);
     }
 
+    public CompilerServices compilerServices() {
+        return plan.compilerServices();
+    }
+
     private Sequence execute(ResolvedInput input) throws XPathExpressionException {
-        Controller controller = new Controller();
+        Controller controller = new Controller(plan.compilerServices());
         controller.setNamePool(namePool);
         controller.setActiveCompiledStylesheet(plan.stylesheet());
         if (!plan.namespaces().isEmpty()) {

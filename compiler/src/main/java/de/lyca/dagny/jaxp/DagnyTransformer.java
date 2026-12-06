@@ -3,6 +3,7 @@
 
 package de.lyca.dagny.jaxp;
 
+import de.lyca.dagny.compiler.codegen.CompilerRuntimeBridge;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
@@ -45,10 +46,6 @@ import java.util.Properties;
  * Standard JAXP {@link Transformer} implementation delegating to a {@link CompiledStylesheet}.
  */
 public final class DagnyTransformer extends Transformer {
-
-    static {
-        de.lyca.dagny.compiler.codegen.CompilerRuntimeBridge.initialize();
-    }
 
     private final CompiledStylesheet compiledStylesheet;
     private final de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet;
@@ -145,7 +142,7 @@ public final class DagnyTransformer extends Transformer {
                         ? compiledExec.namePool()
                         : NamePool.getDefault().createChildPool());
         this.namePool = resolvedPool.isFrozen() ? resolvedPool.createTransformOverlay() : resolvedPool;
-        this.controller = controller != null ? controller : new Controller();
+        this.controller = controller != null ? controller : new Controller(compiledExec, null, CompilerRuntimeBridge.SERVICES);
         if (compiledExec != null) {
             this.controller.bindExecutableIfAbsent(compiledExec);
         }
@@ -166,11 +163,11 @@ public final class DagnyTransformer extends Transformer {
     }
 
     public DagnyTransformer(CompiledStylesheet compiledStylesheet, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet, Properties outputProperties) {
-        this(compiledStylesheet, stylesheet, outputProperties, new Controller(), null);
+        this(compiledStylesheet, stylesheet, outputProperties, null, null);
     }
 
     public DagnyTransformer(CompiledStylesheet compiledStylesheet, Properties outputProperties) {
-        this(compiledStylesheet, null, outputProperties, new Controller(), null);
+        this(compiledStylesheet, null, outputProperties, null, null);
     }
 
     public CompiledStylesheet compiledStylesheet() {

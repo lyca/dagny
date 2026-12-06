@@ -45,23 +45,6 @@ public final class Controller {
 
     public static final ScopedValue<Controller> CURRENT = ScopedValue.newInstance();
 
-    private static volatile VariableBinder defaultVariableBinder;
-    private static volatile XPathEvaluatorBridge defaultXPathEvaluatorBridge;
-    private static volatile PatternMatcherBridge defaultPatternMatcherBridge;
-    private static volatile AvtEvaluator defaultAvtEvaluator;
-    private static volatile StreamingNavigatorBridge defaultStreamingNavigatorBridge;
-    private static volatile OutputPropertiesResolver defaultOutputPropertiesResolver;
-    private static volatile TransformBridge defaultTransformBridge;
-
-    public static void setDefaultVariableBinder(VariableBinder binder) { defaultVariableBinder = binder; }
-    public static void setDefaultXPathEvaluatorBridge(XPathEvaluatorBridge bridge) { defaultXPathEvaluatorBridge = bridge; }
-    public static void setDefaultPatternMatcherBridge(PatternMatcherBridge bridge) { defaultPatternMatcherBridge = bridge; }
-    public static void setDefaultAvtEvaluator(AvtEvaluator evaluator) { defaultAvtEvaluator = evaluator; }
-    public static void setDefaultStreamingNavigatorBridge(StreamingNavigatorBridge bridge) { defaultStreamingNavigatorBridge = bridge; }
-    public static void setDefaultOutputPropertiesResolver(OutputPropertiesResolver resolver) { defaultOutputPropertiesResolver = resolver; }
-    public static void setDefaultTransformBridge(TransformBridge bridge) { defaultTransformBridge = bridge; }
-    public static TransformBridge getDefaultTransformBridge() { return defaultTransformBridge; }
-
     @FunctionalInterface
     public interface XPathEvaluatorBridge {
         Sequence evaluate(Object ast, NodeStore store, int contextNode, int position, int last, Map<String, Sequence> variables);
@@ -157,11 +140,7 @@ public final class Controller {
     private FingerprintRemappingTable lastRemapTable;
     private IdentityHashMap<NamePool, FingerprintRemappingTable> remapTables;
 
-    private XPathEvaluatorBridge xpathEvaluatorBridge = defaultXPathEvaluatorBridge;
-    private PatternMatcherBridge patternMatcherBridge = defaultPatternMatcherBridge;
-    private AvtEvaluator avtEvaluator = defaultAvtEvaluator;
-    private OutputPropertiesResolver outputPropertiesResolver = defaultOutputPropertiesResolver;
-    private StreamingNavigatorBridge streamingNavigatorBridge = defaultStreamingNavigatorBridge;
+    private CompilerServices compilerServices;
 
     private final Map<String, NodeStore> documentCache = new HashMap<>();
     private NodeStore initialDocument;
@@ -199,35 +178,43 @@ public final class Controller {
     private String defaultLanguage = "en";
     private Long randomSeed;
 
-    public Controller(Executable exec, DynamicContext dynamicContext) {
+    public Controller(Executable exec, DynamicContext dynamicContext, CompilerServices compilerServices) {
         this.exec = exec;
         this.dynamicContext = dynamicContext != null ? dynamicContext : DynamicContext.standard();
         if (this.exec != null && this.exec.staticContext() != null && this.exec.staticContext().defaultCollation() != null) {
             stacks.setDefaultCollation(this.exec.staticContext().defaultCollation());
         }
-        this.frameManager = new FrameManager(this, defaultVariableBinder);
+        this.compilerServices = resolveCompilerServices(this.exec, compilerServices);
+        this.frameManager = new FrameManager(this);
         if (this.exec != null && !this.exec.isEmpty()) {
             bindExecutableInternal(this.exec);
         }
     }
 
-    public Controller(Executable exec) { this(exec, DynamicContext.standard()); }
-    public Controller() { this(null, DynamicContext.standard()); }
+    public Controller(Executable exec, DynamicContext dynamicContext) { this(exec, dynamicContext, null); }
+    public Controller(Executable exec) { this(exec, DynamicContext.standard(), null); }
+    public Controller(CompilerServices compilerServices) { this(null, DynamicContext.standard(), compilerServices); }
+    public Controller() { this(null, DynamicContext.standard(), null); }
 
-    // --- Bridges & Static Configuration ---
-    public void setXPathEvaluatorBridge(XPathEvaluatorBridge bridge) { this.xpathEvaluatorBridge = bridge; }
-    public void setPatternMatcherBridge(PatternMatcherBridge bridge) { this.patternMatcherBridge = bridge; }
-    public void setAvtEvaluator(AvtEvaluator evaluator) { this.avtEvaluator = evaluator; }
-    public void setStreamingNavigatorBridge(StreamingNavigatorBridge bridge) { this.streamingNavigatorBridge = bridge; }
-    public StreamingNavigatorBridge streamingNavigatorBridge() { return streamingNavigatorBridge != null ? streamingNavigatorBridge : defaultStreamingNavigatorBridge; }
-    public void setOutputPropertiesResolver(OutputPropertiesResolver resolver) { this.outputPropertiesResolver = resolver; }
+    private static CompilerServices resolveCompilerServices(Executable exec, CompilerServices explicit) {
+        if (explicit != null && !explicit.isEmpty()) {
+            return explicit;
+        }
+        if (exec != null && exec.compilerServices() != null && !exec.compilerServices().isEmpty()) {
+            return exec.compilerServices();
+        }
+        return CompilerServices.defaults();
+    }
 
-    XPathEvaluatorBridge xpathEvaluatorBridge() { return xpathEvaluatorBridge != null ? xpathEvaluatorBridge : defaultXPathEvaluatorBridge; }
-    PatternMatcherBridge patternMatcherBridge() { return patternMatcherBridge != null ? patternMatcherBridge : defaultPatternMatcherBridge; }
-    AvtEvaluator avtEvaluator() { return avtEvaluator != null ? avtEvaluator : defaultAvtEvaluator; }
+    // --- Compiler Services & Static Configuration ---
+    public CompilerServices compilerServices() { return compilerServices; }
+    public StreamingNavigatorBridge streamingNavigatorBridge() { return compilerServices.streamingNavigatorBridge(); }
+    XPathEvaluatorBridge xpathEvaluatorBridge() { return compilerServices.xpathEvaluatorBridge(); }
+    PatternMatcherBridge patternMatcherBridge() { return compilerServices.patternMatcherBridge(); }
+    AvtEvaluator avtEvaluator() { return compilerServices.avtEvaluator(); }
 
     public OutputProperties resolveOutputProperties(String format, Map<String, String> inScopeNs, String useCharacterMaps) {
-        OutputPropertiesResolver resolver = outputPropertiesResolver != null ? outputPropertiesResolver : defaultOutputPropertiesResolver;
+        OutputPropertiesResolver resolver = compilerServices.outputPropertiesResolver();
         return resolver != null ? resolver.resolveOutputProperties(this, format, inScopeNs, useCharacterMaps) : OutputProperties.DEFAULT;
     }
 
@@ -360,6 +347,10 @@ public final class Controller {
     }
 
     private void bindExecutableInternal(Executable executable) {
+        if (executable.compilerServices() != null && !executable.compilerServices().isEmpty()
+                && (this.compilerServices == null || this.compilerServices.isEmpty() || this.compilerServices == CompilerServices.defaults())) {
+            this.compilerServices = executable.compilerServices();
+        }
         if (this.namePool == null && executable.namePool() != null) {
             NamePool ep = executable.namePool();
             this.namePool = ep.isFrozen() ? ep.createTransformOverlay() : ep;
@@ -633,7 +624,6 @@ public final class Controller {
     public int frameCount() { return frameManager.frameCount(); }
     public Map<String, Sequence> currentVariables() { return frameManager.currentVariables(); }
     public void setScopeHook(Runnable onPush, Runnable onPop) { frameManager.setScopeHook(onPush, onPop); }
-    public void setVariableBinder(VariableBinder binder) { frameManager.setVariableBinder(binder); }
     public Frame pushScopeFrame(int slotCapacity) { return frameManager.pushScopeFrame(slotCapacity); }
     public Frame pushScopeFrame() { return frameManager.pushScopeFrame(); }
     public void pushScope() { frameManager.pushScope(); }

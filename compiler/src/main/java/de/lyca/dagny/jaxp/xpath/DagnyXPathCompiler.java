@@ -3,6 +3,7 @@
 
 package de.lyca.dagny.jaxp.xpath;
 
+import de.lyca.dagny.compiler.codegen.CompilerRuntimeBridge;
 import de.lyca.dagny.compiler.codegen.XPathExpressionCompiler;
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.analyzer.StaticNameResolver;
@@ -44,6 +45,7 @@ import de.lyca.dagny.runtime.error.StructuredQName;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.transform.CompilerServices;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.FunctionDefinition;
@@ -80,7 +82,8 @@ public final class DagnyXPathCompiler {
             CompiledStylesheet stylesheet,
             Map<String, String> namespaces,
             List<StructuredQName> externalVariables,
-            Map<String, FunctionDefinition> externalFunctions
+            Map<String, FunctionDefinition> externalFunctions,
+            CompilerServices compilerServices
     ) {}
 
     private DagnyXPathCompiler() {}
@@ -124,7 +127,7 @@ public final class DagnyXPathCompiler {
                     staticContext, FunctionRegistry.standard(), fnChecker, SequenceType.ITEM);
             XPathNode analyzed = analyzer.analyze(parsed, varScope);
             CompiledStylesheet compiled = XPathExpressionCompiler.compile(analyzed);
-            return new CompiledPlan(compiled, namespaces, List.copyOf(freeVariables), Collections.unmodifiableMap(externalFunctions));
+            return new CompiledPlan(compiled, namespaces, List.copyOf(freeVariables), Collections.unmodifiableMap(externalFunctions), CompilerRuntimeBridge.SERVICES);
         } catch (RuntimeException e) {
             throw new XPathExpressionException(e);
         }

@@ -4,14 +4,12 @@
 package de.lyca.dagny.compiler.streaming;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
-import de.lyca.dagny.compiler.codegen.CompilerRuntimeBridge;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -27,11 +25,6 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class StreamingSourceDocumentCodegenTest {
-
-    @BeforeAll
-    static void initBridge() {
-        CompilerRuntimeBridge.initialize();
-    }
 
     @Test
     @DisplayName("Synthesizes sourceDocumentStreamingBody_i when streamable='yes'")

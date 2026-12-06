@@ -35,11 +35,15 @@ public final class FrameManager {
 
     private Runnable onPushScope;
     private Runnable onPopScope;
-    private Controller.VariableBinder variableBinder;
+    private final Controller.VariableBinder variableBinder;
+
+    public FrameManager(Controller owner) {
+        this(owner, ParamAndVariableHelper.VARIABLE_BINDER);
+    }
 
     public FrameManager(Controller owner, Controller.VariableBinder defaultBinder) {
         this.owner = owner;
-        this.variableBinder = defaultBinder;
+        this.variableBinder = defaultBinder != null ? defaultBinder : ParamAndVariableHelper.VARIABLE_BINDER;
         this.globalFrame = new Frame(null, 32);
         this.frames.push(this.globalFrame);
         this.tunnelStack.push(new HashMap<>());
@@ -66,10 +70,6 @@ public final class FrameManager {
     public void setScopeHook(Runnable onPush, Runnable onPop) {
         this.onPushScope = onPush;
         this.onPopScope = onPop;
-    }
-
-    public void setVariableBinder(Controller.VariableBinder binder) {
-        this.variableBinder = binder;
     }
 
     public Frame pushScopeFrame(int slotCapacity) {

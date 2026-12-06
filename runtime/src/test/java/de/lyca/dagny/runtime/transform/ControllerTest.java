@@ -17,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.io.StringWriter;
+import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -491,6 +492,37 @@ class ControllerTest {
         for (java.lang.reflect.Field field : TransformInstructionHelper.class.getDeclaredFields()) {
             assertThat(field.getName()).isNotIn("STYLESHEET_TEMPLATE_PACKAGES", "STYLESHEET_FUNCTION_PACKAGES");
         }
+        for (java.lang.reflect.Method method : TransformInstructionHelper.class.getDeclaredMethods()) {
+            assertThat(method.getName()).isNotIn("initStylesheetModes", "registerTemplatePackages", "registerFunctionPackages");
+        }
+
+        for (java.lang.reflect.Field field : Controller.class.getDeclaredFields()) {
+            if (!field.isSynthetic() && Modifier.isStatic(field.getModifiers())) {
+                assertThat(Modifier.isFinal(field.getModifiers()))
+                        .as("Controller static field %s must be final", field.getName())
+                        .isTrue();
+            }
+        }
+        for (java.lang.reflect.Method method : Controller.class.getDeclaredMethods()) {
+            if (Modifier.isStatic(method.getModifiers())) {
+                assertThat(method.getName()).doesNotStartWith("setDefault");
+                assertThat(method.getName()).isNotEqualTo("getDefaultTransformBridge");
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("Executable defaults CompilerServices to EMPTY and Controller resolves custom CompilerServices without static setters")
+    void testCompilerServicesInjection() {
+        Executable emptyExec = new Executable(StaticContext.empty(), List.of(), Map.of(), Map.of(), null);
+        assertThat(emptyExec.compilerServices()).isSameAs(CompilerServices.EMPTY);
+        assertThat(CompilerServices.EMPTY.isEmpty()).isTrue();
+
+        Controller.XPathEvaluatorBridge customXPath = (ast, store, node, pos, last, vars) -> StringValue.of("custom-xpath");
+        CompilerServices custom = new CompilerServices(customXPath, null, null, null, null, null);
+        Controller c = new Controller(custom);
+        assertThat(c.compilerServices()).isSameAs(custom);
+        assertThat(c.evalSequence(null, -1, new Object())).isEqualTo(StringValue.of("custom-xpath"));
     }
 
     @Test

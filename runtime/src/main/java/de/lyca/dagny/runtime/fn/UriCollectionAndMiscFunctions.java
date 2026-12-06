@@ -9,6 +9,7 @@ import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NamePool;
+import de.lyca.dagny.runtime.transform.CompilerServices;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.DocumentRuntime;
 import de.lyca.dagny.runtime.transform.DocumentUriHelper;
@@ -575,7 +576,8 @@ public final class UriCollectionAndMiscFunctions {
         }
         Item opt = optionsSeq.head();
         Controller ctrl = Controller.current();
-        Controller.TransformBridge bridge = Controller.getDefaultTransformBridge();
+        CompilerServices services = ctrl != null ? ctrl.compilerServices() : CompilerServices.defaults();
+        Controller.TransformBridge bridge = services.transformBridge();
         if (bridge == null) {
             throw new XsltDynamicError("FOXT0001", "Transform bridge not configured");
         }

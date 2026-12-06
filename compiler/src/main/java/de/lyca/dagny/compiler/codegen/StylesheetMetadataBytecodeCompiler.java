@@ -273,7 +273,8 @@ final class StylesheetMetadataBytecodeCompiler {
                 functionPackages,
                 stylesheet.stylesheetStore(),
                 packageKeys,
-                packageAccumulators
+                packageAccumulators,
+                CompilerRuntimeBridge.SERVICES
         );
     }
 

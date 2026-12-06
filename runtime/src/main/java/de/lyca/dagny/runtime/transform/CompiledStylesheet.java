@@ -34,7 +34,7 @@ public interface CompiledStylesheet {
         if (ctrl != null) {
             transform(ctrl, store, initialMode, initialTemplate, serializer);
         } else {
-            Controller fresh = new Controller();
+            Controller fresh = new Controller(getExecutable());
             ScopedValue.where(Controller.CURRENT, fresh).run(() -> {
                 transform(fresh, store, initialMode, initialTemplate, serializer);
             });

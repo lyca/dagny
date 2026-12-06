@@ -8,7 +8,6 @@ import de.lyca.dagny.runtime.xdm.NodeItem;
 
 import de.lyca.dagny.jaxp.DagnyTransformerFactory;
 import de.lyca.dagny.jaxp.DagnyTransformer;
-import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
@@ -69,7 +68,6 @@ public final class W3cTestSuiteRunner {
 
     public void clearCache() {
         templatesCache.clear();
-        TransformRuntime.clearAllStylesheetRegistrations();
     }
 
     private static class BoundedStringWriter extends Writer {
@@ -403,12 +401,6 @@ public final class W3cTestSuiteRunner {
                 return TestResult.failure(tc.id(), null,
                         assertion != null ? assertion.expectedDescription() : tc.expectedOutput(),
                         msg, duration);
-            }
-        } finally {
-            if (cacheKey == null) {
-                if (transformer instanceof DagnyTransformer dt && dt.compiledStylesheet() != null) {
-                    TransformRuntime.unregisterStylesheet(dt.compiledStylesheet().getClass().getName());
-                }
             }
         }
     }

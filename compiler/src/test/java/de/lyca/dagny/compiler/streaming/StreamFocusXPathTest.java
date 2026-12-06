@@ -3,7 +3,6 @@
 
 package de.lyca.dagny.compiler.streaming;
 
-import de.lyca.dagny.compiler.codegen.CompilerRuntimeBridge;
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.runtime.streaming.StaxStreamCursor;
@@ -16,7 +15,6 @@ import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -27,11 +25,6 @@ import java.io.StringReader;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class StreamFocusXPathTest {
-
-    @BeforeAll
-    static void initBridge() {
-        CompilerRuntimeBridge.initialize();
-    }
 
     private static StreamContext createStreamContext(String xml) throws Exception {
         XMLInputFactory factory = XMLInputFactory.newInstance();

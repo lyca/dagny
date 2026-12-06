@@ -12,6 +12,7 @@ import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.OutputProperties;
+import de.lyca.dagny.runtime.transform.CompilerServices;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.Sequence;
@@ -21,12 +22,19 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
-public final class CompilerRuntimeBridge {
-    private static volatile boolean initialized = false;
+public final class CompilerRuntimeBridge implements CompilerServices.Provider {
 
-    public static synchronized void initialize() {
-        if (initialized) return;
-        Controller.setDefaultXPathEvaluatorBridge(new Controller.XPathEvaluatorBridge() {
+    public static final CompilerServices SERVICES = createServices();
+
+    public CompilerRuntimeBridge() {}
+
+    @Override
+    public CompilerServices compilerServices() {
+        return SERVICES;
+    }
+
+    private static CompilerServices createServices() {
+        Controller.XPathEvaluatorBridge xpathEvaluatorBridge = new Controller.XPathEvaluatorBridge() {
             @Override
             public Sequence evaluate(Object ast, NodeStore store, int node, int pos, int last, Map<String, Sequence> vars) {
                 return XPathEvaluator.eval((XPathNode) ast, new XPathEvaluator.DynamicContext(Controller.current(), store, node, pos, last, vars != null ? vars : Collections.emptyMap()));
@@ -36,9 +44,9 @@ public final class CompilerRuntimeBridge {
             public Sequence evaluateItem(Controller controller, Object ast, Item item, int pos, int last, Map<String, Sequence> vars) {
                 return XPathEvaluator.eval((XPathNode) ast, new XPathEvaluator.DynamicContext(controller != null ? controller : Controller.current(), item, pos, last, vars != null ? vars : Collections.emptyMap()));
             }
-        });
+        };
 
-        Controller.setDefaultPatternMatcherBridge(new Controller.PatternMatcherBridge() {
+        Controller.PatternMatcherBridge patternMatcherBridge = new Controller.PatternMatcherBridge() {
             @Override
             public boolean matches(Object ast, NodeStore store, int node) {
                 return matches(ast, store, node, null);
@@ -53,9 +61,9 @@ public final class CompilerRuntimeBridge {
             public boolean matchesItem(Controller controller, Object ast, Item item) {
                 return PatternMatcher.matches((XPathNode) ast, controller != null ? controller : Controller.current(), null, -1, Collections.emptyMap(), item);
             }
-        });
+        };
 
-        Controller.setDefaultAvtEvaluator(new Controller.AvtEvaluator() {
+        Controller.AvtEvaluator avtEvaluator = new Controller.AvtEvaluator() {
             @Override
             public String evaluate(NodeStore store, int contextNode, Object avt) {
                 return AstAvtEvaluator.evaluateAvtObject(store, contextNode, avt);
@@ -65,9 +73,9 @@ public final class CompilerRuntimeBridge {
             public String evaluateItem(Controller controller, Item item, Object avt) {
                 return AstAvtEvaluator.evaluateAvtItem(controller, item, avt);
             }
-        });
+        };
 
-        Controller.setDefaultOutputPropertiesResolver((ctrl, format, inScopeNs, useCharacterMaps) -> {
+        Controller.OutputPropertiesResolver outputPropertiesResolver = (ctrl, format, inScopeNs, useCharacterMaps) -> {
             Stylesheet stylesheet = null;
             if (ctrl != null && ctrl.currentPackageStylesheet() instanceof Stylesheet pkgSs) {
                 stylesheet = pkgSs;
@@ -88,11 +96,16 @@ public final class CompilerRuntimeBridge {
             OutputProperties baseProps = stylesheet != null ? stylesheet.effectiveOutputProperties(format) : OutputProperties.DEFAULT;
             Map<String, String> mergedCharMaps = resolveMergedCharMaps(baseProps.characterMaps(), useCharacterMaps, stylesheet);
             return baseProps.withCharacterMaps(mergedCharMaps);
-        });
-        Controller.setDefaultStreamingNavigatorBridge(de.lyca.dagny.compiler.streaming.StreamingPathNavigator.INSTANCE);
+        };
 
-        Controller.setDefaultTransformBridge((ctrl, opt) -> TransformFunctionRuntime.transform(ctrl, opt, null));
-        initialized = true;
+        return new CompilerServices(
+                xpathEvaluatorBridge,
+                patternMatcherBridge,
+                avtEvaluator,
+                outputPropertiesResolver,
+                de.lyca.dagny.compiler.streaming.StreamingPathNavigator.INSTANCE,
+                (ctrl, opt) -> TransformFunctionRuntime.transform(ctrl, opt, null)
+        );
     }
 
     private static Map<String, String> resolveMergedCharMaps(Map<String, String> baseMaps, String useCharacterMaps, Stylesheet stylesheet) {
@@ -107,10 +120,4 @@ public final class CompilerRuntimeBridge {
         merged.putAll(extra);
         return merged;
     }
-
-    static {
-        initialize();
-    }
-
-    private CompilerRuntimeBridge() {}
 }

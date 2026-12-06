@@ -602,12 +602,6 @@ public final class TransformInstructionHelper {
         }
     }
 
-    static void initStylesheetModes(String className, String[] modeNames, String[] onNoMatches, String[] onMultipleMatches, boolean backwardsCompatible, String[] typeds, String[] useAccumulators) {
-    }
-
-    static void initStylesheetModes(String className, String[] modeNames, String[] onNoMatches, String[] onMultipleMatches, boolean backwardsCompatible) {
-    }
-
     static void checkModeTyped(String className, String mode) {
         if (mode == null) return;
         Controller ctrl = TransformRuntime.getController();
@@ -646,12 +640,6 @@ public final class TransformInstructionHelper {
                 ctrl.setApplicableAccumulators(store, accs);
             }
         }
-    }
-
-    public static void registerTemplatePackages(String className, java.util.Map<Integer, Object> templatePackages) {
-    }
-
-    public static void registerFunctionPackages(String className, java.util.Map<Integer, Object> functionPackages) {
     }
 
     public static void pushTemplatePackage(String className, int templateIndex, Controller ctrl) {

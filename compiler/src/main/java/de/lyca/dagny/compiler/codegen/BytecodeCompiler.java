@@ -43,10 +43,6 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class BytecodeCompiler {
 
-    static {
-        CompilerRuntimeBridge.initialize();
-    }
-
     private static final AtomicLong CLASS_COUNTER = new AtomicLong(1);
     private final NamePool namePool;
 

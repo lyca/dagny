@@ -4,6 +4,10 @@
 package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.runtime.transform.TransformRuntime;
+import de.lyca.dagny.jaxp.DagnyTemplates;
+import de.lyca.dagny.jaxp.DagnyTransformerFactory;
+import de.lyca.dagny.jaxp.DagnyXPathExpression;
+import de.lyca.dagny.jaxp.DagnyXPathFactory;
 
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
@@ -12,16 +16,24 @@ import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
+import de.lyca.dagny.runtime.transform.CompilerServices;
+import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.RuntimeTemplateHelper;
 import de.lyca.dagny.runtime.transform.TypeValidator;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.xml.sax.InputSource;
 
+import javax.xml.transform.stream.StreamResult;
+import javax.xml.transform.stream.StreamSource;
+import javax.xml.xpath.XPathConstants;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.Arrays;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -180,5 +192,69 @@ class RuntimeParserCouplingTest {
         assertThatThrownBy(() -> compiled.transform(wrongNsStore, new XmlSerializer(new StringWriter())))
                 .isInstanceOf(XsltDynamicError.class)
                 .hasMessageContaining("XTTE0590");
+    }
+
+    @Test
+    @DisplayName("Dead TransformRuntime stubs and static Controller bridge setters are removed")
+    void testDeadStubsAndStaticBridgeSettersRemoved() {
+        Set<String> removedMethods = Set.of(
+                "registerStylesheet", "unregisterStylesheet", "clearAllStylesheetRegistrations",
+                "registerStylesheetFunctions", "registerStylesheetKeys", "registerStylesheetAccumulators",
+                "registerStylesheetAttributeSets", "registerWhitespaceFilter", "registerStylesheetModes",
+                "initStylesheetModes", "registerElementContext", "registerAttributeContext",
+                "registerDocumentInstruction", "registerStylesheetInitializer", "initStylesheet",
+                "registerTemplatePackages", "registerFunctionPackages", "emitDocument", "setupControllerHooks"
+        );
+        for (Method m : TransformRuntime.class.getDeclaredMethods()) {
+            assertThat(removedMethods).doesNotContain(m.getName());
+        }
+        for (Class<?> nested : TransformRuntime.class.getDeclaredClasses()) {
+            assertThat(nested.getSimpleName()).isNotEqualTo("StylesheetInitializer");
+        }
+        for (Field f : Controller.class.getDeclaredFields()) {
+            if (!f.isSynthetic() && Modifier.isStatic(f.getModifiers())) {
+                assertThat(Modifier.isFinal(f.getModifiers())).isTrue();
+            }
+        }
+        for (Field f : CompilerRuntimeBridge.class.getDeclaredFields()) {
+            if (!f.isSynthetic() && Modifier.isStatic(f.getModifiers())) {
+                assertThat(Modifier.isFinal(f.getModifiers())).isTrue();
+            }
+        }
+        assertThat(Arrays.stream(CompilerRuntimeBridge.class.getDeclaredMethods()).map(Method::getName))
+                .doesNotContain("initialize");
+    }
+
+    @Test
+    @DisplayName("CompilerServices is bound via Executable, DagnyTemplates, DagnyXPathExpression, and ServiceLoader for fn:transform")
+    void testCompilerServicesInjectionAndFnTransform() throws Exception {
+        assertThat(CompilerServices.defaults()).isSameAs(CompilerRuntimeBridge.SERVICES);
+        assertThat(CompilerServices.defaults().isEmpty()).isFalse();
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:variable name="res" select="transform(map {
+                            'stylesheet-text': '&lt;xsl:stylesheet version=&quot;3.0&quot; xmlns:xsl=&quot;http://www.w3.org/1999/XSL/Transform&quot;&gt;&lt;xsl:template match=&quot;/&quot;&gt;&lt;inner&gt;&lt;xsl:value-of select=&quot;/msg&quot;/&gt;&lt;/inner&gt;&lt;/xsl:template&gt;&lt;/xsl:stylesheet&gt;',
+                            'source-node': parse-xml('&lt;msg&gt;hello&lt;/msg&gt;')
+                        })"/>
+                        <out><xsl:sequence select="$res?output"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        DagnyTemplates templates = (DagnyTemplates) new DagnyTransformerFactory()
+                .newTemplates(new StreamSource(new StringReader(xslt)));
+        assertThat(templates.compilerServices()).isSameAs(CompilerRuntimeBridge.SERVICES);
+
+        StringWriter sw = new StringWriter();
+        templates.newTransformer().transform(new StreamSource(new StringReader("<root/>")), new StreamResult(sw));
+        assertThat(sw.toString()).contains("<inner>hello</inner>");
+
+        DagnyXPathExpression expr = (DagnyXPathExpression) new DagnyXPathFactory()
+                .newXPath().compile("count(/root/item) + 2");
+        assertThat(expr.compilerServices()).isSameAs(CompilerRuntimeBridge.SERVICES);
+        assertThat(expr.evaluate(new InputSource(new StringReader("<root><item/></root>")), XPathConstants.NUMBER))
+                .isEqualTo(3.0);
     }
 }

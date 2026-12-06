@@ -36,6 +36,9 @@ import java.util.Map;
  * @param templatePackages      Map of template index to declaring package Stylesheet object.
  * @param functionPackages      Map of function index to declaring package Stylesheet object.
  * @param stylesheetStore       NodeStore of the primary stylesheet module (for doc('') resolution).
+ * @param packageKeys           Per-package key definitions indexed by package Stylesheet identity.
+ * @param packageAccumulators   Per-package accumulator definitions indexed by package Stylesheet identity.
+ * @param compilerServices      Immutable compiler bridge services bound to this compiled stylesheet.
  */
 public record Executable(
         StaticContext staticContext,
@@ -56,7 +59,8 @@ public record Executable(
         Map<Integer, Object> functionPackages,
         NodeStore stylesheetStore,
         Map<Object, List<KeyDefinition>> packageKeys,
-        Map<Object, List<AccumulatorDefinition>> packageAccumulators
+        Map<Object, List<AccumulatorDefinition>> packageAccumulators,
+        CompilerServices compilerServices
 ) {
     public Executable {
         staticContext = staticContext != null ? staticContext : StaticContext.empty();
@@ -72,6 +76,7 @@ public record Executable(
         functionPackages = functionPackages != null ? Map.copyOf(functionPackages) : Map.of();
         packageKeys = toIdentityMap(packageKeys);
         packageAccumulators = toIdentityMap(packageAccumulators);
+        compilerServices = compilerServices != null ? compilerServices : CompilerServices.EMPTY;
     }
 
     private static <V> Map<Object, List<V>> toIdentityMap(Map<Object, List<V>> src) {
@@ -81,6 +86,32 @@ public record Executable(
             copy.put(e.getKey(), e.getValue() != null ? List.copyOf(e.getValue()) : List.of());
         }
         return Collections.unmodifiableMap(copy);
+    }
+
+    public Executable(
+            StaticContext staticContext,
+            List<FunctionDefinition> functions,
+            Map<StructuredQName, KeyDefinition> keys,
+            Map<StructuredQName, AccumulatorDefinition> accumulators,
+            RuleBook rules,
+            WhitespaceFilter whitespaceFilter,
+            List<AttributeSetDefinition> attributeSets,
+            Map<Integer, TransformRuntime.DynamicElementContext> elementContexts,
+            Map<Integer, Map<String, String>> attributeContexts,
+            TransformRuntime.ModeConfig modeConfig,
+            Object stylesheet,
+            Map<String, Integer> functionIndices,
+            DecimalFormatResolver decimalFormatResolver,
+            NamePool namePool,
+            Map<Integer, Object> templatePackages,
+            Map<Integer, Object> functionPackages,
+            NodeStore stylesheetStore,
+            Map<Object, List<KeyDefinition>> packageKeys,
+            Map<Object, List<AccumulatorDefinition>> packageAccumulators
+    ) {
+        this(staticContext, functions, keys, accumulators, rules, whitespaceFilter, attributeSets, elementContexts,
+                attributeContexts, modeConfig, stylesheet, functionIndices, decimalFormatResolver, namePool,
+                templatePackages, functionPackages, stylesheetStore, packageKeys, packageAccumulators, CompilerServices.EMPTY);
     }
 
     public Executable(

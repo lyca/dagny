@@ -59,7 +59,6 @@ final class TransformDispatchSupport {
 
     static Controller initTransform(Controller controller) {
         if (controller == null) controller = getController();
-        TransformRuntime.setupControllerHooks(controller);
         while (controller.frameCount() > 1) controller.popFrame();
         controller.setTemporaryOutputDepth(0);
         for (Map.Entry<String, Sequence> entry : controller.suppliedParameters().entrySet()) {
@@ -81,7 +80,7 @@ final class TransformDispatchSupport {
             if (stylesheet != null) ctrl.bindExecutableIfAbsent(stylesheet.getExecutable());
             stylesheet.transform(ctrl, store, mode, template, serializer);
         } else {
-            Controller fresh = new Controller();
+            Controller fresh = new Controller(stylesheet != null ? stylesheet.getExecutable() : null);
             fresh.setActiveCompiledStylesheet(stylesheet);
             if (stylesheet != null) fresh.bindExecutableIfAbsent(stylesheet.getExecutable());
             ScopedValue.where(Controller.CURRENT, fresh).run(() ->

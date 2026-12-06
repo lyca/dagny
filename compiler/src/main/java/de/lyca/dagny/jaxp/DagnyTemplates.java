@@ -6,6 +6,7 @@ package de.lyca.dagny.jaxp;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.fn.FunctionIntrospectionHelper.ProcessorCapabilities;
 import de.lyca.dagny.runtime.nodestore.NamePool;
+import de.lyca.dagny.runtime.transform.CompilerServices;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.Executable;
@@ -108,6 +109,10 @@ public final class DagnyTemplates implements Templates {
 
     public Executable getExecutable() {
         return executable;
+    }
+
+    public CompilerServices compilerServices() {
+        return executable.compilerServices();
     }
 
     public NamePool getNamePool() {

@@ -4,7 +4,6 @@
 package de.lyca.dagny.harness.streaming;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
-import de.lyca.dagny.compiler.codegen.CompilerRuntimeBridge;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -45,8 +44,6 @@ public class StreamingLargeFileRunner {
                 System.exit(0);
                 return;
             }
-
-            CompilerRuntimeBridge.initialize();
 
             String xslt = """
                     <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"

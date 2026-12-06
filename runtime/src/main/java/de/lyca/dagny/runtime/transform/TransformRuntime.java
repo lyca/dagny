@@ -35,10 +35,6 @@ public final class TransformRuntime {
 
     private TransformRuntime() {}
 
-    static {
-        Controller.setDefaultVariableBinder(ParamAndVariableHelper.VARIABLE_BINDER);
-    }
-
     @FunctionalInterface
     public interface SequenceProducer extends BiFunction<NodeStore, Integer, Sequence> {
         Sequence produce(NodeStore store, int contextNode);
@@ -65,11 +61,6 @@ public final class TransformRuntime {
     @FunctionalInterface
     public interface DynamicEvaluator {
         void evaluate(NodeStore store, int contextNode, XmlSerializer serializer);
-    }
-
-    @FunctionalInterface
-    public interface StylesheetInitializer {
-        void initialize(Controller controller);
     }
 
     public record DynamicElementContext(Map<String, String> inScopeNamespaces, String defaultNamespace) {}
@@ -112,10 +103,6 @@ public final class TransformRuntime {
         return ctrl;
     }
 
-    public static void setupControllerHooks(Controller controller) {
-        if (controller != null) controller.setVariableBinder(ParamAndVariableHelper.VARIABLE_BINDER);
-    }
-
     public static Controller initTransform(Controller controller) { return TransformDispatchSupport.initTransform(controller); }
     public static void initTransform() { initTransform(getController()); }
     public static void cleanupTransform() { Controller ctrl = Controller.current(); if (ctrl != null) ctrl.reset(); }
@@ -124,30 +111,14 @@ public final class TransformRuntime {
     public static void runCompiledStylesheet(CompiledStylesheet stylesheet, NodeStore store, String mode, String template, XmlSerializer serializer) { TransformDispatchSupport.runCompiledStylesheet(stylesheet, store, mode, template, serializer); }
 
     // --- Registration & Initialization ---
-    public static void registerStylesheet(String className, Object stylesheet) {}
-    public static void unregisterStylesheet(String className) {}
-    public static void clearAllStylesheetRegistrations() {}
-    public static void registerStylesheetFunctions(String className, List<? extends FunctionDefinition> functions) {}
     public static Integer getFunctionIndex(String className, String name, int arity) { return TransformDispatchSupport.getFunctionIndex(name, arity); }
     public static void initStylesheetFunctions(String className) { Controller ctrl = getController(); if (ctrl != null) ctrl.activeFunctions(); }
-    public static void registerStylesheetKeys(String className, List<? extends KeyDefinition> keys) {}
     public static void initStylesheetKeys(String className) { TransformDispatchSupport.initStylesheetKeys(); }
-    public static void registerStylesheetAccumulators(String className, List<? extends AccumulatorDefinition> accumulators) {}
     public static void initStylesheetAccumulators(String className) { TransformDispatchSupport.initStylesheetAccumulators(); }
-    public static void registerStylesheetAttributeSets(String className, List<? extends AttributeSetDefinition> attrSets) {}
-    public static void registerWhitespaceFilter(String className, WhitespaceFilter filter) {}
     public static WhitespaceFilter getWhitespaceFilter(String className) { Controller ctrl = getController(); return (ctrl != null && ctrl.getExecutable() != null) ? ctrl.getExecutable().whitespaceFilter() : null; }
-    public static void registerStylesheetModes(String className, String[] modeNames, String[] onNoMatches, String[] onMultipleMatches, boolean backwardsCompatible) {}
-    public static void initStylesheetModes(String className, String[] modeNames, String[] onNoMatches, String[] onMultipleMatches, boolean backwardsCompatible, String[] typeds, String[] useAccumulators) {}
-    public static void initStylesheetModes(String className, String[] modeNames, String[] onNoMatches, String[] onMultipleMatches, boolean backwardsCompatible) {}
     public static void checkModeTyped(String className, String mode) { TransformInstructionHelper.checkModeTyped(className, mode); }
     public static void initInitialDocumentAccumulators(Controller ctrl, NodeStore store, String className, String initialMode) { TransformInstructionHelper.initInitialDocumentAccumulators(ctrl, store, className, initialMode, null); }
     public static void initInitialDocumentAccumulators(Controller ctrl, NodeStore store, String className, String initialMode, String initialTemplate) { TransformInstructionHelper.initInitialDocumentAccumulators(ctrl, store, className, initialMode, initialTemplate); }
-    public static void registerElementContext(String className, int id, Map<String, String> inScopeNs, String defaultNs) {}
-    public static void registerAttributeContext(String className, int id, Map<String, String> inScopeNs) {}
-    public static void registerDocumentInstruction(int id, InstructionExecutor executor) {}
-    public static void registerStylesheetInitializer(String className, StylesheetInitializer initializer) {}
-    public static void initStylesheet(String className) {}
 
     // --- Template Frame Operations ---
     public static void enterTemplate(Controller controller, int contextNode, int precedence, int minPrecedence, int ruleRank, int declId, double priority, SequenceType asType) { RuntimeTemplateHelper.enterTemplate(controller, contextNode, precedence, minPrecedence, ruleRank, declId, priority, asType); }
@@ -165,8 +136,6 @@ public final class TransformRuntime {
     public static void validateRequiredGlobalParam(Controller ctrl, String name) { TransformInstructionHelper.validateRequiredGlobalParam(ctrl, name); }
     public static void validateRequiredGlobalParam(Controller ctrl, String name, String version) { TransformInstructionHelper.validateRequiredGlobalParam(ctrl, name, version); }
     public static void captureTemplateSequence(Controller controller, XmlSerializer captureSerializer) { TransformCaptureParamHelper.captureTemplateSequence(controller, captureSerializer); }
-    public static void registerTemplatePackages(String className, Map<Integer, Object> templatePackages) { TransformInstructionHelper.registerTemplatePackages(className, templatePackages); }
-    public static void registerFunctionPackages(String className, Map<Integer, Object> functionPackages) { TransformInstructionHelper.registerFunctionPackages(className, functionPackages); }
     public static void pushTemplatePackage(String className, int templateIndex, Controller ctrl) { TransformInstructionHelper.pushTemplatePackage(className, templateIndex, ctrl); }
     public static void pushFunctionPackage(String className, int functionIndex, Controller ctrl) { TransformInstructionHelper.pushFunctionPackage(className, functionIndex, ctrl); }
     public static void popTemplatePackage(Controller ctrl) { TransformInstructionHelper.popTemplatePackage(ctrl); }
@@ -346,7 +315,6 @@ public final class TransformRuntime {
     public static void valueOf(NodeStore store, int contextNode, Sequence seq, boolean doe, String separator, XmlSerializer serializer) { RuntimeCopyAndAttributeHelper.valueOf(store, contextNode, seq, doe, separator, serializer); }
     public static void valueOfResolved(NodeStore store, int contextNode, Sequence seq, boolean doe, String separator, XmlSerializer serializer) { RuntimeCopyAndAttributeHelper.valueOfResolved(store, contextNode, seq, doe, separator, serializer); }
     public static void valueOf(NodeStore store, int contextNode, Object selectAst, boolean doe, String separator, XmlSerializer serializer) { RuntimeCopyAndAttributeHelper.valueOf(store, contextNode, selectAst, doe, separator, serializer); }
-    public static void emitDocument(NodeStore store, int contextNode, int docId, XmlSerializer serializer) {}
     public static void emitMapItem(XmlSerializer serializer, MapItem map) { TransformInstructionHelper.emitMapItem(serializer, map); }
     public static void evaluateMap(NodeStore store, int contextNode, BiFunction<NodeStore, Integer, Sequence> producer, XmlSerializer serializer) { emitMap(store, contextNode, producer, serializer); }
     public static void emitMap(NodeStore store, int contextNode, BiFunction<NodeStore, Integer, Sequence> producer, XmlSerializer serializer) { RuntimeCopyAndAttributeHelper.emitMap(store, contextNode, producer, serializer); }

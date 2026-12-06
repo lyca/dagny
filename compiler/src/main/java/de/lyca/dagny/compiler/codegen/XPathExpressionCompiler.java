@@ -20,10 +20,6 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 public final class XPathExpressionCompiler {
 
-    static {
-        CompilerRuntimeBridge.initialize();
-    }
-
     private static final AtomicLong CLASS_COUNTER = new AtomicLong(1);
     private static final ClassDesc CD_COMPILED_STYLESHEET =
             ClassDesc.of("de.lyca.dagny.runtime.transform.CompiledStylesheet");
