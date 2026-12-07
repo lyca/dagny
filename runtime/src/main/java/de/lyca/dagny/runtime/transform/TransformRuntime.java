@@ -8,15 +8,14 @@ import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltException;
 import de.lyca.dagny.runtime.key.KeyRuntime;
 import de.lyca.dagny.runtime.loader.WhitespaceFilter;
-import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.ResultDocumentHandler;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.type.SequenceType;
+import de.lyca.dagny.runtime.xdm.AbstractVariableSequence;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.MapItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
-import de.lyca.dagny.runtime.xdm.SequenceIterator;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
 import java.io.StringWriter;
@@ -69,29 +68,6 @@ public final class TransformRuntime {
         public ModeConfig(String[] modeNames, String[] onNoMatches, String[] onMultipleMatches, boolean backwardsCompatible) {
             this(modeNames, onNoMatches, onMultipleMatches, backwardsCompatible, Map.of(), Set.of());
         }
-    }
-
-    public static final class ErrorSequence implements Sequence {
-        private final String name;
-        private final XsltDynamicError error;
-        public ErrorSequence(String name, XsltDynamicError error) { this.name = name; this.error = error; }
-        public String name() { return name; }
-        public XsltDynamicError error() { return error; }
-        @Override public int size() { throw error; }
-        @Override public Item head() { throw error; }
-        @Override public Item itemAt(int index) { throw error; }
-        @Override public SequenceIterator iterate() { throw error; }
-    }
-
-    public static final class AbstractVariableSequence implements Sequence {
-        private final String name;
-        public AbstractVariableSequence(String name) { this.name = name; }
-        public String name() { return name; }
-        private XsltDynamicError error() { return new XsltDynamicError("XTDE3052", "Cannot evaluate abstract variable: " + name); }
-        @Override public int size() { throw error(); }
-        @Override public Item head() { throw error(); }
-        @Override public Item itemAt(int index) { throw error(); }
-        @Override public SequenceIterator iterate() { throw error(); }
     }
 
     // --- Context, Lifecycle & Execution ---
@@ -403,8 +379,8 @@ public final class TransformRuntime {
     public static void setInitialContextNode(int nodeId) { getController().setInitialContextNode(nodeId); }
     public static int getInitialContextNode(NodeStore store) { return TransformDispatchSupport.getInitialContextNode(store); }
     public static void setInitialDocument(NodeStore store) { getController().setInitialDocument(store); }
-    public static void setCurrentStylesheetStore(FlatNodeStore store) { getController().setStylesheetStore(store); }
-    public static FlatNodeStore getCurrentStylesheetStore() { Controller ctrl = Controller.current(); return ctrl != null && ctrl.stylesheetStore() instanceof FlatNodeStore fns ? fns : null; }
+    public static void setCurrentStylesheetStore(NodeStore store) { getController().setStylesheetStore(store); }
+    public static NodeStore getCurrentStylesheetStore() { Controller ctrl = Controller.current(); return ctrl != null ? ctrl.stylesheetStore() : null; }
     public static void setCurrentStylesheet(Object stylesheet) { getController().setAttachment("stylesheet", stylesheet); }
     public static Object getCurrentStylesheet() { Controller ctrl = Controller.current(); return ctrl != null ? ctrl.getAttachment("stylesheet") : null; }
 

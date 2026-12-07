@@ -7,6 +7,8 @@ import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.serializer.CaptureSerializer;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.type.SequenceType;
+import de.lyca.dagny.runtime.xdm.AbstractVariableSequence;
+import de.lyca.dagny.runtime.xdm.ErrorSequence;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
@@ -189,10 +191,10 @@ public final class TransformFunctionHelper {
             val = frame.getVariable(localName);
         }
         if (val != null) {
-            if (val instanceof TransformRuntime.ErrorSequence es) {
+            if (val instanceof ErrorSequence es) {
                 throw es.error();
             }
-            if (val instanceof TransformRuntime.AbstractVariableSequence avs) {
+            if (val instanceof AbstractVariableSequence avs) {
                 throw new XsltDynamicError("XTDE3052", "Cannot evaluate abstract variable: " + avs.name());
             }
             return val;

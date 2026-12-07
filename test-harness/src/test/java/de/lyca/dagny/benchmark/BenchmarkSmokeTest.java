@@ -29,6 +29,19 @@ class BenchmarkSmokeTest {
     }
 
     @Test
+    void testNodeStoreMemoryBenchmark() {
+        NodeStoreMemoryBenchmark benchmark = new NodeStoreMemoryBenchmark();
+        benchmark.setTargetNodeCount(10_000);
+        benchmark.setup();
+
+        var heapStore = benchmark.buildStoreBenchmark();
+        var offHeapStore = benchmark.buildMemorySegmentStoreBenchmark();
+        assertThat(heapStore.nodeCount()).isGreaterThanOrEqualTo(10_000);
+        assertThat(offHeapStore.nodeCount()).isEqualTo(heapStore.nodeCount());
+        assertThat(benchmark.memorySegmentDescendantCount()).isEqualTo(benchmark.flatDescendantCount());
+    }
+
+    @Test
     void testAxisNavigationBenchmark() throws Exception {
         AxisNavigationBenchmark benchmark = new AxisNavigationBenchmark();
         benchmark.setup();

@@ -3,9 +3,16 @@
 
 package de.lyca.dagny.benchmark;
 
+import de.lyca.dagny.runtime.axis.AxisKind;
+import de.lyca.dagny.runtime.axis.AxisNavigator;
+import de.lyca.dagny.runtime.axis.NodeFilters;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
+import de.lyca.dagny.runtime.nodestore.MemorySegmentNodeStore;
+import de.lyca.dagny.runtime.nodestore.MemorySegmentNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NamePool;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.nodestore.NodeStoreBuilder;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
 import org.openjdk.jmh.annotations.Fork;
@@ -21,8 +28,9 @@ import org.openjdk.jmh.annotations.Warmup;
 import java.util.concurrent.TimeUnit;
 
 /**
- * JMH Benchmark and heap overhead measurement for {@link FlatNodeStore}.
- * Measures precise memory footprint and topology array overhead per node.
+ * JMH Benchmark comparing JVM-heap {@link FlatNodeStore} against off-heap
+ * {@link MemorySegmentNodeStore} for construction throughput, allocation churn,
+ * topology byte footprint, and primitive axis traversal.
  */
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
@@ -36,6 +44,7 @@ public class NodeStoreMemoryBenchmark {
     private int targetNodeCount = 100000;
 
     private FlatNodeStore store;
+    private MemorySegmentNodeStore memorySegmentStore;
 
     public void setTargetNodeCount(int count) {
         this.targetNodeCount = count;
@@ -44,11 +53,24 @@ public class NodeStoreMemoryBenchmark {
     @Setup
     public void setup() {
         store = buildTree(targetNodeCount);
+        memorySegmentStore = buildMemorySegmentTree(targetNodeCount);
     }
 
     public static FlatNodeStore buildTree(int approximateNodes) {
         NamePool pool = new NamePool();
         FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(pool, approximateNodes);
+        populateTree(builder, approximateNodes);
+        return builder.build();
+    }
+
+    public static MemorySegmentNodeStore buildMemorySegmentTree(int approximateNodes) {
+        NamePool pool = new NamePool();
+        MemorySegmentNodeStoreBuilder builder = new MemorySegmentNodeStoreBuilder(pool, approximateNodes);
+        populateTree(builder, approximateNodes);
+        return builder.build();
+    }
+
+    private static void populateTree(NodeStoreBuilder builder, int approximateNodes) {
         builder.startDocument();
         builder.startElement("catalog");
 
@@ -72,14 +94,10 @@ public class NodeStoreMemoryBenchmark {
         }
         builder.endElement(); // catalog
         builder.endDocument();
-        return builder.build();
     }
 
     public static long calculateTopologyMemoryBytes(FlatNodeStore store) {
         int count = store.nodeCount();
-        // 6 int[] arrays of length count: parent, prevSibling, firstAttribute, nameCode, subtreeEnd
-        // 1 int[] array of length count + 1: textOffset
-        // 1 byte[] array of length count: nodeKind
         long intArrays = (5L * count + (count + 1L)) * 4L;
         long byteArrays = count * 1L;
         return intArrays + byteArrays;
@@ -89,12 +107,46 @@ public class NodeStoreMemoryBenchmark {
         return (double) calculateTopologyMemoryBytes(store) / store.nodeCount();
     }
 
+    public static long calculateOffHeapTopologyBytes(MemorySegmentNodeStore store) {
+        return store.topologyByteSize();
+    }
+
+    public static double calculateOffHeapBytesPerNode(MemorySegmentNodeStore store) {
+        return (double) store.topologyByteSize() / store.nodeCount();
+    }
+
     @Benchmark
     public FlatNodeStore buildStoreBenchmark() {
         return buildTree(targetNodeCount);
     }
 
+    @Benchmark
+    public MemorySegmentNodeStore buildMemorySegmentStoreBenchmark() {
+        return buildMemorySegmentTree(targetNodeCount);
+    }
+
+    @Benchmark
+    public int flatDescendantCount() {
+        return countDescendants(store);
+    }
+
+    @Benchmark
+    public int memorySegmentDescendantCount() {
+        return countDescendants(memorySegmentStore);
+    }
+
+    private static int countDescendants(NodeStore targetStore) {
+        int[] count = {0};
+        AxisNavigator.iterate(AxisKind.DESCENDANT, targetStore, targetStore.getDocumentElement(),
+                NodeFilters.elements(), _ -> count[0]++);
+        return count[0];
+    }
+
     public FlatNodeStore store() {
         return store;
+    }
+
+    public MemorySegmentNodeStore memorySegmentStore() {
+        return memorySegmentStore;
     }
 }

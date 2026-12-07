@@ -6,6 +6,8 @@ package de.lyca.dagny.runtime.transform;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.type.SequenceType;
+import de.lyca.dagny.runtime.xdm.AbstractVariableSequence;
+import de.lyca.dagny.runtime.xdm.ErrorSequence;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
 import java.util.ArrayDeque;
@@ -128,8 +130,8 @@ public final class FrameManager {
     public Sequence getLocalVariable(int slot) {
         Sequence val = lookupVariable(slot);
         if (val == null) return Sequence.empty();
-        if (val instanceof TransformRuntime.ErrorSequence es) throw es.error();
-        if (val instanceof TransformRuntime.AbstractVariableSequence avs) {
+        if (val instanceof ErrorSequence es) throw es.error();
+        if (val instanceof AbstractVariableSequence avs) {
             throw new XsltDynamicError("XTDE3052", "Cannot evaluate abstract variable: " + avs.name());
         }
         return val;

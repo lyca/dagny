@@ -7,7 +7,8 @@ package de.lyca.dagny.runtime.xdm;
  * An XDM Item (either a Node, an Atomic Value, or a Function/Map/Array).
  * In XDM, an Item is directly a Sequence of length 1 (zero wrapper allocation).
  */
-public interface Item extends Sequence {
+public sealed interface Item extends Sequence
+        permits XdmNode, AtomicItem, FunctionItem {
 
     @Override
     default int size() {

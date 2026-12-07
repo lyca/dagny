@@ -5,6 +5,7 @@ package de.lyca.dagny.runtime.xdm;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
 import java.math.BigDecimal;
 import java.time.format.DateTimeParseException;
 import java.util.Map;
@@ -24,118 +25,116 @@ public final class XdmCoercion {
      * Calculates the Effective Boolean Value (EBV) of a sequence according to W3C XPath 3.1 Section 2.4.3.
      */
     public static boolean effectiveBooleanValue(Sequence sequence) {
-        if (sequence == null || sequence.isEmpty()) {
-            return false;
-        }
-
-        Item head = sequence.head();
-        if (head instanceof XdmNode) {
-            return true;
-        }
-
-        if (sequence.size() > 1) {
-            throw new XdmException("FORG0006", "Effective boolean value is not defined for a sequence of more than one item starting with an atomic value");
-        }
-
-        if (head instanceof BooleanValue bv) {
-            return bv.asBoolean();
-        }
-
-        if (head instanceof StringValue || head instanceof UntypedAtomic || head instanceof AnyUriValue) {
-            return !head.stringValue().isEmpty();
-        }
-
-        if (head instanceof NumericItem numeric) {
-            return switch (numeric) {
-                case IntegerValue iv -> iv.value() != 0L;
-                case BigIntegerValue bv -> bv.value().signum() != 0;
-                case DecimalValue dv -> dv.value().signum() != 0;
-                case FloatValue fv -> {
-                    float f = fv.value();
-                    yield !Float.isNaN(f) && f != 0.0f;
+        return switch (sequence) {
+            case null -> false;
+            case EmptySequence _ -> false;
+            case ErrorSequence es -> throw es.error();
+            case AbstractVariableSequence avs ->
+                    throw new XsltDynamicError("XTDE3052", "Cannot evaluate abstract variable: " + avs.name());
+            case NodeSequence ns -> !ns.isEmpty();
+            case ArraySequence _, CompositeSequence _, RangeSequence _ -> {
+                if (sequence.isEmpty()) {
+                    yield false;
                 }
-                case DoubleValue dv -> {
-                    double d = dv.value();
-                    yield !Double.isNaN(d) && d != 0.0;
+                Item head = sequence.head();
+                if (head instanceof XdmNode) {
+                    yield true;
                 }
+                if (sequence.size() > 1) {
+                    throw new XdmException("FORG0006",
+                            "Effective boolean value is not defined for a sequence of more than one item starting with an atomic value");
+                }
+                yield itemEffectiveBooleanValue(head);
+            }
+            case Item item -> itemEffectiveBooleanValue(item);
+        };
+    }
+
+    private static boolean itemEffectiveBooleanValue(Item item) {
+        return switch (item) {
+            case XdmNode _ -> true;
+            case AtomicItem atomic -> switch (atomic) {
+                case BooleanValue bv -> bv.asBoolean();
+                case StringValue sv -> !sv.stringValue().isEmpty();
+                case UntypedAtomic ua -> !ua.value().isEmpty();
+                case AnyUriValue au -> !au.value().isEmpty();
+                case NumericItem numeric -> switch (numeric) {
+                    case IntegerValue iv -> iv.value() != 0L;
+                    case BigIntegerValue bv -> bv.value().signum() != 0;
+                    case DecimalValue dv -> dv.value().signum() != 0;
+                    case FloatValue fv -> {
+                        float f = fv.value();
+                        yield !Float.isNaN(f) && f != 0.0f;
+                    }
+                    case DoubleValue dv -> {
+                        double d = dv.value();
+                        yield !Double.isNaN(d) && d != 0.0;
+                    }
+                };
+                case DoeStringValue _, QNameValue _, DateTimeValue _, DateValue _, DurationValue _,
+                        TimeValue _, BinaryValue _, GregorianValue _ ->
+                        throw new XdmException("FORG0006",
+                                "Effective boolean value is not defined for " + atomic.getClass().getSimpleName());
             };
-        }
-
-        throw new XdmException("FORG0006", "Effective boolean value is not defined for " + head.getClass().getSimpleName());
+            case FunctionItem _ -> throw new XdmException("FORG0006",
+                    "Effective boolean value is not defined for " + item.getClass().getSimpleName());
+        };
     }
 
     /**
      * Atomizes a sequence according to W3C XPath 3.1 (fn:data).
      */
     public static Sequence atomize(Sequence sequence) {
-        if (sequence == null || sequence.isEmpty()) {
-            return Sequence.empty();
-        }
-
-        if (sequence instanceof NodeSequence nodeSeq) {
-            return nodeSeq.atomize();
-        }
-
-        if (sequence instanceof RangeSequence range) {
-            return range;
-        }
-
-        if (sequence instanceof CompositeSequence comp) {
-            boolean allAtomic = true;
-            for (Sequence s : comp.sequences()) {
-                if (!(s instanceof AtomicItem || s instanceof RangeSequence)) {
-                    allAtomic = false;
-                    break;
+        return switch (sequence) {
+            case null -> Sequence.empty();
+            case EmptySequence _ -> Sequence.empty();
+            case ErrorSequence es -> throw es.error();
+            case AbstractVariableSequence avs ->
+                    throw new XsltDynamicError("XTDE3052", "Cannot evaluate abstract variable: " + avs.name());
+            case NodeSequence nodeSeq -> nodeSeq.atomize();
+            case RangeSequence range -> range;
+            case AtomicItem atomic -> atomic;
+            case XdmNode node -> atomizeNode(node);
+            case ArrayItem arrayItem -> atomize(arrayItem.flatten());
+            case FunctionItem _ -> throw new XsltTypeError("FOTY0013", "FOTY0013: Cannot atomize a function item");
+            case CompositeSequence comp -> {
+                boolean allAtomic = true;
+                for (Sequence s : comp.sequences()) {
+                    if (!(s instanceof AtomicItem || s instanceof RangeSequence)) {
+                        allAtomic = false;
+                        break;
+                    }
                 }
+                yield allAtomic ? comp : atomizeMultiItem(comp);
             }
-            if (allAtomic) {
-                return comp;
-            }
-        }
+            case ArraySequence seq -> atomizeMultiItem(seq);
+        };
+    }
 
-        if (sequence instanceof ArrayItem arrayItem) {
-            return atomize(arrayItem.flatten());
+    private static AtomicItem atomizeNode(XdmNode node) {
+        byte kind = node.nodeKind();
+        if (kind == NodeKind.COMMENT || kind == NodeKind.PROCESSING_INSTRUCTION || kind == NodeKind.NAMESPACE) {
+            return StringValue.of(node.stringValue());
         }
+        return UntypedAtomic.of(node.stringValue());
+    }
 
-        if (sequence instanceof FunctionItem) {
-            throw new XsltTypeError("FOTY0013", "FOTY0013: Cannot atomize a function item");
-        }
-
-        if (sequence instanceof AtomicItem atomic) {
-            return atomic;
-        }
-
-        if (sequence instanceof XdmNode node) {
-            byte kind = node.nodeKind();
-            if (kind == de.lyca.dagny.runtime.nodestore.NodeKind.COMMENT || kind == de.lyca.dagny.runtime.nodestore.NodeKind.PROCESSING_INSTRUCTION || kind == de.lyca.dagny.runtime.nodestore.NodeKind.NAMESPACE) {
-                return StringValue.of(node.stringValue());
-            }
-            return UntypedAtomic.of(node.stringValue());
-        }
-
+    private static Sequence atomizeMultiItem(Sequence sequence) {
         Sequence.Builder builder = Sequence.builder();
         SequenceIterator it = sequence.iterate();
         while (it.hasNext()) {
             Item item = it.next();
-            if (item instanceof AtomicItem atomic) {
-                builder.add(atomic);
-            } else if (item instanceof XdmNode node) {
-                byte kind = node.nodeKind();
-                if (kind == de.lyca.dagny.runtime.nodestore.NodeKind.COMMENT || kind == de.lyca.dagny.runtime.nodestore.NodeKind.PROCESSING_INSTRUCTION || kind == de.lyca.dagny.runtime.nodestore.NodeKind.NAMESPACE) {
-                    builder.add(StringValue.of(node.stringValue()));
-                } else {
-                    builder.add(UntypedAtomic.of(node.stringValue()));
+            switch (item) {
+                case AtomicItem atomic -> builder.add(atomic);
+                case XdmNode node -> builder.add(atomizeNode(node));
+                case ArrayItem arrayItem -> {
+                    Sequence atomizedInner = atomize(arrayItem.flatten());
+                    SequenceIterator ait = atomizedInner.iterate();
+                    while (ait.hasNext()) {
+                        builder.add(ait.next());
+                    }
                 }
-            } else if (item instanceof ArrayItem arrayItem) {
-                Sequence atomizedInner = atomize(arrayItem.flatten());
-                SequenceIterator ait = atomizedInner.iterate();
-                while (ait.hasNext()) {
-                    builder.add(ait.next());
-                }
-            } else if (item instanceof FunctionItem) {
-                throw new XsltTypeError("FOTY0013", "FOTY0013: Cannot atomize a function item");
-            } else {
-                throw new XdmException("FOTY0012", "Cannot atomize item: " + item.getClass().getSimpleName());
+                case FunctionItem _ -> throw new XsltTypeError("FOTY0013", "FOTY0013: Cannot atomize a function item");
             }
         }
         return builder.build();

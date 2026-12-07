@@ -9,7 +9,10 @@ import java.math.BigInteger;
 /**
  * An XDM Atomic Item representing a primitive value (e.g. xs:string, xs:integer, xs:boolean).
  */
-public interface AtomicItem extends Item {
+public sealed interface AtomicItem extends Item
+        permits NumericItem, BooleanValue, StringValue, UntypedAtomic, QNameValue,
+                AnyUriValue, DoeStringValue, DateTimeValue, DateValue, DurationValue,
+                TimeValue, BinaryValue, GregorianValue {
 
     AtomicType atomicType();
 

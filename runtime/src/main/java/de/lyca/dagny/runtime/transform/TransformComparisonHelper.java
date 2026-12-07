@@ -24,6 +24,7 @@ import de.lyca.dagny.runtime.xdm.DoeStringValue;
 import de.lyca.dagny.runtime.xdm.DurationValue;
 import de.lyca.dagny.runtime.xdm.FloatValue;
 import de.lyca.dagny.runtime.xdm.GregorianValue;
+import de.lyca.dagny.runtime.xdm.FunctionItem;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NumericItem;
@@ -36,6 +37,7 @@ import de.lyca.dagny.runtime.xdm.StringValue;
 import de.lyca.dagny.runtime.xdm.TimeValue;
 import de.lyca.dagny.runtime.xdm.UntypedAtomic;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
+import de.lyca.dagny.runtime.xdm.XdmNode;
 import de.lyca.dagny.runtime.xdm.XsCastHelper;
 
 import java.math.BigDecimal;
@@ -384,44 +386,15 @@ public final class TransformComparisonHelper {
             }
         }
 
-        if (l instanceof UntypedAtomic ua && r instanceof BooleanValue) {
-            try {
-                l = XdmCoercion.castAs(ua, AtomicType.BOOLEAN);
-            } catch (Exception e) {
-                throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to xs:boolean: " + ua.stringValue(), e);
-            }
+        if (l instanceof UntypedAtomic ua) {
+            l = promoteUntypedForComparison(ua, r);
         }
-        if (r instanceof UntypedAtomic ua && l instanceof BooleanValue) {
-            try {
-                r = XdmCoercion.castAs(ua, AtomicType.BOOLEAN);
-            } catch (Exception e) {
-                throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to xs:boolean: " + ua.stringValue(), e);
-            }
+        if (r instanceof UntypedAtomic ua) {
+            r = promoteUntypedForComparison(ua, l);
         }
 
         if (l instanceof BooleanValue b1 && r instanceof BooleanValue b2) {
             return testInt(op, Boolean.compare(b1.asBoolean(), b2.asBoolean()), 0);
-        }
-
-        if (l instanceof UntypedAtomic ua && (r instanceof DateTimeValue || r instanceof DateValue || r instanceof TimeValue || r instanceof DurationValue)) {
-            try {
-                if (r instanceof DateTimeValue) l = DateTimeValue.of(ua.stringValue());
-                else if (r instanceof DateValue) l = DateValue.of(ua.stringValue());
-                else if (r instanceof TimeValue) l = TimeValue.of(ua.stringValue());
-                else if (r instanceof DurationValue dv) l = DurationValue.parse(ua.stringValue(), dv.durationType());
-            } catch (Exception e) {
-                throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to target temporal/duration type: " + ua.stringValue(), e);
-            }
-        }
-        if (r instanceof UntypedAtomic ua && (l instanceof DateTimeValue || l instanceof DateValue || l instanceof TimeValue || l instanceof DurationValue)) {
-            try {
-                if (l instanceof DateTimeValue) r = DateTimeValue.of(ua.stringValue());
-                else if (l instanceof DateValue) r = DateValue.of(ua.stringValue());
-                else if (l instanceof TimeValue) r = TimeValue.of(ua.stringValue());
-                else if (l instanceof DurationValue dv) r = DurationValue.parse(ua.stringValue(), dv.durationType());
-            } catch (Exception e) {
-                throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to target temporal/duration type: " + ua.stringValue(), e);
-            }
         }
 
         if (l instanceof DateTimeValue dt1 && r instanceof DateTimeValue dt2) {
@@ -436,20 +409,8 @@ public final class TransformComparisonHelper {
         if (l instanceof DurationValue dur1 && r instanceof DurationValue dur2) {
             return testInt(op, compareDuration(dur1, dur2, op), 0);
         }
-        if (l instanceof UntypedAtomic ua && r instanceof BinaryValue bv) {
-            l = XdmCoercion.castAs(ua, bv.atomicType());
-        }
-        if (r instanceof UntypedAtomic ua && l instanceof BinaryValue bv) {
-            r = XdmCoercion.castAs(ua, bv.atomicType());
-        }
         if (l instanceof BinaryValue b1 && r instanceof BinaryValue b2 && b1.atomicType() == b2.atomicType()) {
             return testInt(op, b1.compareBytesUnsigned(b2), 0);
-        }
-        if (l instanceof UntypedAtomic ua && r instanceof GregorianValue gv) {
-            l = XdmCoercion.castAs(ua, gv.type());
-        }
-        if (r instanceof UntypedAtomic ua && l instanceof GregorianValue gv) {
-            r = XdmCoercion.castAs(ua, gv.type());
         }
         if (l instanceof GregorianValue g1 && r instanceof GregorianValue g2 && g1.type() == g2.type()) {
             if (op != CompareOp.EQ && op != CompareOp.NE) {
@@ -490,6 +451,35 @@ public final class TransformComparisonHelper {
 
         Collation col = resolvedCollation != null ? resolvedCollation : CollationRegistry.getCollation(defaultCollation);
         return testInt(op, col.compare(l.stringValue(), r.stringValue()), 0);
+    }
+
+    private static Item promoteUntypedForComparison(UntypedAtomic ua, Item target) {
+        return switch (target) {
+            case BooleanValue _ -> {
+                try {
+                    yield XdmCoercion.castAs(ua, AtomicType.BOOLEAN);
+                } catch (Exception e) {
+                    throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to xs:boolean: " + ua.stringValue(), e);
+                }
+            }
+            case DateTimeValue _ -> castTemporal(ua, () -> DateTimeValue.of(ua.stringValue()));
+            case DateValue _ -> castTemporal(ua, () -> DateValue.of(ua.stringValue()));
+            case TimeValue _ -> castTemporal(ua, () -> TimeValue.of(ua.stringValue()));
+            case DurationValue dv -> castTemporal(ua, () -> DurationValue.parse(ua.stringValue(), dv.durationType()));
+            case BinaryValue bv -> XdmCoercion.castAs(ua, bv.atomicType());
+            case GregorianValue gv -> XdmCoercion.castAs(ua, gv.type());
+            case NumericItem _, StringValue _, UntypedAtomic _, QNameValue _, AnyUriValue _,
+                    DoeStringValue _, XdmNode _, FunctionItem _ -> ua;
+        };
+    }
+
+    private static Item castTemporal(UntypedAtomic ua, java.util.function.Supplier<Item> parser) {
+        try {
+            return parser.get();
+        } catch (Exception e) {
+            throw new XsltDynamicError("FORG0001",
+                    "Cannot cast xs:untypedAtomic to target temporal/duration type: " + ua.stringValue(), e);
+        }
     }
 
     private static boolean compareGregorianEqual(GregorianValue g1, GregorianValue g2) {

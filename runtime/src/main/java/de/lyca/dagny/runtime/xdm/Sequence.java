@@ -10,7 +10,9 @@ import java.util.List;
  * An XDM sequence representing an ordered collection of zero or more {@link Item}s.
  * In XPath 3.1, every value is a sequence; an individual Item is identical to a sequence of length 1.
  */
-public interface Sequence {
+public sealed interface Sequence
+        permits Item, EmptySequence, ArraySequence, RangeSequence, CompositeSequence,
+                NodeSequence, ErrorSequence, AbstractVariableSequence {
 
     int size();
 

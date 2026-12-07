@@ -6,7 +6,8 @@ package de.lyca.dagny.runtime.xdm;
 /**
  * Common interface for XDM nodes (both in-memory NodeStore nodes and streamed nodes).
  */
-public interface XdmNode extends Item {
+public sealed interface XdmNode extends Item
+        permits NodeItem, StreamedNode {
 
     /**
      * The node kind (from {@link de.lyca.dagny.runtime.nodestore.NodeKind}).

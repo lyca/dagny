@@ -7,6 +7,7 @@ import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltException;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.type.SequenceType;
+import de.lyca.dagny.runtime.xdm.ErrorSequence;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
 
@@ -71,7 +72,7 @@ public final class ParamAndVariableHelper {
                 if (declaredOutsideTry) {
                     e.setCatchable(false);
                 }
-                TransformRuntime.ErrorSequence errSeq = new TransformRuntime.ErrorSequence(name, e);
+                ErrorSequence errSeq = new ErrorSequence(name, e);
                 bindSlotOrName(ctrl, slotIndex, name, errSeq);
             }
         }
@@ -136,14 +137,14 @@ public final class ParamAndVariableHelper {
                 if (declaredOutsideTry) {
                     xde.setCatchable(false);
                 }
-                bindSlotOrName(ctrl, slotIndex, name, new TransformRuntime.ErrorSequence(name, xde));
+                bindSlotOrName(ctrl, slotIndex, name, new ErrorSequence(name, xde));
             } else {
                 boolean declaredOutsideTry = isGlobal || ctrl.tryScopeStack().isEmpty();
                 XsltDynamicError de = new XsltDynamicError("FOER0000", t.getMessage(), t);
                 if (declaredOutsideTry) {
                     de.setCatchable(false);
                 }
-                bindSlotOrName(ctrl, slotIndex, name, new TransformRuntime.ErrorSequence(name, de));
+                bindSlotOrName(ctrl, slotIndex, name, new ErrorSequence(name, de));
             }
         } finally {
             if (isGlobal) {

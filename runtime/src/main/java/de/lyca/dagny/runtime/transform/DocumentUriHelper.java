@@ -5,7 +5,6 @@ package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.key.KeyRuntime;
-import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
@@ -118,7 +117,7 @@ public final class DocumentUriHelper {
     }
 
     private static void addUniqueNode(NodeItem node, List<NodeItem> results, Set<String> seenKeys) {
-        String docUri = (node.nodeStore() instanceof FlatNodeStore fns) ? fns.getDocumentUri() : null;
+        String docUri = node.nodeStore().getDocumentUri();
         String docKey = docUri != null ? docUri : ("doc@" + System.identityHashCode(node.nodeStore()));
         String key = docKey + "#" + node.nodeId();
         if (seenKeys.add(key)) {

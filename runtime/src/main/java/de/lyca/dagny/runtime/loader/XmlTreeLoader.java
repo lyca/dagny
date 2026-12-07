@@ -8,7 +8,10 @@ import com.ctc.wstx.stax.WstxInputFactory;
 import de.lyca.dagny.runtime.nodestore.DtdMetadata;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
+import de.lyca.dagny.runtime.nodestore.MemorySegmentNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NamePool;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.nodestore.NodeStoreBuilder;
 import org.codehaus.stax2.XMLInputFactory2;
 import org.codehaus.stax2.XMLStreamReader2;
 
@@ -36,7 +39,11 @@ public final class XmlTreeLoader {
     private final XMLInputFactory2 inputFactory;
     private final NamePool namePool;
     private boolean trackSourceLocations;
+    public static final long DEFAULT_OFFHEAP_THRESHOLD_BYTES = Long.getLong(
+            "dagny.nodestore.offheap.thresholdBytes", 10L * 1024 * 1024);
+
     private boolean stripCommentsAndPis;
+    private long offheapThresholdBytes = Long.getLong("dagny.nodestore.offheap.thresholdBytes", DEFAULT_OFFHEAP_THRESHOLD_BYTES);
 
     private static class ElementContext {
         final boolean preserveSpace;
@@ -82,6 +89,22 @@ public final class XmlTreeLoader {
     public XmlTreeLoader setStripCommentsAndPis(boolean stripCommentsAndPis) {
         this.stripCommentsAndPis = stripCommentsAndPis;
         return this;
+    }
+
+    public long getOffheapThresholdBytes() {
+        return offheapThresholdBytes;
+    }
+
+    public XmlTreeLoader setOffheapThresholdBytes(long offheapThresholdBytes) {
+        this.offheapThresholdBytes = offheapThresholdBytes;
+        return this;
+    }
+
+    private NodeStoreBuilder selectBuilder(long estimatedBytes) {
+        if (offheapThresholdBytes >= 0 && estimatedBytes >= offheapThresholdBytes) {
+            return new MemorySegmentNodeStoreBuilder(namePool);
+        }
+        return new FlatNodeStoreBuilder(namePool);
     }
 
     private static XMLInputFactory2 createDefaultFactory() {
@@ -163,8 +186,39 @@ public final class XmlTreeLoader {
         return load(reader, filter, documentUri, baseUri, baseUri != null ? baseUri : documentUri);
     }
 
+    public NodeStore loadNodeStore(Reader reader, WhitespaceFilter filter, String systemId) throws XMLStreamException {
+        XMLStreamReader2 sr = systemId != null
+                ? (XMLStreamReader2) inputFactory.createXMLStreamReader(systemId, reader)
+                : (XMLStreamReader2) inputFactory.createXMLStreamReader(reader);
+        return loadWithBuilder(sr, filter, systemId, systemId, systemId, selectBuilder(0L));
+    }
+
+    public NodeStore loadNodeStore(InputStream inputStream, WhitespaceFilter filter, String systemId) throws XMLStreamException {
+        XMLStreamReader2 sr = systemId != null
+                ? (XMLStreamReader2) inputFactory.createXMLStreamReader(systemId, inputStream)
+                : (XMLStreamReader2) inputFactory.createXMLStreamReader(inputStream);
+        return loadWithBuilder(sr, filter, systemId, systemId, systemId, selectBuilder(0L));
+    }
+
+    public NodeStore loadNodeStore(Path path, WhitespaceFilter filter) throws IOException, XMLStreamException {
+        return loadNodeStore(path, filter, null);
+    }
+
+    public NodeStore loadNodeStore(Path path, WhitespaceFilter filter, String documentUri) throws IOException, XMLStreamException {
+        long size = Files.size(path);
+        try (InputStream in = new BufferedInputStream(Files.newInputStream(path))) {
+            String fileUri = path.toUri().toASCIIString();
+            XMLStreamReader2 sr = (XMLStreamReader2) inputFactory.createXMLStreamReader(fileUri, in);
+            String effUri = (documentUri != null && !documentUri.isEmpty()) ? documentUri : fileUri;
+            return loadWithBuilder(sr, filter, effUri, effUri, fileUri, selectBuilder(size));
+        }
+    }
+
     public FlatNodeStore load(XMLStreamReader reader, WhitespaceFilter filter, String documentUri, String baseUri, String parserSystemId) throws XMLStreamException {
-        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(namePool);
+        return (FlatNodeStore) loadWithBuilder(reader, filter, documentUri, baseUri, parserSystemId, new FlatNodeStoreBuilder(namePool));
+    }
+
+    private NodeStore loadWithBuilder(XMLStreamReader reader, WhitespaceFilter filter, String documentUri, String baseUri, String parserSystemId, NodeStoreBuilder builder) throws XMLStreamException {
         if (trackSourceLocations) {
             builder.trackSourceLocations(true);
         }
@@ -390,7 +444,7 @@ public final class XmlTreeLoader {
         if (dtdMetadata != null) {
             builder.setDtdMetadata(dtdMetadata);
         }
-        return builder.build();
+        return builder.buildNodeStore();
     }
 
     private static String normalizeFileUri(String sysId) {
@@ -398,7 +452,7 @@ public final class XmlTreeLoader {
         return sysId.startsWith("file:///") ? "file:/" + sysId.substring(8) : sysId;
     }
 
-    private static void flushText(FlatNodeStoreBuilder builder, StringBuilder textBuffer,
+    private static void flushText(NodeStoreBuilder builder, StringBuilder textBuffer,
                                   ArrayDeque<ElementContext> elementStack, int textLine, int textCol, boolean isCdata) {
         if (!textBuffer.isEmpty()) {
             boolean stripChildren = !elementStack.isEmpty() && elementStack.peek().stripChildren;

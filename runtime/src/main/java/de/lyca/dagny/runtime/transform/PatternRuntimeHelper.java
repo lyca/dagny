@@ -5,7 +5,6 @@ package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltStaticError;
-import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.xdm.Item;
@@ -41,7 +40,7 @@ public final class PatternRuntimeHelper {
         if (nodeId < TransientNodeRegistry.SYNTHETIC_ID_START) {
             return nodeId < store.nodeCount();
         }
-        return store instanceof FlatNodeStore && FlatNodeStore.isVirtualNamespace(nodeId);
+        return NodeStore.isVirtualNamespace(nodeId);
     }
 
     public static boolean sequenceContainsNode(Sequence seq, NodeStore targetStore, int targetNode) {

@@ -12,7 +12,7 @@ import java.util.List;
  * A function item is an Item that can be invoked dynamically with a sequence of argument values.
  */
 @FunctionalInterface
-public interface FunctionItem extends Item {
+public non-sealed interface FunctionItem extends Item {
 
     /**
      * Invokes this function item with the supplied argument sequences.

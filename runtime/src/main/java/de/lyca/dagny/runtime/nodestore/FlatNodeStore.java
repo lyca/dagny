@@ -21,7 +21,7 @@ import java.util.function.IntConsumer;
  */
 public final class FlatNodeStore implements NodeStore {
 
-    public static final int VIRTUAL_NS_BIT = 0x4000_0000;
+    public static final int VIRTUAL_NS_BIT = NodeStore.VIRTUAL_NS_BIT;
 
     private static final VarHandle CACHE_VH;
 
@@ -63,7 +63,7 @@ public final class FlatNodeStore implements NodeStore {
     private final String baseUri;
     private final Map<Integer, String> entityBaseUris;
     private final DtdMetadata dtdMetadata;
-    private static final java.util.concurrent.atomic.AtomicLong DOCUMENT_ID_GENERATOR = new java.util.concurrent.atomic.AtomicLong(1);
+    // Document IDs are issued from VirtualNamespaceCache.NEXT_DOCUMENT_ID for global uniqueness across NodeStore backends.
     private static final int[] SINGLE_NULL_NODE_ARRAY = { NULL_NODE };
     private static final int[] SINGLE_ZERO_ARRAY = { 0 };
     private static final int[] DOUBLE_ZERO_ARRAY = { 0, 0 };
@@ -140,11 +140,11 @@ public final class FlatNodeStore implements NodeStore {
         this.cdataNodes = cdataNodes;
         this.entityBaseUris = (entityBaseUris == null || entityBaseUris.isEmpty()) ? Map.of() : Map.copyOf(entityBaseUris);
         this.dtdMetadata = dtdMetadata;
-        this.documentId = DOCUMENT_ID_GENERATOR.getAndIncrement();
+        this.documentId = VirtualNamespaceCache.NEXT_DOCUMENT_ID.getAndIncrement();
     }
 
     public static boolean isVirtualNamespace(int nodeId) {
-        return (nodeId & VIRTUAL_NS_BIT) != 0 && nodeId >= 0;
+        return NodeStore.isVirtualNamespace(nodeId);
     }
 
     private VirtualNamespaceCache getOrCreateCache() {
@@ -152,8 +152,16 @@ public final class FlatNodeStore implements NodeStore {
         if (cache != null) {
             return cache;
         }
-        VirtualNamespaceCache fresh = new VirtualNamespaceCache(
-                nodeCount, parent, nodeKind, nsDeclStart, nsDeclCount, nsPrefixCodes, nsUriCodes, namePool);
+        VirtualNamespaceCache.NsBacking backing = new VirtualNamespaceCache.NsBacking() {
+            @Override public int nodeCount() { return nodeCount; }
+            @Override public byte nodeKind(int nodeId) { return nodeKind[nodeId]; }
+            @Override public int parent(int nodeId) { return parent[nodeId]; }
+            @Override public int nsDeclStart(int elemId) { return nsDeclStart[elemId]; }
+            @Override public int nsDeclCount(int elemId) { return nsDeclCount[elemId]; }
+            @Override public int nsPrefixCode(int declIdx) { return nsPrefixCodes[declIdx]; }
+            @Override public int nsUriCode(int declIdx) { return nsUriCodes[declIdx]; }
+        };
+        VirtualNamespaceCache fresh = new VirtualNamespaceCache(backing, namePool);
         if (CACHE_VH.compareAndSet(this, null, fresh)) {
             return fresh;
         }

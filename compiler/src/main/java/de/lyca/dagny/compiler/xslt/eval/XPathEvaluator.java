@@ -46,8 +46,10 @@ import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.Frame;
 import de.lyca.dagny.runtime.transform.FunctionLookupRuntimeHelper;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
+import de.lyca.dagny.runtime.xdm.AbstractVariableSequence;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.AtomicType;
+import de.lyca.dagny.runtime.xdm.ErrorSequence;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
@@ -541,10 +543,10 @@ public final class XPathEvaluator {
             val = ctx.getVariable(slotIndex, qname);
         }
         if (val != null) {
-            if (val instanceof TransformRuntime.ErrorSequence es) {
+            if (val instanceof ErrorSequence es) {
                 throw es.error();
             }
-            if (val instanceof TransformRuntime.AbstractVariableSequence avs) {
+            if (val instanceof AbstractVariableSequence avs) {
                 throw new XsltDynamicError("XTDE3052", "Cannot evaluate abstract variable: " + avs.name());
             }
             return val;

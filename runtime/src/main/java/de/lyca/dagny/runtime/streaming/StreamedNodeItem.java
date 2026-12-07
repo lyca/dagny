@@ -5,7 +5,7 @@ package de.lyca.dagny.runtime.streaming;
 
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.xdm.NodeItem;
-import de.lyca.dagny.runtime.xdm.XdmNode;
+import de.lyca.dagny.runtime.xdm.StreamedNode;
 
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
@@ -20,7 +20,7 @@ import java.util.Objects;
  * Directly references the active StAX stream cursor and serves motionless
  * axis steps (attributes, name checking) without buffering full subtrees.
  */
-public final class StreamedNodeItem implements XdmNode {
+public final class StreamedNodeItem implements StreamedNode {
 
     private final StreamContext streamContext;
     private final byte nodeKind;

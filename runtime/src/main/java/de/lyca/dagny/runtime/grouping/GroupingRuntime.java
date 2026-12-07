@@ -284,48 +284,17 @@ public final class GroupingRuntime {
                 }
             }
         } else if (groupAdjacentAst != null) {
-            GroupRecord currentGroup = null;
-            for (int i = 0; i < nodes.length; i++) {
-                int nodeId = nodes[i];
-                Sequence keySeq = controller != null
-                        ? controller.evalSequenceWithFocus(store, nodeId, i + 1, nodes.length, groupAdjacentAst)
-                        : Sequence.empty();
-                keySeq = XdmCoercion.atomize(keySeq);
-                if (!composite) {
-                    if (keySeq.isEmpty() || keySeq.size() > 1) {
-                        throw new XsltDynamicError("XTTE1100", "Result of evaluating group-adjacent expression must be exactly one item when composite=no, got " + keySeq.size());
-                    }
-                }
-                if (currentGroup == null || !groupingKeysMatch(currentGroup.keySeq(), keySeq, collation)) {
-                    currentGroup = new GroupRecord(keySeq, new ArrayList<>());
-                    groupList.add(currentGroup);
-                }
-                currentGroup.nodes().add(nodeId);
-            }
+            groupList.addAll(Arrays.stream(nodes).boxed()
+                    .gather(GroupingGatherers.groupAdjacent(controller, store, groupAdjacentAst, collation, composite, nodes.length))
+                    .toList());
         } else if (groupStartingWithAst != null) {
-            GroupRecord currentGroup = null;
-            for (int nodeId : nodes) {
-                boolean matches = controller != null && controller.matchesPattern(store, nodeId, groupStartingWithAst);
-                if (matches || currentGroup == null) {
-                    currentGroup = new GroupRecord(null, new ArrayList<>());
-                    groupList.add(currentGroup);
-                }
-                currentGroup.nodes().add(nodeId);
-            }
+            groupList.addAll(Arrays.stream(nodes).boxed()
+                    .gather(GroupingGatherers.groupStartingWith(controller, store, groupStartingWithAst))
+                    .toList());
         } else if (groupEndingWithAst != null) {
-            GroupRecord currentGroup = new GroupRecord(null, new ArrayList<>());
-            groupList.add(currentGroup);
-            for (int nodeId : nodes) {
-                currentGroup.nodes().add(nodeId);
-                boolean matches = controller != null && controller.matchesPattern(store, nodeId, groupEndingWithAst);
-                if (matches) {
-                    currentGroup = new GroupRecord(null, new ArrayList<>());
-                    groupList.add(currentGroup);
-                }
-            }
-            if (currentGroup.nodes().isEmpty()) {
-                groupList.remove(groupList.size() - 1);
-            }
+            groupList.addAll(Arrays.stream(nodes).boxed()
+                    .gather(GroupingGatherers.groupEndingWith(controller, store, groupEndingWithAst))
+                    .toList());
         } else {
             List<Integer> all = new ArrayList<>(nodes.length);
             for (int n : nodes) all.add(n);
@@ -551,7 +520,7 @@ public final class GroupingRuntime {
         return segments;
     }
 
-    private static boolean groupingKeysMatch(Sequence k1, Sequence k2, Collation collation) {
+    static boolean groupingKeysMatch(Sequence k1, Sequence k2, Collation collation) {
         if (k1 == null || k2 == null) return false;
         if (k1.size() != k2.size()) return false;
         for (int i = 0; i < k1.size(); i++) {

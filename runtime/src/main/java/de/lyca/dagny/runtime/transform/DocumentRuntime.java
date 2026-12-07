@@ -6,7 +6,6 @@ package de.lyca.dagny.runtime.transform;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.loader.WhitespaceFilter;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
-import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.InMemoryResultDocumentHandler;
@@ -200,10 +199,10 @@ public final class DocumentRuntime {
         try {
             NodeStore loadedDoc;
             if (filePath != null) {
-                loadedDoc = loader.load(filePath, filter);
+                loadedDoc = loader.loadNodeStore(filePath, filter);
             } else {
                 try (InputStream stream = in) {
-                    loadedDoc = loader.load(stream, filter, systemId);
+                    loadedDoc = loader.loadNodeStore(stream, filter, systemId);
                 }
             }
             if (ctrl != null) {
@@ -239,31 +238,32 @@ public final class DocumentRuntime {
                 } else {
                     if (ctrl != null) {
                         NodeStore sheetStore = ctrl.stylesheetStore();
-                        if (sheetStore instanceof FlatNodeStore fns) {
-                            return NodeItem.of(fns, fns.getDocumentNode());
+                        if (sheetStore != null) {
+                            return NodeItem.of(sheetStore, sheetStore.getDocumentNode());
                         }
                     }
-                    FlatNodeStore fallbackStore = TransformRuntime.getCurrentStylesheetStore();
+                    NodeStore fallbackStore = TransformRuntime.getCurrentStylesheetStore();
                     if (fallbackStore != null) {
                         return NodeItem.of(fallbackStore, fallbackStore.getDocumentNode());
                     }
-                    if (currentStore instanceof FlatNodeStore fns) {
-                        return NodeItem.of(fns, fns.getDocumentNode());
+                    if (currentStore != null) {
+                        return NodeItem.of(currentStore, currentStore.getDocumentNode());
                     }
                     return Sequence.empty();
                 }
             } else {
                 targetUri = DocumentUriHelper.stripFragment(DocumentUriHelper.resolveDocumentUri(baseUri, uri));
             }
-            if (currentStore instanceof FlatNodeStore fns && fns.getDocumentUri() != null) {
-                if (targetUri.toString().equals(fns.getDocumentUri()) || targetUri.toASCIIString().equals(fns.getDocumentUri())) {
+            if (currentStore != null && currentStore.getDocumentUri() != null) {
+                String curDocUri = currentStore.getDocumentUri();
+                if (targetUri.toString().equals(curDocUri) || targetUri.toASCIIString().equals(curDocUri)) {
                     if (ctrl != null) ctrl.recordReadUri(targetUri.toString());
-                    return NodeItem.of(fns, fns.getDocumentNode());
+                    return NodeItem.of(currentStore, currentStore.getDocumentNode());
                 }
                 try {
-                    if (Paths.get(targetUri).equals(Paths.get(new URI(fns.getDocumentUri())))) {
+                    if (Paths.get(targetUri).equals(Paths.get(new URI(curDocUri)))) {
                         if (ctrl != null) ctrl.recordReadUri(targetUri.toString());
-                        return NodeItem.of(fns, fns.getDocumentNode());
+                        return NodeItem.of(currentStore, currentStore.getDocumentNode());
                     }
                 } catch (Exception ignored) {}
             }
@@ -283,22 +283,22 @@ public final class DocumentRuntime {
                         } catch (Exception ignored) {}
                     }
                 }
-                if (cached instanceof FlatNodeStore fns) {
+                if (cached != null) {
                     ctrl.recordReadUri(cacheKey);
-                    return NodeItem.of(fns, fns.getDocumentNode());
+                    return NodeItem.of(cached, cached.getDocumentNode());
                 }
                 ctrl.checkReadUriAllowed(cacheKey);
             }
 
             Path path;
-            FlatNodeStore loaded;
+            NodeStore loaded;
             WhitespaceFilter filter = ctrl != null && ctrl.activeCompiledStylesheet() != null
                     ? ctrl.activeCompiledStylesheet().getWhitespaceFilter() : null;
             if (filter == null && ctrl != null) filter = ctrl.getAttachment("whitespaceFilter");
             XmlTreeLoader loader = new XmlTreeLoader(resolveNamePool(ctrl, currentStore));
             Controller.ResourceMapping mapped = UnparsedTextRuntime.findResourceMapping(ctrl, targetUri, uri);
             if (mapped != null && mapped.filePath() != null) {
-                loaded = loader.load(mapped.filePath(), filter);
+                loaded = loader.loadNodeStore(mapped.filePath(), filter);
             } else if ("file".equalsIgnoreCase(targetUri.getScheme())) {
                 path = Path.of(targetUri);
                 if (!Files.exists(path)) {
@@ -311,7 +311,7 @@ public final class DocumentRuntime {
                         }
                     }
                 }
-                loaded = loader.load(path, filter);
+                loaded = loader.loadNodeStore(path, filter);
             } else if (targetUri.getScheme() == null) {
                 path = Path.of(targetUri.getPath());
                 if (!Files.exists(path)) {
@@ -324,9 +324,9 @@ public final class DocumentRuntime {
                         }
                     }
                 }
-                loaded = loader.load(path, filter);
+                loaded = loader.loadNodeStore(path, filter);
             } else {
-                loaded = loader.load(targetUri.toURL().openStream(), filter, targetUri.toString());
+                loaded = loader.loadNodeStore(targetUri.toURL().openStream(), filter, targetUri.toString());
             }
             if (ctrl != null) {
                 ctrl.documentCache().put(cacheKey, loaded); ctrl.recordReadUri(cacheKey);

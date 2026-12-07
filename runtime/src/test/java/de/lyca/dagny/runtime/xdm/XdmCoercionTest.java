@@ -230,4 +230,27 @@ class XdmCoercionTest {
         assertThatThrownBy(() -> XdmCoercion.castAs(FloatValue.of(1.0f), AtomicType.ANY_URI))
                 .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
     }
+
+    @Test
+    void testSealedHierarchyAndExhaustiveEbvAndAtomize() {
+        assertThat(Sequence.class.isSealed()).isTrue();
+        assertThat(Item.class.isSealed()).isTrue();
+        assertThat(AtomicItem.class.isSealed()).isTrue();
+        assertThat(XdmNode.class.isSealed()).isTrue();
+        assertThat(FunctionItem.class.isSealed()).isFalse();
+
+        assertThat(XdmCoercion.effectiveBooleanValue(null)).isFalse();
+        assertThat(XdmCoercion.effectiveBooleanValue(AnyUriValue.of(""))).isFalse();
+        assertThat(XdmCoercion.effectiveBooleanValue(AnyUriValue.of("urn:x"))).isTrue();
+        assertThat(XdmCoercion.effectiveBooleanValue(CompositeSequence.of(StringValue.of("a")))).isTrue();
+        assertThatThrownBy(() -> XdmCoercion.effectiveBooleanValue((FunctionItem) args -> Sequence.empty()))
+                .isInstanceOf(XdmException.class).hasMessageContaining("FORG0006");
+        assertThatThrownBy(() -> XdmCoercion.effectiveBooleanValue(new AbstractVariableSequence("v")))
+                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("XTDE3052");
+
+        Sequence nestedArr = ArrayItem.of(IntegerValue.of(1), StringValue.of("x"));
+        assertThat(XdmCoercion.atomize(nestedArr)).isEqualTo(Sequence.of(IntegerValue.of(1), StringValue.of("x")));
+        assertThatThrownBy(() -> XdmCoercion.atomize((FunctionItem) args -> Sequence.empty()))
+                .isInstanceOf(XsltTypeError.class).hasMessageContaining("FOTY0013");
+    }
 }

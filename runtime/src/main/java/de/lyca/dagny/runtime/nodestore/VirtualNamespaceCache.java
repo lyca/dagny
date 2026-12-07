@@ -7,13 +7,26 @@ import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Lock-free, lazily-populated SoA cache for virtual namespace nodes of a {@link FlatNodeStore}.
+ * Lock-free, lazily-populated SoA cache for virtual namespace nodes of a {@link NodeStore}.
  * Uses {@link VarHandle} acquire/release and CAS operations so concurrent virtual threads
  * neither pin carrier threads nor contend on a shared monitor.
  */
 final class VirtualNamespaceCache {
+
+    static final AtomicLong NEXT_DOCUMENT_ID = new AtomicLong(1);
+
+    interface NsBacking {
+        int nodeCount();
+        byte nodeKind(int nodeId);
+        int parent(int nodeId);
+        int nsDeclStart(int elemId);
+        int nsDeclCount(int elemId);
+        int nsPrefixCode(int declIdx);
+        int nsUriCode(int declIdx);
+    }
 
     private static final int CHUNK_SHIFT = 6;
     private static final int CHUNK_SIZE = 1 << CHUNK_SHIFT;
@@ -40,28 +53,17 @@ final class VirtualNamespaceCache {
         final int[] nameCode = new int[CHUNK_SIZE];
     }
 
-    private final int[] parent;
-    private final byte[] nodeKind;
-    private final int[] nsDeclStart;
-    private final int[] nsDeclCount;
-    private final int[] nsPrefixCodes;
-    private final int[] nsUriCodes;
+    private final NsBacking backing;
     private final NamePool namePool;
 
     private final int[][] elemVirtualNs;
     private final Chunk[][] directory = new Chunk[DIR_SIZE][];
     private final AtomicInteger nextIndex = new AtomicInteger(0);
 
-    VirtualNamespaceCache(int nodeCount, int[] parent, byte[] nodeKind,
-            int[] nsDeclStart, int[] nsDeclCount, int[] nsPrefixCodes, int[] nsUriCodes, NamePool namePool) {
-        this.parent = parent;
-        this.nodeKind = nodeKind;
-        this.nsDeclStart = nsDeclStart;
-        this.nsDeclCount = nsDeclCount;
-        this.nsPrefixCodes = nsPrefixCodes;
-        this.nsUriCodes = nsUriCodes;
+    VirtualNamespaceCache(NsBacking backing, NamePool namePool) {
+        this.backing = backing;
         this.namePool = namePool;
-        this.elemVirtualNs = new int[nodeCount][];
+        this.elemVirtualNs = new int[backing.nodeCount()][];
     }
 
     int[] getOrCreate(int elemId) {
@@ -115,7 +117,7 @@ final class VirtualNamespaceCache {
     }
 
     private Chunk resolveChunk(int virtualId) {
-        int nsIndex = virtualId & ~FlatNodeStore.VIRTUAL_NS_BIT;
+        int nsIndex = virtualId & ~NodeStore.VIRTUAL_NS_BIT;
         int total = nextIndex.get();
         if (nsIndex < 0 || nsIndex >= total) {
             throw new IndexOutOfBoundsException("virtual nsIndex: " + nsIndex + ", total: " + total);
@@ -160,14 +162,14 @@ final class VirtualNamespaceCache {
 
         int curr = elemId;
         while (curr != NodeStore.NULL_NODE) {
-            if (nodeKind[curr] == NodeKind.ELEMENT) {
-                int countDecl = nsDeclCount[curr];
+            if (backing.nodeKind(curr) == NodeKind.ELEMENT) {
+                int countDecl = backing.nsDeclCount(curr);
                 if (countDecl > 0) {
-                    int start = nsDeclStart[curr];
+                    int start = backing.nsDeclStart(curr);
                     int end = start + countDecl;
                     for (int i = start; i < end; i++) {
-                        int pCode = nsPrefixCodes[i];
-                        int uCode = nsUriCodes[i];
+                        int pCode = backing.nsPrefixCode(i);
+                        int uCode = backing.nsUriCode(i);
                         boolean seen = false;
                         for (int j = 0; j < count; j++) {
                             if (prefixBuf[j] == pCode) {
@@ -187,7 +189,7 @@ final class VirtualNamespaceCache {
                     }
                 }
             }
-            curr = parent[curr];
+            curr = backing.parent(curr);
         }
 
         int xmlPrefixCode = namePool.findPrefixCode("xml");
@@ -244,7 +246,7 @@ final class VirtualNamespaceCache {
             chunk.prefixCode[slot] = validPrefixCodes[i];
             chunk.uriCode[slot] = validUriCodes[i];
             chunk.nameCode[slot] = validNameCodes[i];
-            result[i] = FlatNodeStore.VIRTUAL_NS_BIT | nsIndex;
+            result[i] = NodeStore.VIRTUAL_NS_BIT | nsIndex;
         }
         return result;
     }

@@ -469,7 +469,7 @@ public final class DagnyTransformer extends Transformer {
         return StringValue.of(val.toString());
     }
 
-    private FlatNodeStore loadSourceToStore(Source source) throws Exception {
+    private NodeStore loadSourceToStore(Source source) throws Exception {
         if (source == null) {
             de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder b = FlatNodeStore.builder(namePool);
             b.startDocument();
@@ -479,17 +479,17 @@ public final class DagnyTransformer extends Transformer {
         de.lyca.dagny.runtime.loader.WhitespaceFilter filter = compiledStylesheet != null ? compiledStylesheet.getWhitespaceFilter() : null;
         if (source instanceof StreamSource streamSource) {
             if (streamSource.getReader() != null) {
-                return xmlLoader.load(streamSource.getReader(), filter, streamSource.getSystemId());
+                return xmlLoader.loadNodeStore(streamSource.getReader(), filter, streamSource.getSystemId());
             }
             if (streamSource.getInputStream() != null) {
-                return xmlLoader.load(streamSource.getInputStream(), filter, streamSource.getSystemId());
+                return xmlLoader.loadNodeStore(streamSource.getInputStream(), filter, streamSource.getSystemId());
             }
             if (streamSource.getSystemId() != null) {
                 String sysId = streamSource.getSystemId();
                 java.nio.file.Path path = sysId.startsWith("file:") ? java.nio.file.Path.of(java.net.URI.create(sysId)) : java.nio.file.Path.of(sysId);
                 return configuredInitialDocumentUri != null
-                        ? xmlLoader.load(path, filter, configuredInitialDocumentUri)
-                        : xmlLoader.load(path, filter);
+                        ? xmlLoader.loadNodeStore(path, filter, configuredInitialDocumentUri)
+                        : xmlLoader.loadNodeStore(path, filter);
             }
             return FlatNodeStore.builder(namePool).build();
         }

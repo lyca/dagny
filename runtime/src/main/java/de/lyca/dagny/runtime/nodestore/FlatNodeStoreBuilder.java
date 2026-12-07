@@ -11,7 +11,7 @@ import java.util.Objects;
 /**
  * Builder for constructing {@link FlatNodeStore} in document order.
  */
-public final class FlatNodeStoreBuilder {
+public final class FlatNodeStoreBuilder implements NodeStoreBuilder {
 
     private static final int INITIAL_CAPACITY = 256;
     private static final int INITIAL_TEXT_CAPACITY = 1024;
@@ -759,6 +759,7 @@ public final class FlatNodeStoreBuilder {
         return piId;
     }
 
+    @Override public NodeStore buildNodeStore() { return build(); }
     public FlatNodeStore build() {
         if (stackTop == 0 && parentStack[0] == 0 && nodeKind[0] == NodeKind.DOCUMENT) {
             endDocument();

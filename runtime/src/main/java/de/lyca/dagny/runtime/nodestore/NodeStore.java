@@ -24,6 +24,15 @@ public interface NodeStore {
      */
     int NULL_NODE = -1;
 
+    /**
+     * Bit flag distinguishing lazily allocated virtual namespace node IDs from stored nodes.
+     */
+    int VIRTUAL_NS_BIT = 0x4000_0000;
+
+    static boolean isVirtualNamespace(int nodeId) {
+        return (nodeId & VIRTUAL_NS_BIT) != 0 && nodeId >= 0;
+    }
+
     // --- Navigation & Topology ---
 
     int getDocumentNode();
