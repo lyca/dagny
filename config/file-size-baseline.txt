@@ -6,7 +6,6 @@
 # strictly capped at 850 LOC (and new classes must stay <= 500 LOC per project guidelines).
 compiler/src/main/java/de/lyca/dagny/compiler/codegen/InstructionBytecodeCompiler.java=877
 compiler/src/main/java/de/lyca/dagny/compiler/codegen/ModeDispatchCompiler.java=1076
-compiler/src/main/java/de/lyca/dagny/compiler/xpath/XPathParser.java=906
 compiler/src/main/java/de/lyca/dagny/compiler/xpath/analyzer/StaticTypeInferencer.java=1025
 compiler/src/main/java/de/lyca/dagny/compiler/xslt/dispatch/PatternMatcher.java=1065
 compiler/src/main/java/de/lyca/dagny/compiler/xslt/loader/LoaderUtils.java=1153

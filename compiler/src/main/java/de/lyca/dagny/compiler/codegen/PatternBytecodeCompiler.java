@@ -48,7 +48,8 @@ final class PatternBytecodeCompiler {
             ConstantDescs.CD_byte, ConstantDescs.CD_int, ConstantDescs.CD_String);
     private static final MethodTypeDesc MTD_MATCH_KIND = MethodTypeDesc.of(
             ConstantDescs.CD_boolean, CD_NODE_STORE, ConstantDescs.CD_int,
-            ConstantDescs.CD_int, ConstantDescs.CD_byte, ConstantDescs.CD_String);
+            ConstantDescs.CD_int, ConstantDescs.CD_byte, ConstantDescs.CD_String,
+            ConstantDescs.CD_byte, ConstantDescs.CD_String, ConstantDescs.CD_String);
     private static final MethodTypeDesc MTD_MATCH_ANCESTOR = MethodTypeDesc.of(
             ConstantDescs.CD_boolean, CD_NODE_STORE, ConstantDescs.CD_int,
             ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_boolean);
@@ -95,7 +96,8 @@ final class PatternBytecodeCompiler {
         if (test instanceof KindTest kt) {
             return kt.kind() == expectedKind
                     && kt.elementTest() == null && kt.typeName() == null && !kt.isSchema()
-                    && kt.name() != null && !kt.name().isEmpty() && !kt.name().equals("*") && !kt.name().contains(":");
+                    && kt.name() != null && !kt.name().isEmpty() && !kt.name().equals("*")
+                    && (kt.name().startsWith("Q{") || kt.name().startsWith("xml:") || kt.name().indexOf(':') < 0);
         }
         return false;
     }
@@ -269,13 +271,16 @@ final class PatternBytecodeCompiler {
             }
             Axis axis = s.axis();
             if (i < size - 1) {
-                if (axis != Axis.CHILD && !isDescendantOrSelfAnyMarker(s)) {
+                if (axis != Axis.CHILD && axis != Axis.FOLLOWING_SIBLING
+                        && axis != Axis.PRECEDING_SIBLING && !isDescendantOrSelfAnyMarker(s)) {
                     return false;
                 }
             } else {
                 boolean validLastAxis = axis == Axis.CHILD || axis == Axis.ATTRIBUTE
                         || axis == Axis.NAMESPACE || axis == Axis.SELF
-                        || ((size > 1 || hasInitialExpr) && axis == Axis.DESCENDANT);
+                        || ((size > 1 || hasInitialExpr)
+                        && (axis == Axis.DESCENDANT || axis == Axis.FOLLOWING_SIBLING
+                        || axis == Axis.PRECEDING_SIBLING));
                 if (!validLastAxis) {
                     return false;
                 }
@@ -288,7 +293,7 @@ final class PatternBytecodeCompiler {
         if (test instanceof NameTest || test instanceof WildcardTest) {
             return true;
         }
-        return test instanceof KindTest kt && kt.typeName() == null && !kt.isSchema() && kt.elementTest() == null;
+        return test instanceof KindTest kt && XPathPathBytecodeCompiler.isSupportedKindTest(kt);
     }
 
     private static boolean isDescendantOrSelfAnyMarker(StepExpr step) {
@@ -313,6 +318,9 @@ final class PatternBytecodeCompiler {
                 if (firstStep.axis() == Axis.DESCENDANT) {
                     PatternCompositeBytecodeCompiler.emitDescendantRootMatch(
                             cob, curNodeSlot, initialExpr, failLabel, cdNodeStore, constantPool);
+                } else if (firstStep.axis() == Axis.FOLLOWING_SIBLING || firstStep.axis() == Axis.PRECEDING_SIBLING) {
+                    PatternCompositeBytecodeCompiler.emitSiblingRootMatch(
+                            cob, curNodeSlot, initialExpr, firstStep.axis() == Axis.FOLLOWING_SIBLING, failLabel, cdNodeStore, constantPool);
                 } else {
                     PatternCompositeBytecodeCompiler.emitRootNodeMatch(
                             cob, curNodeSlot, initialExpr, firstStep.axis() != Axis.SELF, failLabel, cdNodeStore, constantPool);
@@ -345,6 +353,11 @@ final class PatternBytecodeCompiler {
         if (nextStep.axis() == Axis.DESCENDANT) {
             emitAncestorSearch(cob, curNodeSlot, steps, step, stepIdx - 1,
                     isAbsolute, initialExpr, failLabel, cdNodeStore, constantPool);
+            return;
+        }
+        if (nextStep.axis() == Axis.FOLLOWING_SIBLING || nextStep.axis() == Axis.PRECEDING_SIBLING) {
+            emitSiblingSearch(cob, curNodeSlot, steps, step, stepIdx - 1,
+                    nextStep.axis() == Axis.FOLLOWING_SIBLING, isAbsolute, initialExpr, failLabel, cdNodeStore, constantPool);
             return;
         }
 
@@ -405,6 +418,39 @@ final class PatternBytecodeCompiler {
         cob.labelBinding(matched);
     }
 
+    private static void emitSiblingSearch(CodeBuilder cob, int curNodeSlot, List<StepExpr> steps, StepExpr sibStep,
+                                          int nextIdx, boolean following, boolean isAbsolute, XPathNode initialExpr,
+                                          Label failLabel, ClassDesc cdNodeStore, StylesheetConstantPool constantPool) {
+        int sibSlot = cob.allocateLocal(TypeKind.INT);
+        String sibMethod = following ? "getPrevSibling" : "getNextSibling";
+        Label loopCheck = cob.newLabel();
+        Label tryNextSib = cob.newLabel();
+        Label matched = cob.newLabel();
+
+        cob.aload(2);
+        cob.iload(curNodeSlot);
+        cob.invokeinterface(cdNodeStore, sibMethod, MTD_GET_PARENT);
+        cob.istore(sibSlot);
+
+        cob.labelBinding(loopCheck);
+        cob.iload(sibSlot);
+        cob.iflt(failLabel);
+
+        emitStepNodeTestCheck(cob, sibSlot, sibStep, tryNextSib, cdNodeStore);
+        PatternPredicateBytecodeCompiler.emitStepPredicates(cob, sibSlot, sibStep, tryNextSib, constantPool);
+        emitPrefixChain(cob, sibSlot, steps, nextIdx, isAbsolute, initialExpr, tryNextSib, cdNodeStore, constantPool);
+        cob.goto_(matched);
+
+        cob.labelBinding(tryNextSib);
+        cob.aload(2);
+        cob.iload(sibSlot);
+        cob.invokeinterface(cdNodeStore, sibMethod, MTD_GET_PARENT);
+        cob.istore(sibSlot);
+        cob.goto_(loopCheck);
+
+        cob.labelBinding(matched);
+    }
+
     private static void emitStepNodeTestCheck(CodeBuilder cob, int nodeSlot, StepExpr step, Label failLabel, ClassDesc cdNodeStore) {
         NodeTest test = step.nodeTest();
         Axis axis = step.axis();
@@ -437,16 +483,10 @@ final class PatternBytecodeCompiler {
                 case SELF, DESCENDANT_OR_SELF -> AXIS_MODE_SELF;
                 default -> AXIS_MODE_CHILD;
             };
-            String cleanName = cleanKindTestName(kt);
             cob.aload(2);
             cob.iload(nodeSlot);
             cob.loadConstant(axisMode);
-            cob.loadConstant((int) kt.kind());
-            if (cleanName != null) {
-                cob.loadConstant(cleanName);
-            } else {
-                cob.aconst_null();
-            }
+            emitKindTestArgs(cob, kt);
             cob.invokestatic(CD_PATTERN_HELPER, "matchesKind", MTD_MATCH_KIND);
             cob.ifeq(failLabel);
         }
@@ -466,12 +506,23 @@ final class PatternBytecodeCompiler {
         return null;
     }
 
-    static String cleanKindTestName(KindTest kt) {
-        if (kt.name() != null && !kt.name().isEmpty() && !kt.name().equals("*")) {
-            int colon = kt.name().indexOf(':');
-            return colon >= 0 ? kt.name().substring(colon + 1) : kt.name();
+    static void emitKindTestArgs(CodeBuilder cob, KindTest kt) {
+        cob.loadConstant((int) kt.kind());
+        if (kt.name() != null) cob.loadConstant(kt.name());
+        else cob.aconst_null();
+        if (kt.kind() == NodeKind.DOCUMENT && kt.elementTest() != null) {
+            KindTest et = kt.elementTest();
+            cob.loadConstant((int) et.kind());
+            if (et.name() != null) cob.loadConstant(et.name());
+            else cob.aconst_null();
+            if (et.typeName() != null) cob.loadConstant(et.typeName());
+            else cob.aconst_null();
+        } else {
+            cob.loadConstant(-1);
+            cob.aconst_null();
+            if (kt.typeName() != null) cob.loadConstant(kt.typeName());
+            else cob.aconst_null();
         }
-        return null;
     }
 
     private static byte requiredKindForAxis(Axis axis) {

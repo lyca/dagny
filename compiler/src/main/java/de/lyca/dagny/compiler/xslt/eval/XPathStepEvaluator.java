@@ -18,6 +18,7 @@ import de.lyca.dagny.runtime.axis.NodeFilters;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.transform.PatternRuntimeHelper;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
@@ -307,6 +308,9 @@ final class XPathStepEvaluator {
                     return elemChild != NodeStore.NULL_NODE && subFilter.test(s, elemChild);
                 };
             }
+            if (kt.typeName() != null && !PatternRuntimeHelper.matchesKindType(kt.kind(), kt.typeName())) {
+                return null;
+            }
             if (kt.name() != null && !kt.name().equals("*")) {
                 String mn = kt.name();
                 if (kt.kind() == NodeKind.PROCESSING_INSTRUCTION) {
@@ -316,25 +320,21 @@ final class XPathStepEvaluator {
                 if (mn.startsWith("Q{")) {
                     int close = mn.indexOf('}');
                     if (close > 0) {
-                        String uri = mn.substring(2, close);
-                        String local = mn.substring(close + 1);
-                        int fp = pool.findFingerprint(uri, local);
+                        int fp = pool.findFingerprint(mn.substring(2, close), mn.substring(close + 1));
                         return fp >= 0 ? NodeFilters.byFingerprint(kt.kind(), fp) : null;
                     }
                 }
                 int colon = mn.indexOf(':');
                 if (colon > 0) {
-                    String prefix = mn.substring(0, colon);
-                    String local = mn.substring(colon + 1);
-                    String uri = resolvePrefixUri(prefix, ctx);
-                    if (uri != null) {
-                        int fp = pool.findFingerprint(uri, local);
-                        return fp >= 0 ? NodeFilters.byFingerprint(kt.kind(), fp) : null;
+                    String uri = resolvePrefixUri(mn.substring(0, colon), ctx);
+                    if (uri == null) {
+                        return null;
                     }
-                    mn = local;
+                    int fp = pool.findFingerprint(uri, mn.substring(colon + 1));
+                    return fp >= 0 ? NodeFilters.byFingerprint(kt.kind(), fp) : null;
                 }
-                int lCode = pool.findLocalNameCode(mn);
-                return lCode >= 0 ? NodeFilters.byLocalNameCode(kt.kind(), lCode) : null;
+                int fp = pool.findFingerprint("", mn);
+                return fp >= 0 ? NodeFilters.byFingerprint(kt.kind(), fp) : null;
             }
             return NodeFilters.byKind(kt.kind());
         }
@@ -417,13 +417,12 @@ final class XPathStepEvaluator {
                     return subFilter.test(s, elemChild);
                 };
             }
+            if (kt.typeName() != null && !PatternRuntimeHelper.matchesKindType(kt.kind(), kt.typeName())) {
+                return (s, id) -> false;
+            }
             if (kt.name() != null && !kt.name().equals("*")) {
-                String mn = kt.name();
-                if (mn.contains(":")) {
-                    mn = mn.substring(mn.indexOf(":") + 1);
-                }
-                final String matchName = mn;
-                return (s, id) -> s.getNodeKind(id) == kt.kind() && Objects.equals(matchName, s.getLocalName(id));
+                return (s, id) -> s.getNodeKind(id) == kt.kind()
+                        && PatternRuntimeHelper.matchesKindName(s, id, kt.kind(), kt.name());
             }
             return NodeFilters.byKind(kt.kind());
         }

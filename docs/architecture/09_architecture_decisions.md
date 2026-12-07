@@ -47,7 +47,7 @@ Dieses Kapitel dokumentiert die acht tragenden Architekturentscheidungen von Dag
 
 - **Status:** Akzeptiert und umgesetzt ([`XPath31.g4`](../../compiler/src/main/antlr/de/lyca/dagny/compiler/xpath/parser/XPath31.g4), [`XPathParser`](../../compiler/src/main/java/de/lyca/dagny/compiler/xpath/XPathParser.java)).
 - **Kontext:** XPath 3.1 besitzt eine komplexe, kontextsensitive Grammatik (Maps, Arrays, Inline-Funktionen, Lookup `?`, Arrow `=>`, Simple Map `!`, reservierte Funktionsnamen vs. QNames). Ein handgeschriebener Recursive-Descent-Parser ist bei 100 % Spezifikationsabdeckung schwer wartbar.
-- **Entscheidung:** Nutzung von **ANTLR 4.13.2** mit einer vereinheitlichten Lexer/Parser-Grammatik (`XPath31.g4`, 623 Zeilen, `-visitor -no-listener`), ergänzt um vorgeschaltete Token-/Delimiters-Checks (`XPathSyntaxValidator`) und Normalizer (`XPathConverterNormalizer`, `XPathArrowNormalizer`), die einen versiegelten `XPathNode`-AST (29 Records) erzeugen.
+- **Entscheidung:** Nutzung von **ANTLR 4.13.2** mit einer vereinheitlichten Lexer/Parser-Grammatik (`XPath31.g4`, 618 Zeilen, `-visitor -no-listener`, inkl. nativer Regeln für Arrow `=>`, Unary Lookup `?` und Schlüsselwort-Disambiguierung), ergänzt um vorgeschaltete Token-/Delimiters-Checks (`XPathSyntaxValidator`), die einen versiegelten `XPathNode`-AST (29 Records) mit exakten `XPST0003`-Positionen erzeugen.
 - **Konsequenzen:**
   - **(+)** Hohe Grammatik-Transparenz und schnelle Anpassbarkeit bei XPath-3.1-/QT3-Edge-Cases.
   - **(+)** Saubere Trennung zwischen Parsing (`XPathParser`), 3-Pass-Analyse (`XPathStaticAnalyzer`) und Bytecode-Synthese (`XPathBytecodeCompiler`).

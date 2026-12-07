@@ -139,11 +139,13 @@ public final class PatternClassifier {
         }
 
         if (test instanceof KindTest kt) {
-            if (kt.name() != null && !kt.name().equals("*")) {
-                String l = cleanLocalName(kt.name());
-                int fp = namePool != null ? namePool.getFingerprint("", l) : -1;
-                int nc = namePool != null ? namePool.allocate("", "", l) : -1;
-                return new PatternClassification(NodeKind.ATTRIBUTE, BucketKind.ATTRIBUTE_SPECIFIC, true, "", l, "", fp, nc);
+            String[] qn = extractKindTestQName(kt.name());
+            if (qn != null) {
+                String u = qn[0];
+                String l = qn[1];
+                int fp = namePool != null ? namePool.getFingerprint(u, l) : -1;
+                int nc = namePool != null ? namePool.allocate("", u, l) : -1;
+                return new PatternClassification(NodeKind.ATTRIBUTE, BucketKind.ATTRIBUTE_SPECIFIC, true, "", l, u, fp, nc);
             }
             return new PatternClassification(NodeKind.ATTRIBUTE, BucketKind.ATTRIBUTE_WILDCARD, false, "", null, null, -1, -1);
         }
@@ -168,11 +170,13 @@ public final class PatternClassifier {
         if (test instanceof KindTest kt) {
             return switch (kt.kind()) {
                 case NodeKind.ELEMENT -> {
-                    if (kt.name() != null && !kt.name().equals("*")) {
-                        String l = cleanLocalName(kt.name());
-                        int fp = namePool != null ? namePool.getFingerprint("", l) : -1;
-                        int nc = namePool != null ? namePool.allocate("", "", l) : -1;
-                        yield new PatternClassification(NodeKind.ELEMENT, BucketKind.ELEMENT_SPECIFIC, true, "", l, "", fp, nc);
+                    String[] qn = extractKindTestQName(kt.name());
+                    if (qn != null) {
+                        String u = qn[0];
+                        String l = qn[1];
+                        int fp = namePool != null ? namePool.getFingerprint(u, l) : -1;
+                        int nc = namePool != null ? namePool.allocate("", u, l) : -1;
+                        yield new PatternClassification(NodeKind.ELEMENT, BucketKind.ELEMENT_SPECIFIC, true, "", l, u, fp, nc);
                     }
                     yield new PatternClassification(NodeKind.ELEMENT, BucketKind.ELEMENT_WILDCARD, false, "", null, null, -1, -1);
                 }
@@ -196,9 +200,23 @@ public final class PatternClassifier {
         return new PatternClassification(NodeKind.ANY, BucketKind.ANY_NODE, false, "", null, null, -1, -1);
     }
 
-    private static String cleanLocalName(String name) {
-        if (name == null) return null;
-        int idx = name.indexOf(':');
-        return idx >= 0 ? name.substring(idx + 1) : name;
+    private static String[] extractKindTestQName(String name) {
+        if (name == null || name.isEmpty() || name.equals("*")) {
+            return null;
+        }
+        if (name.startsWith("Q{")) {
+            int close = name.indexOf('}');
+            if (close > 1) {
+                return new String[] { name.substring(2, close), name.substring(close + 1) };
+            }
+            return null;
+        }
+        if (name.startsWith("xml:")) {
+            return new String[] { NamePool.NS_XML, name.substring(4) };
+        }
+        if (name.indexOf(':') >= 0) {
+            return null;
+        }
+        return new String[] { "", name };
     }
 }

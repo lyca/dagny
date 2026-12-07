@@ -145,9 +145,11 @@ public final class PathRuntimeHelper {
         return evalUnpredicatedStep(current, axis, store -> resolveWildcardFilter(store, axis, mode, nameOrUri));
     }
 
-    public static Sequence stepKind(Sequence current, int axisOrd, byte kind, String name, byte elemKind, String elemName) {
+    public static Sequence stepKind(
+            Sequence current, int axisOrd, byte kind, String name, byte elemKind, String elemName, String typeName) {
         AxisKind axis = AXIS_VALUES[axisOrd];
-        return evalUnpredicatedStep(current, axis, store -> resolveKindFilter(store, kind, name, elemKind, elemName));
+        return evalUnpredicatedStep(current, axis,
+                store -> resolveKindFilter(store, kind, name, elemKind, elemName, typeName));
     }
 
     private static Sequence evalUnpredicatedStep(Sequence current, AxisKind axis, Function<NodeStore, NodeFilter> filterResolver) {
@@ -200,9 +202,11 @@ public final class PathRuntimeHelper {
         return createStepState(current, axis, store -> resolveWildcardFilter(store, axis, mode, nameOrUri));
     }
 
-    public static StepState beginStepKind(Sequence current, int axisOrd, byte kind, String name, byte elemKind, String elemName) {
+    public static StepState beginStepKind(
+            Sequence current, int axisOrd, byte kind, String name, byte elemKind, String elemName, String typeName) {
         AxisKind axis = AXIS_VALUES[axisOrd];
-        return createStepState(current, axis, store -> resolveKindFilter(store, kind, name, elemKind, elemName));
+        return createStepState(current, axis,
+                store -> resolveKindFilter(store, kind, name, elemKind, elemName, typeName));
     }
 
     private static StepState createStepState(Sequence current, AxisKind axis, Function<NodeStore, NodeFilter> filterResolver) {
@@ -631,12 +635,13 @@ public final class PathRuntimeHelper {
                 : (axis == AxisKind.NAMESPACE ? NodeFilters.namespaces() : NodeFilters.elements());
     }
 
-    private static NodeFilter resolveKindFilter(NodeStore store, byte kind, String name, byte elemKind, String elemName) {
+    private static NodeFilter resolveKindFilter(
+            NodeStore store, byte kind, String name, byte elemKind, String elemName, String typeName) {
         if (kind == NodeKind.ANY) {
             return NodeFilters.anyNode();
         }
         if (kind == NodeKind.DOCUMENT && elemKind >= 0) {
-            NodeFilter subFilter = resolveSimpleKindFilter(store, elemKind, elemName);
+            NodeFilter subFilter = resolveSimpleKindFilter(store, elemKind, elemName, typeName);
             if (subFilter == null) {
                 return null;
             }
@@ -656,10 +661,13 @@ public final class PathRuntimeHelper {
                 return elemChild != NodeStore.NULL_NODE && subFilter.test(s, elemChild);
             };
         }
-        return resolveSimpleKindFilter(store, kind, name);
+        return resolveSimpleKindFilter(store, kind, name, typeName);
     }
 
-    private static NodeFilter resolveSimpleKindFilter(NodeStore store, byte kind, String name) {
+    private static NodeFilter resolveSimpleKindFilter(NodeStore store, byte kind, String name, String typeName) {
+        if (typeName != null && !PatternRuntimeHelper.matchesKindType(kind, typeName)) {
+            return null;
+        }
         if (name != null && !name.equals("*")) {
             NamePool pool = store.getNamePool();
             if (kind == NodeKind.PROCESSING_INSTRUCTION) {
@@ -677,8 +685,11 @@ public final class PathRuntimeHelper {
                 int fp = pool.findFingerprint(NamePool.NS_XML, name.substring(4));
                 return fp >= 0 ? NodeFilters.byFingerprint(kind, fp) : null;
             }
-            int lCode = pool.findLocalNameCode(name);
-            return lCode >= 0 ? NodeFilters.byLocalNameCode(kind, lCode) : null;
+            if (name.indexOf(':') >= 0) {
+                return null;
+            }
+            int fp = pool.findFingerprint("", name);
+            return fp >= 0 ? NodeFilters.byFingerprint(kind, fp) : null;
         }
         return NodeFilters.byKind(kind);
     }

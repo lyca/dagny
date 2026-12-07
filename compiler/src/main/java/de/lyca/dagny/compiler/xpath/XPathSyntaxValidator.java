@@ -4,9 +4,11 @@
 package de.lyca.dagny.compiler.xpath;
 
 import de.lyca.dagny.compiler.xpath.ast.BinaryOp;
+import de.lyca.dagny.compiler.xpath.ast.KindTest;
 import de.lyca.dagny.compiler.xpath.parser.XPath31Lexer;
 import de.lyca.dagny.compiler.xpath.parser.XPath31Parser;
 import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.TokenStream;
@@ -227,51 +229,100 @@ final class XPathSyntaxValidator {
         return text;
     }
 
-    static void validateKindTestPrefixes(XPath31Parser.KindTestContext kt, Function<String, String> resolvePrefix) {
+    static KindTest parseKindTest(
+            XPath31Parser.KindTestContext kt,
+            String defaultElementNamespace,
+            Function<String, String> resolvePrefix) {
+        if (kt.textTest() != null) return new KindTest(NodeKind.TEXT);
+        if (kt.commentTest() != null) return new KindTest(NodeKind.COMMENT);
+        if (kt.piTest() != null) {
+            var pit = kt.piTest();
+            String target = pit.localPart() != null ? pit.localPart().getText()
+                    : (pit.StringLiteral() != null
+                    ? pit.StringLiteral().getText().substring(1, pit.StringLiteral().getText().length() - 1)
+                    : null);
+            return new KindTest(NodeKind.PROCESSING_INSTRUCTION, target, null);
+        }
+        if (kt.namespaceNodeTest() != null) return new KindTest(NodeKind.NAMESPACE);
         if (kt.elementTest() != null) {
-            var et = kt.elementTest();
-            if (et.elementNameOrWildcard() != null && et.elementNameOrWildcard().eqName() != null) {
-                validateEqNamePrefix(et.elementNameOrWildcard().eqName(), resolvePrefix);
-            }
-            if (et.typeName() != null && et.typeName().eqName() != null) {
-                validateEqNamePrefix(et.typeName().eqName(), resolvePrefix);
-            }
-        } else if (kt.attributeTest() != null) {
+            return parseElementTest(kt.elementTest(), defaultElementNamespace, resolvePrefix);
+        }
+        if (kt.schemaElementTest() != null) {
+            String raw = resolveKindTestEqName(kt.schemaElementTest().eqName(), defaultElementNamespace, resolvePrefix, false);
+            return new KindTest(NodeKind.ELEMENT, raw, null, true);
+        }
+        if (kt.attributeTest() != null) {
             var at = kt.attributeTest();
-            if (at.attribNameOrWildcard() != null && at.attribNameOrWildcard().eqName() != null) {
-                validateEqNamePrefix(at.attribNameOrWildcard().eqName(), resolvePrefix);
-            }
-            if (at.typeName() != null && at.typeName().eqName() != null) {
-                validateEqNamePrefix(at.typeName().eqName(), resolvePrefix);
-            }
-        } else if (kt.schemaElementTest() != null) {
-            validateEqNamePrefix(kt.schemaElementTest().eqName(), resolvePrefix);
-        } else if (kt.schemaAttributeTest() != null) {
-            validateEqNamePrefix(kt.schemaAttributeTest().eqName(), resolvePrefix);
-        } else if (kt.documentTest() != null) {
+            String name = at.attribNameOrWildcard() != null
+                    ? resolveNameOrWildcard(at.attribNameOrWildcard().eqName(), at.attribNameOrWildcard().getText(),
+                            "", resolvePrefix, true)
+                    : null;
+            String typeName = at.typeName() != null
+                    ? resolveKindTestEqName(at.typeName().eqName(), defaultElementNamespace, resolvePrefix, false)
+                    : null;
+            return new KindTest(NodeKind.ATTRIBUTE, name, typeName);
+        }
+        if (kt.schemaAttributeTest() != null) {
+            String raw = resolveKindTestEqName(kt.schemaAttributeTest().eqName(), "", resolvePrefix, false);
+            return new KindTest(NodeKind.ATTRIBUTE, raw, null, true);
+        }
+        if (kt.documentTest() != null) {
             var dt = kt.documentTest();
             if (dt.elementTest() != null) {
-                var et = dt.elementTest();
-                if (et.elementNameOrWildcard() != null && et.elementNameOrWildcard().eqName() != null) {
-                    validateEqNamePrefix(et.elementNameOrWildcard().eqName(), resolvePrefix);
-                }
-                if (et.typeName() != null && et.typeName().eqName() != null) {
-                    validateEqNamePrefix(et.typeName().eqName(), resolvePrefix);
-                }
+                return new KindTest(NodeKind.DOCUMENT, parseElementTest(dt.elementTest(), defaultElementNamespace, resolvePrefix));
             }
             if (dt.schemaElementTest() != null) {
-                validateEqNamePrefix(dt.schemaElementTest().eqName(), resolvePrefix);
+                String raw = resolveKindTestEqName(dt.schemaElementTest().eqName(), defaultElementNamespace, resolvePrefix, false);
+                return new KindTest(NodeKind.DOCUMENT, new KindTest(NodeKind.ELEMENT, raw, null, true));
             }
+            return new KindTest(NodeKind.DOCUMENT);
         }
+        return new KindTest(NodeKind.ANY);
     }
 
-    private static void validateEqNamePrefix(XPath31Parser.EqNameContext eqName, Function<String, String> resolvePrefix) {
-        String raw = validatedEqName(eqName);
-        if (!raw.startsWith("Q{")) {
-            int colon = raw.indexOf(':');
-            if (colon > 0) {
-                resolvePrefix.apply(raw.substring(0, colon));
-            }
+    private static KindTest parseElementTest(
+            XPath31Parser.ElementTestContext et,
+            String defaultElementNamespace,
+            Function<String, String> resolvePrefix) {
+        String name = et.elementNameOrWildcard() != null
+                ? resolveNameOrWildcard(et.elementNameOrWildcard().eqName(), et.elementNameOrWildcard().getText(),
+                        defaultElementNamespace, resolvePrefix, false)
+                : null;
+        String typeName = et.typeName() != null
+                ? resolveKindTestEqName(et.typeName().eqName(), defaultElementNamespace, resolvePrefix, false)
+                : null;
+        return new KindTest(NodeKind.ELEMENT, name, typeName);
+    }
+
+    private static String resolveNameOrWildcard(
+            XPath31Parser.EqNameContext eqName,
+            String rawText,
+            String defaultNamespace,
+            Function<String, String> resolvePrefix,
+            boolean forceEmptyDefault) {
+        if (eqName == null) {
+            return rawText;
         }
+        return resolveKindTestEqName(eqName, defaultNamespace, resolvePrefix, forceEmptyDefault);
+    }
+
+    private static String resolveKindTestEqName(
+            XPath31Parser.EqNameContext eqName,
+            String defaultNamespace,
+            Function<String, String> resolvePrefix,
+            boolean forceEmptyDefault) {
+        String raw = validatedEqName(eqName);
+        if (raw.startsWith("Q{")) {
+            return raw;
+        }
+        int colon = raw.indexOf(':');
+        if (colon > 0) {
+            String uri = resolvePrefix.apply(raw.substring(0, colon));
+            return uri != null ? "Q{" + uri + "}" + raw.substring(colon + 1) : raw;
+        }
+        if (defaultNamespace != null && !defaultNamespace.isEmpty()) {
+            return "Q{" + defaultNamespace + "}" + raw;
+        }
+        return forceEmptyDefault ? "Q{}" + raw : raw;
     }
 }

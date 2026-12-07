@@ -24,6 +24,7 @@ import de.lyca.dagny.compiler.xpath.ast.WildcardExpr;
 import de.lyca.dagny.compiler.xpath.ast.WildcardTest;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
+import de.lyca.dagny.runtime.transform.PatternRuntimeHelper;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
@@ -729,30 +730,10 @@ public final class PatternMatcher {
                 }
                 return true;
             }
-            if (kt.name() != null && !kt.name().equals("*")) {
-                String local = store.getLocalName(nodeId);
-                String matchName = kt.name();
-                if (matchName.contains(":")) {
-                    matchName = matchName.substring(matchName.indexOf(":") + 1);
-                }
-                if (!Objects.equals(matchName, local)) {
-                    return false;
-                }
+            if (kt.name() != null && !kt.name().equals("*") && !PatternRuntimeHelper.matchesKindName(store, nodeId, kind, kt.name())) {
+                return false;
             }
-            if (kt.typeName() != null) {
-                String t = kt.typeName();
-                if (t.contains(":")) t = t.substring(t.indexOf(":") + 1);
-                if (kind == NodeKind.ATTRIBUTE) {
-                    if (!t.equals("untypedAtomic") && !t.equals("anySimpleType") && !t.equals("anyAtomicType")) {
-                        return false;
-                    }
-                } else if (kind == NodeKind.ELEMENT) {
-                    if (!t.equals("untyped") && !t.equals("anyType")) {
-                        return false;
-                    }
-                }
-            }
-            return true;
+            return kt.typeName() == null || PatternRuntimeHelper.matchesKindType(kind, kt.typeName());
         } else if (test instanceof WildcardTest wt) {
             if (axis == Axis.ATTRIBUTE) {
                 if (kind != NodeKind.ATTRIBUTE) return false;
@@ -1014,17 +995,10 @@ public final class PatternMatcher {
                 }
                 return true;
             }
-            if (kt.name() != null && !kt.name().equals("*")) {
-                String local = node.localName();
-                String matchName = kt.name();
-                if (matchName.contains(":")) {
-                    matchName = matchName.substring(matchName.indexOf(":") + 1);
-                }
-                if (!Objects.equals(matchName, local)) {
-                    return false;
-                }
+            if (kt.name() != null && !kt.name().equals("*") && !PatternRuntimeHelper.matchesKindName(node.localName(), node.uri(), kt.kind(), kt.name())) {
+                return false;
             }
-            return true;
+            return kt.typeName() == null || PatternRuntimeHelper.matchesKindType(kind, kt.typeName());
         } else if (test instanceof WildcardTest wt) {
             if (axis == Axis.ATTRIBUTE) {
                 if (kind != NodeKind.ATTRIBUTE) return false;

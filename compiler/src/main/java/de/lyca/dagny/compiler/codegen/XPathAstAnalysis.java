@@ -413,6 +413,26 @@ final class XPathAstAnalysis {
         return false;
     }
 
+    static boolean containsPatternCurrentCall(XPathNode node) {
+        if (node == null) return false;
+        ArrayDeque<XPathNode> stack = new ArrayDeque<>();
+        stack.push(node);
+        while (!stack.isEmpty()) {
+            XPathNode n = stack.pop();
+            if (n instanceof FunctionCallExpr fn && "current".equals(fn.localName())) {
+                return true;
+            }
+            if (n instanceof NamedFunctionRefExpr nfr && nfr.qname() != null && "current".equals(nfr.qname().localName())) {
+                return true;
+            }
+            if (n instanceof DynamicFunctionCallExpr dfc && dfc.arguments().isEmpty()) {
+                return true;
+            }
+            pushChildren(n, stack, true);
+        }
+        return false;
+    }
+
     static boolean containsInlineFunction(XPathNode node) {
         if (node == null) return false;
         ArrayDeque<XPathNode> stack = new ArrayDeque<>();

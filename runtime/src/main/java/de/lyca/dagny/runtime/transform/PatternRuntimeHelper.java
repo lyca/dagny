@@ -7,11 +7,15 @@ import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.xdm.AtomicItem;
+import de.lyca.dagny.runtime.xdm.AtomicType;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
+import de.lyca.dagny.runtime.xdm.NumericOperations;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
+import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
 import java.util.Objects;
 
@@ -30,6 +34,9 @@ public final class PatternRuntimeHelper {
     public static final int WILDCARD_LOCAL = 1;
     public static final int WILDCARD_URI = 2;
     public static final int WILDCARD_PREFIX = 3;
+
+    private static final String XML_NS = "http://www.w3.org/XML/1998/namespace";
+    private static final String XS_NS = "http://www.w3.org/2001/XMLSchema";
 
     private PatternRuntimeHelper() {}
 
@@ -119,7 +126,16 @@ public final class PatternRuntimeHelper {
         };
     }
 
-    public static boolean matchesKind(NodeStore store, int nodeId, int axisMode, byte kind, String localName) {
+    public static boolean matchesKind(
+            NodeStore store,
+            int nodeId,
+            int axisMode,
+            byte kind,
+            String name,
+            byte elemKind,
+            String elemName,
+            String typeName
+    ) {
         if (!isValidNode(store, nodeId)) {
             return false;
         }
@@ -140,10 +156,119 @@ public final class PatternRuntimeHelper {
         if (kind != NodeKind.ANY && nodeKind != kind) {
             return false;
         }
-        if (localName != null) {
-            return Objects.equals(localName, store.getLocalName(nodeId));
+        if (kind == NodeKind.DOCUMENT) {
+            if (elemKind >= 0) {
+                int elemChild = NodeStore.NULL_NODE;
+                for (int c = store.getFirstChild(nodeId); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
+                    byte ck = store.getNodeKind(c);
+                    if (ck == NodeKind.ELEMENT) {
+                        if (elemChild != NodeStore.NULL_NODE) {
+                            return false;
+                        }
+                        elemChild = c;
+                    } else if (ck == NodeKind.TEXT) {
+                        String txt = store.getStringValue(c);
+                        if (txt != null && !txt.isBlank()) {
+                            return false;
+                        }
+                    }
+                }
+                if (elemChild == NodeStore.NULL_NODE) {
+                    return false;
+                }
+                return matchesKind(store, elemChild, AXIS_MODE_CHILD, elemKind, elemName, (byte) -1, null, typeName);
+            }
+            return true;
         }
-        return true;
+        if (!matchesKindName(store, nodeId, kind, name)) {
+            return false;
+        }
+        return typeName == null || matchesKindType(nodeKind, typeName);
+    }
+
+    public static boolean matchesKindName(NodeStore store, int nodeId, byte kind, String name) {
+        if (name == null || name.equals("*")) {
+            return true;
+        }
+        return matchesKindName(store.getLocalName(nodeId), store.getUri(nodeId), kind, name);
+    }
+
+    public static boolean matchesKindName(String local, String uri, byte kind, String name) {
+        if (name == null || name.equals("*")) {
+            return true;
+        }
+        if (kind == NodeKind.PROCESSING_INSTRUCTION) {
+            return Objects.equals(name, local);
+        }
+        if (name.startsWith("Q{")) {
+            int close = name.indexOf('}');
+            if (close > 0) {
+                String targetUri = name.substring(2, close);
+                boolean uriMatches = !targetUri.isEmpty() ? targetUri.equals(uri) : (uri == null || uri.isEmpty());
+                return Objects.equals(name.substring(close + 1), local) && uriMatches;
+            }
+        }
+        if (name.startsWith("xml:")) {
+            return Objects.equals(name.substring(4), local) && XML_NS.equals(uri);
+        }
+        if (name.indexOf(':') >= 0) {
+            return false;
+        }
+        return Objects.equals(name, local) && (uri == null || uri.isEmpty());
+    }
+
+    public static boolean matchesKindType(byte nodeKind, String typeName) {
+        if (typeName == null) {
+            return true;
+        }
+        String uri = null;
+        String local = typeName;
+        if (typeName.startsWith("Q{")) {
+            int close = typeName.indexOf('}');
+            if (close > 0) {
+                uri = typeName.substring(2, close);
+                local = typeName.substring(close + 1);
+            }
+        } else {
+            int colon = typeName.indexOf(':');
+            if (colon >= 0) {
+                String pfx = typeName.substring(0, colon);
+                local = typeName.substring(colon + 1);
+                if ("xs".equals(pfx) || "xsd".equals(pfx)) {
+                    uri = XS_NS;
+                }
+            }
+        }
+        if (uri != null && !uri.isEmpty() && !XS_NS.equals(uri)) {
+            return false;
+        }
+        if (nodeKind == NodeKind.ATTRIBUTE) {
+            return "untypedAtomic".equals(local) || "anySimpleType".equals(local) || "anyAtomicType".equals(local);
+        }
+        if (nodeKind == NodeKind.ELEMENT) {
+            return "untyped".equals(local) || "anyType".equals(local);
+        }
+        return false;
+    }
+
+    public static boolean matchesPredicateResult(Sequence res, long currentPos) {
+        if (res != null && res.size() == 1 && res.head() instanceof AtomicItem ai && isNumeric(ai.atomicType())) {
+            return NumericOperations.matchesPosition(ai, currentPos);
+        }
+        return XdmCoercion.effectiveBooleanValue(res);
+    }
+
+    public static void pushSingletonIteration(Controller ctrl, NodeStore store, int nodeId) {
+        if (ctrl != null) {
+            Sequence seq = TransformRuntime.contextItem(ctrl, store, nodeId);
+            Item item = seq != null ? seq.head() : null;
+            ctrl.pushIteration(1, 1, item);
+        }
+    }
+
+    private static boolean isNumeric(AtomicType type) {
+        return type == AtomicType.INTEGER || type == AtomicType.DECIMAL
+                || type == AtomicType.DOUBLE || type == AtomicType.FLOAT;
     }
 
     public static boolean isDocumentChild(NodeStore store, int nodeId) {
@@ -274,14 +399,14 @@ public final class PatternRuntimeHelper {
     }
 
     public static boolean isChildPositionMatchingKind(
-            NodeStore store, int nodeId, byte kind, String cleanName, long targetPos) {
+            NodeStore store, int nodeId, byte kind, String name, byte elemKind, String elemName, String typeName, long targetPos) {
         if (targetPos <= 0 || !isValidNode(store, nodeId)) {
             return false;
         }
         long pos = 1;
         int prev = store.getPrevSibling(nodeId);
         while (prev != NodeStore.NULL_NODE) {
-            if (matchesKind(store, prev, AXIS_MODE_CHILD, kind, cleanName)) {
+            if (matchesKind(store, prev, AXIS_MODE_CHILD, kind, name, elemKind, elemName, typeName)) {
                 if (++pos > targetPos) {
                     return false;
                 }
@@ -291,13 +416,14 @@ public final class PatternRuntimeHelper {
         return pos == targetPos;
     }
 
-    public static boolean isLastChildMatchingKind(NodeStore store, int nodeId, byte kind, String cleanName) {
+    public static boolean isLastChildMatchingKind(
+            NodeStore store, int nodeId, byte kind, String name, byte elemKind, String elemName, String typeName) {
         if (!isValidNode(store, nodeId)) {
             return false;
         }
         int next = store.getNextSibling(nodeId);
         while (next != NodeStore.NULL_NODE) {
-            if (matchesKind(store, next, AXIS_MODE_CHILD, kind, cleanName)) {
+            if (matchesKind(store, next, AXIS_MODE_CHILD, kind, name, elemKind, elemName, typeName)) {
                 return false;
             }
             next = store.getNextSibling(next);

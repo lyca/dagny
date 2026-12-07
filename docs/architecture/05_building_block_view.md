@@ -128,7 +128,7 @@ flowchart TB
 
     subgraph XPathFrontend["XPath 3.1 Frontend"]
         antlr["xpath.parser (ANTLR 4)\nXPath31.g4 -> Lexer/Parser/Visitor"]
-        xpath["xpath (4)\nXPathParser, XPathAstVisitor,\nXPathConverterNormalizer"]
+        xpath["xpath (2)\nXPathParser, XPathSyntaxValidator"]
         ast["xpath.ast (39)\nXPathNode (29 sealed records)"]
         analyzer["xpath.analyzer (6)\nXPathStaticAnalyzer: NameResolver,\nTypeInferencer, ConstantFolder"]
     end

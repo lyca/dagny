@@ -82,10 +82,14 @@ final class PatternPredicateBytecodeCompiler {
             ConstantDescs.CD_int, ConstantDescs.CD_String);
     private static final MethodTypeDesc MTD_CHILD_POS_KIND = MethodTypeDesc.of(
             ConstantDescs.CD_boolean, CD_NODE_STORE, ConstantDescs.CD_int,
-            ConstantDescs.CD_byte, ConstantDescs.CD_String, ConstantDescs.CD_long);
+            ConstantDescs.CD_byte, ConstantDescs.CD_String,
+            ConstantDescs.CD_byte, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_long);
     private static final MethodTypeDesc MTD_CHILD_LAST_KIND = MethodTypeDesc.of(
             ConstantDescs.CD_boolean, CD_NODE_STORE, ConstantDescs.CD_int,
-            ConstantDescs.CD_byte, ConstantDescs.CD_String);
+            ConstantDescs.CD_byte, ConstantDescs.CD_String,
+            ConstantDescs.CD_byte, ConstantDescs.CD_String, ConstantDescs.CD_String);
+    private static final MethodTypeDesc MTD_MATCHES_PRED_RESULT = MethodTypeDesc.of(
+            ConstantDescs.CD_boolean, MethodDescriptors.CD_SEQUENCE, ConstantDescs.CD_long);
 
     private static final Set<String> NON_NUMERIC_FN_FUNCTIONS = Set.of(
             "not", "boolean", "true", "false", "empty", "exists",
@@ -97,6 +101,12 @@ final class PatternPredicateBytecodeCompiler {
             "concat", "string-join", "substring", "substring-before", "substring-after",
             "normalize-space", "upper-case", "lower-case", "translate", "replace",
             "root", "id", "idref", "element-with-id", "key", "doc", "document"
+    );
+    private static final Set<String> NON_NUMERIC_MAP_FUNCTIONS = Set.of(
+            "contains", "merge", "entry", "put", "remove", "find"
+    );
+    private static final Set<String> NON_NUMERIC_ARRAY_FUNCTIONS = Set.of(
+            "put", "append", "insert-before", "remove", "subarray", "reverse", "join", "filter", "sort"
     );
 
     private PatternPredicateBytecodeCompiler() {}
@@ -121,11 +131,18 @@ final class PatternPredicateBytecodeCompiler {
 
     static boolean isCompilableBooleanPredicate(XPathNode pred, boolean hasConstantPool) {
         return pred != null
-                && !XPathAstAnalysis.containsCurrentCall(pred)
+                && !XPathAstAnalysis.containsPatternCurrentCall(pred)
                 && !XPathAstAnalysis.needsIterationPush(pred, hasConstantPool)
                 && !containsLocalSlotVarRef(pred)
                 && (hasConstantPool || XPathBytecodeCompiler.canEmitDirect(pred))
                 && isStaticallyNonNumeric(pred);
+    }
+
+    static boolean isCompilableFilterPredicate(XPathNode pred, boolean hasConstantPool) {
+        return pred != null
+                && !XPathAstAnalysis.containsPatternCurrentCall(pred)
+                && !containsLocalSlotVarRef(pred)
+                && (hasConstantPool || XPathBytecodeCompiler.canEmitDirect(pred));
     }
 
     static boolean isStaticallyNonNumeric(XPathNode node) {
@@ -166,6 +183,12 @@ final class PatternPredicateBytecodeCompiler {
         }
         if (FunctionRegistry.XS_URI.equals(uri)) {
             return "boolean".equals(fn.localName()) || "string".equals(fn.localName());
+        }
+        if (FunctionRegistry.MAP_URI.equals(uri)) {
+            return NON_NUMERIC_MAP_FUNCTIONS.contains(fn.localName());
+        }
+        if (FunctionRegistry.ARRAY_URI.equals(uri)) {
+            return NON_NUMERIC_ARRAY_FUNCTIONS.contains(fn.localName());
         }
         return false;
     }
@@ -351,15 +374,9 @@ final class PatternPredicateBytecodeCompiler {
             }
             cob.ifeq(failLabel);
         } else if (test instanceof KindTest kt) {
-            String cleanName = PatternBytecodeCompiler.cleanKindTestName(kt);
             cob.aload(2);
             cob.iload(nodeSlot);
-            cob.loadConstant((int) kt.kind());
-            if (cleanName != null) {
-                cob.loadConstant(cleanName);
-            } else {
-                cob.aconst_null();
-            }
+            PatternBytecodeCompiler.emitKindTestArgs(cob, kt);
             if (isLast) {
                 cob.invokestatic(CD_PATTERN_HELPER, "isLastChildMatchingKind", MTD_CHILD_LAST_KIND);
             } else {
@@ -385,6 +402,45 @@ final class PatternPredicateBytecodeCompiler {
             XPathBytecodeCompiler.emitTest(tryCob, pred, constantPool, 1, 2, nodeSlot);
             tryCob.istore(resSlot);
         }, catches -> catches.catching(CD_THROWABLE, catchCob -> {
+            catchCob.invokestatic(CD_PATTERN_HELPER, "rethrowIfFatalPatternError", MTD_RETHROW_ERR);
+            catchCob.iconst_0();
+            catchCob.istore(resSlot);
+        }));
+        cob.iload(resSlot);
+        cob.ifeq(failLabel);
+    }
+
+    static void emitPredicatePatternCheck(
+            CodeBuilder cob,
+            int nodeSlot,
+            XPathNode pred,
+            long currentPos,
+            Label failLabel,
+            StylesheetConstantPool constantPool
+    ) {
+        int resSlot = cob.allocateLocal(TypeKind.INT);
+        boolean needsPush = XPathAstAnalysis.needsIterationPush(pred, constantPool != null);
+        if (needsPush) {
+            cob.aload(1);
+            cob.aload(2);
+            cob.iload(nodeSlot);
+            cob.invokestatic(CD_PATTERN_HELPER, "pushSingletonIteration",
+                    MethodTypeDesc.of(ConstantDescs.CD_void, MethodDescriptors.CD_CONTROLLER, CD_NODE_STORE, ConstantDescs.CD_int));
+        }
+        cob.trying(tryCob -> {
+            XPathBytecodeCompiler.emitXPathEvaluation(tryCob, pred, constantPool, 1, 2, nodeSlot);
+            if (needsPush) {
+                tryCob.aload(1);
+                tryCob.invokevirtual(MethodDescriptors.CD_CONTROLLER, "popIteration", ConstantDescs.MTD_void);
+            }
+            tryCob.loadConstant(currentPos);
+            tryCob.invokestatic(CD_PATTERN_HELPER, "matchesPredicateResult", MTD_MATCHES_PRED_RESULT);
+            tryCob.istore(resSlot);
+        }, catches -> catches.catching(CD_THROWABLE, catchCob -> {
+            if (needsPush) {
+                catchCob.aload(1);
+                catchCob.invokevirtual(MethodDescriptors.CD_CONTROLLER, "popIteration", ConstantDescs.MTD_void);
+            }
             catchCob.invokestatic(CD_PATTERN_HELPER, "rethrowIfFatalPatternError", MTD_RETHROW_ERR);
             catchCob.iconst_0();
             catchCob.istore(resSlot);

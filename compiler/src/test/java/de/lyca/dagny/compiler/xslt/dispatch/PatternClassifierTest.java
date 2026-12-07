@@ -103,6 +103,47 @@ class PatternClassifierTest {
     }
 
     @Test
+    void testPrefixedAndDefaultNamespaceKindTestPatterns() {
+        PatternClassification el = classify("element(d:section)");
+        assertThat(el.targetNodeKind()).isEqualTo(NodeKind.ELEMENT);
+        assertThat(el.bucketKind()).isEqualTo(BucketKind.ELEMENT_SPECIFIC);
+        assertThat(el.isNameSpecific()).isTrue();
+        assertThat(el.uri()).isEqualTo("http://example.com/doc");
+        assertThat(el.localName()).isEqualTo("section");
+        assertThat(el.fingerprint()).isEqualTo(namePool.getFingerprint("http://example.com/doc", "section"));
+
+        PatternClassification attr = classify("attribute(xlink:href)");
+        assertThat(attr.targetNodeKind()).isEqualTo(NodeKind.ATTRIBUTE);
+        assertThat(attr.bucketKind()).isEqualTo(BucketKind.ATTRIBUTE_SPECIFIC);
+        assertThat(attr.isNameSpecific()).isTrue();
+        assertThat(attr.uri()).isEqualTo("http://www.w3.org/1999/xlink");
+        assertThat(attr.localName()).isEqualTo("href");
+        assertThat(attr.fingerprint()).isEqualTo(namePool.getFingerprint("http://www.w3.org/1999/xlink", "href"));
+
+        PatternClassification noDefEl = PatternClassifier.classify(
+                XPathParser.parse("element(foo)", null, namespaces), namePool);
+        assertThat(noDefEl.uri()).isEqualTo("");
+        assertThat(noDefEl.localName()).isEqualTo("foo");
+        assertThat(noDefEl.fingerprint()).isEqualTo(namePool.getFingerprint("", "foo"));
+
+        PatternClassification defNsEl = PatternClassifier.classify(
+                XPathParser.parse("element(foo)", "http://example.com/default", namespaces), namePool);
+        assertThat(defNsEl.targetNodeKind()).isEqualTo(NodeKind.ELEMENT);
+        assertThat(defNsEl.bucketKind()).isEqualTo(BucketKind.ELEMENT_SPECIFIC);
+        assertThat(defNsEl.isNameSpecific()).isTrue();
+        assertThat(defNsEl.uri()).isEqualTo("http://example.com/default");
+        assertThat(defNsEl.localName()).isEqualTo("foo");
+        assertThat(defNsEl.fingerprint()).isEqualTo(namePool.getFingerprint("http://example.com/default", "foo"));
+
+        PatternClassification defNsAttr = PatternClassifier.classify(
+                XPathParser.parse("attribute(id)", "http://example.com/default", namespaces), namePool);
+        assertThat(defNsAttr.targetNodeKind()).isEqualTo(NodeKind.ATTRIBUTE);
+        assertThat(defNsAttr.bucketKind()).isEqualTo(BucketKind.ATTRIBUTE_SPECIFIC);
+        assertThat(defNsAttr.uri()).isEqualTo("");
+        assertThat(defNsAttr.localName()).isEqualTo("id");
+    }
+
+    @Test
     void testWildcardAttributePattern() {
         PatternClassification c1 = classify("@*");
         assertThat(c1.targetNodeKind()).isEqualTo(NodeKind.ATTRIBUTE);

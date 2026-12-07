@@ -115,9 +115,10 @@ public final class XPathParser {
         private final TokenStream tokens;
 
         private String resolvePrefix(String prefix) {
-            if (prefix == null || namespaces == null) return null;
-            if (namespaces.containsKey(prefix)) return namespaces.get(prefix);
+            if (prefix == null) return null;
+            if (namespaces != null && namespaces.containsKey(prefix)) return namespaces.get(prefix);
             if ("xml".equals(prefix)) return "http://www.w3.org/XML/1998/namespace";
+            if (namespaces == null) return null;
             if (namespaces.containsValue("http://www.w3.org/1999/XSL/Transform")) {
                 throw new XsltStaticError("XPST0081", "Prefix " + prefix + " has not been declared");
             }
@@ -594,49 +595,7 @@ public final class XPathParser {
                 return new WildcardTest(null, null, null);
             }
             if (ctx.kindTest() != null) {
-                var kt = ctx.kindTest();
-                XPathSyntaxValidator.validateKindTestPrefixes(kt, this::resolvePrefix);
-                if (kt.textTest() != null) return new KindTest(NodeKind.TEXT);
-                if (kt.commentTest() != null) return new KindTest(NodeKind.COMMENT);
-                if (kt.piTest() != null) {
-                    var pit = kt.piTest();
-                    String target = pit.localPart() != null ? pit.localPart().getText()
-                            : (pit.StringLiteral() != null ? pit.StringLiteral().getText().substring(1, pit.StringLiteral().getText().length() - 1) : null);
-                    return new KindTest(NodeKind.PROCESSING_INSTRUCTION, target, null);
-                }
-                if (kt.namespaceNodeTest() != null) return new KindTest(NodeKind.NAMESPACE);
-                if (kt.elementTest() != null) {
-                    var et = kt.elementTest();
-                    return new KindTest(NodeKind.ELEMENT,
-                            et.elementNameOrWildcard() != null ? et.elementNameOrWildcard().getText() : null,
-                            et.typeName() != null ? et.typeName().getText() : null);
-                }
-                if (kt.schemaElementTest() != null) {
-                    return new KindTest(NodeKind.ELEMENT, kt.schemaElementTest().eqName().getText(), null, true);
-                }
-                if (kt.attributeTest() != null) {
-                    var at = kt.attributeTest();
-                    return new KindTest(NodeKind.ATTRIBUTE,
-                            at.attribNameOrWildcard() != null ? at.attribNameOrWildcard().getText() : null,
-                            at.typeName() != null ? at.typeName().getText() : null);
-                }
-                if (kt.schemaAttributeTest() != null) {
-                    return new KindTest(NodeKind.ATTRIBUTE, kt.schemaAttributeTest().eqName().getText(), null, true);
-                }
-                if (kt.documentTest() != null) {
-                    var dt = kt.documentTest();
-                    if (dt.elementTest() != null) {
-                        var et = dt.elementTest();
-                        return new KindTest(NodeKind.DOCUMENT, new KindTest(NodeKind.ELEMENT,
-                                et.elementNameOrWildcard() != null ? et.elementNameOrWildcard().getText() : null,
-                                et.typeName() != null ? et.typeName().getText() : null));
-                    }
-                    if (dt.schemaElementTest() != null) {
-                        return new KindTest(NodeKind.DOCUMENT, new KindTest(NodeKind.ELEMENT, dt.schemaElementTest().eqName().getText(), null, true));
-                    }
-                    return new KindTest(NodeKind.DOCUMENT);
-                }
-                return new KindTest(NodeKind.ANY);
+                return XPathSyntaxValidator.parseKindTest(ctx.kindTest(), defaultElementNamespace, this::resolvePrefix);
             }
             return new WildcardTest(null);
         }

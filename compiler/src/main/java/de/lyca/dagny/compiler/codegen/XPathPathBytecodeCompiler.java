@@ -52,11 +52,11 @@ final class XPathPathBytecodeCompiler {
     private static final MethodTypeDesc MTD_STEP_KIND = MethodTypeDesc.of(
             XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_SEQUENCE,
             ConstantDescs.CD_int, ConstantDescs.CD_byte, ConstantDescs.CD_String,
-            ConstantDescs.CD_byte, ConstantDescs.CD_String);
+            ConstantDescs.CD_byte, ConstantDescs.CD_String, ConstantDescs.CD_String);
     private static final MethodTypeDesc MTD_BEGIN_STEP_KIND = MethodTypeDesc.of(
             CD_STEP_STATE, XPathBytecodeCompiler.CD_SEQUENCE,
             ConstantDescs.CD_int, ConstantDescs.CD_byte, ConstantDescs.CD_String,
-            ConstantDescs.CD_byte, ConstantDescs.CD_String);
+            ConstantDescs.CD_byte, ConstantDescs.CD_String, ConstantDescs.CD_String);
 
     private XPathPathBytecodeCompiler() {}
 
@@ -110,21 +110,30 @@ final class XPathPathBytecodeCompiler {
         return false;
     }
 
-    private static boolean isSupportedKindTest(KindTest kt) {
-        if (kt.isSchema() || kt.typeName() != null) {
+    static boolean isSupportedKindTest(KindTest kt) {
+        if (kt.isSchema()) {
             return false;
         }
         if (kt.kind() == NodeKind.DOCUMENT) {
             return kt.elementTest() == null || isSupportedKindTest(kt.elementTest());
         }
-        if (kt.name() != null && !kt.name().equals("*")) {
-            String mn = kt.name();
-            if (kt.kind() == NodeKind.PROCESSING_INSTRUCTION) {
-                return true;
-            }
-            return mn.indexOf(':') < 0 || mn.startsWith("Q{") || mn.startsWith("xml:");
+        if (kt.name() != null && !kt.name().equals("*")
+                && kt.kind() != NodeKind.PROCESSING_INSTRUCTION
+                && hasUnresolvedPrefix(kt.name())) {
+            return false;
+        }
+        if (kt.typeName() != null && !isSupportedTypeName(kt.typeName())) {
+            return false;
         }
         return true;
+    }
+
+    private static boolean hasUnresolvedPrefix(String qname) {
+        return !qname.startsWith("Q{") && !qname.startsWith("xml:") && qname.indexOf(':') >= 0;
+    }
+
+    private static boolean isSupportedTypeName(String typeName) {
+        return typeName.startsWith("Q{") || typeName.startsWith("xs:") || typeName.startsWith("xsd:") || typeName.indexOf(':') < 0;
     }
 
     static void emitStep(CodeBuilder cob, StepExpr step, StylesheetConstantPool pool,
@@ -423,19 +432,7 @@ final class XPathPathBytecodeCompiler {
                     cob.aconst_null();
                 }
             }
-            case KindTest kt -> {
-                cob.loadConstant((int) kt.kind());
-                if (kt.name() != null) cob.loadConstant(kt.name());
-                else cob.aconst_null();
-                if (kt.kind() == NodeKind.DOCUMENT && kt.elementTest() != null) {
-                    cob.loadConstant((int) kt.elementTest().kind());
-                    if (kt.elementTest().name() != null) cob.loadConstant(kt.elementTest().name());
-                    else cob.aconst_null();
-                } else {
-                    cob.loadConstant(-1);
-                    cob.aconst_null();
-                }
-            }
+            case KindTest kt -> PatternBytecodeCompiler.emitKindTestArgs(cob, kt);
         }
     }
 }

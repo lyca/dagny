@@ -43,6 +43,7 @@ import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -549,5 +550,60 @@ class XPathBytecodeCompilerTest {
         assertThat(out).contains("<mapSize>500</mapSize>");
         assertThat(out).contains("<mapLast>500</mapLast>");
         assertThat(out).contains("<currLast>ok</currLast>");
+    }
+
+    @Test
+    @DisplayName("Prefixed, document-node, and typed KindTest steps compile directly and filter accurately")
+    void testPrefixedAndTypedKindTestSteps() throws Exception {
+        Map<String, String> ns = Map.of(
+                "ns", "urn:test:ns",
+                "xlink", "http://www.w3.org/1999/xlink",
+                "xs", "http://www.w3.org/2001/XMLSchema"
+        );
+        ClassFile.of().build(ClassDesc.of("TestKindTestDirect"), clb ->
+                clb.withMethod("test", MethodTypeDesc.of(ConstantDescs.CD_void), 0, mb -> mb.withCode(cob -> {
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("element(ns:item)", null, ns))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("attribute(xlink:href)", null, ns))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("self::document-node(element(ns:root))", null, ns))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("element(ns:item, xs:untyped)", null, ns))).isTrue();
+                    assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, XPathParser.parse("schema-element(ns:item)", null, ns))).isFalse();
+                    cob.return_();
+                })));
+
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:ns="urn:test:ns"
+                                xmlns:xlink="http://www.w3.org/1999/xlink"
+                                xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                                exclude-result-prefixes="ns xlink xs">
+                    <xsl:template match="/">
+                        <out>
+                            <docMatch><xsl:value-of select="exists(self::document-node(element(ns:root)))"/></docMatch>
+                            <docOther><xsl:value-of select="exists(self::document-node(element(other)))"/></docOther>
+                            <nsItem><xsl:value-of select="ns:root/element(ns:item)"/></nsItem>
+                            <href><xsl:value-of select="ns:root/element(ns:item)/attribute(xlink:href)"/></href>
+                            <bare><xsl:value-of select="string-join(ns:root/element(bare), ',')"/></bare>
+                            <untyped><xsl:value-of select="ns:root/element(ns:item, xs:untyped)"/></untyped>
+                            <intCount><xsl:value-of select="count(ns:root/element(ns:item, xs:integer))"/></intCount>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String xml = """
+                <ns:root xmlns:ns="urn:test:ns" xmlns:xlink="http://www.w3.org/1999/xlink">
+                    <ns:item xlink:href="https://example.org">OK</ns:item>
+                    <bare xmlns="urn:test:ns">WrongNs</bare>
+                    <bare>NoNs</bare>
+                </ns:root>
+                """;
+        String out = runTransform(xslt, xml);
+        assertThat(out).contains("<docMatch>true</docMatch>");
+        assertThat(out).contains("<docOther>false</docOther>");
+        assertThat(out).contains("<nsItem>OK</nsItem>");
+        assertThat(out).contains("<href>https://example.org</href>");
+        assertThat(out).contains("<bare>NoNs</bare>");
+        assertThat(out).contains("<untyped>OK</untyped>");
+        assertThat(out).contains("<intCount>0</intCount>");
     }
 }

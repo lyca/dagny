@@ -203,6 +203,57 @@ final class PatternCompositeBytecodeCompiler {
         cob.labelBinding(matched);
     }
 
+    static void emitSiblingRootMatch(
+            CodeBuilder cob,
+            int curNodeSlot,
+            XPathNode rootExpr,
+            boolean following,
+            Label failLabel,
+            ClassDesc cdNodeStore,
+            StylesheetConstantPool constantPool
+    ) {
+        int sibSlot = cob.allocateLocal(TypeKind.INT);
+        String sibMethod = following ? "getPrevSibling" : "getNextSibling";
+        cob.aload(2);
+        cob.iload(curNodeSlot);
+        cob.invokeinterface(cdNodeStore, sibMethod, MTD_GET_PARENT);
+        cob.istore(sibSlot);
+
+        boolean canHoist = !containsContextDependency(rootExpr);
+        int seqSlot = -1;
+        if (canHoist) {
+            seqSlot = cob.allocateLocal(TypeKind.REFERENCE);
+            XPathBytecodeCompiler.emitXPathEvaluation(cob, rootExpr, constantPool, 1, 2, curNodeSlot);
+            cob.dup();
+            cob.astore(seqSlot);
+            cob.invokeinterface(CD_SEQUENCE, "isEmpty", MTD_SEQ_IS_EMPTY);
+            cob.ifne(failLabel);
+        }
+
+        Label loopCheck = cob.newLabel();
+        Label matched = cob.newLabel();
+        cob.labelBinding(loopCheck);
+        cob.iload(sibSlot);
+        cob.iflt(failLabel);
+
+        if (canHoist) {
+            cob.aload(seqSlot);
+        } else {
+            XPathBytecodeCompiler.emitXPathEvaluation(cob, rootExpr, constantPool, 1, 2, sibSlot);
+        }
+        cob.aload(2);
+        cob.iload(sibSlot);
+        cob.invokestatic(CD_PATTERN_HELPER, "sequenceContainsNode", MTD_SEQ_CONTAINS_NODE);
+        cob.ifne(matched);
+
+        cob.aload(2);
+        cob.iload(sibSlot);
+        cob.invokeinterface(cdNodeStore, sibMethod, MTD_GET_PARENT);
+        cob.istore(sibSlot);
+        cob.goto_(loopCheck);
+        cob.labelBinding(matched);
+    }
+
     private static boolean isRootFunction(FunctionCallExpr fn) {
         return FunctionRegistry.FN_URI.equals(XPathFunctionBytecodeCompiler.effectiveUri(fn))
                 && ROOT_FUNCTIONS.contains(fn.localName());
@@ -337,13 +388,24 @@ final class PatternCompositeBytecodeCompiler {
         };
     }
 
+    private static boolean isContextItemAnchored(XPathNode expr) {
+        while (expr instanceof FilterExpr f) {
+            expr = f.expr();
+        }
+        return expr instanceof ContextItemExpr;
+    }
+
     private static boolean canEmitFilterPattern(FilterExpr filter, boolean hasConstantPool) {
         if (filter.expr() == null
                 || !PatternBytecodeCompiler.canEmitDirectPatternMatch(filter.expr(), hasConstantPool)) {
             return false;
         }
+        boolean contextAnchored = isContextItemAnchored(filter.expr());
         for (XPathNode pred : filter.predicates()) {
-            if (!PatternPredicateBytecodeCompiler.isCompilableBooleanPredicate(pred, hasConstantPool)) {
+            boolean ok = contextAnchored
+                    ? PatternPredicateBytecodeCompiler.isCompilableFilterPredicate(pred, hasConstantPool)
+                    : PatternPredicateBytecodeCompiler.isCompilableBooleanPredicate(pred, hasConstantPool);
+            if (!ok) {
                 return false;
             }
         }
@@ -360,8 +422,13 @@ final class PatternCompositeBytecodeCompiler {
     ) {
         PatternBytecodeCompiler.tryEmitDirectPatternMatch(
                 cob, filter.expr(), dispatchKind, false, nextRuleLabel, cdNodeStore, constantPool);
+        boolean contextAnchored = isContextItemAnchored(filter.expr());
         for (XPathNode pred : filter.predicates()) {
-            PatternPredicateBytecodeCompiler.emitBooleanPredicateCheck(cob, 3, pred, nextRuleLabel, constantPool);
+            if (contextAnchored) {
+                PatternPredicateBytecodeCompiler.emitPredicatePatternCheck(cob, 3, pred, 1L, nextRuleLabel, constantPool);
+            } else {
+                PatternPredicateBytecodeCompiler.emitBooleanPredicateCheck(cob, 3, pred, nextRuleLabel, constantPool);
+            }
         }
         return true;
     }

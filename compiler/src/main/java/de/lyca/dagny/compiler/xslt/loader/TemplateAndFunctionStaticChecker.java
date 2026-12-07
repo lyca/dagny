@@ -59,6 +59,7 @@ import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
 import de.lyca.dagny.runtime.transform.StaticContext;
 import de.lyca.dagny.runtime.transform.TypeValidator;
+import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
 import java.util.HashMap;
@@ -289,7 +290,7 @@ final class TemplateAndFunctionStaticChecker {
                     StaticContext staticCtx = new StaticContext(tr.baseUri(), tr.defaultCollation(), tr.xpathDefaultNamespace(), null, tr.inScopeNamespaces(), tr.backwardsCompatible());
                     StaticNameResolver resolver = new StaticNameResolver(staticCtx, FunctionRegistry.standard(), fnChecker);
                     XPathNode resolved = resolver.resolve(tr.patternAst(), globalScope);
-                    StaticTypeInferencer.inferTypes(resolved);
+                    new StaticTypeInferencer(FunctionRegistry.standard(), SequenceType.ITEM, tr.backwardsCompatible()).infer(resolved);
                 }
             }
         }

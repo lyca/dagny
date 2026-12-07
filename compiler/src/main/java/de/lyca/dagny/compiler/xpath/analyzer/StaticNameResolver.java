@@ -44,6 +44,7 @@ import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.error.StructuredQName;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.transform.StaticContext;
 
 import java.util.ArrayList;
@@ -349,8 +350,39 @@ public final class StaticNameResolver {
                 throw new StaticError(StaticError.XPST0008, se.location(),
                         "Unknown schema declaration: " + (kt.name() != null ? kt.name() : ""));
             }
+            resolvedTest = resolveKindTest(kt, se.location());
         }
         return new StepExpr(se.axis(), resolvedTest, resolvedPreds, se.location(), se.staticType(), resolvedName);
+    }
+
+    private KindTest resolveKindTest(KindTest kt, SourceLocation loc) {
+        if (kt.kind() == NodeKind.DOCUMENT && kt.elementTest() != null) {
+            KindTest resolvedElem = resolveKindTest(kt.elementTest(), loc);
+            return resolvedElem == kt.elementTest() ? kt : new KindTest(NodeKind.DOCUMENT, resolvedElem);
+        }
+        if (kt.kind() != NodeKind.ELEMENT && kt.kind() != NodeKind.ATTRIBUTE) {
+            return kt;
+        }
+        String defaultElemNs = staticContext.defaultElementNamespace() != null ? staticContext.defaultElementNamespace() : "";
+        String defaultNameNs = kt.kind() == NodeKind.ELEMENT ? defaultElemNs : "";
+        String resolvedName = resolveKindQName(kt.name(), defaultNameNs, loc);
+        String resolvedType = resolveKindQName(kt.typeName(), defaultElemNs, loc);
+        if (Objects.equals(resolvedName, kt.name()) && Objects.equals(resolvedType, kt.typeName())) {
+            return kt;
+        }
+        return new KindTest(kt.kind(), resolvedName, resolvedType, kt.elementTest(), kt.isSchema());
+    }
+
+    private String resolveKindQName(String raw, String defaultNs, SourceLocation loc) {
+        if (raw == null || raw.isEmpty() || raw.equals("*") || raw.startsWith("Q{")) {
+            return raw;
+        }
+        int colon = raw.indexOf(':');
+        if (colon > 0) {
+            String uri = resolvePrefix(raw.substring(0, colon), loc);
+            return "Q{" + uri + "}" + raw.substring(colon + 1);
+        }
+        return "Q{" + defaultNs + "}" + raw;
     }
 
     private FilterExpr resolveFilterExpr(FilterExpr fe, StaticVariableScope scope) {
