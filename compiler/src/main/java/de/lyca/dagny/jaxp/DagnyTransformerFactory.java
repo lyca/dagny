@@ -4,6 +4,7 @@
 package de.lyca.dagny.jaxp;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
+import de.lyca.dagny.compiler.xslt.loader.PackageRegistry;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.fn.FunctionIntrospectionHelper;
@@ -25,10 +26,10 @@ import javax.xml.transform.URIResolver;
 import javax.xml.transform.stream.StreamSource;
 import java.io.File;
 import java.io.Reader;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Standard JAXP {@link TransformerFactory} implementation for the Dagný XSLT 3.0 compiler & engine.
@@ -36,9 +37,9 @@ import java.util.Properties;
 public final class DagnyTransformerFactory extends TransformerFactory {
 
     private final NamePool namePool;
-    private final XsltLoader xsltLoader;
+    private final PackageRegistry packageRegistry = new PackageRegistry();
     private final BytecodeCompiler bytecodeCompiler;
-    private final Map<String, Sequence> staticParameters = new HashMap<>();
+    private volatile ConcurrentHashMap<String, Sequence> staticParameters = new ConcurrentHashMap<>();
     private volatile URIResolver uriResolver;
     private volatile ErrorListener errorListener;
     private volatile boolean streamingFallback;
@@ -52,7 +53,6 @@ public final class DagnyTransformerFactory extends TransformerFactory {
 
     public DagnyTransformerFactory(NamePool namePool) {
         this.namePool = Objects.requireNonNull(namePool, "namePool must not be null");
-        this.xsltLoader = new XsltLoader(this.namePool);
         this.bytecodeCompiler = new BytecodeCompiler(this.namePool);
     }
 
@@ -61,22 +61,26 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     }
 
     public void registerPackage(String uri, String version, File file) {
-        xsltLoader.registerPackage(uri, version, file, file != null ? file.toURI().toASCIIString() : null);
-        de.lyca.dagny.compiler.xslt.loader.PackageRegistry.getDefault().register(uri, version, file, file != null ? file.toURI().toASCIIString() : null);
+        String systemId = file != null ? file.toURI().toASCIIString() : null;
+        this.packageRegistry.register(uri, version, file, systemId);
+        PackageRegistry.getDefault().register(uri, version, file, systemId);
     }
 
     public void registerPackage(String uri, String version, String xmlContent, String systemId) {
-        xsltLoader.registerPackage(uri, version, xmlContent, systemId);
-        de.lyca.dagny.compiler.xslt.loader.PackageRegistry.getDefault().register(uri, version, xmlContent, systemId);
+        this.packageRegistry.register(uri, version, xmlContent, systemId);
+        PackageRegistry.getDefault().register(uri, version, xmlContent, systemId);
     }
 
     public void setStaticParameters(Map<String, Sequence> params) {
-        synchronized (staticParameters) {
-            this.staticParameters.clear();
-            if (params != null) {
-                this.staticParameters.putAll(params);
+        ConcurrentHashMap<String, Sequence> next = new ConcurrentHashMap<>();
+        if (params != null) {
+            for (var entry : params.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() != null) {
+                    next.put(entry.getKey(), entry.getValue());
+                }
             }
         }
+        this.staticParameters = next;
     }
 
     @Override
@@ -106,10 +110,7 @@ public final class DagnyTransformerFactory extends TransformerFactory {
             if (inputSource.getSystemId() == null && systemId != null) {
                 inputSource.setSystemId(systemId);
             }
-            Map<String, Sequence> staticParamsSnapshot;
-            synchronized (staticParameters) {
-                staticParamsSnapshot = new HashMap<>(staticParameters);
-            }
+            Map<String, Sequence> staticParamsSnapshot = Map.copyOf(this.staticParameters);
             URIResolver resolver = this.uriResolver;
             boolean fallback = this.streamingFallback;
             ProcessorCapabilities caps = new ProcessorCapabilities(
@@ -118,8 +119,9 @@ public final class DagnyTransformerFactory extends TransformerFactory {
                     this.supportsBackwardsCompatibility
             );
             NamePool compilePool = this.namePool.createChildPool();
+            XsltLoader loader = new XsltLoader(this.packageRegistry, resolver, compilePool);
             Stylesheet stylesheet = ScopedValue.where(FunctionIntrospectionHelper.CURRENT_CAPABILITIES, caps)
-                    .call(() -> xsltLoader.load(inputSource, systemId, staticParamsSnapshot, resolver, fallback, false, compilePool));
+                    .call(() -> loader.load(inputSource, systemId, staticParamsSnapshot, resolver, fallback, false, compilePool));
             CompiledStylesheet compiled = ScopedValue.where(FunctionIntrospectionHelper.CURRENT_CAPABILITIES, caps)
                     .call(() -> bytecodeCompiler.compile(stylesheet, compilePool));
             de.lyca.dagny.runtime.serializer.OutputProperties defaultProps = stylesheet.effectiveOutputProperties(null);
@@ -174,7 +176,6 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     @Override
     public void setURIResolver(URIResolver resolver) {
         this.uriResolver = resolver;
-        this.xsltLoader.setURIResolver(resolver);
     }
 
     @Override
@@ -201,14 +202,13 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     @Override
     public void setAttribute(String name, Object value) throws IllegalArgumentException {
         if ("static-parameters".equals(name) && value instanceof Map<?, ?> map) {
-            synchronized (staticParameters) {
-                staticParameters.clear();
-                for (var entry : map.entrySet()) {
-                    if (entry.getKey() != null && entry.getValue() instanceof Sequence seq) {
-                        staticParameters.put(entry.getKey().toString(), seq);
-                    }
+            ConcurrentHashMap<String, Sequence> next = new ConcurrentHashMap<>();
+            for (var entry : map.entrySet()) {
+                if (entry.getKey() != null && entry.getValue() instanceof Sequence seq) {
+                    next.put(entry.getKey().toString(), seq);
                 }
             }
+            this.staticParameters = next;
         } else if ("streaming-fallback".equals(name)) {
             this.streamingFallback = parseBooleanAttribute(value);
         } else if ("supports-streaming".equals(name)) {
@@ -223,9 +223,7 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     @Override
     public Object getAttribute(String name) throws IllegalArgumentException {
         if ("static-parameters".equals(name)) {
-            synchronized (staticParameters) {
-                return new HashMap<>(staticParameters);
-            }
+            return Map.copyOf(this.staticParameters);
         } else if ("streaming-fallback".equals(name)) {
             return streamingFallback;
         } else if ("supports-streaming".equals(name)) {

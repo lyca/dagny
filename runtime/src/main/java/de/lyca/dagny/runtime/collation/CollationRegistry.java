@@ -12,9 +12,11 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.locks.ReentrantLock;
 
 public final class CollationRegistry {
-    private static final Map<String, Collation> CACHE = new ConcurrentHashMap<>();
+    public static final int MAX_DYNAMIC_CACHE_ENTRIES = 1024;
 
     public static final String CODEPOINT_URI = CodepointCollation.URI;
     public static final String HTML_ASCII_URI = HtmlAsciiCaseInsensitiveCollation.URI;
@@ -22,15 +24,60 @@ public final class CollationRegistry {
     public static final String UCA_2005_BASE_URI = "http://www.w3.org/2005/xpath-functions/collation/UCA";
     public static final String QT_FOTS_CASEBLIND_URI = "http://www.w3.org/2010/09/qt-fots-catalog/collation/caseblind";
 
-    static {
-        CACHE.put(CODEPOINT_URI, CodepointCollation.INSTANCE);
-        CACHE.put(HTML_ASCII_URI, HtmlAsciiCaseInsensitiveCollation.INSTANCE);
-        CACHE.put(UCA_BASE_URI, new UcaCollation(UCA_BASE_URI));
-        CACHE.put(UCA_2005_BASE_URI, new UcaCollation(UCA_2005_BASE_URI));
-        CACHE.put(QT_FOTS_CASEBLIND_URI, new UcaCollation(UCA_BASE_URI + "?strength=secondary"));
-    }
+    private static final Map<String, Collation> BUILTIN_COLLATIONS = Map.of(
+            CODEPOINT_URI, CodepointCollation.INSTANCE,
+            HTML_ASCII_URI, HtmlAsciiCaseInsensitiveCollation.INSTANCE,
+            UCA_BASE_URI, new UcaCollation(UCA_BASE_URI),
+            UCA_2005_BASE_URI, new UcaCollation(UCA_2005_BASE_URI),
+            QT_FOTS_CASEBLIND_URI, new UcaCollation(UCA_BASE_URI + "?strength=secondary")
+    );
+
+    private static final ConcurrentHashMap<String, Collation> DYNAMIC_CACHE = new ConcurrentHashMap<>();
+    private static final ConcurrentLinkedQueue<String> DYNAMIC_EVICTION_QUEUE = new ConcurrentLinkedQueue<>();
+    private static final ReentrantLock EVICTION_LOCK = new ReentrantLock();
 
     private CollationRegistry() {}
+
+    static int dynamicCacheSize() {
+        return DYNAMIC_CACHE.size();
+    }
+
+    static void clearDynamicCache() {
+        EVICTION_LOCK.lock();
+        try {
+            DYNAMIC_CACHE.clear();
+            DYNAMIC_EVICTION_QUEUE.clear();
+        } finally {
+            EVICTION_LOCK.unlock();
+        }
+    }
+
+    private static Collation lookupCached(String uri) {
+        Collation builtin = BUILTIN_COLLATIONS.get(uri);
+        if (builtin != null) return builtin;
+        return DYNAMIC_CACHE.get(uri);
+    }
+
+    private static Collation cacheDynamic(String uri, Collation col) {
+        EVICTION_LOCK.lock();
+        try {
+            Collation existing = DYNAMIC_CACHE.get(uri);
+            if (existing != null) {
+                return existing;
+            }
+            if (DYNAMIC_CACHE.size() >= MAX_DYNAMIC_CACHE_ENTRIES) {
+                String oldest = DYNAMIC_EVICTION_QUEUE.poll();
+                if (oldest != null) {
+                    DYNAMIC_CACHE.remove(oldest);
+                }
+            }
+            DYNAMIC_CACHE.put(uri, col);
+            DYNAMIC_EVICTION_QUEUE.offer(uri);
+            return col;
+        } finally {
+            EVICTION_LOCK.unlock();
+        }
+    }
 
     public static boolean isUcaUri(String uri) {
         return uri.equals(UCA_BASE_URI)
@@ -53,7 +100,7 @@ public final class CollationRegistry {
             return CodepointCollation.INSTANCE;
         }
         uri = uri.trim();
-        Collation cached = CACHE.get(uri);
+        Collation cached = lookupCached(uri);
         if (cached != null) return cached;
 
         try {
@@ -62,7 +109,7 @@ public final class CollationRegistry {
                 String base = DocumentRuntime.currentBaseUri(Controller.current());
                 if (base != null && !base.isEmpty()) {
                     uri = new URI(base).resolve(parsed).toString();
-                    cached = CACHE.get(uri);
+                    cached = lookupCached(uri);
                     if (cached != null) return cached;
                 }
             }
@@ -75,9 +122,7 @@ public final class CollationRegistry {
         }
 
         if (isUcaUri(uri)) {
-            Collation col = new UcaCollation(uri);
-            CACHE.put(uri, col);
-            return col;
+            return cacheDynamic(uri, new UcaCollation(uri));
         }
 
         throw new XsltDynamicError("FOCH0002", "Unsupported collation: " + uri);

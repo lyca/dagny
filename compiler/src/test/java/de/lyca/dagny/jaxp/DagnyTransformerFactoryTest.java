@@ -421,4 +421,89 @@ class DagnyTransformerFactoryTest {
             }
         }
     }
+
+    @Test
+    void testConcurrentNewTemplatesWithUriResolverAndStaticParamsOnVirtualThreads() throws Exception {
+        DagnyTransformerFactory sharedFactory = new DagnyTransformerFactory();
+        int workers = 24;
+        sharedFactory.setURIResolver((href, base) -> {
+            if (href != null && href.startsWith("urn:mod:")) {
+                String id = href.substring("urn:mod:".length());
+                String included = """
+                        <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                            <xsl:template name="emit-mod-%s">
+                                <mod>%s</mod>
+                            </xsl:template>
+                        </xsl:stylesheet>
+                        """.formatted(id, id);
+                return new StreamSource(new StringReader(included), href);
+            }
+            return null;
+        });
+        sharedFactory.setStaticParameters(java.util.Map.of(
+                "env", de.lyca.dagny.runtime.xdm.StringValue.of("prod")
+        ));
+
+        CyclicBarrier barrier = new CyclicBarrier(workers);
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<String>> futures = new ArrayList<>(workers);
+            for (int i = 0; i < workers; i++) {
+                final int idx = i;
+                String mainXslt = """
+                        <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                            <xsl:param name="env" static="yes" select="'dev'"/>
+                            <xsl:include href="urn:mod:%d"/>
+                            <xsl:template match="/">
+                                <res id="%d" env="{$env}">
+                                    <xsl:call-template name="emit-mod-%d"/>
+                                </res>
+                            </xsl:template>
+                        </xsl:stylesheet>
+                        """.formatted(idx, idx, idx);
+                futures.add(executor.submit(() -> {
+                    barrier.await();
+                    Templates templates = sharedFactory.newTemplates(
+                            new StreamSource(new StringReader(mainXslt), "urn:main:" + idx));
+                    StringWriter out = new StringWriter();
+                    templates.newTransformer().transform(
+                            new StreamSource(new StringReader("<root/>")), new StreamResult(out));
+                    return out.toString();
+                }));
+            }
+            for (int i = 0; i < workers; i++) {
+                assertThat(futures.get(i).get())
+                        .contains("id=\"" + i + "\"")
+                        .contains("env=\"prod\"")
+                        .contains("<mod>" + i + "</mod>");
+            }
+        }
+
+        // Concurrent updates to URIResolver and staticParameters alongside newTemplates() must remain lock-free and race-safe
+        DagnyTransformerFactory mutatingFactory = new DagnyTransformerFactory();
+        String simpleXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:param name="p" static="yes" select="'init'"/>
+                    <xsl:template match="/"><v><xsl:value-of select="$p"/></v></xsl:template>
+                </xsl:stylesheet>
+                """;
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<?>> tasks = new ArrayList<>();
+            for (int t = 0; t < 16; t++) {
+                final int tid = t;
+                tasks.add(executor.submit(() -> {
+                    for (int iter = 0; iter < 5; iter++) {
+                        mutatingFactory.setURIResolver((h, b) -> null);
+                        mutatingFactory.setStaticParameters(java.util.Map.of(
+                                "p", de.lyca.dagny.runtime.xdm.StringValue.of("v-" + tid + "-" + iter)));
+                        Templates tpl = mutatingFactory.newTemplates(new StreamSource(new StringReader(simpleXslt)));
+                        assertThat(tpl).isNotNull();
+                    }
+                    return null;
+                }));
+            }
+            for (Future<?> f : tasks) {
+                f.get();
+            }
+        }
+    }
 }
