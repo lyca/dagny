@@ -146,13 +146,13 @@ final class XPathCoreBytecodeHelper {
     }
 
     static void emitBooleanBinary(CodeBuilder cob, BinaryExpr bin, StylesheetConstantPool pool,
-                                  int controllerSlot, int storeSlot, int contextNodeSlot) {
+                                  int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         if (bin.op() == BinaryOp.AND) {
             Label falseLabel = cob.newLabel();
             Label endLabel = cob.newLabel();
-            XPathBytecodeCompiler.emitTest(cob, bin.left(), pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathBytecodeCompiler.emitTest(cob, bin.left(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.ifeq(falseLabel);
-            XPathBytecodeCompiler.emitTest(cob, bin.right(), pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathBytecodeCompiler.emitTest(cob, bin.right(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.goto_(endLabel);
             cob.labelBinding(falseLabel);
             cob.iconst_0();
@@ -160,9 +160,9 @@ final class XPathCoreBytecodeHelper {
         } else {
             Label trueLabel = cob.newLabel();
             Label endLabel = cob.newLabel();
-            XPathBytecodeCompiler.emitTest(cob, bin.left(), pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathBytecodeCompiler.emitTest(cob, bin.left(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.ifne(trueLabel);
-            XPathBytecodeCompiler.emitTest(cob, bin.right(), pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathBytecodeCompiler.emitTest(cob, bin.right(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.goto_(endLabel);
             cob.labelBinding(trueLabel);
             cob.iconst_1();

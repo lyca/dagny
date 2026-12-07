@@ -3,10 +3,12 @@
 
 package de.lyca.dagny.runtime.transform;
 
+import de.lyca.dagny.runtime.axis.AxisKind;
 import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.xdm.ArrayItem;
 import de.lyca.dagny.runtime.xdm.AtomicType;
 import de.lyca.dagny.runtime.xdm.BigIntegerValue;
@@ -59,16 +61,47 @@ class TransformExpressionHelperTest {
         assertThat(store.getNamePool().findLocalNameCode("nope")).isEqualTo(-1);
 
         Sequence plainAttr = TransformExpressionHelper.selectAttribute(null, store, rootId, "id");
+        assertThat(plainAttr).isInstanceOf(NodeItem.class);
         assertThat(plainAttr.size()).isEqualTo(1);
         assertThat(plainAttr.head().stringValue()).isEqualTo("r1");
+        assertThat(PathRuntimeHelper.toInitialNodeSequence(plainAttr).head()).isEqualTo(plainAttr);
+        Sequence parentFromAttr = PathRuntimeHelper.stepName(
+                PathRuntimeHelper.toInitialNodeSequence(plainAttr), AxisKind.PARENT.ordinal(), "", "root", false);
+        assertThat(parentFromAttr.size()).isEqualTo(1);
 
         Sequence uriAttr = TransformExpressionHelper.selectAttributeByUriAndLocalName(null, store, rootId, "urn:x", "id");
+        assertThat(uriAttr).isInstanceOf(NodeItem.class);
         assertThat(uriAttr.size()).isEqualTo(1);
         assertThat(uriAttr.head().stringValue()).isEqualTo("rx");
 
         Sequence missingAttr = TransformExpressionHelper.selectAttributeByUriAndLocalName(null, store, rootId, "urn:missing", "missingAttr");
         assertThat(missingAttr.isEmpty()).isTrue();
         assertThat(store.getNamePool().findLocalNameCode("missingAttr")).isEqualTo(-1);
+    }
+
+    @Test
+    void testPreResolvedFingerprintFastPathAndFallback() throws Exception {
+        NamePool basePool = new NamePool();
+        int itemFp = basePool.getFingerprint("", "item");
+        int xIdFp = basePool.getFingerprint("urn:x", "id");
+        NamePool childPool = basePool.createChildPool();
+        String xml = "<root xmlns:x=\"urn:x\" x:id=\"rx\"><item>v</item></root>";
+        FlatNodeStore sharedStore = new XmlTreeLoader(childPool).load(new StringReader(xml));
+        int rootId = sharedStore.getFirstChild(0);
+
+        Controller ctrl = new Controller();
+        ctrl.setNamePool(basePool);
+        assertThat(TransformExpressionHelper.selectChildByName(ctrl, sharedStore, rootId, "item", itemFp).head().stringValue())
+                .isEqualTo("v");
+        assertThat(TransformExpressionHelper.selectAttributeByUriAndLocalName(ctrl, sharedStore, rootId, "urn:x", "id", xIdFp).head().stringValue())
+                .isEqualTo("rx");
+
+        // Independent NamePool must ignore mismatched preResolvedFp and fall back cleanly
+        FlatNodeStore isolatedStore = new XmlTreeLoader(new NamePool()).load(new StringReader(xml));
+        int isolatedRoot = isolatedStore.getFirstChild(0);
+        int wrongFp = basePool.getFingerprint("", "root");
+        assertThat(TransformExpressionHelper.selectChildByName(ctrl, isolatedStore, isolatedRoot, "item", wrongFp).head().stringValue())
+                .isEqualTo("v");
     }
 
     @Test

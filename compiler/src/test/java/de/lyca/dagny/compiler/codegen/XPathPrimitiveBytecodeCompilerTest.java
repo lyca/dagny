@@ -4,22 +4,31 @@
 package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xpath.XPathParser;
+import de.lyca.dagny.compiler.xpath.analyzer.StaticNameResolver;
+import de.lyca.dagny.compiler.xpath.analyzer.StaticVariableScope;
 import de.lyca.dagny.compiler.xpath.ast.BinaryExpr;
 import de.lyca.dagny.compiler.xpath.ast.BinaryOp;
 import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
 import de.lyca.dagny.compiler.xpath.ast.LiteralExpr;
 import de.lyca.dagny.compiler.xpath.ast.UnaryExpr;
 import de.lyca.dagny.compiler.xpath.ast.UnaryOp;
+import de.lyca.dagny.compiler.xpath.ast.VariableRefExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
+import de.lyca.dagny.runtime.error.SourceLocation;
+import de.lyca.dagny.runtime.error.StructuredQName;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.type.AtomicItemType;
+import de.lyca.dagny.runtime.type.Occurrence;
+import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.StaticContext;
 import de.lyca.dagny.runtime.xdm.BigIntegerValue;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.DecimalValue;
@@ -508,5 +517,100 @@ class XPathPrimitiveBytecodeCompilerTest {
         assertThat(out).contains("infOrd=\"true\"");
         assertThat(out).contains("<ok></ok>");
         assertThat(out).doesNotContain("<bad>");
+    }
+
+    @Test
+    @DisplayName("FLWOR for/let/some/every unboxes bounded VariableRefExpr in JVM registers without RangeSequence or Controller slot churn")
+    void testUnboxedFlworVariableRefExprLoopsAndQuantified() throws Throwable {
+        Controller ctrl = new Controller();
+        StaticNameResolver resolver = new StaticNameResolver(StaticContext.empty());
+
+        XPathNode forExpr = resolver.resolve(XPathParser.parse("for $i in 1 to 5 return $i * 2 + 1"), new StaticVariableScope());
+        CompiledExpr compiledFor = compileDirectExpr(forExpr);
+        Sequence resFor = compiledFor.eval(ctrl, null, -1);
+        assertThat(resFor.size()).isEqualTo(5);
+        assertThat(resFor.itemAt(0)).isEqualTo(IntegerValue.of(3L));
+        assertThat(resFor.itemAt(4)).isEqualTo(IntegerValue.of(11L));
+
+        List<String> forCalls = invokedMethods(compiledFor.bytecode());
+        assertThat(forCalls).noneMatch(c -> c.contains("RangeSequence")
+                || c.contains("SequenceIterator")
+                || c.contains("Controller#bindVariable")
+                || c.contains("Controller#getLocalVariable"));
+        assertThat(forCalls).contains("de/lyca/dagny/runtime/transform/PrimitiveMathRuntimeHelper#mulLong");
+        assertThat(forCalls).contains("de/lyca/dagny/runtime/transform/PrimitiveMathRuntimeHelper#addLong");
+
+        CompiledExpr compiledLet = compileDirectExpr(resolver.resolve(XPathParser.parse("let $x := 10, $y := $x + 5 return $x * $y"), new StaticVariableScope()));
+        assertThat(compiledLet.eval(ctrl, null, -1)).isEqualTo(IntegerValue.of(150L));
+        assertThat(invokedMethods(compiledLet.bytecode())).noneMatch(c ->
+                c.contains("Controller#bindVariable") || c.contains("Controller#getLocalVariable"));
+
+        CompiledExpr compiledDoubleLet = compileDirectExpr(resolver.resolve(XPathParser.parse("let $d := 2.5e0 return $d * 4.0e0"), new StaticVariableScope()));
+        assertThat(compiledDoubleLet.eval(ctrl, null, -1)).isEqualTo(DoubleValue.of(10.0));
+        assertThat(containsOpcode(compiledDoubleLet.bytecode(), Opcode.DMUL)).isTrue();
+        assertThat(invokedMethods(compiledDoubleLet.bytecode())).noneMatch(c ->
+                c.contains("Controller#bindVariable") || c.contains("Controller#getLocalVariable"));
+
+        CompiledTest someTest = compileTestExpr(resolver.resolve(XPathParser.parse("some $i in 1 to 20 satisfies $i * $i = 49"), new StaticVariableScope()));
+        assertThat(someTest.eval(ctrl, null, -1)).isTrue();
+        assertThat(invokedMethods(someTest.bytecode())).noneMatch(c ->
+                c.contains("RangeSequence") || c.contains("Controller#bindVariable"));
+
+        CompiledTest everyTest = compileTestExpr(resolver.resolve(XPathParser.parse("every $i in 1 to 10 satisfies $i > 0 and $i <= 10"), new StaticVariableScope()));
+        assertThat(everyTest.eval(ctrl, null, -1)).isTrue();
+        assertThat(invokedMethods(everyTest.bytecode())).noneMatch(c ->
+                c.contains("RangeSequence") || c.contains("Controller#bindVariable"));
+
+        CompiledExpr nestedFor = compileDirectExpr(resolver.resolve(XPathParser.parse("for $i in 1 to 2, $j in 3 to 4 return $i * 10 + $j"), new StaticVariableScope()));
+        Sequence nestedRes = nestedFor.eval(ctrl, null, -1);
+        assertThat(nestedRes.size()).isEqualTo(4);
+        assertThat(nestedRes.itemAt(0)).isEqualTo(IntegerValue.of(13L));
+        assertThat(nestedRes.itemAt(3)).isEqualTo(IntegerValue.of(24L));
+
+        // Long.MAX_VALUE inclusive upper bound must terminate without long wraparound
+        CompiledExpr maxLongRange = compileDirectExpr(resolver.resolve(XPathParser.parse("for $i in 9223372036854775806 to 9223372036854775807 return $i"), new StaticVariableScope()));
+        Sequence maxRes = maxLongRange.eval(ctrl, null, -1);
+        assertThat(maxRes.size()).isEqualTo(2);
+        assertThat(maxRes.itemAt(0)).isEqualTo(IntegerValue.of(9223372036854775806L));
+        assertThat(maxRes.itemAt(1)).isEqualTo(IntegerValue.of(Long.MAX_VALUE));
+
+        // Shadowed variable binding clears primitive register slot
+        CompiledExpr shadowed = compileDirectExpr(resolver.resolve(XPathParser.parse("for $x in 1 to 2 return let $x := 'ok' return $x"), new StaticVariableScope()));
+        Sequence shadowedRes = shadowed.eval(ctrl, null, -1);
+        assertThat(shadowedRes.size()).isEqualTo(2);
+        assertThat(shadowedRes.itemAt(0)).isEqualTo(StringValue.of("ok"));
+    }
+
+    @Test
+    @DisplayName("canEmitLong/Double accept safe static VariableRefExpr subtypes and reject unbounded integer/unsignedLong")
+    void testStaticVariableRefTypeEligibility() {
+        StructuredQName qn = StructuredQName.of("", "", "v");
+        VariableRefExpr intRef = new VariableRefExpr(qn, 0, SourceLocation.UNKNOWN, new SequenceType(AtomicItemType.INT, Occurrence.EXACTLY_ONE));
+        VariableRefExpr unsignedIntRef = new VariableRefExpr(qn, 0, SourceLocation.UNKNOWN, new SequenceType(AtomicItemType.UNSIGNED_INT, Occurrence.EXACTLY_ONE));
+        VariableRefExpr integerRef = new VariableRefExpr(qn, 0, SourceLocation.UNKNOWN, new SequenceType(AtomicItemType.INTEGER, Occurrence.EXACTLY_ONE));
+        VariableRefExpr unsignedLongRef = new VariableRefExpr(qn, 0, SourceLocation.UNKNOWN, new SequenceType(AtomicItemType.UNSIGNED_LONG, Occurrence.EXACTLY_ONE));
+        VariableRefExpr doubleRef = new VariableRefExpr(qn, 0, SourceLocation.UNKNOWN, new SequenceType(AtomicItemType.DOUBLE, Occurrence.EXACTLY_ONE));
+
+        assertThat(XPathPrimitiveBytecodeCompiler.canEmitLong(intRef, null)).isTrue();
+        assertThat(XPathPrimitiveBytecodeCompiler.canEmitLong(unsignedIntRef, null)).isTrue();
+        assertThat(XPathPrimitiveBytecodeCompiler.canEmitLong(integerRef, null)).isFalse();
+        assertThat(XPathPrimitiveBytecodeCompiler.canEmitLong(unsignedLongRef, null)).isFalse();
+        assertThat(XPathPrimitiveBytecodeCompiler.canEmitDouble(doubleRef, null)).isTrue();
+        assertThat(XPathPrimitiveBytecodeCompiler.canEmitDouble(intRef, null)).isFalse();
+        assertThat(XPathPrimitiveBytecodeCompiler.canEmitDouble(
+                new BinaryExpr(BinaryOp.PLUS, intRef, new LiteralExpr(DoubleValue.of(1.5))), null)).isTrue();
+    }
+
+    @Test
+    @DisplayName("Stylesheet executes for-range loop arithmetic accurately")
+    void testStylesheetForRangeArithmetic() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <sum><xsl:value-of select="sum(for $i in 1 to 100 return $i + 1)"/></sum>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        assertThat(runTransform(xslt, "<dummy/>")).contains("<sum>5150</sum>");
     }
 }

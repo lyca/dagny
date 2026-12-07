@@ -100,16 +100,16 @@ final class XPathTypeBytecodeCompiler {
     }
 
     static void emitInstanceOf(CodeBuilder cob, InstanceOfExpr expr, StylesheetConstantPool pool,
-                               int controllerSlot, int storeSlot, int contextNodeSlot) {
-        emitInstanceOfTest(cob, expr, pool, controllerSlot, storeSlot, contextNodeSlot);
+                               int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
+        emitInstanceOfTest(cob, expr, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         cob.invokestatic(XPathBytecodeCompiler.CD_BOOLEAN_VALUE, "of",
                 MethodTypeDesc.of(XPathBytecodeCompiler.CD_BOOLEAN_VALUE, ConstantDescs.CD_boolean));
     }
 
     static void emitInstanceOfTest(CodeBuilder cob, InstanceOfExpr expr, StylesheetConstantPool pool,
-                                   int controllerSlot, int storeSlot, int contextNodeSlot) {
+                                   int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         int seqSlot = cob.allocateLocal(TypeKind.REFERENCE);
-        XPathBytecodeCompiler.emitSubExpr(cob, expr.expr(), pool, controllerSlot, storeSlot, contextNodeSlot);
+        XPathBytecodeCompiler.emitSubExpr(cob, expr.expr(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         cob.astore(seqSlot);
         cob.aload(controllerSlot);
         cob.aload(seqSlot);
@@ -118,9 +118,9 @@ final class XPathTypeBytecodeCompiler {
     }
 
     static void emitTreat(CodeBuilder cob, TreatExpr expr, StylesheetConstantPool pool,
-                          int controllerSlot, int storeSlot, int contextNodeSlot) {
+                          int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         int seqSlot = cob.allocateLocal(TypeKind.REFERENCE);
-        XPathBytecodeCompiler.emitSubExpr(cob, expr.expr(), pool, controllerSlot, storeSlot, contextNodeSlot);
+        XPathBytecodeCompiler.emitSubExpr(cob, expr.expr(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         cob.astore(seqSlot);
         cob.aload(controllerSlot);
         cob.aload(seqSlot);
@@ -129,9 +129,9 @@ final class XPathTypeBytecodeCompiler {
     }
 
     static void emitCast(CodeBuilder cob, CastExpr expr, StylesheetConstantPool pool,
-                         int controllerSlot, int storeSlot, int contextNodeSlot) {
+                         int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         int seqSlot = cob.allocateLocal(TypeKind.REFERENCE);
-        XPathBytecodeCompiler.emitSubExpr(cob, expr.expr(), pool, controllerSlot, storeSlot, contextNodeSlot);
+        XPathBytecodeCompiler.emitSubExpr(cob, expr.expr(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         cob.astore(seqSlot);
         cob.aload(controllerSlot);
         cob.aload(seqSlot);
@@ -157,16 +157,16 @@ final class XPathTypeBytecodeCompiler {
     }
 
     static void emitCastable(CodeBuilder cob, CastableExpr expr, StylesheetConstantPool pool,
-                             int controllerSlot, int storeSlot, int contextNodeSlot) {
-        emitCastableTest(cob, expr, pool, controllerSlot, storeSlot, contextNodeSlot);
+                             int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
+        emitCastableTest(cob, expr, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         cob.invokestatic(XPathBytecodeCompiler.CD_BOOLEAN_VALUE, "of",
                 MethodTypeDesc.of(XPathBytecodeCompiler.CD_BOOLEAN_VALUE, ConstantDescs.CD_boolean));
     }
 
     static void emitCastableTest(CodeBuilder cob, CastableExpr expr, StylesheetConstantPool pool,
-                                 int controllerSlot, int storeSlot, int contextNodeSlot) {
+                                 int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         int seqSlot = cob.allocateLocal(TypeKind.REFERENCE);
-        XPathBytecodeCompiler.emitSubExpr(cob, expr.expr(), pool, controllerSlot, storeSlot, contextNodeSlot);
+        XPathBytecodeCompiler.emitSubExpr(cob, expr.expr(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         cob.astore(seqSlot);
         cob.aload(controllerSlot);
         cob.aload(seqSlot);

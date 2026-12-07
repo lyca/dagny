@@ -128,35 +128,35 @@ final class XPathPathBytecodeCompiler {
     }
 
     static void emitStep(CodeBuilder cob, StepExpr step, StylesheetConstantPool pool,
-                         int controllerSlot, int storeSlot, int contextNodeSlot) {
+                         int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         if (step.predicates().isEmpty() && step.axis() == Axis.CHILD) {
             if (step.nodeTest() instanceof WildcardTest wt && wt.localName() == null && wt.prefix() == null && wt.uri() == null) {
-                emitSimpleFastStep(cob, controllerSlot, storeSlot, contextNodeSlot, "selectChildElements", null, null);
+                emitSimpleFastStep(cob, controllerSlot, storeSlot, contextNodeSlot, "selectChildElements", null, null, pool);
                 return;
             }
             if (step.nodeTest() instanceof NameTest nt && (nt.uri() != null || nt.prefix() == null || nt.prefix().isEmpty())) {
                 String uri = step.resolvedName() != null ? step.resolvedName().uri() : nt.uri();
                 String local = step.resolvedName() != null ? step.resolvedName().localName() : nt.localName();
                 if (uri != null && !uri.isEmpty()) {
-                    emitSimpleFastStep(cob, controllerSlot, storeSlot, contextNodeSlot, "selectChildByUriAndLocalName", uri, local);
+                    emitSimpleFastStep(cob, controllerSlot, storeSlot, contextNodeSlot, "selectChildByUriAndLocalName", uri, local, pool);
                 } else {
-                    emitSimpleFastStep(cob, controllerSlot, storeSlot, contextNodeSlot, "selectChildByName", null, local);
+                    emitSimpleFastStep(cob, controllerSlot, storeSlot, contextNodeSlot, "selectChildByName", null, local, pool);
                 }
                 return;
             }
         }
         if (step.predicates().isEmpty() && step.axis() == Axis.ATTRIBUTE) {
             if (step.nodeTest() instanceof WildcardTest wt && wt.localName() == null && wt.prefix() == null && wt.uri() == null) {
-                emitSimpleFastStep(cob, controllerSlot, storeSlot, contextNodeSlot, "selectAllAttributes", null, null);
+                emitSimpleFastStep(cob, controllerSlot, storeSlot, contextNodeSlot, "selectAllAttributes", null, null, pool);
                 return;
             }
             if (step.nodeTest() instanceof NameTest nt && (nt.uri() != null || nt.prefix() == null || nt.prefix().isEmpty())) {
                 String uri = step.resolvedName() != null ? step.resolvedName().uri() : nt.uri();
                 String local = step.resolvedName() != null ? step.resolvedName().localName() : nt.localName();
                 if (uri != null && !uri.isEmpty()) {
-                    emitSimpleFastStep(cob, controllerSlot, storeSlot, contextNodeSlot, "selectAttributeByUriAndLocalName", uri, local);
+                    emitSimpleFastStep(cob, controllerSlot, storeSlot, contextNodeSlot, "selectAttributeByUriAndLocalName", uri, local, pool);
                 } else {
-                    emitSimpleFastStep(cob, controllerSlot, storeSlot, contextNodeSlot, "selectAttribute", null, local);
+                    emitSimpleFastStep(cob, controllerSlot, storeSlot, contextNodeSlot, "selectAttribute", null, local, pool);
                 }
                 return;
             }
@@ -168,41 +168,57 @@ final class XPathPathBytecodeCompiler {
         cob.invokestatic(CD_PATH_HELPER, "resolveRelativeSequence", MTD_RESOLVE_CTX);
         int seqSlot = cob.allocateLocal(TypeKind.REFERENCE);
         cob.astore(seqSlot);
-        emitStepOnSequence(cob, step, seqSlot, pool, controllerSlot);
+        emitStepOnSequence(cob, step, seqSlot, pool, controllerSlot, varCtx);
         cob.aload(seqSlot);
     }
 
     private static void emitSimpleFastStep(CodeBuilder cob, int controllerSlot, int storeSlot, int contextNodeSlot,
-                                           String methodName, String uri, String local) {
+                                           String methodName, String uri, String local, StylesheetConstantPool pool) {
         cob.aload(controllerSlot);
         cob.aload(storeSlot);
         cob.iload(contextNodeSlot);
         if (uri != null && local != null) {
             cob.loadConstant(uri);
             cob.loadConstant(local);
-            cob.invokestatic(XPathBytecodeCompiler.CD_TRANSFORM_RUNTIME, methodName,
-                    MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_CONTROLLER,
-                            XPathBytecodeCompiler.CD_NODE_STORE, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
+            int preResolvedFp = pool != null ? pool.resolveFingerprint(uri, local) : -1;
+            if (preResolvedFp >= 0) {
+                cob.loadConstant(preResolvedFp);
+                cob.invokestatic(XPathBytecodeCompiler.CD_TRANSFORM_RUNTIME, methodName,
+                        MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_CONTROLLER,
+                                XPathBytecodeCompiler.CD_NODE_STORE, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_int));
+            } else {
+                cob.invokestatic(XPathBytecodeCompiler.CD_TRANSFORM_RUNTIME, methodName,
+                        MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_CONTROLLER,
+                                XPathBytecodeCompiler.CD_NODE_STORE, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
+            }
         } else if (local != null) {
             cob.loadConstant(local);
-            cob.invokestatic(XPathBytecodeCompiler.CD_TRANSFORM_RUNTIME, methodName,
-                    MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_CONTROLLER,
-                            XPathBytecodeCompiler.CD_NODE_STORE, ConstantDescs.CD_int, ConstantDescs.CD_String));
+            int preResolvedFp = pool != null ? pool.resolveFingerprint("", local) : -1;
+            if (preResolvedFp >= 0) {
+                cob.loadConstant(preResolvedFp);
+                cob.invokestatic(XPathBytecodeCompiler.CD_TRANSFORM_RUNTIME, methodName,
+                        MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_CONTROLLER,
+                                XPathBytecodeCompiler.CD_NODE_STORE, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_int));
+            } else {
+                cob.invokestatic(XPathBytecodeCompiler.CD_TRANSFORM_RUNTIME, methodName,
+                        MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_CONTROLLER,
+                                XPathBytecodeCompiler.CD_NODE_STORE, ConstantDescs.CD_int, ConstantDescs.CD_String));
+            }
         } else {
             cob.invokestatic(XPathBytecodeCompiler.CD_TRANSFORM_RUNTIME, methodName, MTD_RESOLVE_CTX);
         }
     }
 
     static void emitPath(CodeBuilder cob, PathExpr path, StylesheetConstantPool pool,
-                         int controllerSlot, int storeSlot, int contextNodeSlot) {
+                         int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         List<StepExpr> steps = path.steps();
         if (path.initialExpr() != null && steps.isEmpty()) {
-            XPathBytecodeCompiler.emitSubExpr(cob, path.initialExpr(), pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathBytecodeCompiler.emitSubExpr(cob, path.initialExpr(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
         int seqSlot = cob.allocateLocal(TypeKind.REFERENCE);
         if (path.initialExpr() != null) {
-            XPathBytecodeCompiler.emitSubExpr(cob, path.initialExpr(), pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathBytecodeCompiler.emitSubExpr(cob, path.initialExpr(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.invokestatic(CD_PATH_HELPER, "toInitialNodeSequence", MTD_SEQ_TO_SEQ);
             cob.astore(seqSlot);
         } else {
@@ -218,14 +234,14 @@ final class XPathPathBytecodeCompiler {
             cob.aload(seqSlot);
             cob.invokeinterface(XPathBytecodeCompiler.CD_SEQUENCE, "isEmpty", MethodTypeDesc.of(ConstantDescs.CD_boolean));
             cob.ifne(donePath);
-            emitStepOnSequence(cob, steps.get(i), seqSlot, pool, controllerSlot);
+            emitStepOnSequence(cob, steps.get(i), seqSlot, pool, controllerSlot, varCtx);
         }
         cob.labelBinding(donePath);
         cob.aload(seqSlot);
     }
 
     private static void emitStepOnSequence(CodeBuilder cob, StepExpr step, int seqSlot,
-                                           StylesheetConstantPool pool, int controllerSlot) {
+                                           StylesheetConstantPool pool, int controllerSlot, PrimitiveVarContext varCtx) {
         if (step.predicates().isEmpty()) {
             cob.aload(seqSlot);
             emitNodeTestArgs(cob, step);
@@ -279,7 +295,7 @@ final class XPathPathBytecodeCompiler {
 
         Label nextCtx = cob.newLabel();
         for (XPathNode pred : step.predicates()) {
-            emitStepPredicate(cob, pred, stateSlot, activeStoreSlot, nextCtx, pool, controllerSlot);
+            emitStepPredicate(cob, pred, stateSlot, activeStoreSlot, nextCtx, pool, controllerSlot, varCtx);
         }
         cob.aload(stateSlot);
         cob.invokevirtual(CD_STEP_STATE, "commitContextSurvivors", ConstantDescs.MTD_void);
@@ -299,7 +315,7 @@ final class XPathPathBytecodeCompiler {
     }
 
     private static void emitStepPredicate(CodeBuilder cob, XPathNode pred, int stateSlot, int activeStoreSlot,
-                                          Label nextCtx, StylesheetConstantPool pool, int controllerSlot) {
+                                          Label nextCtx, StylesheetConstantPool pool, int controllerSlot, PrimitiveVarContext varCtx) {
         if (XPathAstAnalysis.isLastCall(pred)) {
             cob.aload(stateSlot);
             cob.invokevirtual(CD_STEP_STATE, "applyLast", MethodTypeDesc.of(ConstantDescs.CD_boolean));
@@ -348,7 +364,7 @@ final class XPathPathBytecodeCompiler {
             cob.invokevirtual(CD_STEP_STATE, "pushCandidateIteration",
                     MethodTypeDesc.of(ConstantDescs.CD_void, XPathBytecodeCompiler.CD_CONTROLLER, ConstantDescs.CD_int));
             cob.trying(tryCob -> {
-                XPathBytecodeCompiler.emitSubExpr(tryCob, pred, pool, controllerSlot, activeStoreSlot, candNodeSlot);
+                XPathBytecodeCompiler.emitSubExpr(tryCob, pred, pool, controllerSlot, activeStoreSlot, candNodeSlot, varCtx);
                 tryCob.astore(resSlot);
                 tryCob.aload(controllerSlot);
                 tryCob.invokevirtual(XPathBytecodeCompiler.CD_CONTROLLER, "popIteration", ConstantDescs.MTD_void);
@@ -361,7 +377,7 @@ final class XPathPathBytecodeCompiler {
                 catchCob.athrow();
             }));
         } else {
-            XPathBytecodeCompiler.emitSubExpr(cob, pred, pool, controllerSlot, activeStoreSlot, candNodeSlot);
+            XPathBytecodeCompiler.emitSubExpr(cob, pred, pool, controllerSlot, activeStoreSlot, candNodeSlot, varCtx);
             cob.astore(resSlot);
         }
 

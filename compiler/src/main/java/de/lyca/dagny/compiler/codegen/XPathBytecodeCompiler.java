@@ -139,7 +139,7 @@ public final class XPathBytecodeCompiler {
         if (!canEmitDirect(node)) {
             return false;
         }
-        emitWithCurrentPinIfNeeded(cob, node, null, controllerSlot, storeSlot, contextNodeSlot);
+        emitWithCurrentPinIfNeeded(cob, node, null, controllerSlot, storeSlot, contextNodeSlot, PrimitiveVarContext.EMPTY);
         return true;
     }
 
@@ -157,6 +157,11 @@ public final class XPathBytecodeCompiler {
      */
     public static void emitXPathEvaluation(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool,
                                            int controllerSlot, int storeSlot, int contextNodeSlot) {
+        emitXPathEvaluation(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot, PrimitiveVarContext.EMPTY);
+    }
+
+    static void emitXPathEvaluation(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool,
+                                    int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         if (pool != null && XPathAstAnalysis.needsStreamingGuard(node)) {
             Label nonStreamLabel = cob.newLabel();
             Label doneLabel = cob.newLabel();
@@ -169,11 +174,11 @@ public final class XPathBytecodeCompiler {
             emitInterpreterFallback(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot);
             cob.goto_(doneLabel);
             cob.labelBinding(nonStreamLabel);
-            emitWithCurrentPinIfNeeded(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot);
+            emitWithCurrentPinIfNeeded(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.labelBinding(doneLabel);
             return;
         }
-        emitWithCurrentPinIfNeeded(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot);
+        emitWithCurrentPinIfNeeded(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
     }
 
     /**
@@ -184,10 +189,10 @@ public final class XPathBytecodeCompiler {
     }
 
     private static void emitWithCurrentPinIfNeeded(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool,
-                                                   int controllerSlot, int storeSlot, int contextNodeSlot) {
+                                                   int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         if (!XPathAstAnalysis.containsCurrentCall(node)
                 || (!canCompileOuterConstruct(node, pool) && pool != null)) {
-            emitSubExpr(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot);
+            emitSubExpr(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
         int resSlot = cob.allocateLocal(TypeKind.REFERENCE);
@@ -197,7 +202,7 @@ public final class XPathBytecodeCompiler {
         cob.invokevirtual(CD_CONTROLLER, "pushPinnedCurrentIfAbsent",
                 MethodTypeDesc.of(ConstantDescs.CD_void, CD_NODE_STORE, ConstantDescs.CD_int));
         cob.trying(tryCob -> {
-            emitSubExpr(tryCob, node, pool, controllerSlot, storeSlot, contextNodeSlot);
+            emitSubExpr(tryCob, node, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             tryCob.astore(resSlot);
             tryCob.aload(controllerSlot);
             tryCob.invokevirtual(CD_CONTROLLER, "popPinnedCurrent", ConstantDescs.MTD_void);
@@ -244,13 +249,18 @@ public final class XPathBytecodeCompiler {
 
     static void emitSubExpr(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool,
                             int controllerSlot, int storeSlot, int contextNodeSlot) {
+        emitSubExpr(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot, PrimitiveVarContext.EMPTY);
+    }
+
+    static void emitSubExpr(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool,
+                            int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         if (node == null || node instanceof EmptySequenceExpr) {
             cob.invokestatic(CD_SEQUENCE, "empty", MethodTypeDesc.of(CD_SEQUENCE), true);
             return;
         }
         if (pool != null && XPathAstAnalysis.exceedsLimit(node, XPATH_OUTLINE_BYTE_THRESHOLD, XPATH_OUTLINE_DEPTH_THRESHOLD)) {
             if (node instanceof SequenceConstructorExpr seq && pool.hasXPathOutliningSupport()) {
-                XPathFlworBytecodeCompiler.emitSequenceConstructor(cob, seq, pool, controllerSlot, storeSlot, contextNodeSlot);
+                XPathFlworBytecodeCompiler.emitSequenceConstructor(cob, seq, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
                 return;
             }
             if (node instanceof BinaryExpr bin
@@ -259,7 +269,7 @@ public final class XPathBytecodeCompiler {
             }
             if (pool.hasXPathOutliningSupport()) {
                 String chunkName = pool.registerXPathChunk((chunkCob, cs, ss, cns) ->
-                        emitSubExprCore(chunkCob, node, pool, cs, ss, cns));
+                        emitSubExprCore(chunkCob, node, pool, cs, ss, cns, PrimitiveVarContext.EMPTY));
                 cob.aload(0);
                 cob.aload(controllerSlot);
                 cob.aload(storeSlot);
@@ -272,11 +282,11 @@ public final class XPathBytecodeCompiler {
                 return;
             }
         }
-        emitSubExprCore(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot);
+        emitSubExprCore(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
     }
 
     private static void emitSubExprCore(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool,
-                                        int controllerSlot, int storeSlot, int contextNodeSlot) {
+                                        int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         if (node == null || node instanceof EmptySequenceExpr) {
             cob.invokestatic(CD_SEQUENCE, "empty", MethodTypeDesc.of(CD_SEQUENCE), true);
             return;
@@ -284,13 +294,26 @@ public final class XPathBytecodeCompiler {
         if (node instanceof SequenceConstructorExpr seq
                 && ((pool != null && pool.hasXPathOutliningSupport())
                 || XPathFlworBytecodeCompiler.isSupportedSequenceConstructor(seq, pool == null))) {
-            XPathFlworBytecodeCompiler.emitSequenceConstructor(cob, seq, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathFlworBytecodeCompiler.emitSequenceConstructor(cob, seq, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
         if (node instanceof LiteralExpr lit && XPathCoreBytecodeHelper.emitLiteral(cob, lit.value())) {
             return;
         }
         if (node instanceof VariableRefExpr vr && vr.slotIndex() >= 0) {
+            PrimitiveVarContext.VarBinding binding = PrimitiveVarContext.get(varCtx, vr.slotIndex());
+            if (binding != null && binding.jvmSlot() >= 0) {
+                if (binding.kind() == PrimitiveVarContext.Kind.LONG) {
+                    cob.lload(binding.jvmSlot());
+                    cob.invokestatic(CD_INTEGER_VALUE, "of", MethodTypeDesc.of(CD_INTEGER_VALUE, ConstantDescs.CD_long));
+                    return;
+                }
+                if (binding.kind() == PrimitiveVarContext.Kind.DOUBLE) {
+                    cob.dload(binding.jvmSlot());
+                    cob.invokestatic(CD_DOUBLE_VALUE, "of", MethodTypeDesc.of(CD_DOUBLE_VALUE, ConstantDescs.CD_double));
+                    return;
+                }
+            }
             cob.aload(controllerSlot);
             cob.loadConstant(vr.slotIndex());
             cob.invokevirtual(CD_CONTROLLER, "getLocalVariable", MethodTypeDesc.of(CD_SEQUENCE, ConstantDescs.CD_int));
@@ -309,15 +332,15 @@ public final class XPathBytecodeCompiler {
             return;
         }
         if (node instanceof FunctionCallExpr fn && XPathFunctionBytecodeCompiler.isSupportedFunction(fn, pool, pool == null)) {
-            XPathFunctionBytecodeCompiler.emitFunctionCall(cob, fn, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathFunctionBytecodeCompiler.emitFunctionCall(cob, fn, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
         if (node instanceof ArrowExpr arrow && XPathFunctionBytecodeCompiler.isSupportedArrow(arrow, pool, pool == null)) {
-            XPathFunctionBytecodeCompiler.emitArrow(cob, arrow, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathFunctionBytecodeCompiler.emitArrow(cob, arrow, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
         if (node instanceof DynamicFunctionCallExpr dfc && XPathHofBytecodeCompiler.isSupportedDynamicCall(dfc, pool == null)) {
-            XPathHofBytecodeCompiler.emitDynamicCall(cob, dfc, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathHofBytecodeCompiler.emitDynamicCall(cob, dfc, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
         if (node instanceof NamedFunctionRefExpr nfr && XPathHofBytecodeCompiler.isSupportedNamedRef(nfr)) {
@@ -329,55 +352,55 @@ public final class XPathBytecodeCompiler {
             return;
         }
         if (node instanceof MapConstructorExpr mce && XPathMapArrayBytecodeCompiler.isSupportedMapConstructor(mce, pool == null)) {
-            XPathMapArrayBytecodeCompiler.emitMapConstructor(cob, mce, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathMapArrayBytecodeCompiler.emitMapConstructor(cob, mce, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
         if (node instanceof ArrayConstructorExpr ace && XPathMapArrayBytecodeCompiler.isSupportedArrayConstructor(ace, pool == null)) {
-            XPathMapArrayBytecodeCompiler.emitArrayConstructor(cob, ace, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathMapArrayBytecodeCompiler.emitArrayConstructor(cob, ace, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
         if (node instanceof LookupExpr lke && XPathMapArrayBytecodeCompiler.isSupportedLookup(lke, pool == null)) {
-            XPathMapArrayBytecodeCompiler.emitLookup(cob, lke, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathMapArrayBytecodeCompiler.emitLookup(cob, lke, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
         if (node instanceof SimpleMapExpr sme && XPathMapArrayBytecodeCompiler.isSupportedSimpleMap(sme, pool == null)) {
-            XPathMapArrayBytecodeCompiler.emitSimpleMap(cob, sme, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathMapArrayBytecodeCompiler.emitSimpleMap(cob, sme, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
         if (node instanceof LetExpr letExpr && XPathFlworBytecodeCompiler.isSupportedLet(letExpr, pool == null)) {
-            XPathFlworBytecodeCompiler.emitLet(cob, letExpr, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathFlworBytecodeCompiler.emitLet(cob, letExpr, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
         if (node instanceof ForExpr forExpr && XPathFlworBytecodeCompiler.isSupportedFor(forExpr, pool == null)) {
-            XPathFlworBytecodeCompiler.emitFor(cob, forExpr, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathFlworBytecodeCompiler.emitFor(cob, forExpr, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
         if (node instanceof QuantifiedExpr quantExpr && XPathFlworBytecodeCompiler.isSupportedQuantified(quantExpr, pool == null)) {
-            XPathFlworBytecodeCompiler.emitQuantified(cob, quantExpr, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathFlworBytecodeCompiler.emitQuantified(cob, quantExpr, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
         if (node instanceof InstanceOfExpr ioe && XPathTypeBytecodeCompiler.isSupportedInstanceOf(ioe, pool == null)) {
-            XPathTypeBytecodeCompiler.emitInstanceOf(cob, ioe, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathTypeBytecodeCompiler.emitInstanceOf(cob, ioe, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
         if (node instanceof TreatExpr te && XPathTypeBytecodeCompiler.isSupportedTreat(te, pool == null)) {
-            XPathTypeBytecodeCompiler.emitTreat(cob, te, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathTypeBytecodeCompiler.emitTreat(cob, te, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
         if (node instanceof CastExpr ce && XPathTypeBytecodeCompiler.isSupportedCast(ce, pool == null)) {
-            XPathTypeBytecodeCompiler.emitCast(cob, ce, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathTypeBytecodeCompiler.emitCast(cob, ce, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
         if (node instanceof CastableExpr ce && XPathTypeBytecodeCompiler.isSupportedCastable(ce, pool == null)) {
-            XPathTypeBytecodeCompiler.emitCastable(cob, ce, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathTypeBytecodeCompiler.emitCastable(cob, ce, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
-        if (XPathPrimitiveBytecodeCompiler.tryEmitSubExpr(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot)) {
+        if (XPathPrimitiveBytecodeCompiler.tryEmitSubExpr(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx)) {
             return;
         }
         if (node instanceof UnaryExpr unary && (pool != null || canEmitDirectInternal(unary))) {
             int opSlot = cob.allocateLocal(TypeKind.REFERENCE);
-            emitSubExpr(cob, unary.operand(), pool, controllerSlot, storeSlot, contextNodeSlot);
+            emitSubExpr(cob, unary.operand(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.astore(opSlot);
             cob.aload(controllerSlot);
             cob.aload(opSlot);
@@ -388,39 +411,39 @@ public final class XPathBytecodeCompiler {
         if (node instanceof IfExpr ifExpr && (pool != null || canEmitDirectInternal(ifExpr))) {
             Label elseLabel = cob.newLabel();
             Label endLabel = cob.newLabel();
-            emitTest(cob, ifExpr.condition(), pool, controllerSlot, storeSlot, contextNodeSlot);
+            emitTest(cob, ifExpr.condition(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.ifeq(elseLabel);
-            emitSubExpr(cob, ifExpr.thenExpr(), pool, controllerSlot, storeSlot, contextNodeSlot);
+            emitSubExpr(cob, ifExpr.thenExpr(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.goto_(endLabel);
             cob.labelBinding(elseLabel);
-            emitSubExpr(cob, ifExpr.elseExpr(), pool, controllerSlot, storeSlot, contextNodeSlot);
+            emitSubExpr(cob, ifExpr.elseExpr(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.labelBinding(endLabel);
             return;
         }
         if (node instanceof StepExpr step && XPathPathBytecodeCompiler.isSupportedStep(step, pool == null)) {
-            XPathPathBytecodeCompiler.emitStep(cob, step, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathPathBytecodeCompiler.emitStep(cob, step, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
         if (node instanceof PathExpr path && XPathPathBytecodeCompiler.isSupportedPath(path, pool == null)) {
-            XPathPathBytecodeCompiler.emitPath(cob, path, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathPathBytecodeCompiler.emitPath(cob, path, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
         if (node instanceof FilterExpr filter && XPathFilterBytecodeCompiler.isSupportedFilter(filter, pool == null)) {
-            XPathFilterBytecodeCompiler.emitFilter(cob, filter, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathFilterBytecodeCompiler.emitFilter(cob, filter, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
         if (node instanceof BinaryExpr bin && isSupportedBinaryOp(bin.op())
                 && (pool != null || (canEmitDirectInternal(bin.left()) && canEmitDirectInternal(bin.right())))) {
             if (bin.op() == BinaryOp.AND || bin.op() == BinaryOp.OR) {
-                XPathCoreBytecodeHelper.emitBooleanBinary(cob, bin, pool, controllerSlot, storeSlot, contextNodeSlot);
+                XPathCoreBytecodeHelper.emitBooleanBinary(cob, bin, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
                 cob.invokestatic(CD_BOOLEAN_VALUE, "of", MethodTypeDesc.of(CD_BOOLEAN_VALUE, ConstantDescs.CD_boolean));
                 return;
             }
             int leftSlot = cob.allocateLocal(TypeKind.REFERENCE);
             int rightSlot = cob.allocateLocal(TypeKind.REFERENCE);
-            emitSubExpr(cob, bin.left(), pool, controllerSlot, storeSlot, contextNodeSlot);
+            emitSubExpr(cob, bin.left(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.astore(leftSlot);
-            emitSubExpr(cob, bin.right(), pool, controllerSlot, storeSlot, contextNodeSlot);
+            emitSubExpr(cob, bin.right(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.astore(rightSlot);
             cob.aload(controllerSlot);
             cob.aload(leftSlot);
@@ -450,65 +473,70 @@ public final class XPathBytecodeCompiler {
      */
     public static void emitTest(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool,
                                 int controllerSlot, int storeSlot, int contextNodeSlot) {
+        emitTest(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot, PrimitiveVarContext.EMPTY);
+    }
+
+    static void emitTest(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool,
+                         int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         if (node instanceof LiteralExpr lit) {
             if (XdmCoercion.effectiveBooleanValue(lit.value())) cob.iconst_1(); else cob.iconst_0();
             return;
         }
         if (node != null && pool != null
                 && XPathAstAnalysis.exceedsLimit(node, XPATH_OUTLINE_BYTE_THRESHOLD, XPATH_OUTLINE_DEPTH_THRESHOLD)) {
-            emitXPathEvaluation(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot);
+            emitXPathEvaluation(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.invokestatic(CD_TRANSFORM_RUNTIME, "test", MethodTypeDesc.of(ConstantDescs.CD_boolean, CD_SEQUENCE));
             return;
         }
         if (node instanceof FunctionCallExpr fn
                 && !XPathAstAnalysis.containsCurrentCall(node)
-                && XPathFunctionBytecodeCompiler.tryEmitFunctionTest(cob, fn, pool, controllerSlot, storeSlot, contextNodeSlot)) {
+                && XPathFunctionBytecodeCompiler.tryEmitFunctionTest(cob, fn, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx)) {
             return;
         }
         if (node instanceof ArrowExpr arrow
                 && !XPathAstAnalysis.containsCurrentCall(node)
-                && XPathFunctionBytecodeCompiler.tryEmitArrowTest(cob, arrow, pool, controllerSlot, storeSlot, contextNodeSlot)) {
+                && XPathFunctionBytecodeCompiler.tryEmitArrowTest(cob, arrow, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx)) {
             return;
         }
         if (node instanceof InstanceOfExpr ioe && XPathTypeBytecodeCompiler.isSupportedInstanceOf(ioe, pool == null)
                 && !XPathAstAnalysis.containsCurrentCall(node)) {
-            XPathTypeBytecodeCompiler.emitInstanceOfTest(cob, ioe, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathTypeBytecodeCompiler.emitInstanceOfTest(cob, ioe, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
         if (node instanceof CastableExpr ce && XPathTypeBytecodeCompiler.isSupportedCastable(ce, pool == null)
                 && !XPathAstAnalysis.containsCurrentCall(node)) {
-            XPathTypeBytecodeCompiler.emitCastableTest(cob, ce, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathTypeBytecodeCompiler.emitCastableTest(cob, ce, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
         if (node instanceof QuantifiedExpr qe && XPathFlworBytecodeCompiler.isSupportedQuantified(qe, pool == null)
                 && !XPathAstAnalysis.containsCurrentCall(node)) {
-            XPathFlworBytecodeCompiler.emitQuantifiedTest(cob, qe, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathFlworBytecodeCompiler.emitQuantifiedTest(cob, qe, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
         if (node instanceof BinaryExpr bin && (bin.op() == BinaryOp.AND || bin.op() == BinaryOp.OR)
                 && (pool != null || (canEmitDirectInternal(bin.left()) && canEmitDirectInternal(bin.right())))
                 && !XPathAstAnalysis.containsCurrentCall(node)) {
-            XPathCoreBytecodeHelper.emitBooleanBinary(cob, bin, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathCoreBytecodeHelper.emitBooleanBinary(cob, bin, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
-        if (XPathPrimitiveBytecodeCompiler.tryEmitTest(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot)) {
+        if (XPathPrimitiveBytecodeCompiler.tryEmitTest(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx)) {
             return;
         }
         if (node instanceof IfExpr ifExpr && (pool != null || canEmitDirectInternal(ifExpr))
                 && !XPathAstAnalysis.containsCurrentCall(node)) {
             Label elseLabel = cob.newLabel();
             Label endLabel = cob.newLabel();
-            emitTest(cob, ifExpr.condition(), pool, controllerSlot, storeSlot, contextNodeSlot);
+            emitTest(cob, ifExpr.condition(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.ifeq(elseLabel);
-            emitTest(cob, ifExpr.thenExpr(), pool, controllerSlot, storeSlot, contextNodeSlot);
+            emitTest(cob, ifExpr.thenExpr(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.goto_(endLabel);
             cob.labelBinding(elseLabel);
-            emitTest(cob, ifExpr.elseExpr(), pool, controllerSlot, storeSlot, contextNodeSlot);
+            emitTest(cob, ifExpr.elseExpr(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.labelBinding(endLabel);
             return;
         }
 
-        emitXPathEvaluation(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot);
+        emitXPathEvaluation(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         cob.invokestatic(CD_TRANSFORM_RUNTIME, "test", MethodTypeDesc.of(ConstantDescs.CD_boolean, CD_SEQUENCE));
     }
 

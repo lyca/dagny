@@ -170,14 +170,18 @@ public final class TransformInstructionHelper {
             text = text + " ";
         }
 
-        try {
-            NamePool pool = store != null ? store.getNamePool() : NamePool.getDefault();
-            FlatNodeStore commentStore = FlatNodeStore.singleRootNode(pool, NodeKind.COMMENT, NamePool.NULL_NAME, text);
-            TransformRuntime.recordTemplateItem(NodeItem.of(commentStore, 0));
-        } catch (Exception ignored) {
+        boolean returningSeq = TransformRuntime.isTemplateReturningSequence();
+        if (returningSeq && !(serializer instanceof CaptureSerializer) && !(serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer)) {
+            try {
+                NamePool pool = store != null ? store.getNamePool() : NamePool.getDefault();
+                FlatNodeStore commentStore = FlatNodeStore.singleRootNode(pool, NodeKind.COMMENT, NamePool.NULL_NAME, text);
+                TransformRuntime.recordTemplateItem(NodeItem.of(commentStore, 0));
+                return;
+            } catch (Exception ignored) {
+            }
         }
 
-        if (serializer != null && (!TransformRuntime.isTemplateReturningSequence() || serializer instanceof CaptureSerializer || serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer)) {
+        if (serializer != null && (!returningSeq || serializer instanceof CaptureSerializer || serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer)) {
             serializer.comment(text);
         }
     }

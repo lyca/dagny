@@ -45,8 +45,8 @@ final class XPathFilterBytecodeCompiler {
     }
 
     static void emitFilter(CodeBuilder cob, FilterExpr filter, StylesheetConstantPool pool,
-                           int controllerSlot, int storeSlot, int contextNodeSlot) {
-        XPathBytecodeCompiler.emitSubExpr(cob, filter.expr(), pool, controllerSlot, storeSlot, contextNodeSlot);
+                           int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
+        XPathBytecodeCompiler.emitSubExpr(cob, filter.expr(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         if (filter.predicates().isEmpty()) {
             return;
         }
@@ -60,7 +60,7 @@ final class XPathFilterBytecodeCompiler {
         cob.ifnull(emptyResult);
 
         for (XPathNode pred : filter.predicates()) {
-            emitFilterPredicate(cob, pred, fsSlot, emptyResult, pool, controllerSlot);
+            emitFilterPredicate(cob, pred, fsSlot, emptyResult, pool, controllerSlot, varCtx);
         }
 
         cob.aload(fsSlot);
@@ -73,7 +73,7 @@ final class XPathFilterBytecodeCompiler {
     }
 
     private static void emitFilterPredicate(CodeBuilder cob, XPathNode pred, int fsSlot, Label emptyResult,
-                                            StylesheetConstantPool pool, int controllerSlot) {
+                                            StylesheetConstantPool pool, int controllerSlot, PrimitiveVarContext varCtx) {
         if (XPathAstAnalysis.isLastCall(pred)) {
             cob.aload(fsSlot);
             cob.invokevirtual(CD_FILTER_STATE, "applyLast", MethodTypeDesc.of(ConstantDescs.CD_boolean));
@@ -131,7 +131,7 @@ final class XPathFilterBytecodeCompiler {
         cob.istore(pushedSlot);
 
         cob.trying(tryCob -> {
-            XPathBytecodeCompiler.emitSubExpr(tryCob, pred, pool, controllerSlot, itemStoreSlot, itemNodeSlot);
+            XPathBytecodeCompiler.emitSubExpr(tryCob, pred, pool, controllerSlot, itemStoreSlot, itemNodeSlot, varCtx);
             tryCob.astore(resSlot);
             Label skipPopTry = tryCob.newLabel();
             tryCob.iload(pushedSlot);

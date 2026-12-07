@@ -14,9 +14,12 @@ import de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr;
 import de.lyca.dagny.compiler.xpath.ast.StepExpr;
 import de.lyca.dagny.compiler.xpath.ast.UnaryExpr;
 import de.lyca.dagny.compiler.xpath.ast.UnaryOp;
+import de.lyca.dagny.compiler.xpath.ast.VariableRefExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
 import de.lyca.dagny.runtime.type.AtomicItemType;
+import de.lyca.dagny.runtime.type.Occurrence;
+import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.NumericOperations;
@@ -34,7 +37,7 @@ import java.math.BigInteger;
  */
 final class XPathPrimitiveBytecodeCompiler {
 
-    private record LongBounds(long min, long max) {}
+    record LongBounds(long min, long max) {}
 
     private static final ClassDesc CD_PRIMITIVE_MATH_HELPER =
             ClassDesc.of("de.lyca.dagny.runtime.transform.PrimitiveMathRuntimeHelper");
@@ -59,46 +62,57 @@ final class XPathPrimitiveBytecodeCompiler {
             MethodTypeDesc.of(XPathBytecodeCompiler.CD_DOUBLE_VALUE, ConstantDescs.CD_double);
     private static final MethodTypeDesc MTD_BOX_BOOLEAN =
             MethodTypeDesc.of(XPathBytecodeCompiler.CD_BOOLEAN_VALUE, ConstantDescs.CD_boolean);
+    private static final MethodTypeDesc MTD_GET_LOCAL_VAR =
+            MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE, ConstantDescs.CD_int);
+    private static final MethodTypeDesc MTD_UNBOX_LONG =
+            MethodTypeDesc.of(ConstantDescs.CD_long, XPathBytecodeCompiler.CD_SEQUENCE);
+    private static final MethodTypeDesc MTD_UNBOX_DOUBLE =
+            MethodTypeDesc.of(ConstantDescs.CD_double, XPathBytecodeCompiler.CD_SEQUENCE);
 
     private XPathPrimitiveBytecodeCompiler() {}
 
     static boolean tryEmitSubExpr(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool,
                                   int controllerSlot, int storeSlot, int contextNodeSlot) {
-        if (node instanceof BinaryExpr && canEmitLong(node, pool)) {
-            emitLong(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot);
+        return tryEmitSubExpr(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot, PrimitiveVarContext.EMPTY);
+    }
+
+    static boolean tryEmitSubExpr(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool,
+                                  int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
+        if (node instanceof BinaryExpr && canEmitLong(node, pool, varCtx)) {
+            emitLong(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.invokestatic(XPathBytecodeCompiler.CD_INTEGER_VALUE, "of", MTD_BOX_LONG);
             return true;
         }
-        if (node instanceof BinaryExpr bin && canEmitLongOrBigBinary(bin, pool)) {
-            emitLongOrBigBinary(cob, bin, pool, controllerSlot, storeSlot, contextNodeSlot);
+        if (node instanceof BinaryExpr bin && canEmitLongOrBigBinary(bin, pool, varCtx)) {
+            emitLongOrBigBinary(cob, bin, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return true;
         }
         if (node instanceof UnaryExpr unary
                 && !(unary.op() == UnaryOp.MINUS && unary.operand() instanceof LiteralExpr lit
                         && lit.value() instanceof IntegerValue iv && iv.asLong() == 0L)) {
-            if (canEmitLong(unary, pool)) {
-                emitLong(cob, unary, pool, controllerSlot, storeSlot, contextNodeSlot);
+            if (canEmitLong(unary, pool, varCtx)) {
+                emitLong(cob, unary, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
                 cob.invokestatic(XPathBytecodeCompiler.CD_INTEGER_VALUE, "of", MTD_BOX_LONG);
                 return true;
             }
-            if (unary.op() == UnaryOp.MINUS && canEmitLong(unary.operand(), pool)) {
-                emitLong(cob, unary.operand(), pool, controllerSlot, storeSlot, contextNodeSlot);
+            if (unary.op() == UnaryOp.MINUS && canEmitLong(unary.operand(), pool, varCtx)) {
+                emitLong(cob, unary.operand(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
                 cob.invokestatic(CD_PRIMITIVE_MATH_HELPER, "negLongOrBig", MTD_LONG_UNARY_OR_BIG);
                 return true;
             }
         }
-        if (node instanceof BinaryExpr bin && canEmitLongComparison(bin, pool)) {
-            emitLongComparisonTest(cob, bin, pool, controllerSlot, storeSlot, contextNodeSlot);
+        if (node instanceof BinaryExpr bin && canEmitLongComparison(bin, pool, varCtx)) {
+            emitLongComparisonTest(cob, bin, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.invokestatic(XPathBytecodeCompiler.CD_BOOLEAN_VALUE, "of", MTD_BOX_BOOLEAN);
             return true;
         }
-        if ((node instanceof BinaryExpr || node instanceof UnaryExpr) && canEmitDouble(node, pool)) {
-            emitDouble(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot);
+        if ((node instanceof BinaryExpr || node instanceof UnaryExpr) && canEmitDouble(node, pool, varCtx)) {
+            emitDouble(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.invokestatic(XPathBytecodeCompiler.CD_DOUBLE_VALUE, "of", MTD_BOX_DOUBLE);
             return true;
         }
-        if (node instanceof BinaryExpr bin && canEmitDoubleComparison(bin, pool)) {
-            emitDoubleComparisonTest(cob, bin, pool, controllerSlot, storeSlot, contextNodeSlot);
+        if (node instanceof BinaryExpr bin && canEmitDoubleComparison(bin, pool, varCtx)) {
+            emitDoubleComparisonTest(cob, bin, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.invokestatic(XPathBytecodeCompiler.CD_BOOLEAN_VALUE, "of", MTD_BOX_BOOLEAN);
             return true;
         }
@@ -107,31 +121,40 @@ final class XPathPrimitiveBytecodeCompiler {
 
     static boolean tryEmitTest(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool,
                                int controllerSlot, int storeSlot, int contextNodeSlot) {
-        if (node instanceof BinaryExpr bin && canEmitLongComparison(bin, pool)) {
-            emitLongComparisonTest(cob, bin, pool, controllerSlot, storeSlot, contextNodeSlot);
+        return tryEmitTest(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot, PrimitiveVarContext.EMPTY);
+    }
+
+    static boolean tryEmitTest(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool,
+                               int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
+        if (node instanceof BinaryExpr bin && canEmitLongComparison(bin, pool, varCtx)) {
+            emitLongComparisonTest(cob, bin, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return true;
         }
-        if (node instanceof BinaryExpr bin && canEmitDoubleComparison(bin, pool)) {
-            emitDoubleComparisonTest(cob, bin, pool, controllerSlot, storeSlot, contextNodeSlot);
+        if (node instanceof BinaryExpr bin && canEmitDoubleComparison(bin, pool, varCtx)) {
+            emitDoubleComparisonTest(cob, bin, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return true;
         }
         return false;
     }
 
     static boolean canEmitLong(XPathNode node, StylesheetConstantPool pool) {
-        return longBounds(node, pool) != null;
+        return canEmitLong(node, pool, PrimitiveVarContext.EMPTY);
     }
 
-    private static boolean canEmitLongOrBigBinary(BinaryExpr bin, StylesheetConstantPool pool) {
+    static boolean canEmitLong(XPathNode node, StylesheetConstantPool pool, PrimitiveVarContext varCtx) {
+        return longBounds(node, pool, varCtx) != null;
+    }
+
+    private static boolean canEmitLongOrBigBinary(BinaryExpr bin, StylesheetConstantPool pool, PrimitiveVarContext varCtx) {
         return bin != null
                 && isLongArithmeticOp(bin.op())
                 && bin.op() != BinaryOp.MOD
                 && (bin.staticType() == null || !AtomicItemType.DOUBLE.equals(bin.staticType().itemType()))
-                && canEmitLong(bin.left(), pool)
-                && canEmitLong(bin.right(), pool);
+                && canEmitLong(bin.left(), pool, varCtx)
+                && canEmitLong(bin.right(), pool, varCtx);
     }
 
-    private static LongBounds longBounds(XPathNode node, StylesheetConstantPool pool) {
+    static LongBounds longBounds(XPathNode node, StylesheetConstantPool pool, PrimitiveVarContext varCtx) {
         if (node == null) {
             return null;
         }
@@ -139,12 +162,13 @@ final class XPathPrimitiveBytecodeCompiler {
             case LiteralExpr lit -> lit.value() instanceof IntegerValue iv
                     ? new LongBounds(iv.asLong(), iv.asLong())
                     : null;
-            case FunctionCallExpr fn -> longFunctionBounds(fn, pool);
+            case VariableRefExpr vr -> variableLongBounds(vr, varCtx);
+            case FunctionCallExpr fn -> longFunctionBounds(fn, pool, varCtx);
             case UnaryExpr unary -> {
                 if (unary.op() != UnaryOp.PLUS && unary.op() != UnaryOp.MINUS) {
                     yield null;
                 }
-                LongBounds b = longBounds(unary.operand(), pool);
+                LongBounds b = longBounds(unary.operand(), pool, varCtx);
                 if (b == null) {
                     yield null;
                 }
@@ -161,13 +185,38 @@ final class XPathPrimitiveBytecodeCompiler {
                         || (bin.staticType() != null && AtomicItemType.DOUBLE.equals(bin.staticType().itemType()))) {
                     yield null;
                 }
-                LongBounds lb = longBounds(bin.left(), pool);
-                LongBounds rb = longBounds(bin.right(), pool);
+                LongBounds lb = longBounds(bin.left(), pool, varCtx);
+                LongBounds rb = longBounds(bin.right(), pool, varCtx);
                 if (lb == null || rb == null) {
                     yield null;
                 }
                 yield binaryLongBounds(bin.op(), lb, rb);
             }
+            default -> null;
+        };
+    }
+
+    private static LongBounds variableLongBounds(VariableRefExpr vr, PrimitiveVarContext varCtx) {
+        if (vr.slotIndex() < 0) {
+            return null;
+        }
+        PrimitiveVarContext.VarBinding binding = PrimitiveVarContext.get(varCtx, vr.slotIndex());
+        if (binding != null) {
+            return binding.kind() == PrimitiveVarContext.Kind.LONG ? binding.longBounds() : null;
+        }
+        SequenceType type = vr.staticType();
+        if (type == null || type.occurrence() != Occurrence.EXACTLY_ONE
+                || !(type.itemType() instanceof AtomicItemType ait)) {
+            return null;
+        }
+        return switch (ait) {
+            case LONG -> new LongBounds(Long.MIN_VALUE, Long.MAX_VALUE);
+            case INT -> new LongBounds(Integer.MIN_VALUE, Integer.MAX_VALUE);
+            case SHORT -> new LongBounds(Short.MIN_VALUE, Short.MAX_VALUE);
+            case BYTE -> new LongBounds(Byte.MIN_VALUE, Byte.MAX_VALUE);
+            case UNSIGNED_INT -> new LongBounds(0L, 0xFFFF_FFFFL);
+            case UNSIGNED_SHORT -> new LongBounds(0L, 65535L);
+            case UNSIGNED_BYTE -> new LongBounds(0L, 255L);
             default -> null;
         };
     }
@@ -245,58 +294,91 @@ final class XPathPrimitiveBytecodeCompiler {
     }
 
     static boolean canEmitLongComparison(BinaryExpr bin, StylesheetConstantPool pool) {
+        return canEmitLongComparison(bin, pool, PrimitiveVarContext.EMPTY);
+    }
+
+    static boolean canEmitLongComparison(BinaryExpr bin, StylesheetConstantPool pool, PrimitiveVarContext varCtx) {
         return bin != null
                 && isComparisonOp(bin.op())
                 && !XPathAstAnalysis.containsCurrentCall(bin)
-                && canEmitLong(bin.left(), pool)
-                && canEmitLong(bin.right(), pool);
+                && canEmitLong(bin.left(), pool, varCtx)
+                && canEmitLong(bin.right(), pool, varCtx);
     }
 
     static boolean canEmitDouble(XPathNode node, StylesheetConstantPool pool) {
+        return canEmitDouble(node, pool, PrimitiveVarContext.EMPTY);
+    }
+
+    static boolean canEmitDouble(XPathNode node, StylesheetConstantPool pool, PrimitiveVarContext varCtx) {
         if (node == null) {
             return false;
         }
         return switch (node) {
             case LiteralExpr lit -> lit.value() instanceof DoubleValue;
-            case FunctionCallExpr fn -> canEmitDoubleFunction(fn, pool);
+            case VariableRefExpr vr -> isDoubleVariable(vr, varCtx);
+            case FunctionCallExpr fn -> canEmitDoubleFunction(fn, pool, varCtx);
             case UnaryExpr unary -> (unary.op() == UnaryOp.PLUS || unary.op() == UnaryOp.MINUS)
-                    && canEmitDouble(unary.operand(), pool);
+                    && canEmitDouble(unary.operand(), pool, varCtx);
             case BinaryExpr bin -> isDoubleArithmeticOp(bin.op())
-                    && ((canEmitDouble(bin.left(), pool) && (canEmitDouble(bin.right(), pool) || canEmitLong(bin.right(), pool)))
-                    || (canEmitLong(bin.left(), pool) && canEmitDouble(bin.right(), pool)));
+                    && ((canEmitDouble(bin.left(), pool, varCtx) && (canEmitDouble(bin.right(), pool, varCtx) || canEmitLong(bin.right(), pool, varCtx)))
+                    || (canEmitLong(bin.left(), pool, varCtx) && canEmitDouble(bin.right(), pool, varCtx)));
             default -> false;
         };
     }
 
+    private static boolean isDoubleVariable(VariableRefExpr vr, PrimitiveVarContext varCtx) {
+        if (vr.slotIndex() < 0) {
+            return false;
+        }
+        PrimitiveVarContext.VarBinding binding = PrimitiveVarContext.get(varCtx, vr.slotIndex());
+        if (binding != null) {
+            return binding.kind() == PrimitiveVarContext.Kind.DOUBLE;
+        }
+        SequenceType type = vr.staticType();
+        return type != null
+                && type.occurrence() == Occurrence.EXACTLY_ONE
+                && AtomicItemType.DOUBLE.equals(type.itemType());
+    }
+
     static boolean canEmitDoubleComparison(BinaryExpr bin, StylesheetConstantPool pool) {
+        return canEmitDoubleComparison(bin, pool, PrimitiveVarContext.EMPTY);
+    }
+
+    static boolean canEmitDoubleComparison(BinaryExpr bin, StylesheetConstantPool pool, PrimitiveVarContext varCtx) {
         if (bin == null || !isComparisonOp(bin.op()) || XPathAstAnalysis.containsCurrentCall(bin)) {
             return false;
         }
-        boolean leftDouble = canEmitDouble(bin.left(), pool);
-        boolean rightDouble = canEmitDouble(bin.right(), pool);
+        boolean leftDouble = canEmitDouble(bin.left(), pool, varCtx);
+        boolean rightDouble = canEmitDouble(bin.right(), pool, varCtx);
         if (leftDouble && rightDouble) {
             return true;
         }
-        return (leftDouble && canEmitLong(bin.right(), pool)) || (canEmitLong(bin.left(), pool) && rightDouble);
+        return (leftDouble && canEmitLong(bin.right(), pool, varCtx)) || (canEmitLong(bin.left(), pool, varCtx) && rightDouble);
     }
 
     static void emitLong(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool,
                          int controllerSlot, int storeSlot, int contextNodeSlot) {
+        emitLong(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot, PrimitiveVarContext.EMPTY);
+    }
+
+    static void emitLong(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool,
+                         int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         switch (node) {
             case LiteralExpr lit when lit.value() instanceof IntegerValue iv -> cob.loadConstant(iv.asLong());
-            case FunctionCallExpr fn -> emitLongFunction(cob, fn, pool, controllerSlot, storeSlot, contextNodeSlot);
+            case VariableRefExpr vr -> emitLongVariable(cob, vr, controllerSlot, varCtx);
+            case FunctionCallExpr fn -> emitLongFunction(cob, fn, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             case UnaryExpr unary -> {
-                emitLong(cob, unary.operand(), pool, controllerSlot, storeSlot, contextNodeSlot);
+                emitLong(cob, unary.operand(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
                 if (unary.op() == UnaryOp.MINUS) {
                     cob.invokestatic(CD_PRIMITIVE_MATH_HELPER, "negLong", MTD_LONG_UNARY);
                 }
             }
             case BinaryExpr bin -> {
                 int leftSlot = cob.allocateLocal(TypeKind.LONG);
-                emitLong(cob, bin.left(), pool, controllerSlot, storeSlot, contextNodeSlot);
+                emitLong(cob, bin.left(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
                 cob.lstore(leftSlot);
                 int rightSlot = cob.allocateLocal(TypeKind.LONG);
-                emitLong(cob, bin.right(), pool, controllerSlot, storeSlot, contextNodeSlot);
+                emitLong(cob, bin.right(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
                 cob.lstore(rightSlot);
                 cob.lload(leftSlot);
                 cob.lload(rightSlot);
@@ -314,13 +396,25 @@ final class XPathPrimitiveBytecodeCompiler {
         }
     }
 
+    private static void emitLongVariable(CodeBuilder cob, VariableRefExpr vr, int controllerSlot, PrimitiveVarContext varCtx) {
+        PrimitiveVarContext.VarBinding binding = PrimitiveVarContext.get(varCtx, vr.slotIndex());
+        if (binding != null && binding.kind() == PrimitiveVarContext.Kind.LONG && binding.jvmSlot() >= 0) {
+            cob.lload(binding.jvmSlot());
+            return;
+        }
+        cob.aload(controllerSlot);
+        cob.loadConstant(vr.slotIndex());
+        cob.invokevirtual(XPathBytecodeCompiler.CD_CONTROLLER, "getLocalVariable", MTD_GET_LOCAL_VAR);
+        cob.invokestatic(CD_PRIMITIVE_MATH_HELPER, "unboxLong", MTD_UNBOX_LONG);
+    }
+
     private static void emitLongOrBigBinary(CodeBuilder cob, BinaryExpr bin, StylesheetConstantPool pool,
-                                            int controllerSlot, int storeSlot, int contextNodeSlot) {
+                                            int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         int leftSlot = cob.allocateLocal(TypeKind.LONG);
-        emitLong(cob, bin.left(), pool, controllerSlot, storeSlot, contextNodeSlot);
+        emitLong(cob, bin.left(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         cob.lstore(leftSlot);
         int rightSlot = cob.allocateLocal(TypeKind.LONG);
-        emitLong(cob, bin.right(), pool, controllerSlot, storeSlot, contextNodeSlot);
+        emitLong(cob, bin.right(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         cob.lstore(rightSlot);
         cob.lload(leftSlot);
         cob.lload(rightSlot);
@@ -336,11 +430,16 @@ final class XPathPrimitiveBytecodeCompiler {
 
     static void emitLongComparisonTest(CodeBuilder cob, BinaryExpr bin, StylesheetConstantPool pool,
                                        int controllerSlot, int storeSlot, int contextNodeSlot) {
+        emitLongComparisonTest(cob, bin, pool, controllerSlot, storeSlot, contextNodeSlot, PrimitiveVarContext.EMPTY);
+    }
+
+    static void emitLongComparisonTest(CodeBuilder cob, BinaryExpr bin, StylesheetConstantPool pool,
+                                       int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         int leftSlot = cob.allocateLocal(TypeKind.LONG);
-        emitLong(cob, bin.left(), pool, controllerSlot, storeSlot, contextNodeSlot);
+        emitLong(cob, bin.left(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         cob.lstore(leftSlot);
         int rightSlot = cob.allocateLocal(TypeKind.LONG);
-        emitLong(cob, bin.right(), pool, controllerSlot, storeSlot, contextNodeSlot);
+        emitLong(cob, bin.right(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         cob.lstore(rightSlot);
         cob.lload(leftSlot);
         cob.lload(rightSlot);
@@ -350,21 +449,27 @@ final class XPathPrimitiveBytecodeCompiler {
 
     static void emitDouble(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool,
                            int controllerSlot, int storeSlot, int contextNodeSlot) {
+        emitDouble(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot, PrimitiveVarContext.EMPTY);
+    }
+
+    static void emitDouble(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool,
+                           int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         switch (node) {
             case LiteralExpr lit when lit.value() instanceof DoubleValue dv -> cob.loadConstant(dv.asDouble());
-            case FunctionCallExpr fn -> emitDoubleFunction(cob, fn, pool, controllerSlot, storeSlot, contextNodeSlot);
+            case VariableRefExpr vr -> emitDoubleVariable(cob, vr, controllerSlot, varCtx);
+            case FunctionCallExpr fn -> emitDoubleFunction(cob, fn, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             case UnaryExpr unary -> {
-                emitDouble(cob, unary.operand(), pool, controllerSlot, storeSlot, contextNodeSlot);
+                emitDouble(cob, unary.operand(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
                 if (unary.op() == UnaryOp.MINUS) {
                     cob.dneg();
                 }
             }
             case BinaryExpr bin -> {
                 int leftSlot = cob.allocateLocal(TypeKind.DOUBLE);
-                emitAsDouble(cob, bin.left(), pool, controllerSlot, storeSlot, contextNodeSlot);
+                emitAsDouble(cob, bin.left(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
                 cob.dstore(leftSlot);
                 int rightSlot = cob.allocateLocal(TypeKind.DOUBLE);
-                emitAsDouble(cob, bin.right(), pool, controllerSlot, storeSlot, contextNodeSlot);
+                emitAsDouble(cob, bin.right(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
                 cob.dstore(rightSlot);
                 cob.dload(leftSlot);
                 cob.dload(rightSlot);
@@ -381,13 +486,30 @@ final class XPathPrimitiveBytecodeCompiler {
         }
     }
 
+    private static void emitDoubleVariable(CodeBuilder cob, VariableRefExpr vr, int controllerSlot, PrimitiveVarContext varCtx) {
+        PrimitiveVarContext.VarBinding binding = PrimitiveVarContext.get(varCtx, vr.slotIndex());
+        if (binding != null && binding.kind() == PrimitiveVarContext.Kind.DOUBLE && binding.jvmSlot() >= 0) {
+            cob.dload(binding.jvmSlot());
+            return;
+        }
+        cob.aload(controllerSlot);
+        cob.loadConstant(vr.slotIndex());
+        cob.invokevirtual(XPathBytecodeCompiler.CD_CONTROLLER, "getLocalVariable", MTD_GET_LOCAL_VAR);
+        cob.invokestatic(CD_PRIMITIVE_MATH_HELPER, "unboxDouble", MTD_UNBOX_DOUBLE);
+    }
+
     static void emitDoubleComparisonTest(CodeBuilder cob, BinaryExpr bin, StylesheetConstantPool pool,
                                          int controllerSlot, int storeSlot, int contextNodeSlot) {
+        emitDoubleComparisonTest(cob, bin, pool, controllerSlot, storeSlot, contextNodeSlot, PrimitiveVarContext.EMPTY);
+    }
+
+    static void emitDoubleComparisonTest(CodeBuilder cob, BinaryExpr bin, StylesheetConstantPool pool,
+                                         int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         int leftSlot = cob.allocateLocal(TypeKind.DOUBLE);
-        emitAsDouble(cob, bin.left(), pool, controllerSlot, storeSlot, contextNodeSlot);
+        emitAsDouble(cob, bin.left(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         cob.dstore(leftSlot);
         int rightSlot = cob.allocateLocal(TypeKind.DOUBLE);
-        emitAsDouble(cob, bin.right(), pool, controllerSlot, storeSlot, contextNodeSlot);
+        emitAsDouble(cob, bin.right(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         cob.dstore(rightSlot);
         cob.dload(leftSlot);
         cob.dload(rightSlot);
@@ -399,11 +521,11 @@ final class XPathPrimitiveBytecodeCompiler {
     }
 
     private static void emitAsDouble(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool,
-                                     int controllerSlot, int storeSlot, int contextNodeSlot) {
-        if (canEmitDouble(node, pool)) {
-            emitDouble(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot);
+                                     int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
+        if (canEmitDouble(node, pool, varCtx)) {
+            emitDouble(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         } else {
-            emitLong(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot);
+            emitLong(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.l2d();
         }
     }
@@ -427,7 +549,7 @@ final class XPathPrimitiveBytecodeCompiler {
         cob.labelBinding(endLabel);
     }
 
-    private static boolean canEmitDoubleFunction(FunctionCallExpr fn, StylesheetConstantPool pool) {
+    private static boolean canEmitDoubleFunction(FunctionCallExpr fn, StylesheetConstantPool pool, PrimitiveVarContext varCtx) {
         if (XPathHofBytecodeCompiler.hasPlaceholders(fn.arguments())) {
             return false;
         }
@@ -436,23 +558,23 @@ final class XPathPrimitiveBytecodeCompiler {
         }
         if ("number".equals(fn.localName()) && fn.arguments().size() == 1) {
             XPathNode arg = fn.arguments().get(0);
-            return (pool != null || XPathBytecodeCompiler.canEmitDirect(arg))
+            return (pool != null || canEmitDouble(arg, pool, varCtx) || canEmitLong(arg, pool, varCtx) || XPathBytecodeCompiler.canEmitDirect(arg))
                     && !XPathAstAnalysis.containsCurrentCall(arg);
         }
         return false;
     }
 
     private static void emitDoubleFunction(CodeBuilder cob, FunctionCallExpr fn, StylesheetConstantPool pool,
-                                           int controllerSlot, int storeSlot, int contextNodeSlot) {
+                                           int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         XPathNode arg = fn.arguments().get(0);
-        if (canEmitDouble(arg, pool)) {
-            emitDouble(cob, arg, pool, controllerSlot, storeSlot, contextNodeSlot);
-        } else if (canEmitLong(arg, pool)) {
-            emitLong(cob, arg, pool, controllerSlot, storeSlot, contextNodeSlot);
+        if (canEmitDouble(arg, pool, varCtx)) {
+            emitDouble(cob, arg, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
+        } else if (canEmitLong(arg, pool, varCtx)) {
+            emitLong(cob, arg, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.l2d();
         } else {
             int argSlot = cob.allocateLocal(TypeKind.REFERENCE);
-            XPathBytecodeCompiler.emitXPathEvaluation(cob, arg, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathBytecodeCompiler.emitXPathEvaluation(cob, arg, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.astore(argSlot);
             cob.aload(controllerSlot);
             cob.aload(argSlot);
@@ -460,7 +582,7 @@ final class XPathPrimitiveBytecodeCompiler {
         }
     }
 
-    private static LongBounds longFunctionBounds(FunctionCallExpr fn, StylesheetConstantPool pool) {
+    private static LongBounds longFunctionBounds(FunctionCallExpr fn, StylesheetConstantPool pool, PrimitiveVarContext varCtx) {
         if (XPathHofBytecodeCompiler.hasPlaceholders(fn.arguments())) {
             return null;
         }
@@ -479,47 +601,50 @@ final class XPathPrimitiveBytecodeCompiler {
                 return null;
             }
             if (arg instanceof BinaryExpr bin && bin.op() == BinaryOp.TO) {
-                return rangeCountBounds(bin);
+                return rangeCountBounds(bin, pool, varCtx);
             }
-            return isSafeLongCountArg(arg) ? new LongBounds(0L, Integer.MAX_VALUE) : null;
+            return isSafeLongCountArg(arg, pool, varCtx) ? new LongBounds(0L, Integer.MAX_VALUE) : null;
         }
         return null;
     }
 
-    private static boolean isSafeLongCountArg(XPathNode arg) {
+    private static boolean isSafeLongCountArg(XPathNode arg, StylesheetConstantPool pool, PrimitiveVarContext varCtx) {
         return switch (arg) {
             case EmptySequenceExpr _, LiteralExpr _, StepExpr _, PathExpr _ -> true;
-            case FilterExpr fe -> isSafeLongCountArg(fe.expr());
+            case FilterExpr fe -> isSafeLongCountArg(fe.expr(), pool, varCtx);
             case SequenceConstructorExpr sce -> {
                 for (XPathNode item : sce.items()) {
-                    if (!isSafeLongCountArg(item)) {
+                    if (!isSafeLongCountArg(item, pool, varCtx)) {
                         yield false;
                     }
                 }
                 yield true;
             }
-            case BinaryExpr bin when bin.op() == BinaryOp.TO -> rangeCountBounds(bin) != null;
+            case BinaryExpr bin when bin.op() == BinaryOp.TO -> rangeCountBounds(bin, pool, varCtx) != null;
             default -> false;
         };
     }
 
-    private static LongBounds rangeCountBounds(BinaryExpr toExpr) {
-        if (toExpr.left() instanceof LiteralExpr lLit && lLit.value() instanceof IntegerValue s
-                && toExpr.right() instanceof LiteralExpr rLit && rLit.value() instanceof IntegerValue e) {
-            if (s.asLong() > e.asLong()) {
+    private static LongBounds rangeCountBounds(BinaryExpr toExpr, StylesheetConstantPool pool, PrimitiveVarContext varCtx) {
+        LongBounds lb = longBounds(toExpr.left(), pool, varCtx);
+        LongBounds rb = longBounds(toExpr.right(), pool, varCtx);
+        if (lb != null && rb != null) {
+            if (lb.min() > rb.max()) {
                 return new LongBounds(0L, 0L);
             }
-            BigInteger count = BigInteger.valueOf(e.asLong()).subtract(BigInteger.valueOf(s.asLong())).add(BigInteger.ONE);
-            if (count.compareTo(NumericOperations.BIG_LONG_MAX) <= 0) {
-                long c = count.longValueExact();
-                return new LongBounds(c, c);
+            BigInteger maxCount = BigInteger.valueOf(rb.max()).subtract(BigInteger.valueOf(lb.min())).add(BigInteger.ONE);
+            if (maxCount.compareTo(NumericOperations.BIG_LONG_MAX) <= 0) {
+                long minCount = lb.max() > rb.min()
+                        ? 0L
+                        : BigInteger.valueOf(rb.min()).subtract(BigInteger.valueOf(lb.max())).add(BigInteger.ONE).longValueExact();
+                return new LongBounds(minCount, maxCount.longValueExact());
             }
         }
         return null;
     }
 
     private static void emitLongFunction(CodeBuilder cob, FunctionCallExpr fn, StylesheetConstantPool pool,
-                                         int controllerSlot, int storeSlot, int contextNodeSlot) {
+                                         int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         String name = fn.localName();
         if ("position".equals(name)) {
             cob.aload(controllerSlot);
@@ -531,7 +656,7 @@ final class XPathPrimitiveBytecodeCompiler {
             cob.invokestatic(CD_PRIMITIVE_MATH_HELPER, "lastLong", MTD_POS_LAST_LONG);
         } else if ("count".equals(name)) {
             XPathBytecodeCompiler.emitXPathEvaluation(
-                    cob, fn.arguments().get(0), pool, controllerSlot, storeSlot, contextNodeSlot);
+                    cob, fn.arguments().get(0), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.invokestatic(CD_PRIMITIVE_MATH_HELPER, "countLong", MTD_COUNT_LONG);
         } else {
             throw new IllegalArgumentException("Unsupported long function: " + name);

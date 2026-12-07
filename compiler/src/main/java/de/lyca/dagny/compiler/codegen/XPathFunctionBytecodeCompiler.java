@@ -102,8 +102,8 @@ final class XPathFunctionBytecodeCompiler {
     }
 
     static void emitArrow(CodeBuilder cob, ArrowExpr arrow, StylesheetConstantPool pool,
-                          int controllerSlot, int storeSlot, int contextNodeSlot) {
-        emitFunctionCall(cob, asFunctionCall(arrow), pool, controllerSlot, storeSlot, contextNodeSlot);
+                          int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
+        emitFunctionCall(cob, asFunctionCall(arrow), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
     }
 
     private static FunctionCallExpr asFunctionCall(ArrowExpr arrow) {
@@ -116,19 +116,19 @@ final class XPathFunctionBytecodeCompiler {
     }
 
     static void emitFunctionCall(CodeBuilder cob, FunctionCallExpr fn, StylesheetConstantPool pool,
-                                 int controllerSlot, int storeSlot, int contextNodeSlot) {
+                                 int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         if (XPathHofBytecodeCompiler.hasPlaceholders(fn.arguments())) {
-            XPathHofBytecodeCompiler.emitPartialFunctionCall(cob, fn, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathHofBytecodeCompiler.emitPartialFunctionCall(cob, fn, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
         String effUri = effectiveUri(fn);
-        if (XPathSpecialFunctionBytecodeHelper.tryEmitSpecialFunction(cob, fn, effUri, pool, controllerSlot, storeSlot, contextNodeSlot)) {
+        if (XPathSpecialFunctionBytecodeHelper.tryEmitSpecialFunction(cob, fn, effUri, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx)) {
             return;
         }
         if ((effUri == null || XPathSpecialFunctionBytecodeHelper.XSL_URI.equals(effUri)) && pool != null) {
             StylesheetConstantPool.CompiledFunctionTarget target = pool.resolveCompiledFunction(fn);
             if (target != null) {
-                emitCompiledUserFunctionCall(cob, target, fn.arguments(), pool, controllerSlot, storeSlot, contextNodeSlot);
+                emitCompiledUserFunctionCall(cob, target, fn.arguments(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
                 return;
             }
         }
@@ -163,7 +163,7 @@ final class XPathFunctionBytecodeCompiler {
             }
             String fastMethod = singleArgFastPathMethod(localName, arity);
             if (fastMethod != null) {
-                XPathBytecodeCompiler.emitSubExpr(cob, args.get(0), pool, controllerSlot, storeSlot, contextNodeSlot);
+                XPathBytecodeCompiler.emitSubExpr(cob, args.get(0), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
                 cob.invokestatic(CD_BUILT_IN_FUNCTIONS, fastMethod,
                         MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_SEQUENCE));
                 return;
@@ -171,7 +171,7 @@ final class XPathFunctionBytecodeCompiler {
         }
 
         if (FunctionRegistry.XS_URI.equals(effUri) && "QName".equals(localName) && arity == 1) {
-            XPathBytecodeCompiler.emitSubExpr(cob, args.get(0), pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathBytecodeCompiler.emitSubExpr(cob, args.get(0), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             XPathTypeBytecodeCompiler.emitLoadAtomicType(cob, AtomicType.QNAME, pool);
             cob.iconst_1();
             XPathSpecialFunctionBytecodeHelper.emitNamespacesMap(cob, fn, pool);
@@ -184,7 +184,7 @@ final class XPathFunctionBytecodeCompiler {
         int[] argSlots = new int[arity];
         for (int i = 0; i < arity; i++) {
             argSlots[i] = cob.allocateLocal(TypeKind.REFERENCE);
-            XPathBytecodeCompiler.emitSubExpr(cob, args.get(i), pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathBytecodeCompiler.emitSubExpr(cob, args.get(i), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.astore(argSlots[i]);
         }
 
@@ -206,7 +206,7 @@ final class XPathFunctionBytecodeCompiler {
 
     private static void emitCompiledUserFunctionCall(CodeBuilder cob, StylesheetConstantPool.CompiledFunctionTarget target,
                                                      List<XPathNode> args, StylesheetConstantPool pool,
-                                                     int controllerSlot, int storeSlot, int contextNodeSlot) {
+                                                     int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         int arity = args.size();
         if (arity == 0) {
             cob.aload(0);
@@ -218,7 +218,7 @@ final class XPathFunctionBytecodeCompiler {
         int[] argSlots = new int[arity];
         for (int i = 0; i < arity; i++) {
             argSlots[i] = cob.allocateLocal(TypeKind.REFERENCE);
-            XPathBytecodeCompiler.emitSubExpr(cob, args.get(i), pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathBytecodeCompiler.emitSubExpr(cob, args.get(i), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.astore(argSlots[i]);
         }
         int arraySlot = cob.allocateLocal(TypeKind.REFERENCE);
@@ -238,7 +238,7 @@ final class XPathFunctionBytecodeCompiler {
     }
 
     static boolean tryEmitFunctionTest(CodeBuilder cob, FunctionCallExpr fn, StylesheetConstantPool pool,
-                                         int controllerSlot, int storeSlot, int contextNodeSlot) {
+                                         int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         if (XPathHofBytecodeCompiler.hasPlaceholders(fn.arguments()) || !isSupportedFunction(fn, pool, pool == null)) {
             return false;
         }
@@ -258,7 +258,7 @@ final class XPathFunctionBytecodeCompiler {
         if (arity == 1 && "not".equals(name)) {
             Label falseLabel = cob.newLabel();
             Label endLabel = cob.newLabel();
-            XPathBytecodeCompiler.emitTest(cob, fn.arguments().get(0), pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathBytecodeCompiler.emitTest(cob, fn.arguments().get(0), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.ifne(falseLabel);
             cob.iconst_1();
             cob.goto_(endLabel);
@@ -268,18 +268,18 @@ final class XPathFunctionBytecodeCompiler {
             return true;
         }
         if (arity == 1 && "boolean".equals(name)) {
-            XPathBytecodeCompiler.emitTest(cob, fn.arguments().get(0), pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathBytecodeCompiler.emitTest(cob, fn.arguments().get(0), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return true;
         }
         if (arity == 1 && "empty".equals(name)) {
-            XPathBytecodeCompiler.emitSubExpr(cob, fn.arguments().get(0), pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathBytecodeCompiler.emitSubExpr(cob, fn.arguments().get(0), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.invokeinterface(XPathBytecodeCompiler.CD_SEQUENCE, "isEmpty", MethodTypeDesc.of(ConstantDescs.CD_boolean));
             return true;
         }
         if (arity == 1 && "exists".equals(name)) {
             Label emptyLabel = cob.newLabel();
             Label endLabel = cob.newLabel();
-            XPathBytecodeCompiler.emitSubExpr(cob, fn.arguments().get(0), pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathBytecodeCompiler.emitSubExpr(cob, fn.arguments().get(0), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.invokeinterface(XPathBytecodeCompiler.CD_SEQUENCE, "isEmpty", MethodTypeDesc.of(ConstantDescs.CD_boolean));
             cob.ifne(emptyLabel);
             cob.iconst_1();
@@ -293,9 +293,9 @@ final class XPathFunctionBytecodeCompiler {
     }
 
     static boolean tryEmitArrowTest(CodeBuilder cob, ArrowExpr arrow, StylesheetConstantPool pool,
-                                    int controllerSlot, int storeSlot, int contextNodeSlot) {
+                                    int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         return arrow != null && arrow.functionCall() != null
-                && tryEmitFunctionTest(cob, asFunctionCall(arrow), pool, controllerSlot, storeSlot, contextNodeSlot);
+                && tryEmitFunctionTest(cob, asFunctionCall(arrow), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
     }
 
     static String effectiveUri(FunctionCallExpr fn) {

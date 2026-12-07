@@ -9,6 +9,7 @@ import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
 import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
 import de.lyca.dagny.compiler.xslt.model.SortInstruction;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.transform.TransformFunctionHelper;
 
 import java.lang.classfile.CodeBuilder;
@@ -46,9 +47,28 @@ public final class StylesheetConstantPool {
     private IdentityHashMap<SortInstruction, Integer> sortBodyIndices = new IdentityHashMap<>();
     private AuxExprPatternBytecodeCompiler.AuxCollection auxExprPatterns;
     private ClassDesc inlineOwnerClass;
+    private NamePool namePool;
     private final IdentityHashMap<InlineFunctionExpr, Integer> inlineFunctionIndexMap = new IdentityHashMap<>();
     private final List<InlineFunctionExpr> inlineFunctions = new ArrayList<>();
     private final List<XPathChunkMethod> xpathChunks = new ArrayList<>();
+
+    public void setNamePool(NamePool namePool) {
+        this.namePool = namePool;
+    }
+
+    public NamePool namePool() {
+        return namePool;
+    }
+
+    public int resolveFingerprint(String uri, String localName) {
+        if (namePool == null || localName == null) {
+            return -1;
+        }
+        String effUri = uri != null ? uri : "";
+        return namePool.isFrozen()
+                ? namePool.findFingerprint(effUri, localName)
+                : namePool.getFingerprint(effUri, localName);
+    }
 
     public void setSortBodyIndices(IdentityHashMap<SortInstruction, Integer> indices) {
         this.sortBodyIndices = indices != null ? indices : new IdentityHashMap<>();

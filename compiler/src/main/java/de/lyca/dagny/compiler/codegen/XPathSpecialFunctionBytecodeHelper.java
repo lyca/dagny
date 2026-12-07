@@ -48,7 +48,7 @@ final class XPathSpecialFunctionBytecodeHelper {
 
     static boolean tryEmitSpecialFunction(CodeBuilder cob, FunctionCallExpr fn, String effUri,
                                           StylesheetConstantPool pool, int controllerSlot,
-                                          int storeSlot, int contextNodeSlot) {
+                                          int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         String localName = fn.localName();
         List<XPathNode> args = fn.arguments();
         int arity = args.size();
@@ -65,9 +65,9 @@ final class XPathSpecialFunctionBytecodeHelper {
         }
         return switch (arity) {
             case 0 -> emitZeroArgSpecial(cob, localName, controllerSlot, storeSlot, contextNodeSlot);
-            case 1 -> emitOneArgSpecial(cob, fn, localName, args.get(0), pool, controllerSlot, storeSlot, contextNodeSlot);
-            case 2 -> emitTwoArgSpecial(cob, fn, localName, args.get(0), args.get(1), pool, controllerSlot, storeSlot, contextNodeSlot);
-            case 3 -> emitThreeArgSpecial(cob, fn, localName, args, pool, controllerSlot, storeSlot, contextNodeSlot);
+            case 1 -> emitOneArgSpecial(cob, fn, localName, args.get(0), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
+            case 2 -> emitTwoArgSpecial(cob, fn, localName, args.get(0), args.get(1), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
+            case 3 -> emitThreeArgSpecial(cob, fn, localName, args, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             default -> false;
         };
     }
@@ -158,13 +158,13 @@ final class XPathSpecialFunctionBytecodeHelper {
     }
 
     private static boolean emitOneArgSpecial(CodeBuilder cob, FunctionCallExpr fn, String localName, XPathNode arg0,
-                                             StylesheetConstantPool pool, int controllerSlot, int storeSlot, int contextNodeSlot) {
+                                             StylesheetConstantPool pool, int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         int kind = oneArgMethodKind(localName);
         if (kind == 0) {
             return false;
         }
         int argSlot = cob.allocateLocal(TypeKind.REFERENCE);
-        XPathBytecodeCompiler.emitSubExpr(cob, arg0, pool, controllerSlot, storeSlot, contextNodeSlot);
+        XPathBytecodeCompiler.emitSubExpr(cob, arg0, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         cob.astore(argSlot);
         String method = oneArgMethodName(localName);
         switch (kind) {
@@ -244,16 +244,16 @@ final class XPathSpecialFunctionBytecodeHelper {
     }
 
     private static boolean emitTwoArgSpecial(CodeBuilder cob, FunctionCallExpr fn, String localName, XPathNode arg0, XPathNode arg1,
-                                             StylesheetConstantPool pool, int controllerSlot, int storeSlot, int contextNodeSlot) {
+                                             StylesheetConstantPool pool, int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         int kind = twoArgMethodKind(localName);
         if (kind == 0) {
             return false;
         }
         int s0 = cob.allocateLocal(TypeKind.REFERENCE);
         int s1 = cob.allocateLocal(TypeKind.REFERENCE);
-        XPathBytecodeCompiler.emitSubExpr(cob, arg0, pool, controllerSlot, storeSlot, contextNodeSlot);
+        XPathBytecodeCompiler.emitSubExpr(cob, arg0, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         cob.astore(s0);
-        XPathBytecodeCompiler.emitSubExpr(cob, arg1, pool, controllerSlot, storeSlot, contextNodeSlot);
+        XPathBytecodeCompiler.emitSubExpr(cob, arg1, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         cob.astore(s1);
         String method = twoArgMethodName(localName);
         switch (kind) {
@@ -317,18 +317,18 @@ final class XPathSpecialFunctionBytecodeHelper {
     }
 
     private static boolean emitThreeArgSpecial(CodeBuilder cob, FunctionCallExpr fn, String localName, List<XPathNode> args,
-                                               StylesheetConstantPool pool, int controllerSlot, int storeSlot, int contextNodeSlot) {
+                                               StylesheetConstantPool pool, int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         if (!"key".equals(localName)) {
             return false;
         }
         int s0 = cob.allocateLocal(TypeKind.REFERENCE);
         int s1 = cob.allocateLocal(TypeKind.REFERENCE);
         int s2 = cob.allocateLocal(TypeKind.REFERENCE);
-        XPathBytecodeCompiler.emitSubExpr(cob, args.get(0), pool, controllerSlot, storeSlot, contextNodeSlot);
+        XPathBytecodeCompiler.emitSubExpr(cob, args.get(0), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         cob.astore(s0);
-        XPathBytecodeCompiler.emitSubExpr(cob, args.get(1), pool, controllerSlot, storeSlot, contextNodeSlot);
+        XPathBytecodeCompiler.emitSubExpr(cob, args.get(1), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         cob.astore(s1);
-        XPathBytecodeCompiler.emitSubExpr(cob, args.get(2), pool, controllerSlot, storeSlot, contextNodeSlot);
+        XPathBytecodeCompiler.emitSubExpr(cob, args.get(2), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         cob.astore(s2);
         cob.aload(controllerSlot);
         cob.aload(storeSlot);

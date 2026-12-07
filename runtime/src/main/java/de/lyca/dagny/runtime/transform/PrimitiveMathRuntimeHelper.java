@@ -6,8 +6,10 @@ package de.lyca.dagny.runtime.transform;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.fn.MathFunctions;
 import de.lyca.dagny.runtime.xdm.BigIntegerValue;
+import de.lyca.dagny.runtime.xdm.DoubleValue;
 import de.lyca.dagny.runtime.xdm.IntegerItem;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
+import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NumericOperations;
 import de.lyca.dagny.runtime.xdm.RangeSequence;
 import de.lyca.dagny.runtime.xdm.Sequence;
@@ -164,5 +166,35 @@ public final class PrimitiveMathRuntimeHelper {
 
     public static double numberDouble(Controller ctrl, Sequence seq) {
         return MathFunctions.numberAsDouble(seq);
+    }
+
+    public static long unboxLong(Sequence seq) {
+        if (seq instanceof IntegerValue iv) {
+            return iv.asLong();
+        }
+        if (seq != null && seq.size() == 1) {
+            Item head = seq.head();
+            if (head instanceof IntegerValue iv) {
+                return iv.asLong();
+            }
+            if (head instanceof BigIntegerValue bv) {
+                try {
+                    return bv.asBigInteger().longValueExact();
+                } catch (ArithmeticException e) {
+                    throw new XsltDynamicError("FOAR0002", "Integer value overflows xs:long: " + bv, e);
+                }
+            }
+        }
+        throw new XsltDynamicError("XPTY0004", "Expected single xs:long-compatible integer value, found: " + seq);
+    }
+
+    public static double unboxDouble(Sequence seq) {
+        if (seq instanceof DoubleValue dv) {
+            return dv.asDouble();
+        }
+        if (seq != null && seq.size() == 1 && seq.head() instanceof DoubleValue dv) {
+            return dv.asDouble();
+        }
+        throw new XsltDynamicError("XPTY0004", "Expected single xs:double value, found: " + seq);
     }
 }

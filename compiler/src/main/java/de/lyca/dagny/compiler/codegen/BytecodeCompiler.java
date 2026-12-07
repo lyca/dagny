@@ -131,6 +131,7 @@ public final class BytecodeCompiler {
         XPathNode wildcardChildrenAst = XPathParser.parse("?*");
         XPathNode attributeAst = XPathParser.parse("@*");
         ChunkManager chunkManager = new ChunkManager();
+        constantPool.setNamePool(compilationNamePool != null ? compilationNamePool : this.namePool);
         constantPool.enableCompiledFunctions(thisClass, stylesheet.functions(), stylesheet.namespaces());
         constantPool.enableInlineFunctions(thisClass);
 

@@ -110,4 +110,27 @@ class CommentAndPiTest {
                 .isInstanceOf(XsltStaticError.class)
                 .hasMessageMatching(".*(XTSE0010|XTSE0940).*");
     }
+
+    @Test
+    void testCommentInsideSequenceReturningFunctionPreservesNodeItem() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:f="urn:test" xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                                exclude-result-prefixes="f xs">
+                    <xsl:function name="f:make-comment" as="comment()">
+                        <xsl:param name="txt" as="xs:string"/>
+                        <xsl:comment select="$txt"/>
+                    </xsl:function>
+                    <xsl:template match="/">
+                        <xsl:variable name="c" select="f:make-comment('node-ok')"/>
+                        <out isComment="{$c instance of comment()}" val="{$c}"/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        DagnyTransformerFactory factory = new DagnyTransformerFactory();
+        Transformer transformer = factory.newTransformer(new StreamSource(new StringReader(xslt)));
+        StringWriter out = new StringWriter();
+        transformer.transform(new StreamSource(new StringReader("<dummy/>")), new StreamResult(out));
+        assertThat(out.toString()).contains("<out isComment=\"true\" val=\"node-ok\"></out>");
+    }
 }

@@ -111,13 +111,13 @@ final class XPathHofBytecodeCompiler {
     }
 
     static void emitDynamicCall(CodeBuilder cob, DynamicFunctionCallExpr dfc, StylesheetConstantPool pool,
-                                int controllerSlot, int storeSlot, int contextNodeSlot) {
+                                int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         int targetSlot = cob.allocateLocal(TypeKind.REFERENCE);
-        XPathBytecodeCompiler.emitSubExpr(cob, dfc.functionExpr(), pool, controllerSlot, storeSlot, contextNodeSlot);
+        XPathBytecodeCompiler.emitSubExpr(cob, dfc.functionExpr(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         cob.astore(targetSlot);
 
         List<XPathNode> args = dfc.arguments();
-        int argsArraySlot = emitArgsArray(cob, args, pool, controllerSlot, storeSlot, contextNodeSlot);
+        int argsArraySlot = emitArgsArray(cob, args, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
 
         if (hasPlaceholders(args)) {
             cob.aload(targetSlot);
@@ -151,8 +151,8 @@ final class XPathHofBytecodeCompiler {
     }
 
     static void emitPartialFunctionCall(CodeBuilder cob, FunctionCallExpr fn, StylesheetConstantPool pool,
-                                        int controllerSlot, int storeSlot, int contextNodeSlot) {
-        int argsArraySlot = emitArgsArray(cob, fn.arguments(), pool, controllerSlot, storeSlot, contextNodeSlot);
+                                        int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
+        int argsArraySlot = emitArgsArray(cob, fn.arguments(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         cob.aload(controllerSlot);
         cob.aload(storeSlot);
         cob.iload(contextNodeSlot);
@@ -190,7 +190,7 @@ final class XPathHofBytecodeCompiler {
     private static final ClassDesc CD_CONTROLLER_DESC = XPathBytecodeCompiler.CD_CONTROLLER;
 
     private static int emitArgsArray(CodeBuilder cob, List<XPathNode> args, StylesheetConstantPool pool,
-                                     int controllerSlot, int storeSlot, int contextNodeSlot) {
+                                     int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         int arity = args != null ? args.size() : 0;
         if (arity == 0) {
             int emptySlot = cob.allocateLocal(TypeKind.REFERENCE);
@@ -205,7 +205,7 @@ final class XPathHofBytecodeCompiler {
                 argSlots[i] = -1;
             } else {
                 argSlots[i] = cob.allocateLocal(TypeKind.REFERENCE);
-                XPathBytecodeCompiler.emitSubExpr(cob, arg, pool, controllerSlot, storeSlot, contextNodeSlot);
+                XPathBytecodeCompiler.emitSubExpr(cob, arg, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
                 cob.astore(argSlots[i]);
             }
         }

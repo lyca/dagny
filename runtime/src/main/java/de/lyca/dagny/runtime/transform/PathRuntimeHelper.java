@@ -99,6 +99,9 @@ public final class PathRuntimeHelper {
         if (initSeq instanceof NodeSequence ns) {
             return ns;
         }
+        if (initSeq instanceof NodeItem ni) {
+            return NodeSequence.of(ni.nodeStore(), new int[]{ni.nodeId()}, 1);
+        }
         List<NodeItem> list = new ArrayList<>(initSeq.size());
         NodeStore firstStore = null;
         boolean sameStore = true;

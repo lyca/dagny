@@ -413,6 +413,20 @@ final class XPathAstAnalysis {
         return false;
     }
 
+    static boolean containsInlineFunction(XPathNode node) {
+        if (node == null) return false;
+        ArrayDeque<XPathNode> stack = new ArrayDeque<>();
+        stack.push(node);
+        while (!stack.isEmpty()) {
+            XPathNode n = stack.pop();
+            if (n instanceof InlineFunctionExpr) {
+                return true;
+            }
+            pushChildren(n, stack, false);
+        }
+        return false;
+    }
+
     static boolean hasStreamingSensitiveAxis(XPathNode node) {
         if (node == null) return false;
         ArrayDeque<XPathNode> stack = new ArrayDeque<>();

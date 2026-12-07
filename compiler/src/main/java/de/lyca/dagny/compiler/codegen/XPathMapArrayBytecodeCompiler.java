@@ -96,7 +96,7 @@ final class XPathMapArrayBytecodeCompiler {
     }
 
     static void emitMapConstructor(CodeBuilder cob, MapConstructorExpr mce, StylesheetConstantPool pool,
-                                   int controllerSlot, int storeSlot, int contextNodeSlot) {
+                                   int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         List<MapEntry> entries = mce.entries();
         if (entries.isEmpty()) {
             cob.getstatic(CD_MAP_ITEM, "EMPTY", CD_MAP_ITEM);
@@ -109,9 +109,9 @@ final class XPathMapArrayBytecodeCompiler {
         int keySlot = cob.allocateLocal(TypeKind.REFERENCE);
         int valSlot = cob.allocateLocal(TypeKind.REFERENCE);
         for (MapEntry entry : entries) {
-            XPathBytecodeCompiler.emitSubExpr(cob, entry.key(), pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathBytecodeCompiler.emitSubExpr(cob, entry.key(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.astore(keySlot);
-            XPathBytecodeCompiler.emitSubExpr(cob, entry.value(), pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathBytecodeCompiler.emitSubExpr(cob, entry.value(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.astore(valSlot);
 
             cob.aload(builderSlot);
@@ -127,7 +127,7 @@ final class XPathMapArrayBytecodeCompiler {
     }
 
     static void emitArrayConstructor(CodeBuilder cob, ArrayConstructorExpr ace, StylesheetConstantPool pool,
-                                     int controllerSlot, int storeSlot, int contextNodeSlot) {
+                                     int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         List<XPathNode> items = ace.items();
         if (items.isEmpty()) {
             cob.getstatic(CD_ARRAY_ITEM, "EMPTY", CD_ARRAY_ITEM);
@@ -135,10 +135,10 @@ final class XPathMapArrayBytecodeCompiler {
         }
         if (ace.isCurly()) {
             if (items.size() == 1) {
-                XPathBytecodeCompiler.emitSubExpr(cob, items.get(0), pool, controllerSlot, storeSlot, contextNodeSlot);
+                XPathBytecodeCompiler.emitSubExpr(cob, items.get(0), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             } else {
                 XPathFlworBytecodeCompiler.emitSequenceConstructor(
-                        cob, new SequenceConstructorExpr(items), pool, controllerSlot, storeSlot, contextNodeSlot);
+                        cob, new SequenceConstructorExpr(items), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             }
             cob.invokestatic(CD_ARRAY_ITEM, "ofItems",
                     MethodTypeDesc.of(CD_ARRAY_ITEM, XPathBytecodeCompiler.CD_SEQUENCE));
@@ -151,7 +151,7 @@ final class XPathMapArrayBytecodeCompiler {
         cob.anewarray(XPathBytecodeCompiler.CD_SEQUENCE);
         cob.astore(arrSlot);
         for (int i = 0; i < count; i++) {
-            XPathBytecodeCompiler.emitSubExpr(cob, items.get(i), pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathBytecodeCompiler.emitSubExpr(cob, items.get(i), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.astore(elemSlot);
             cob.aload(arrSlot);
             cob.loadConstant(i);
@@ -164,9 +164,9 @@ final class XPathMapArrayBytecodeCompiler {
     }
 
     static void emitLookup(CodeBuilder cob, LookupExpr lke, StylesheetConstantPool pool,
-                           int controllerSlot, int storeSlot, int contextNodeSlot) {
+                           int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         int targetSlot = cob.allocateLocal(TypeKind.REFERENCE);
-        XPathBytecodeCompiler.emitSubExpr(cob, lke.target(), pool, controllerSlot, storeSlot, contextNodeSlot);
+        XPathBytecodeCompiler.emitSubExpr(cob, lke.target(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         cob.astore(targetSlot);
 
         Label emptyLabel = cob.newLabel();
@@ -186,7 +186,7 @@ final class XPathMapArrayBytecodeCompiler {
             cob.iconst_1();
         } else {
             int keySlot = cob.allocateLocal(TypeKind.REFERENCE);
-            XPathBytecodeCompiler.emitSubExpr(cob, keySpec, pool, controllerSlot, storeSlot, contextNodeSlot);
+            XPathBytecodeCompiler.emitSubExpr(cob, keySpec, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             cob.astore(keySlot);
             cob.aload(targetSlot);
             cob.aload(keySlot);
@@ -204,9 +204,9 @@ final class XPathMapArrayBytecodeCompiler {
     }
 
     static void emitSimpleMap(CodeBuilder cob, SimpleMapExpr sme, StylesheetConstantPool pool,
-                              int controllerSlot, int storeSlot, int contextNodeSlot) {
+                              int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         int stateSlot = cob.allocateLocal(TypeKind.REFERENCE);
-        XPathBytecodeCompiler.emitSubExpr(cob, sme.left(), pool, controllerSlot, storeSlot, contextNodeSlot);
+        XPathBytecodeCompiler.emitSubExpr(cob, sme.left(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
         cob.loadConstant(sme.isSlash() ? 1 : 0);
         cob.invokestatic(CD_MAP_ARRAY_HELPER, "beginSimpleMap",
                 MethodTypeDesc.of(CD_SIMPLE_MAP_STATE, XPathBytecodeCompiler.CD_SEQUENCE, ConstantDescs.CD_boolean));
@@ -260,7 +260,7 @@ final class XPathMapArrayBytecodeCompiler {
         cob.istore(pushedSlot);
 
         cob.trying(tryCob -> {
-            XPathBytecodeCompiler.emitSubExpr(tryCob, sme.right(), pool, controllerSlot, itemStoreSlot, itemNodeSlot);
+            XPathBytecodeCompiler.emitSubExpr(tryCob, sme.right(), pool, controllerSlot, itemStoreSlot, itemNodeSlot, varCtx);
             tryCob.astore(resSlot);
             Label skipPopTry = tryCob.newLabel();
             tryCob.iload(pushedSlot);

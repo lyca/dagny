@@ -12,6 +12,7 @@ import de.lyca.dagny.runtime.error.XsltTypeError;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
 import de.lyca.dagny.runtime.fn.XPathFunction;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.streaming.StreamContext;
@@ -26,7 +27,6 @@ import de.lyca.dagny.runtime.xdm.DurationValue;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
-import de.lyca.dagny.runtime.xdm.NodeSequence;
 import de.lyca.dagny.runtime.xdm.NumericItem;
 import de.lyca.dagny.runtime.xdm.NumericOperations;
 import de.lyca.dagny.runtime.xdm.Sequence;
@@ -152,6 +152,10 @@ public final class TransformExpressionHelper {
     }
 
     public static Sequence selectChildByName(Controller controller, NodeStore store, int contextNode, String localName) {
+        return selectChildByName(controller, store, contextNode, localName, -1);
+    }
+
+    public static Sequence selectChildByName(Controller controller, NodeStore store, int contextNode, String localName, int preResolvedFp) {
         if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
             StreamedNodeItem sni = controller.currentStreamedNode();
             if (sni != null) {
@@ -160,7 +164,7 @@ public final class TransformExpressionHelper {
         }
         NodeStore s = resolveStore(controller, store, contextNode);
         int id = resolveNodeId(controller, store, contextNode);
-        int fp = s.getNamePool().findFingerprint("", localName);
+        int fp = resolveRuntimeFingerprint(controller, s, "", localName, preResolvedFp);
         if (fp < 0) {
             return Sequence.empty();
         }
@@ -168,6 +172,10 @@ public final class TransformExpressionHelper {
     }
 
     public static Sequence selectChildByUriAndLocalName(Controller controller, NodeStore store, int contextNode, String uri, String localName) {
+        return selectChildByUriAndLocalName(controller, store, contextNode, uri, localName, -1);
+    }
+
+    public static Sequence selectChildByUriAndLocalName(Controller controller, NodeStore store, int contextNode, String uri, String localName, int preResolvedFp) {
         if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
             StreamedNodeItem sni = controller.currentStreamedNode();
             if (sni != null) {
@@ -176,7 +184,7 @@ public final class TransformExpressionHelper {
         }
         NodeStore s = resolveStore(controller, store, contextNode);
         int id = resolveNodeId(controller, store, contextNode);
-        int fp = s.getNamePool().findFingerprint(uri != null ? uri : "", localName);
+        int fp = resolveRuntimeFingerprint(controller, s, uri != null ? uri : "", localName, preResolvedFp);
         if (fp < 0) {
             return Sequence.empty();
         }
@@ -184,6 +192,10 @@ public final class TransformExpressionHelper {
     }
 
     public static Sequence selectAttribute(Controller controller, NodeStore store, int contextNode, String localName) {
+        return selectAttribute(controller, store, contextNode, localName, -1);
+    }
+
+    public static Sequence selectAttribute(Controller controller, NodeStore store, int contextNode, String localName, int preResolvedFp) {
         if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
             StreamedNodeItem sni = controller.currentStreamedNode();
             if (sni != null) {
@@ -197,14 +209,14 @@ public final class TransformExpressionHelper {
         }
         NodeStore s = resolveStore(controller, store, contextNode);
         int id = resolveNodeId(controller, store, contextNode);
-        int fp = s.getNamePool().findFingerprint("", localName);
+        int fp = resolveRuntimeFingerprint(controller, s, "", localName, preResolvedFp);
         if (fp < 0) {
             return Sequence.empty();
         }
         int attr = s.getFirstAttribute(id);
         while (attr != -1) {
             if (s.getFingerprint(attr) == fp) {
-                return NodeSequence.of(s, new int[]{attr}, 1);
+                return NodeItem.of(s, attr);
             }
             attr = s.getNextAttribute(attr);
         }
@@ -212,6 +224,10 @@ public final class TransformExpressionHelper {
     }
 
     public static Sequence selectAttributeByUriAndLocalName(Controller controller, NodeStore store, int contextNode, String uri, String localName) {
+        return selectAttributeByUriAndLocalName(controller, store, contextNode, uri, localName, -1);
+    }
+
+    public static Sequence selectAttributeByUriAndLocalName(Controller controller, NodeStore store, int contextNode, String uri, String localName, int preResolvedFp) {
         if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
             StreamedNodeItem sni = controller.currentStreamedNode();
             if (sni != null) {
@@ -225,18 +241,29 @@ public final class TransformExpressionHelper {
         }
         NodeStore s = resolveStore(controller, store, contextNode);
         int id = resolveNodeId(controller, store, contextNode);
-        int fp = s.getNamePool().findFingerprint(uri != null ? uri : "", localName);
+        int fp = resolveRuntimeFingerprint(controller, s, uri != null ? uri : "", localName, preResolvedFp);
         if (fp < 0) {
             return Sequence.empty();
         }
         int attr = s.getFirstAttribute(id);
         while (attr != -1) {
             if (s.getFingerprint(attr) == fp) {
-                return NodeSequence.of(s, new int[]{attr}, 1);
+                return NodeItem.of(s, attr);
             }
             attr = s.getNextAttribute(attr);
         }
         return Sequence.empty();
+    }
+
+    private static int resolveRuntimeFingerprint(Controller controller, NodeStore store, String uri, String localName, int preResolvedFp) {
+        NamePool storePool = store.getNamePool();
+        if (preResolvedFp >= 0 && controller != null) {
+            NamePool basePool = controller.baseNamePool();
+            if (basePool != null && (storePool == basePool || storePool.isDescendantOf(basePool))) {
+                return preResolvedFp;
+            }
+        }
+        return storePool.findFingerprint(uri, localName);
     }
 
     public static Sequence selectAllAttributes(Controller controller, NodeStore store, int contextNode) {
