@@ -78,6 +78,11 @@ public final class MemorySegmentNodeStoreBuilder implements NodeStoreBuilder {
     }
 
     public MemorySegmentNodeStoreBuilder(NamePool namePool, int initialCapacity) {
+        this(namePool, initialCapacity, INITIAL_TEXT_CAPACITY, INITIAL_NS_CAPACITY);
+    }
+
+    MemorySegmentNodeStoreBuilder(
+            NamePool namePool, int initialCapacity, int initialTextCapacity, int initialNsCapacity) {
         this.namePool = Objects.requireNonNull(namePool);
         this.capacity = Math.max(initialCapacity, 16);
         this.parent = allocInts(scratchArena, capacity, NodeStore.NULL_NODE);
@@ -87,13 +92,64 @@ public final class MemorySegmentNodeStoreBuilder implements NodeStoreBuilder {
         this.nameCode = allocInts(scratchArena, capacity, 0);
         this.textOffset = allocInts(scratchArena, capacity + 1, 0);
         this.subtreeEnd = allocInts(scratchArena, capacity, 0);
-        this.textCapacity = INITIAL_TEXT_CAPACITY;
+        this.textCapacity = Math.max(initialTextCapacity, INITIAL_TEXT_CAPACITY);
         this.textBuffer = scratchArena.allocate(((long) textCapacity) << 1, 2);
         this.parentStack = new int[INITIAL_STACK_CAPACITY];
         this.lastChildStack = new int[INITIAL_STACK_CAPACITY];
+        this.nsCapacity = Math.max(initialNsCapacity, INITIAL_NS_CAPACITY);
         this.nsElemIds = allocInts(scratchArena, nsCapacity, 0);
         this.nsPrefixCodes = allocInts(scratchArena, nsCapacity, 0);
         this.nsUriCodes = allocInts(scratchArena, nsCapacity, 0);
+    }
+
+    static MemorySegmentNodeStoreBuilder fromFlatBuilder(FlatNodeStoreBuilder flat) {
+        MemorySegmentNodeStoreBuilder mem = new MemorySegmentNodeStoreBuilder(
+                flat.namePool,
+                Math.max(flat.capacity, INITIAL_CAPACITY),
+                Math.max(flat.textLength, INITIAL_TEXT_CAPACITY),
+                Math.max(flat.nsTotalCount, INITIAL_NS_CAPACITY));
+        try {
+            int n = flat.nodeCount;
+            mem.nodeCount = n;
+            if (n > 0) {
+                MemorySegment.copy(flat.parent, 0, mem.parent, ValueLayout.JAVA_INT, 0L, n);
+                MemorySegment.copy(flat.prevSibling, 0, mem.prevSibling, ValueLayout.JAVA_INT, 0L, n);
+                MemorySegment.copy(flat.firstAttribute, 0, mem.firstAttribute, ValueLayout.JAVA_INT, 0L, n);
+                MemorySegment.copy(flat.nodeKind, 0, mem.nodeKind, ValueLayout.JAVA_BYTE, 0L, n);
+                MemorySegment.copy(flat.nameCode, 0, mem.nameCode, ValueLayout.JAVA_INT, 0L, n);
+                MemorySegment.copy(flat.textOffset, 0, mem.textOffset, ValueLayout.JAVA_INT, 0L, n + 1);
+                MemorySegment.copy(flat.subtreeEnd, 0, mem.subtreeEnd, ValueLayout.JAVA_INT, 0L, n);
+            }
+            if (flat.trackSourceLocations) {
+                mem.trackSourceLocations(true);
+                if (n > 0 && flat.lineNumbers != null) {
+                    MemorySegment.copy(flat.lineNumbers, 0, mem.lineNumbers, ValueLayout.JAVA_INT, 0L, n);
+                    MemorySegment.copy(flat.columnNumbers, 0, mem.columnNumbers, ValueLayout.JAVA_INT, 0L, n);
+                }
+            }
+            mem.textLength = flat.textLength;
+            if (flat.textLength > 0) {
+                MemorySegment.copy(flat.textBuffer, 0, mem.textBuffer, ValueLayout.JAVA_CHAR, 0L, flat.textLength);
+            }
+            mem.stackTop = flat.stackTop;
+            mem.parentStack = Arrays.copyOf(flat.parentStack, flat.parentStack.length);
+            mem.lastChildStack = Arrays.copyOf(flat.lastChildStack, flat.lastChildStack.length);
+            mem.nsTotalCount = flat.nsTotalCount;
+            if (flat.nsTotalCount > 0) {
+                MemorySegment.copy(flat.nsElemIds, 0, mem.nsElemIds, ValueLayout.JAVA_INT, 0L, flat.nsTotalCount);
+                MemorySegment.copy(flat.nsPrefixCodes, 0, mem.nsPrefixCodes, ValueLayout.JAVA_INT, 0L, flat.nsTotalCount);
+                MemorySegment.copy(flat.nsUriCodes, 0, mem.nsUriCodes, ValueLayout.JAVA_INT, 0L, flat.nsTotalCount);
+            }
+            mem.cdataNodes = flat.cdataNodes != null ? (BitSet) flat.cdataNodes.clone() : null;
+            mem.documentUri = flat.documentUri;
+            mem.baseUri = flat.baseUri;
+            mem.entityBaseUris = flat.entityBaseUris;
+            mem.dtdMetadata = flat.dtdMetadata;
+            return mem;
+        } catch (Throwable t) {
+            mem.close();
+            throw t;
+        }
     }
 
     boolean isScratchAlive() {

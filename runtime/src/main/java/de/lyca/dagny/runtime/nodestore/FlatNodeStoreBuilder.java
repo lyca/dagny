@@ -18,43 +18,43 @@ public final class FlatNodeStoreBuilder implements NodeStoreBuilder {
     private static final int INITIAL_STACK_CAPACITY = 64;
     private static final int INITIAL_NS_CAPACITY = 32;
 
-    private final NamePool namePool;
-    private BitSet cdataNodes;
+    final NamePool namePool;
+    BitSet cdataNodes;
 
-    private int capacity;
-    private int nodeCount = 0;
+    int capacity;
+    int nodeCount = 0;
 
-    private int[] parent;
-    private int[] prevSibling;
-    private int[] firstAttribute;
-    private byte[] nodeKind;
-    private int[] nameCode;
-    private int[] textOffset;
-    private int[] subtreeEnd;
+    int[] parent;
+    int[] prevSibling;
+    int[] firstAttribute;
+    byte[] nodeKind;
+    int[] nameCode;
+    int[] textOffset;
+    int[] subtreeEnd;
 
     // Optional Source Location Tracking
-    private boolean trackSourceLocations = false;
-    private int[] lineNumbers;
-    private int[] columnNumbers;
+    boolean trackSourceLocations = false;
+    int[] lineNumbers;
+    int[] columnNumbers;
 
-    private char[] textBuffer;
-    private int textLength = 0;
+    char[] textBuffer;
+    int textLength = 0;
 
     // Stack tracking for open elements
-    private int[] parentStack;
-    private int[] lastChildStack;
-    private int stackTop = -1;
+    int[] parentStack;
+    int[] lastChildStack;
+    int stackTop = -1;
 
     // In-scope namespace declarations
-    private int[] nsElemIds;
-    private int[] nsPrefixCodes;
-    private int[] nsUriCodes;
-    private int nsTotalCount = 0;
+    int[] nsElemIds;
+    int[] nsPrefixCodes;
+    int[] nsUriCodes;
+    int nsTotalCount = 0;
 
-    private String documentUri;
-    private String baseUri;
-    private Map<Integer, String> entityBaseUris;
-    private DtdMetadata dtdMetadata;
+    String documentUri;
+    String baseUri;
+    Map<Integer, String> entityBaseUris;
+    DtdMetadata dtdMetadata;
 
     public FlatNodeStoreBuilder setDocumentUri(String documentUri) {
         this.documentUri = documentUri;

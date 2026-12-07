@@ -12,7 +12,10 @@ import de.lyca.dagny.runtime.xdm.NodeSequence;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.ByteArrayInputStream;
+import java.io.StringReader;
 import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -269,5 +272,88 @@ class MemorySegmentNodeStoreTest {
         assertThat(autoStore.isClosed()).isFalse();
         autoStore.close();
         assertThat(autoStore.getStringValue(autoStore.getDocumentElement())).isEqualTo("standalone");
+    }
+
+    @Test
+    void testInputStreamAndReaderAdaptiveOffHeapActivation() throws Exception {
+        String smallXml = "<small xmlns:p=\"urn:s\"><p:item id=\"1\">tiny</p:item></small>";
+        StringBuilder largeBuilder = new StringBuilder("<catalog xmlns:ns=\"urn:cat\">\n");
+        for (int i = 0; i < 400; i++) {
+            largeBuilder.append("  <ns:item group=\"g").append(i % 4).append("\" id=\"").append(i)
+                    .append("\"><!-- c -->Value ").append(i).append(" payload-data</ns:item>\n");
+        }
+        largeBuilder.append("</catalog>");
+        String largeXml = largeBuilder.toString();
+        byte[] largeBytes = largeXml.getBytes(StandardCharsets.UTF_8);
+
+        XmlTreeLoader adaptiveLoader = new XmlTreeLoader(true).setOffheapThresholdBytes(4096L);
+        XmlTreeLoader heapBaselineLoader = new XmlTreeLoader(true).setOffheapThresholdBytes(-1L);
+
+        // 1. Small InputStream & Reader stay on heap (FlatNodeStore)
+        NodeStore smallFromStream = adaptiveLoader.loadNodeStore(
+                new ByteArrayInputStream(smallXml.getBytes(StandardCharsets.UTF_8)), null, "mem://small-stream.xml");
+        NodeStore smallFromReader = adaptiveLoader.loadNodeStore(
+                new StringReader(smallXml), null, "mem://small-reader.xml");
+        assertThat(smallFromStream).isInstanceOf(FlatNodeStore.class);
+        assertThat(smallFromReader).isInstanceOf(FlatNodeStore.class);
+
+        // 2. Large InputStream & Reader spill to MemorySegmentNodeStore and match FlatNodeStore identically
+        NodeStore heapBaseline = heapBaselineLoader.loadNodeStore(
+                new ByteArrayInputStream(largeBytes), null, "mem://large.xml");
+        assertThat(heapBaseline).isInstanceOf(FlatNodeStore.class);
+
+        NodeStore largeFromStream = adaptiveLoader.loadNodeStore(
+                new ByteArrayInputStream(largeBytes), null, "mem://large.xml");
+        NodeStore largeFromReader = adaptiveLoader.loadNodeStore(
+                new StringReader(largeXml), null, "mem://large.xml");
+        assertThat(largeFromStream).isInstanceOf(MemorySegmentNodeStore.class);
+        assertThat(largeFromReader).isInstanceOf(MemorySegmentNodeStore.class);
+
+        for (NodeStore candidate : List.of(largeFromStream, largeFromReader)) {
+            assertThat(candidate.nodeCount()).isEqualTo(heapBaseline.nodeCount());
+            assertThat(candidate.getStringValue(candidate.getDocumentElement()))
+                    .isEqualTo(heapBaseline.getStringValue(heapBaseline.getDocumentElement()));
+
+            int heapElems = AxisNavigator.select(
+                    AxisKind.DESCENDANT, heapBaseline, heapBaseline.getDocumentElement(), NodeFilters.elements()).size();
+            int offElems = AxisNavigator.select(
+                    AxisKind.DESCENDANT, candidate, candidate.getDocumentElement(), NodeFilters.elements()).size();
+            assertThat(offElems).isEqualTo(400).isEqualTo(heapElems);
+
+            NodeSequence heapChildren = AxisNavigator.select(
+                    AxisKind.CHILD, heapBaseline, heapBaseline.getDocumentElement(), NodeFilters.elements());
+            NodeSequence offChildren = AxisNavigator.select(
+                    AxisKind.CHILD, candidate, candidate.getDocumentElement(), NodeFilters.elements());
+            int heapLastItem = heapChildren.nodeIds()[heapChildren.size() - 1];
+            int offLastItem = offChildren.nodeIds()[offChildren.size() - 1];
+            assertThat(candidate.getAttribute(offLastItem, "id")).isEqualTo("399");
+            assertThat(candidate.getInScopeNamespaces(offLastItem)).isEqualTo(heapBaseline.getInScopeNamespaces(heapLastItem));
+            assertThat(candidate.getSourceLocation(offLastItem)).isEqualTo(heapBaseline.getSourceLocation(heapLastItem));
+        }
+
+        // 3. Zero threshold starts off-heap immediately even for tiny streams
+        XmlTreeLoader zeroThresholdLoader = new XmlTreeLoader().setOffheapThresholdBytes(0L).setSharedOffheapArena(true);
+        try (MemorySegmentNodeStore tinyStream = (MemorySegmentNodeStore) zeroThresholdLoader.loadNodeStore(
+                new ByteArrayInputStream(smallXml.getBytes(StandardCharsets.UTF_8)), null, null);
+             MemorySegmentNodeStore tinyReader = (MemorySegmentNodeStore) zeroThresholdLoader.loadNodeStore(
+                     new StringReader(smallXml), null, null)) {
+            assertThat(tinyStream.isOwnedArena()).isTrue();
+            assertThat(tinyReader.isOwnedArena()).isTrue();
+            assertThat(tinyStream.getStringValue(tinyStream.getDocumentElement())).isEqualTo("tiny");
+            assertThat(tinyReader.getStringValue(tinyReader.getDocumentElement())).isEqualTo("tiny");
+        }
+
+        // 4. Shared off-heap arena ownership is preserved on spill-over and malformed XML after spill cleans up
+        XmlTreeLoader sharedAdaptive = new XmlTreeLoader().setOffheapThresholdBytes(4096L).setSharedOffheapArena(true);
+        MemorySegmentNodeStore spilledShared = (MemorySegmentNodeStore) sharedAdaptive.loadNodeStore(
+                new ByteArrayInputStream(largeBytes), null, null);
+        assertThat(spilledShared.isOwnedArena()).isTrue();
+        assertThat(spilledShared.isClosed()).isFalse();
+        spilledShared.close();
+        assertThat(spilledShared.isClosed()).isTrue();
+
+        String brokenAfterSpill = largeBuilder.substring(0, largeBuilder.length() - "</catalog>".length()) + "<unclosed>";
+        assertThatThrownBy(() -> sharedAdaptive.loadNodeStore(new StringReader(brokenAfterSpill), null, null))
+                .isInstanceOf(Exception.class);
     }
 }

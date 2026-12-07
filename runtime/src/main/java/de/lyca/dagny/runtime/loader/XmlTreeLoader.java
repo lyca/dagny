@@ -5,6 +5,7 @@ package de.lyca.dagny.runtime.loader;
 
 import com.ctc.wstx.api.WstxInputProperties;
 import com.ctc.wstx.stax.WstxInputFactory;
+import de.lyca.dagny.runtime.nodestore.AdaptiveNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.DtdMetadata;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
@@ -117,6 +118,16 @@ public final class XmlTreeLoader {
         return new FlatNodeStoreBuilder(namePool);
     }
 
+    private NodeStoreBuilder selectStreamBuilder() {
+        if (offheapThresholdBytes == 0L) {
+            return new MemorySegmentNodeStoreBuilder(namePool);
+        }
+        if (offheapThresholdBytes > 0L) {
+            return new AdaptiveNodeStoreBuilder(namePool, offheapThresholdBytes);
+        }
+        return new FlatNodeStoreBuilder(namePool);
+    }
+
     private static XMLInputFactory2 createDefaultFactory() {
         WstxInputFactory factory = new WstxInputFactory();
         factory.setProperty(XMLInputFactory2.IS_SUPPORTING_EXTERNAL_ENTITIES, Boolean.TRUE);
@@ -200,14 +211,14 @@ public final class XmlTreeLoader {
         XMLStreamReader2 sr = systemId != null
                 ? (XMLStreamReader2) inputFactory.createXMLStreamReader(systemId, reader)
                 : (XMLStreamReader2) inputFactory.createXMLStreamReader(reader);
-        return loadWithBuilder(sr, filter, systemId, systemId, systemId, selectBuilder(0L));
+        return loadWithBuilder(sr, filter, systemId, systemId, systemId, selectStreamBuilder());
     }
 
     public NodeStore loadNodeStore(InputStream inputStream, WhitespaceFilter filter, String systemId) throws XMLStreamException {
         XMLStreamReader2 sr = systemId != null
                 ? (XMLStreamReader2) inputFactory.createXMLStreamReader(systemId, inputStream)
                 : (XMLStreamReader2) inputFactory.createXMLStreamReader(inputStream);
-        return loadWithBuilder(sr, filter, systemId, systemId, systemId, selectBuilder(0L));
+        return loadWithBuilder(sr, filter, systemId, systemId, systemId, selectStreamBuilder());
     }
 
     public NodeStore loadNodeStore(Path path, WhitespaceFilter filter) throws IOException, XMLStreamException {
