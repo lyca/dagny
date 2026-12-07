@@ -349,10 +349,6 @@ public final class Controller {
                 && (this.compilerServices == null || this.compilerServices.isEmpty() || this.compilerServices == CompilerServices.defaults())) {
             this.compilerServices = executable.compilerServices();
         }
-        if (this.namePool == null && executable.namePool() != null) {
-            NamePool ep = executable.namePool();
-            this.namePool = ep.isFrozen() ? ep.createTransformOverlay() : ep;
-        }
         if (executable.staticContext() != null && executable.staticContext().defaultCollation() != null) {
             stacks.setDefaultCollation(executable.staticContext().defaultCollation());
         }
@@ -735,6 +731,8 @@ public final class Controller {
         tryScopeStack.clear();
         stylesheetStore = null;
         attachments.clear();
+        namePool = null;
+        initialDocument = null;
         initialContextNode = -1;
         initialContextNodeSet = false;
         defaultLanguage = "en";

@@ -49,12 +49,14 @@ public final class DagnyTransformer extends Transformer {
 
     private final CompiledStylesheet compiledStylesheet;
     private final de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet;
+    private final Properties defaultOutputProperties;
     private Properties outputProperties;
     private final Map<String, Object> parameters = new HashMap<>();
     private URIResolver uriResolver;
     private ErrorListener errorListener;
-    private final NamePool namePool;
-    private final XmlTreeLoader xmlLoader;
+    private final NamePool baseNamePool;
+    private NamePool namePool;
+    private boolean overlayUsedInTransform;
     private Sequence lastRawResult;
     private final Controller controller;
     private ResultDocumentHandler configuredResultDocumentHandler;
@@ -136,18 +138,23 @@ public final class DagnyTransformer extends Transformer {
         this.compiledStylesheet = compiledStylesheet;
         this.stylesheet = stylesheet;
         this.outputProperties = outputProperties != null ? outputProperties : new Properties();
+        this.defaultOutputProperties = (Properties) this.outputProperties.clone();
         de.lyca.dagny.runtime.transform.Executable compiledExec = compiledStylesheet != null ? compiledStylesheet.getExecutable() : null;
         NamePool resolvedPool = namePool != null ? namePool
                 : (compiledExec != null && compiledExec.namePool() != null
                         ? compiledExec.namePool()
                         : NamePool.getDefault().createChildPool());
-        this.namePool = resolvedPool.isFrozen() ? resolvedPool.createTransformOverlay() : resolvedPool;
+        this.baseNamePool = (resolvedPool.isUnshared() && resolvedPool.getParent() != null)
+                ? resolvedPool.getParent()
+                : resolvedPool;
+        this.namePool = resolvedPool.isUnshared() ? resolvedPool : null;
         this.controller = controller != null ? controller : new Controller(compiledExec, null, CompilerRuntimeBridge.SERVICES);
         if (compiledExec != null) {
             this.controller.bindExecutableIfAbsent(compiledExec);
         }
-        this.controller.setNamePool(this.namePool);
-        this.xmlLoader = new XmlTreeLoader(this.namePool);
+        if (this.namePool != null) {
+            this.controller.setNamePool(this.namePool);
+        }
         if (stylesheet != null) {
             if (stylesheet.namespaces() != null) {
                 this.controller.setStylesheetNamespaces(stylesheet.namespaces());
@@ -175,11 +182,39 @@ public final class DagnyTransformer extends Transformer {
     }
 
     public NamePool getNamePool() {
+        if (namePool == null) {
+            namePool = baseNamePool.createTransformOverlay();
+            controller.setNamePool(namePool);
+        }
         return namePool;
     }
 
     public NamePool namePool() {
-        return namePool;
+        return getNamePool();
+    }
+
+    @Override
+    public void reset() {
+        parameters.clear();
+        this.outputProperties = (Properties) defaultOutputProperties.clone();
+        this.uriResolver = null;
+        this.errorListener = null;
+        this.lastRawResult = null;
+        this.primaryOutputWritten = false;
+        this.configuredInitialSourceStore = null;
+        this.configuredInitialSourceNode = -1;
+        this.configuredInitialContextNode = null;
+        this.configuredInitialDocumentUri = null;
+        this.configuredResultDocumentHandler = null;
+        this.configuredAssertionsEnabled = null;
+        this.configuredDynamicEvaluationEnabled = null;
+        this.configuredStreamingEnabled = null;
+        this.configuredBackwardsCompatibilityEnabled = null;
+        this.configuredDefaultLanguage = null;
+        this.rawDeliveryFormat = false;
+        this.namePool = null;
+        this.overlayUsedInTransform = false;
+        controller.reset();
     }
 
     @Override
@@ -214,7 +249,12 @@ public final class DagnyTransformer extends Transformer {
         if (configuredDefaultLanguage != null) {
             controller.setDefaultLanguage(configuredDefaultLanguage);
         }
-        controller.setNamePool(this.namePool);
+        NamePool overlay = (!overlayUsedInTransform && this.namePool != null)
+                ? this.namePool
+                : baseNamePool.createTransformOverlay();
+        this.namePool = overlay;
+        this.overlayUsedInTransform = true;
+        controller.setNamePool(overlay);
         controller.setActiveCompiledStylesheet(this.compiledStylesheet);
         this.primaryOutputWritten = false;
         NodeStore store;
@@ -224,7 +264,7 @@ public final class DagnyTransformer extends Transformer {
             int srcNode = configuredInitialSourceNode >= 0 ? configuredInitialSourceNode : store.getDocumentNode();
             defaultInitNode = srcNode;
         } else {
-            store = loadSourceToStore(xmlSource);
+            store = loadSourceToStore(xmlSource, overlay);
             defaultInitNode = (xmlSource != null && store != null) ? store.getDocumentNode() : -1;
         }
         controller.setInitialDocument(store);
@@ -469,29 +509,30 @@ public final class DagnyTransformer extends Transformer {
         return StringValue.of(val.toString());
     }
 
-    private NodeStore loadSourceToStore(Source source) throws Exception {
+    private NodeStore loadSourceToStore(Source source, NamePool overlay) throws Exception {
         if (source == null) {
-            de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder b = FlatNodeStore.builder(namePool);
+            de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder b = FlatNodeStore.builder(overlay);
             b.startDocument();
             b.endDocument();
             return b.build();
         }
         de.lyca.dagny.runtime.loader.WhitespaceFilter filter = compiledStylesheet != null ? compiledStylesheet.getWhitespaceFilter() : null;
         if (source instanceof StreamSource streamSource) {
+            XmlTreeLoader loader = new XmlTreeLoader(overlay);
             if (streamSource.getReader() != null) {
-                return xmlLoader.loadNodeStore(streamSource.getReader(), filter, streamSource.getSystemId());
+                return loader.loadNodeStore(streamSource.getReader(), filter, streamSource.getSystemId());
             }
             if (streamSource.getInputStream() != null) {
-                return xmlLoader.loadNodeStore(streamSource.getInputStream(), filter, streamSource.getSystemId());
+                return loader.loadNodeStore(streamSource.getInputStream(), filter, streamSource.getSystemId());
             }
             if (streamSource.getSystemId() != null) {
                 String sysId = streamSource.getSystemId();
                 java.nio.file.Path path = sysId.startsWith("file:") ? java.nio.file.Path.of(java.net.URI.create(sysId)) : java.nio.file.Path.of(sysId);
                 return configuredInitialDocumentUri != null
-                        ? xmlLoader.loadNodeStore(path, filter, configuredInitialDocumentUri)
-                        : xmlLoader.loadNodeStore(path, filter);
+                        ? loader.loadNodeStore(path, filter, configuredInitialDocumentUri)
+                        : loader.loadNodeStore(path, filter);
             }
-            return FlatNodeStore.builder(namePool).build();
+            return FlatNodeStore.builder(overlay).build();
         }
         throw new UnsupportedOperationException("Unsupported JAXP Source type: " + (source != null ? source.getClass().getName() : "null"));
     }

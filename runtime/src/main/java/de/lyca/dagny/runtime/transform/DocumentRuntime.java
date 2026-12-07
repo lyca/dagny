@@ -885,15 +885,11 @@ public final class DocumentRuntime {
     }
 
     private static NamePool resolveNamePool(Controller ctrl, NodeStore store) {
-        if (store != null && store.getNamePool() != null) {
-            return store.getNamePool();
-        }
-        if (ctrl != null && ctrl.initialDocument() != null && ctrl.initialDocument().getNamePool() != null) {
-            return ctrl.initialDocument().getNamePool();
-        }
-        if (ctrl != null && ctrl.namePool() != null) {
-            return ctrl.namePool();
-        }
-        return NamePool.getDefault();
+        NamePool cp = ctrl != null ? ctrl.namePool() : null;
+        if (cp != null && cp != NamePool.getDefault() && !cp.isFrozen()) return cp;
+        if (store != null && store.getNamePool() != null && !store.getNamePool().isFrozen()) return store.getNamePool();
+        NodeStore init = ctrl != null ? ctrl.initialDocument() : null;
+        if (init != null && init.getNamePool() != null && !init.getNamePool().isFrozen()) return init.getNamePool();
+        return cp != null ? cp : NamePool.getDefault();
     }
 }

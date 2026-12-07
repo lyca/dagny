@@ -7,12 +7,15 @@ import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
@@ -115,5 +118,102 @@ class DagnyTemplatesNamePoolIsolationTest {
         assertThat(out).contains("<step>Widget</step>");
         assertThat(out).contains("<dispatched><item-hit>Widget:X42</item-hit></dispatched>");
         assertThat(out).contains("<attrs><attr-hit>X42</attr-hit></attrs>");
+    }
+
+    @Test
+    void testSequentialTransformerReuse6000DocumentsWithDistinctNamespacesWithoutLeak() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out>
+                            <xsl:apply-templates select="*"/>
+                        </out>
+                    </xsl:template>
+                    <xsl:template match="*">
+                        <hit name="{local-name()}" ns="{namespace-uri()}"><xsl:value-of select="@v"/></hit>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        TransformerFactory factory = new DagnyTransformerFactory();
+        DagnyTemplates templates = (DagnyTemplates) factory.newTemplates(new StreamSource(new StringReader(xslt)));
+        DagnyTransformer singleTransformer = (DagnyTransformer) templates.newTransformer();
+
+        int docCount = 6_000; // > MAX_URI_CODE (4,095)
+        for (int i = 0; i < docCount; i++) {
+            String xml = "<r:elem_" + i + " xmlns:r='urn:reuse:" + i + "' v='" + i + "'/>";
+            StringWriter sw = new StringWriter();
+            singleTransformer.transform(new StreamSource(new StringReader(xml)), new StreamResult(sw));
+            String out = sw.toString();
+            assertThat(out).contains("name=\"elem_" + i + "\"");
+            assertThat(out).contains("ns=\"urn:reuse:" + i + "\"");
+            assertThat(out).contains(">" + i + "</hit>");
+        }
+
+        NamePool compiledPool = templates.getNamePool();
+        assertThat(compiledPool.findUriCode("urn:reuse:0")).isEqualTo(-1);
+        assertThat(compiledPool.findUriCode("urn:reuse:5999")).isEqualTo(-1);
+        assertThat(singleTransformer.getNamePool().findUriCode("urn:reuse:0")).isEqualTo(-1);
+        assertThat(singleTransformer.getNamePool().findUriCode("urn:reuse:5999")).isGreaterThanOrEqualTo(0);
+    }
+
+    @Test
+    void testSequentialReuseWithSetInitialSourceNodeAndFnDoc(@TempDir Path tempDir) throws Exception {
+        Path aux1 = tempDir.resolve("aux1.xml");
+        Path aux2 = tempDir.resolve("aux2.xml");
+        Files.writeString(aux1, "<a1:info xmlns:a1='urn:aux:1'>AlphaOne</a1:info>");
+        Files.writeString(aux2, "<a2:info xmlns:a2='urn:aux:2'>BetaTwo</a2:info>");
+
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:p="urn:ext:alpha"
+                                exclude-result-prefixes="p">
+                    <xsl:template match="/">
+                        <result>
+                            <xsl:apply-templates select="p:catalog/p:item"/>
+                            <docval ns="{namespace-uri(doc(p:catalog/p:item/@aux)/*)}"><xsl:value-of select="doc(p:catalog/p:item/@aux)/*"/></docval>
+                        </result>
+                    </xsl:template>
+                    <xsl:template match="p:item">
+                        <item><xsl:value-of select="title"/></item>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        TransformerFactory factory = new DagnyTransformerFactory();
+        String styleSysId = tempDir.resolve("style.xsl").toUri().toASCIIString();
+        DagnyTemplates templates = (DagnyTemplates) factory.newTemplates(new StreamSource(new StringReader(xslt), styleSysId));
+        DagnyTransformer transformer = (DagnyTransformer) templates.newTransformer();
+
+        NamePool pool1 = new NamePool();
+        for (int i = 0; i < 15; i++) {
+            pool1.allocate("p" + i, "urn:pad1:" + i, "n" + i);
+        }
+        FlatNodeStore store1 = new XmlTreeLoader(pool1).load(new StringReader(
+                "<x:catalog xmlns:x='urn:ext:alpha'><x:item aux='aux1.xml'><title>First</title></x:item></x:catalog>"));
+        transformer.setInitialSourceNode(store1, store1.getDocumentNode());
+        StringWriter w1 = new StringWriter();
+        transformer.transform(null, new StreamResult(w1));
+        assertThat(w1.toString()).contains("<item>First</item>").contains("<docval ns=\"urn:aux:1\">AlphaOne</docval>");
+        assertThat(pool1.findUriCode("urn:aux:1")).isEqualTo(-1);
+        NamePool overlay1 = transformer.getNamePool();
+        assertThat(overlay1.findUriCode("urn:aux:1")).isGreaterThanOrEqualTo(0);
+
+        NamePool pool2 = new NamePool();
+        for (int i = 0; i < 40; i++) {
+            pool2.allocate("q" + i, "urn:pad2:" + i, "m" + i);
+        }
+        FlatNodeStore store2 = new XmlTreeLoader(pool2).load(new StringReader(
+                "<y:catalog xmlns:y='urn:ext:alpha'><y:item aux='aux2.xml'><title>Second</title></y:item></y:catalog>"));
+        pool2.freeze();
+        transformer.setInitialSourceNode(store2, store2.getDocumentNode());
+        StringWriter w2 = new StringWriter();
+        transformer.transform(null, new StreamResult(w2));
+        assertThat(w2.toString()).contains("<item>Second</item>").contains("<docval ns=\"urn:aux:2\">BetaTwo</docval>");
+        NamePool overlay2 = transformer.getNamePool();
+        assertThat(overlay2).isNotSameAs(overlay1);
+        assertThat(overlay2.findUriCode("urn:aux:1")).isEqualTo(-1);
+        assertThat(overlay2.findUriCode("urn:aux:2")).isGreaterThanOrEqualTo(0);
     }
 }

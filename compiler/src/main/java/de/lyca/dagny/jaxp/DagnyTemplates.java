@@ -77,10 +77,8 @@ public final class DagnyTemplates implements Templates {
 
     @Override
     public Transformer newTransformer() throws TransformerConfigurationException {
-        NamePool overlay = namePool.createTransformOverlay();
         Controller controller = new Controller(executable);
-        controller.setNamePool(overlay);
-        DagnyTransformer transformer = new DagnyTransformer(compiledStylesheet, stylesheet, (Properties) outputProperties.clone(), controller, overlay);
+        DagnyTransformer transformer = new DagnyTransformer(compiledStylesheet, stylesheet, (Properties) outputProperties.clone(), controller, namePool);
         transformer.setStreamingEnabled(capabilities.streamingEnabled());
         transformer.setDynamicEvaluationEnabled(capabilities.dynamicEvaluationEnabled());
         transformer.setBackwardsCompatibilityEnabled(capabilities.backwardsCompatibilityEnabled());
