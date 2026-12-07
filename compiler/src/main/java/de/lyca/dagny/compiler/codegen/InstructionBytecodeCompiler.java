@@ -206,7 +206,7 @@ final class InstructionBytecodeCompiler {
         }
 
         for (XsltInstruction inst : instructions) {
-            emitLocationMetadata(cob, inst, ctx);
+            emitLocationMetadata(cob, inst);
             switch (inst) {
                 case VariableInstruction var -> VariableBytecodeCompiler.emitVariable(cob, var, ctx);
                 case ParamInstruction param -> VariableBytecodeCompiler.emitParam(cob, param, ctx);
@@ -259,18 +259,12 @@ final class InstructionBytecodeCompiler {
         }
     }
 
-    private static void emitLocationMetadata(CodeBuilder cob, XsltInstruction inst, InstructionContext ctx) {
-        if (inst.location() != null && inst.location().line() > 0) {
-            cob.lineNumber(inst.location().line());
-            if (inst.location().moduleUri() != null) {
-                cob.loadConstant(inst.location().moduleUri());
-            } else {
-                cob.aconst_null();
+    private static void emitLocationMetadata(CodeBuilder cob, XsltInstruction inst) {
+        if (inst.location() != null) {
+            int line = inst.location().line();
+            if (line > 0 && line <= 65535) {
+                cob.lineNumber(line);
             }
-            cob.loadConstant(inst.location().line());
-            cob.loadConstant(inst.location().column());
-            cob.invokestatic(ctx.cdHelper(), "setCurrentLocation",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_int, ConstantDescs.CD_int));
         }
     }
 

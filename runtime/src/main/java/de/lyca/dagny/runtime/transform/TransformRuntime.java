@@ -269,8 +269,6 @@ public final class TransformRuntime {
     public static String bindErrorVariables(Throwable t) { return TransformErrorHelper.bindErrorVariables(t, getController()); }
     public static boolean matchesErrorCode(String errorCode, String errorsPattern) { return TransformErrorHelper.matchesErrorCode(errorCode, errorsPattern); }
     public static boolean isCatchable(Throwable t) { return !(t instanceof XsltException xe) || xe.isCatchable(); }
-    public static void setCurrentLocation(int line, int col) { TransformDispatchSupport.setCurrentLocation(null, line, col); }
-    public static void setCurrentLocation(String moduleUri, int line, int col) { TransformDispatchSupport.setCurrentLocation(moduleUri, line, col); }
 
     // --- Output, Buffering & Serializers ---
     public static StringWriter createBufferingWriter() { return new StringWriter(); }

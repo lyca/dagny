@@ -3,7 +3,6 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.fn.DecimalFormatResolver;
 import de.lyca.dagny.runtime.nodestore.FingerprintRemappingTable;
@@ -174,7 +173,6 @@ public final class Controller {
     private int temporaryOutputDepth;
     private final Deque<TryScope> tryScopeStack = new ArrayDeque<>();
     private final Map<Object, Object> attachments = new HashMap<>();
-    private SourceLocation currentLocation = SourceLocation.UNKNOWN;
     private String defaultLanguage = "en";
     private Long randomSeed;
 
@@ -750,6 +748,4 @@ public final class Controller {
 
     public void run(Runnable action) { ScopedValue.where(CURRENT, this).run(action); }
     public <T> T call(Callable<T> action) throws Exception { return ScopedValue.where(CURRENT, this).call(action::call); }
-    public SourceLocation currentLocation() { return currentLocation; }
-    public void setCurrentLocation(SourceLocation loc) { this.currentLocation = loc != null ? loc : SourceLocation.UNKNOWN; }
 }

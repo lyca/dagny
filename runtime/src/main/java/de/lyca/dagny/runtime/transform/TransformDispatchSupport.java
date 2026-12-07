@@ -3,7 +3,6 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.CaptureSerializer;
@@ -189,14 +188,6 @@ final class TransformDispatchSupport {
             }
         }
         return idx == result.length ? result : Arrays.copyOf(result, idx);
-    }
-
-    static void setCurrentLocation(String moduleUri, int line, int col) {
-        Controller c = getController();
-        if (c != null) {
-            String mod = moduleUri != null ? moduleUri : (c.activeCompiledStylesheet() != null ? c.activeCompiledStylesheet().baseUri() : null);
-            c.setCurrentLocation(SourceLocation.of(mod, line, col));
-        }
     }
 
     static XmlSerializer createCaptureSerializer(boolean hasAsType) {

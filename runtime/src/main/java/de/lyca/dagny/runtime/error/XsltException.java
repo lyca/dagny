@@ -18,9 +18,13 @@ public abstract class XsltException extends RuntimeException {
     private boolean catchable = true;
 
     public XsltException(StructuredQName code, SourceLocation location, String message, Sequence errorObject, Throwable cause) {
-        super(formatMessage(resolveCode(code), location, message), cause);
+        this(code, SourceLocationResolver.resolveIfUnknown(location), message, errorObject, cause, true);
+    }
+
+    private XsltException(StructuredQName code, SourceLocation resolvedLocation, String message, Sequence errorObject, Throwable cause, boolean resolved) {
+        super(formatMessage(resolveCode(code), resolvedLocation, message), cause);
         this.code = resolveCode(code);
-        this.location = location != null ? location : SourceLocation.UNKNOWN;
+        this.location = resolvedLocation;
         this.errorObject = errorObject != null ? errorObject : EmptySequence.INSTANCE;
     }
 

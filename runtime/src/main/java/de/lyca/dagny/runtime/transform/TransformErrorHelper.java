@@ -3,6 +3,8 @@
 
 package de.lyca.dagny.runtime.transform;
 
+import de.lyca.dagny.runtime.error.SourceLocation;
+import de.lyca.dagny.runtime.error.SourceLocationResolver;
 import de.lyca.dagny.runtime.error.StructuredQName;
 import de.lyca.dagny.runtime.error.XPathException;
 import de.lyca.dagny.runtime.error.XsltException;
@@ -59,11 +61,17 @@ final class TransformErrorHelper {
             Throwable cur = t;
             while (cur != null) {
                 for (StackTraceElement ste : cur.getStackTrace()) {
+                    String cn = ste.getClassName();
                     String fn = ste.getFileName();
                     int ln = ste.getLineNumber();
-                    if (fn != null && (fn.endsWith(".xsl") || fn.endsWith(".xslt") || fn.endsWith(".xml"))) {
+                    boolean isGenerated = SourceLocationResolver.isGeneratedStylesheetClassName(cn);
+                    boolean isXsltFile = fn != null && (fn.endsWith(".xsl") || fn.endsWith(".xslt") || fn.endsWith(".xml"));
+                    if (isGenerated || isXsltFile) {
                         if (errMod.isEmpty()) {
-                            errMod = Sequence.of(StringValue.of(fn));
+                            String mod = SourceLocationResolver.resolveModuleUri(fn);
+                            if (mod != null && !mod.isEmpty()) {
+                                errMod = Sequence.of(StringValue.of(mod));
+                            }
                         }
                         if (errLine.isEmpty() && ln > 0) {
                             errLine = Sequence.of(IntegerValue.of(ln));
@@ -75,13 +83,15 @@ final class TransformErrorHelper {
                 cur = cur.getCause();
             }
         }
-        if (errLine.isEmpty() && ctrl != null && ctrl.currentLocation() != null && ctrl.currentLocation().line() > 0) {
-            errLine = Sequence.of(IntegerValue.of(ctrl.currentLocation().line()));
-            if (errCol.isEmpty() && ctrl.currentLocation().column() >= 0) {
-                errCol = Sequence.of(IntegerValue.of(ctrl.currentLocation().column()));
-            }
-            if (errMod.isEmpty() && ctrl.currentLocation().moduleUri() != null && !ctrl.currentLocation().moduleUri().isEmpty()) {
-                errMod = Sequence.of(StringValue.of(ctrl.currentLocation().moduleUri()));
+        if (errLine.isEmpty() || errMod.isEmpty()) {
+            SourceLocation stackLoc = SourceLocationResolver.resolveFromStack();
+            if (stackLoc.isKnown()) {
+                if (errLine.isEmpty() && stackLoc.line() > 0) {
+                    errLine = Sequence.of(IntegerValue.of(stackLoc.line()));
+                }
+                if (errMod.isEmpty() && stackLoc.moduleUri() != null && !stackLoc.moduleUri().isEmpty()) {
+                    errMod = Sequence.of(StringValue.of(stackLoc.moduleUri()));
+                }
             }
         }
         if (errMod.isEmpty() && ctrl != null && ctrl.activeCompiledStylesheet() != null) {
