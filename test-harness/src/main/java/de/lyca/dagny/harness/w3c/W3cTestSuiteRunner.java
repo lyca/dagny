@@ -130,22 +130,38 @@ public final class W3cTestSuiteRunner {
 
                 StreamSource stylesheetSource = null;
                 if (tc.stylesheetFile() != null && tc.stylesheetFile().exists()) {
-                    stylesheetSource = new StreamSource(tc.stylesheetFile());
-                    if (tc.stylesheetSystemId() != null) {
-                        stylesheetSource.setSystemId(tc.stylesheetSystemId());
+                    String preprocessed = Qt3UnfoldedStylesheetPreprocessor.preprocessFile(tc.stylesheetFile());
+                    if (preprocessed != null) {
+                        String sysId = tc.stylesheetSystemId() != null
+                                ? tc.stylesheetSystemId()
+                                : tc.stylesheetFile().toURI().toASCIIString();
+                        stylesheetSource = new StreamSource(new StringReader(preprocessed), sysId);
+                    } else {
+                        stylesheetSource = new StreamSource(tc.stylesheetFile());
+                        if (tc.stylesheetSystemId() != null) {
+                            stylesheetSource.setSystemId(tc.stylesheetSystemId());
+                        }
                     }
                 } else if (tc.stylesheetXml() != null && !tc.stylesheetXml().isEmpty()) {
+                    String preprocessed = Qt3UnfoldedStylesheetPreprocessor.preprocess(tc.stylesheetXml());
                     stylesheetSource = tc.stylesheetSystemId() != null
-                            ? new StreamSource(new StringReader(tc.stylesheetXml()), tc.stylesheetSystemId())
-                            : new StreamSource(new StringReader(tc.stylesheetXml()));
+                            ? new StreamSource(new StringReader(preprocessed), tc.stylesheetSystemId())
+                            : new StreamSource(new StringReader(preprocessed));
                 }
 
                 if (tc.secondaryPackages() != null) {
                     for (var sp : tc.secondaryPackages()) {
                         if (sp.file() != null && sp.file().exists()) {
-                            factory.registerPackage(sp.uri(), sp.packageVersion(), sp.file());
+                            String preprocessed = Qt3UnfoldedStylesheetPreprocessor.preprocessFile(sp.file());
+                            if (preprocessed != null) {
+                                String pkgSysId = sp.systemId() != null ? sp.systemId() : sp.file().toURI().toASCIIString();
+                                factory.registerPackage(sp.uri(), sp.packageVersion(), preprocessed, pkgSysId);
+                            } else {
+                                factory.registerPackage(sp.uri(), sp.packageVersion(), sp.file());
+                            }
                         } else if (sp.content() != null && !sp.content().isEmpty()) {
-                            factory.registerPackage(sp.uri(), sp.packageVersion(), sp.content(), sp.systemId());
+                            factory.registerPackage(sp.uri(), sp.packageVersion(),
+                                    Qt3UnfoldedStylesheetPreprocessor.preprocess(sp.content()), sp.systemId());
                         }
                     }
                 }

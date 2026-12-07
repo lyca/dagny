@@ -50,6 +50,82 @@ final class XPathSyntaxValidator {
             XPath31Lexer.AT, XPath31Lexer.HASH, XPath31Lexer.StringLiteral, XPath31Lexer.BRACED_URI_LITERAL
     );
 
+    static String stripComments(String xpathExpr) {
+        if (xpathExpr == null || !xpathExpr.contains("(:")) {
+            return xpathExpr;
+        }
+        StringBuilder sb = new StringBuilder(xpathExpr.length());
+        int len = xpathExpr.length();
+        boolean inSingleQuote = false;
+        boolean inDoubleQuote = false;
+        int commentDepth = 0;
+        for (int i = 0; i < len; i++) {
+            char ch = xpathExpr.charAt(i);
+            char next = (i + 1 < len) ? xpathExpr.charAt(i + 1) : '\0';
+
+            if (commentDepth > 0) {
+                if (ch == '(' && next == ':') {
+                    commentDepth++;
+                    sb.append("  ");
+                    i++;
+                } else if (ch == ':' && next == ')') {
+                    commentDepth--;
+                    sb.append("  ");
+                    i++;
+                } else {
+                    sb.append(ch == '\n' || ch == '\r' ? ch : ' ');
+                }
+                continue;
+            }
+
+            if (inSingleQuote) {
+                sb.append(ch);
+                if (ch == '\'') {
+                    if (next == '\'') {
+                        sb.append(next);
+                        i++;
+                    } else {
+                        inSingleQuote = false;
+                    }
+                }
+            } else if (inDoubleQuote) {
+                sb.append(ch);
+                if (ch == '"') {
+                    if (next == '"') {
+                        sb.append(next);
+                        i++;
+                    } else {
+                        inDoubleQuote = false;
+                    }
+                }
+            } else if (ch == '\'') {
+                inSingleQuote = true;
+                sb.append(ch);
+            } else if (ch == '"') {
+                inDoubleQuote = true;
+                sb.append(ch);
+            } else if (ch == 'Q' && next == '{') {
+                int close = xpathExpr.indexOf('}', i + 2);
+                if (close >= 0) {
+                    sb.append(xpathExpr, i, close + 1);
+                    i = close;
+                } else {
+                    sb.append(ch);
+                }
+            } else if (ch == '(' && next == ':') {
+                commentDepth++;
+                sb.append("  ");
+                i++;
+            } else {
+                sb.append(ch);
+            }
+        }
+        if (commentDepth > 0) {
+            throw new XsltStaticError("XPST0003", "Unclosed comment in XPath expression: " + xpathExpr);
+        }
+        return sb.toString();
+    }
+
     private XPathSyntaxValidator() {}
 
     static void validateTokenDelimiters(TokenStream tokens) {

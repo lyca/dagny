@@ -79,71 +79,7 @@ public final class XPathParser {
     }
 
     public static String stripComments(String xpathExpr) {
-        if (xpathExpr == null || !xpathExpr.contains("(:")) {
-            return xpathExpr;
-        }
-        StringBuilder sb = new StringBuilder(xpathExpr.length());
-        int len = xpathExpr.length();
-        boolean inSingleQuote = false;
-        boolean inDoubleQuote = false;
-        int commentDepth = 0;
-        for (int i = 0; i < len; i++) {
-            char ch = xpathExpr.charAt(i);
-            char next = (i + 1 < len) ? xpathExpr.charAt(i + 1) : '\0';
-
-            if (commentDepth > 0) {
-                if (ch == '(' && next == ':') {
-                    commentDepth++;
-                    sb.append("  ");
-                    i++;
-                } else if (ch == ':' && next == ')') {
-                    commentDepth--;
-                    sb.append("  ");
-                    i++;
-                } else {
-                    sb.append(ch == '\n' || ch == '\r' ? ch : ' ');
-                }
-                continue;
-            }
-
-            if (inSingleQuote) {
-                sb.append(ch);
-                if (ch == '\'') {
-                    if (next == '\'') {
-                        sb.append(next);
-                        i++;
-                    } else {
-                        inSingleQuote = false;
-                    }
-                }
-            } else if (inDoubleQuote) {
-                sb.append(ch);
-                if (ch == '"') {
-                    if (next == '"') {
-                        sb.append(next);
-                        i++;
-                    } else {
-                        inDoubleQuote = false;
-                    }
-                }
-            } else if (ch == '\'') {
-                inSingleQuote = true;
-                sb.append(ch);
-            } else if (ch == '"') {
-                inDoubleQuote = true;
-                sb.append(ch);
-            } else if (ch == '(' && next == ':') {
-                commentDepth++;
-                sb.append("  ");
-                i++;
-            } else {
-                sb.append(ch);
-            }
-        }
-        if (commentDepth > 0) {
-            throw new XsltStaticError("XPST0003", "Unclosed comment in XPath expression: " + xpathExpr);
-        }
-        return sb.toString();
+        return XPathSyntaxValidator.stripComments(xpathExpr);
     }
 
     public static XPathNode parse(String xpathExpr, String defaultElementNamespace) {
@@ -151,7 +87,7 @@ public final class XPathParser {
     }
 
     public static XPathNode parse(String xpathExpr, String defaultElementNamespace, java.util.Map<String, String> namespaces) {
-        final String exprStr = XPathConverterNormalizer.normalize(stripComments(xpathExpr), namespaces);
+        final String exprStr = stripComments(xpathExpr);
         CharStream input = CharStreams.fromString(exprStr);
         BaseErrorListener errListener = new BaseErrorListener() {
             @Override
@@ -443,8 +379,8 @@ public final class XPathParser {
             for (var arrowCall : ctx.arrowFunctionCall()) {
                 List<XPathNode> args = collectArguments(arrowCall.argumentList());
                 SourceLocation callLoc = loc(arrowCall);
-                if (arrowCall.eqName() != null) {
-                    String qName = XPathSyntaxValidator.validatedEqName(arrowCall.eqName());
+                if (arrowCall.functionEQName() != null) {
+                    String qName = XPathSyntaxValidator.validatedFunctionEQName(arrowCall.functionEQName());
                     if (args.stream().anyMatch(ArgumentPlaceholder.class::isInstance)) {
                         target = createFunctionCall(qName, prependTarget(target, args), callLoc);
                     } else {
@@ -664,7 +600,7 @@ public final class XPathParser {
                 if (kt.commentTest() != null) return new KindTest(NodeKind.COMMENT);
                 if (kt.piTest() != null) {
                     var pit = kt.piTest();
-                    String target = pit.NCName() != null ? pit.NCName().getText()
+                    String target = pit.localPart() != null ? pit.localPart().getText()
                             : (pit.StringLiteral() != null ? pit.StringLiteral().getText().substring(1, pit.StringLiteral().getText().length() - 1) : null);
                     return new KindTest(NodeKind.PROCESSING_INSTRUCTION, target, null);
                 }

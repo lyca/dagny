@@ -93,9 +93,6 @@ public class ArrowTest {
 
     @Test
     void testArrowAdjustTimezoneEmptyArgs() throws Exception {
-        String normalized = XPathArrowNormalizer.normalize(
-                "xs:dateTime('2025-01-01T12:00:00+02:00')adjust-dateTime-to-timezone()");
-        assertThat(normalized).isEqualTo("xs:dateTime('2025-01-01T12:00:00+02:00') => adjust-dateTime-to-timezone(())");
         String xslt = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
                                 xmlns:xs="http://www.w3.org/2001/XMLSchema">

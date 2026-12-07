@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // https://www.apache.org/licenses/LICENSE-2.0
 
-package de.lyca.dagny.compiler.xpath;
+package de.lyca.dagny.harness.w3c;
 
 /**
  * Reconstructs QT3 {@code Qt3toXSLT3converter.xsl} {@code UnaryLookup} and {@code ArrowPostfix}
  * artifacts where {@code ?} or {@code =>} was dropped during XSLT 3.0 conversion.
  */
-final class XPathUnaryLookupNormalizer {
+final class Qt3UnaryLookupNormalizer {
 
-    private XPathUnaryLookupNormalizer() {}
+    private Qt3UnaryLookupNormalizer() {}
 
     static String normalize(String expr) {
         if (expr == null || expr.isEmpty()) {
@@ -24,7 +24,8 @@ final class XPathUnaryLookupNormalizer {
     private static String normalizeAxisGluedArrow(String expr) {
         int len = expr.length();
         StringBuilder sb = null;
-        boolean inS = false, inD = false;
+        boolean inS = false;
+        boolean inD = false;
         for (int i = 0; i < len; i++) {
             char c = expr.charAt(i);
             if (inS) {
@@ -90,7 +91,8 @@ final class XPathUnaryLookupNormalizer {
         int len = current.length();
         StringBuilder sb = new StringBuilder(len + 16);
         boolean changed = false;
-        boolean inS = false, inD = false;
+        boolean inS = false;
+        boolean inD = false;
         int i = 0;
         while (i < len) {
             char c = current.charAt(i);
@@ -169,7 +171,6 @@ final class XPathUnaryLookupNormalizer {
             }
             return rawBody;
         }
-        // Partial application predicate like contains(unfolded:literal(1), ?, ...)('a')
         int parenOpen = work.indexOf('(');
         if (parenOpen > 0 && isSimpleNCName(work.substring(0, parenOpen))) {
             int parenClose = findBalanced(work, parenOpen, '(', ')');
@@ -202,7 +203,8 @@ final class XPathUnaryLookupNormalizer {
         int len = expr.length();
         StringBuilder sb = new StringBuilder(len + 8);
         boolean changed = false;
-        boolean inS = false, inD = false;
+        boolean inS = false;
+        boolean inD = false;
         int i = 0;
         while (i < len) {
             char c = expr.charAt(i);
@@ -300,8 +302,11 @@ final class XPathUnaryLookupNormalizer {
         int start = 0;
         int len = t.length();
         int count = 0;
-        int dP = 0, dB = 0, dC = 0;
-        boolean inS = false, inD = false;
+        int dP = 0;
+        int dB = 0;
+        int dC = 0;
+        boolean inS = false;
+        boolean inD = false;
         for (int i = 0; i <= len; i++) {
             boolean atEnd = i == len;
             char c = atEnd ? ',' : t.charAt(i);
@@ -348,8 +353,11 @@ final class XPathUnaryLookupNormalizer {
 
     private static int findTopLevelComparisonOp(String s) {
         int len = s.length();
-        int dP = 0, dB = 0, dC = 0;
-        boolean inS = false, inD = false;
+        int dP = 0;
+        int dB = 0;
+        int dC = 0;
+        boolean inS = false;
+        boolean inD = false;
         for (int i = 0; i < len; i++) {
             char c = s.charAt(i);
             if (inS) {
@@ -387,8 +395,11 @@ final class XPathUnaryLookupNormalizer {
     }
 
     private static int findTopLevelComma(String s) {
-        int dP = 0, dB = 0, dC = 0;
-        boolean inS = false, inD = false;
+        int dP = 0;
+        int dB = 0;
+        int dC = 0;
+        boolean inS = false;
+        boolean inD = false;
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
             if (inS) {
@@ -436,7 +447,8 @@ final class XPathUnaryLookupNormalizer {
 
     private static int findBalanced(String s, int openPos, char openCh, char closeCh) {
         int depth = 0;
-        boolean inS = false, inD = false;
+        boolean inS = false;
+        boolean inD = false;
         for (int i = openPos; i < s.length(); i++) {
             char c = s.charAt(i);
             if (inS) {
@@ -455,7 +467,8 @@ final class XPathUnaryLookupNormalizer {
 
     private static int findBalancedBack(String s, int closePos, char openCh, char closeCh) {
         int depth = 0;
-        boolean inS = false, inD = false;
+        boolean inS = false;
+        boolean inD = false;
         for (int i = closePos; i >= 0; i--) {
             char c = s.charAt(i);
             if (inS) {

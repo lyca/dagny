@@ -218,52 +218,6 @@ class XPathParserTest {
     }
 
     @Test
-    void testNormalizeUnfoldedLiteralNamedFunctionRef() {
-        XPathNode ref0 = XPathParser.parse("Q{http://www.w3.org/2005/xpath-functions}node-name#unfolded:literal(0)");
-        assertThat(ref0).isInstanceOf(NamedFunctionRefExpr.class);
-        NamedFunctionRefExpr nfr0 = (NamedFunctionRefExpr) ref0;
-        assertThat(nfr0.functionName()).isEqualTo("Q{http://www.w3.org/2005/xpath-functions}node-name");
-        assertThat(nfr0.arity()).isEqualTo(0);
-
-        XPathNode ref2 = XPathParser.parse("fn:concat # unfolded:literal( 2 )");
-        assertThat(ref2).isInstanceOf(NamedFunctionRefExpr.class);
-        NamedFunctionRefExpr nfr2 = (NamedFunctionRefExpr) ref2;
-        assertThat(nfr2.functionName()).isEqualTo("fn:concat");
-        assertThat(nfr2.arity()).isEqualTo(2);
-
-        XPathNode strSingle = XPathParser.parse("'fn:name#unfolded:literal(0)'");
-        assertThat(strSingle).isEqualTo(new LiteralExpr(StringValue.of("fn:name#unfolded:literal(0)")));
-
-        XPathNode strDouble = XPathParser.parse("\"#unfolded:literal(1)\"");
-        assertThat(strDouble).isEqualTo(new LiteralExpr(StringValue.of("#unfolded:literal(1)")));
-
-        XPathNode normalCall = XPathParser.parse("unfolded:literal(42)", null, java.util.Map.of("unfolded", "http://example.com/unfolded"));
-        assertThat(normalCall).isInstanceOf(FunctionCallExpr.class);
-        FunctionCallExpr call = (FunctionCallExpr) normalCall;
-        assertThat(call.localName()).isEqualTo("literal");
-        assertThat(call.arguments()).containsExactly(new LiteralExpr(IntegerValue.of(42)));
-
-        java.util.Map<String, String> ns = java.util.Map.of("unfolded", "http://www.w3.org/QT3/unfolded", "xs", "http://www.w3.org/2001/XMLSchema");
-        XPathNode lookupLit = XPathParser.parse("[unfolded:literal(1)]?unfolded:literal(1)", null, ns);
-        assertThat(lookupLit).isInstanceOf(LookupExpr.class);
-        assertThat(((LookupExpr) lookupLit).keySpecifier()).isInstanceOf(FunctionCallExpr.class);
-
-        XPathNode lookupVar = XPathParser.parse("let $k := unfolded:literal(1) return [1]?$k", null, ns);
-        assertThat(lookupVar).isInstanceOf(LetExpr.class);
-        LetExpr letExpr = (LetExpr) lookupVar;
-        assertThat(letExpr.returnExpr()).isInstanceOf(LookupExpr.class);
-        assertThat(((LookupExpr) letExpr.returnExpr()).keySpecifier()).isInstanceOf(VariableRefExpr.class);
-
-        XPathNode fnTypeCheck = XPathParser.parse(
-                "function($m as map(xs:integer, xs:string)) as xs:integer { 1 } instance of function(map(xs:decimal, xs:string+)) as xs:integer",
-                null, ns);
-        assertThat(fnTypeCheck).isInstanceOf(InstanceOfExpr.class);
-
-        XPathNode partialCall = XPathParser.parse("fn:concat(unfolded:literal('a'), ?)", null, ns);
-        assertThat(partialCall).isInstanceOf(FunctionCallExpr.class);
-    }
-
-    @Test
     void testSealedXPathNodeExhaustiveSwitch() {
         // Compile-time check: switch without default over sealed interface XPathNode with all 29 permits
         XPathNode[] samples = new XPathNode[]{
@@ -385,25 +339,6 @@ class XPathParserTest {
     }
 
     @Test
-    void testArrowConverterNormalization() {
-        Map<String, String> ns = Map.of(
-                "unfolded", "http://www.w3.org/QT3/unfolded",
-                "map", "http://www.w3.org/2005/xpath-functions/map",
-                "fn", "http://www.w3.org/2005/xpath-functions"
-        );
-        assertThat(XPathParser.parse("unfolded:literal(4.54)ceiling", null, ns)).isInstanceOf(ArrowExpr.class);
-        assertThat(XPathParser.parse("unfolded:literal(\"a b\")tokenizeunfolded:literal(\"\\s+\")count", null, ns))
-                .isInstanceOf(ArrowExpr.class);
-        assertThat(XPathParser.parse("map { unfolded:literal(\"a\") : 1 } keys", null, ns)).isInstanceOf(ArrowExpr.class);
-        assertThat(XPathParser.parse("let $s := unfolded:literal(\"a\") return $supper-casenormalize-unicode", null, ns))
-                .isInstanceOf(LetExpr.class);
-        assertThat(XPathParser.parse("unfolded:literal(5.4)ceil", null, ns)).isInstanceOf(ArrowExpr.class);
-        assertThatThrownBy(() -> XPathParser.parse("1 + remove((\"foo\", 2), 2)asdasdad", null, ns))
-                .isInstanceOf(XsltStaticError.class)
-                .hasMessageContaining("XPST0003");
-    }
-
-    @Test
     void testLeadingLoneSlashAndQNameWhitespaceValidation() {
         for (String expr : List.of("[/ is .]", "let $x := / return $x", "if (true()) then / else /a", "a : b", "a: b", "a :b")) {
             assertThatThrownBy(() -> XPathParser.parse(expr))
@@ -434,34 +369,67 @@ class XPathParserTest {
     }
 
     @Test
-    void testUnaryLookupConverterNormalizationAndEmptySelect() {
-        Map<String, String> ns = Map.of("unfolded", "http://www.w3.org/QT3/unfolded");
-
-        XPathNode predLookup = XPathParser.parse(
-                "([\"a\", \"b\", \"c\"])[(unfolded:literal(1) eq unfolded:literal(\"c\"))]", null, ns);
-        assertThat(predLookup).isInstanceOf(FilterExpr.class);
-        FilterExpr filter = (FilterExpr) predLookup;
-        BinaryExpr cmp = (BinaryExpr) filter.predicates().get(0);
-        assertThat(cmp.left()).isInstanceOf(LookupExpr.class);
-
-        XPathNode bangWildcard = XPathParser.parse("([1, 2], [3, 4]) ! (*)", null, ns);
-        assertThat(bangWildcard).isInstanceOf(SimpleMapExpr.class);
-        assertThat(((SimpleMapExpr) bangWildcard).right()).isInstanceOf(LookupExpr.class);
-
-        XPathNode axisArrow = XPathParser.parse("child::acount", null, ns);
-        assertThat(axisArrow).isInstanceOf(ArrowExpr.class);
-        assertThat(((ArrowExpr) axisArrow).functionCall().localName()).isEqualTo("count");
-
-        XPathNode lookupApplyChain = XPathParser.parse(
-                "fn:random-number-generator(unfolded:literal(\"a\")) ?nextapply [  ] apply [ unfolded:literal(\"number\") ]",
-                null, Map.of("unfolded", "http://www.w3.org/QT3/unfolded", "fn", "http://www.w3.org/2005/xpath-functions"));
-        assertThat(lookupApplyChain).isInstanceOf(ArrowExpr.class);
-        assertThat(((ArrowExpr) lookupApplyChain).functionCall().localName()).isEqualTo("apply");
-
+    void testEmptySelectRejected() {
         for (String empty : List.of("", "   ")) {
             assertThatThrownBy(() -> LoaderUtils.parseXPath(empty, null, Map.of()))
                     .isInstanceOf(XsltStaticError.class)
                     .hasMessageContaining("XPST0003");
         }
+    }
+
+    @Test
+    void testKeywordPrefixesAndProcessingInstructionTargets() {
+        Map<String, String> ns = Map.of("node", "urn:node", "child", "urn:child", "eq", "urn:eq", "switch", "urn:switch");
+        for (String expr : List.of("node:foo", "child:bar", "eq:baz", "switch:*",
+                "processing-instruction(text)", "processing-instruction(node)",
+                "Q{http://example.com/(:not-comment)}foo")) {
+            assertThat(XPathParser.parse(expr, null, ns)).isInstanceOf(PathExpr.class);
+        }
+        PathExpr piText = (PathExpr) XPathParser.parse("processing-instruction(text)");
+        assertThat(piText.steps()).hasSize(1);
+        assertThat(((KindTest) piText.steps().get(0).nodeTest()).name()).isEqualTo("text");
+
+        PathExpr braced = (PathExpr) XPathParser.parse("Q{http://example.com/(:not-comment)}foo");
+        NameTest bracedName = (NameTest) braced.steps().get(0).nodeTest();
+        assertThat(bracedName.uri()).isEqualTo("http://example.com/(:not-comment)");
+        assertThat(bracedName.localName()).isEqualTo("foo");
+    }
+
+    @Test
+    void testNativeArrowReservedNamesAndUnaryLookupGrammar() {
+        for (String invalidArrow : List.of("'a' => if()", "'a' => node()", "'a' => map()", "'a' => switch()")) {
+            assertThatThrownBy(() -> XPathParser.parse(invalidArrow))
+                    .isInstanceOf(XsltStaticError.class)
+                    .hasMessageContaining("XPST0003");
+        }
+        assertThat(XPathParser.parse("'a' => fn:node()")).isInstanceOf(ArrowExpr.class);
+        assertThat(XPathParser.parse("[1, 2] ? *")).isInstanceOf(LookupExpr.class);
+        assertThat(XPathParser.parse("?key")).isInstanceOf(LookupExpr.class);
+        assertThat(XPathParser.parse("?*")).isInstanceOf(LookupExpr.class);
+        assertThat(XPathParser.parse("?1")).isInstanceOf(LookupExpr.class);
+        assertThat(XPathParser.parse("?(1 + 1)")).isInstanceOf(LookupExpr.class);
+    }
+
+    @Test
+    void testExactErrorLocationsAfterArrowAndUnaryLookup() {
+        assertThatThrownBy(() -> XPathParser.parse("'a' => upper-case() +"))
+                .isInstanceOf(XsltStaticError.class)
+                .hasMessageContaining("XPST0003")
+                .hasMessageContaining("line 1:21");
+
+        assertThatThrownBy(() -> XPathParser.parse("$m?foo?("))
+                .isInstanceOf(XsltStaticError.class)
+                .hasMessageContaining("XPST0003")
+                .hasMessageContaining("line 1:8");
+
+        assertThatThrownBy(() -> XPathParser.parse("'a' => (: comment :)\n  upper-case() => +"))
+                .isInstanceOf(XsltStaticError.class)
+                .hasMessageContaining("XPST0003")
+                .hasMessageContaining("line 2:18");
+
+        assertThatThrownBy(() -> XPathParser.parse("?a + (?"))
+                .isInstanceOf(XsltStaticError.class)
+                .hasMessageContaining("XPST0003")
+                .hasMessageContaining("line 1:7");
     }
 }

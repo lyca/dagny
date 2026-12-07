@@ -1,48 +1,40 @@
 // SPDX-License-Identifier: Apache-2.0
 // https://www.apache.org/licenses/LICENSE-2.0
 
-package de.lyca.dagny.compiler.xpath;
-
-import java.util.Map;
+package de.lyca.dagny.harness.w3c;
 
 /**
  * Normalizes QT3 {@code Qt3toXSLT3converter.xsl} {@code unfolded:literal(...)} artifacts
- * before ANTLR lexing and parsing.
+ * into standard XPath 3.1 syntax.
  */
-final class XPathConverterNormalizer {
+final class Qt3ConverterNormalizer {
 
-    private static final String QT3_UNFOLDED_NS = "http://www.w3.org/QT3/unfolded";
     private static final String UNFOLDED_PREFIX = "unfolded:literal(";
 
-    private XPathConverterNormalizer() {}
+    private Qt3ConverterNormalizer() {}
 
-    static String normalize(String xpathExpr, Map<String, String> namespaces) {
+    static String normalize(String xpathExpr) {
         if (xpathExpr == null) {
             return xpathExpr;
         }
-        boolean isQt3Unfolded = namespaces != null && QT3_UNFOLDED_NS.equals(namespaces.get("unfolded"));
-        boolean hasUnfoldedLiteral = xpathExpr.contains("unfolded:literal");
-        if (!hasUnfoldedLiteral && !isQt3Unfolded) {
-            return xpathExpr;
-        }
-        String normalized = hasUnfoldedLiteral ? normalizeUnfoldedFunctionRefs(xpathExpr) : xpathExpr;
-        if (isQt3Unfolded && normalized.indexOf('&') >= 0) {
+        String normalized = xpathExpr.contains("unfolded:literal")
+                ? normalizeUnfoldedFunctionRefs(xpathExpr)
+                : xpathExpr;
+        if (normalized.indexOf('&') >= 0) {
             normalized = unescapeUnfoldedStringLiterals(normalized);
         }
-        if (isQt3Unfolded) {
-            if (normalized.contains("apply")) {
-                normalized = normalizeLookupApplyChain(normalized);
-            }
-            normalized = XPathUnaryLookupNormalizer.normalize(normalized);
-            normalized = XPathArrowNormalizer.normalize(normalized);
+        if (normalized.contains("apply")) {
+            normalized = normalizeLookupApplyChain(normalized);
         }
-        return normalized;
+        normalized = Qt3UnaryLookupNormalizer.normalize(normalized);
+        return Qt3ArrowNormalizer.normalize(normalized);
     }
 
     private static String normalizeLookupApplyChain(String expr) {
         int len = expr.length();
         StringBuilder sb = null;
-        boolean inS = false, inD = false;
+        boolean inS = false;
+        boolean inD = false;
         int i = 0;
         while (i < len) {
             char ch = expr.charAt(i);
@@ -146,7 +138,8 @@ final class XPathConverterNormalizer {
 
     private static int findBalancedBracket(String s, int openPos) {
         int depth = 0;
-        boolean inS = false, inD = false;
+        boolean inS = false;
+        boolean inD = false;
         for (int i = openPos; i < s.length(); i++) {
             char c = s.charAt(i);
             if (inS) {
@@ -395,7 +388,8 @@ final class XPathConverterNormalizer {
 
     private static int findBalancedParenClose(String s, int openPos) {
         int depth = 0;
-        boolean inS = false, inD = false;
+        boolean inS = false;
+        boolean inD = false;
         for (int i = openPos; i < s.length(); i++) {
             char c = s.charAt(i);
             if (inS) { if (c == '\'') inS = false; }

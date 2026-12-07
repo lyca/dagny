@@ -114,7 +114,7 @@ arrowExpr
     ;
 
 arrowFunctionCall
-    : (eqName | varRef | parenthesizedExpr) argumentList
+    : (functionEQName | varRef | parenthesizedExpr) argumentList
     ;
 
 unaryExpr
@@ -218,7 +218,7 @@ anyKindTest
     ;
 
 piTest
-    : PROCESSING_INSTRUCTION LPAREN (NCName | StringLiteral)? RPAREN
+    : PROCESSING_INSTRUCTION LPAREN (localPart | StringLiteral)? RPAREN
     ;
 
 elementTest
@@ -437,12 +437,7 @@ unprefixedName
     ;
 
 prefix
-    : NCName
-    | FOR | LET | SOME | EVERY | IN | RETURN | SATISFIES
-    | IF | THEN | ELSE | OR | AND | TO | DIV | IDIV | MOD
-    | UNION | INTERSECT | EXCEPT | INSTANCE | OF | TREAT | AS | CASTABLE | CAST
-    | MAP | ARRAY | FUNCTION
-    | EMPTY_SEQUENCE | ITEM
+    : localPart
     ;
 
 localPart
