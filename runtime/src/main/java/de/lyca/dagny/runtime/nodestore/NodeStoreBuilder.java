@@ -9,7 +9,7 @@ import java.util.Map;
  * Common document-order builder contract for constructing {@link NodeStore} instances
  * regardless of the backing storage strategy (JVM heap arrays or off-heap {@code MemorySegment}).
  */
-public interface NodeStoreBuilder {
+public interface NodeStoreBuilder extends AutoCloseable {
 
     NamePool getNamePool();
 
@@ -50,4 +50,11 @@ public interface NodeStoreBuilder {
     void addNamespaceDeclaration(int elemId, String prefix, String uri);
 
     NodeStore buildNodeStore();
+
+    default NodeStore buildNodeStore(boolean sharedOffheapArena) {
+        return buildNodeStore();
+    }
+
+    @Override
+    default void close() {}
 }

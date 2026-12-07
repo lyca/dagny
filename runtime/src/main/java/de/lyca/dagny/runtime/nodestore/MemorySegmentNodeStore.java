@@ -7,22 +7,27 @@ import de.lyca.dagny.runtime.axis.NodeFilter;
 import de.lyca.dagny.runtime.error.SourceLocation;
 
 import java.io.IOException;
+import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
+import java.lang.ref.Cleaner;
 import java.util.BitSet;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.IntConsumer;
 
 /**
  * Off-heap Struct-of-Arrays (SoA) implementation of {@link NodeStore} backed by a packed native
- * {@link MemorySegment} managed by an automatic {@code Arena.ofAuto()} scope.
+ * {@link MemorySegment} managed either by a deterministic closeable {@link Arena} (typically
+ * {@code Arena.ofShared()} owned by a transformation) or an automatic {@code Arena.ofAuto()} scope.
  * Minimizes JVM heap pressure and GC pause times for large XML documents.
  */
-public final class MemorySegmentNodeStore implements NodeStore {
+public final class MemorySegmentNodeStore implements NodeStore, AutoCloseable {
 
+    private static final Cleaner ARENA_CLEANER = Cleaner.create();
     private static final VarHandle CACHE_VH;
 
     static {
@@ -34,7 +39,25 @@ public final class MemorySegmentNodeStore implements NodeStore {
         }
     }
 
+    private static final class ArenaCloser implements Runnable {
+        private final Arena arena;
+        private final AtomicBoolean closed = new AtomicBoolean();
+
+        ArenaCloser(Arena arena) {
+            this.arena = arena;
+        }
+
+        @Override
+        public void run() {
+            if (closed.compareAndSet(false, true) && arena.scope().isAlive()) {
+                arena.close();
+            }
+        }
+    }
+
     private final MemorySegment data;
+    private final Arena ownedArena;
+    private final Cleaner.Cleanable cleanable;
     private final OffHeapLayout layout;
     private final int nodeCount;
     private final int nsTotalCount;
@@ -50,6 +73,7 @@ public final class MemorySegmentNodeStore implements NodeStore {
 
     MemorySegmentNodeStore(
             MemorySegment data,
+            Arena ownedArena,
             OffHeapLayout layout,
             int nodeCount,
             int nsTotalCount,
@@ -61,6 +85,8 @@ public final class MemorySegmentNodeStore implements NodeStore {
             Map<Integer, String> entityBaseUris,
             DtdMetadata dtdMetadata) {
         this.data = Objects.requireNonNull(data);
+        this.ownedArena = ownedArena;
+        this.cleanable = ownedArena != null ? ARENA_CLEANER.register(this, new ArenaCloser(ownedArena)) : null;
         this.layout = Objects.requireNonNull(layout);
         this.nodeCount = nodeCount;
         this.nsTotalCount = nsTotalCount;
@@ -81,6 +107,21 @@ public final class MemorySegmentNodeStore implements NodeStore {
 
     public static MemorySegmentNodeStoreBuilder builder(NamePool namePool) {
         return new MemorySegmentNodeStoreBuilder(namePool);
+    }
+
+    public boolean isClosed() {
+        return !data.scope().isAlive();
+    }
+
+    public boolean isOwnedArena() {
+        return ownedArena != null;
+    }
+
+    @Override
+    public void close() {
+        if (cleanable != null) {
+            cleanable.clean();
+        }
     }
 
     public long offHeapByteSize() { return data.byteSize(); }

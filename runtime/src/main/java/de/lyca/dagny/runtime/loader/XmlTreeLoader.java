@@ -32,7 +32,7 @@ import java.util.Objects;
 
 /**
  * High-performance streaming loader that parses XML documents using Woodstox StAX2
- * and constructs an immutable {@link FlatNodeStore} in document order.
+ * and constructs an immutable {@link FlatNodeStore} or {@code MemorySegmentNodeStore} in document order.
  */
 public final class XmlTreeLoader {
 
@@ -44,6 +44,7 @@ public final class XmlTreeLoader {
 
     private boolean stripCommentsAndPis;
     private long offheapThresholdBytes = Long.getLong("dagny.nodestore.offheap.thresholdBytes", DEFAULT_OFFHEAP_THRESHOLD_BYTES);
+    private boolean sharedOffheapArena;
 
     private static class ElementContext {
         final boolean preserveSpace;
@@ -97,6 +98,15 @@ public final class XmlTreeLoader {
 
     public XmlTreeLoader setOffheapThresholdBytes(long offheapThresholdBytes) {
         this.offheapThresholdBytes = offheapThresholdBytes;
+        return this;
+    }
+
+    public boolean isSharedOffheapArena() {
+        return sharedOffheapArena;
+    }
+
+    public XmlTreeLoader setSharedOffheapArena(boolean sharedOffheapArena) {
+        this.sharedOffheapArena = sharedOffheapArena;
         return this;
     }
 
@@ -219,232 +229,234 @@ public final class XmlTreeLoader {
     }
 
     private NodeStore loadWithBuilder(XMLStreamReader reader, WhitespaceFilter filter, String documentUri, String baseUri, String parserSystemId, NodeStoreBuilder builder) throws XMLStreamException {
-        if (trackSourceLocations) {
-            builder.trackSourceLocations(true);
-        }
-        if (documentUri != null) {
-            builder.setDocumentUri(documentUri);
-        }
-        if (baseUri != null) {
-            builder.setBaseUri(baseUri);
-        }
-        builder.startDocument();
+        try (builder) {
+            if (trackSourceLocations) {
+                builder.trackSourceLocations(true);
+            }
+            if (documentUri != null) {
+                builder.setDocumentUri(documentUri);
+            }
+            if (baseUri != null) {
+                builder.setBaseUri(baseUri);
+            }
+            builder.startDocument();
 
-        ArrayDeque<ElementContext> elementStack = new ArrayDeque<>();
-        StringBuilder textBuffer = new StringBuilder();
-        int textLine = -1;
-        int textCol = -1;
-        boolean hasRegularText = false;
-        boolean hasCdata = false;
-        String rootNormSysId = normalizeFileUri(parserSystemId != null ? parserSystemId : (baseUri != null ? baseUri : documentUri));
-        Map<Integer, String> entityBaseUris = null;
-        DtdMetadata dtdMetadata = null;
+            ArrayDeque<ElementContext> elementStack = new ArrayDeque<>();
+            StringBuilder textBuffer = new StringBuilder();
+            int textLine = -1;
+            int textCol = -1;
+            boolean hasRegularText = false;
+            boolean hasCdata = false;
+            String rootNormSysId = normalizeFileUri(parserSystemId != null ? parserSystemId : (baseUri != null ? baseUri : documentUri));
+            Map<Integer, String> entityBaseUris = null;
+            DtdMetadata dtdMetadata = null;
 
-        try {
-            while (reader.hasNext()) {
-                int eventType = reader.next();
-                switch (eventType) {
-                    case XMLStreamConstants.START_ELEMENT -> {
-                        flushText(builder, textBuffer, elementStack, textLine, textCol, hasCdata && !hasRegularText);
-                        textLine = -1;
-                        textCol = -1;
-                        hasRegularText = false;
-                        hasCdata = false;
+            try {
+                while (reader.hasNext()) {
+                    int eventType = reader.next();
+                    switch (eventType) {
+                        case XMLStreamConstants.START_ELEMENT -> {
+                            flushText(builder, textBuffer, elementStack, textLine, textCol, hasCdata && !hasRegularText);
+                            textLine = -1;
+                            textCol = -1;
+                            hasRegularText = false;
+                            hasCdata = false;
 
-                        int elemLine = -1;
-                        int elemCol = -1;
-                        Location loc = reader.getLocation();
-                        String elemSysId = loc != null ? loc.getSystemId() : null;
-                        if (trackSourceLocations && loc != null) {
-                            elemLine = loc.getLineNumber();
-                            elemCol = loc.getColumnNumber();
-                        }
-
-                        String prefix = reader.getPrefix();
-                        String uri = reader.getNamespaceURI();
-                        String localName = reader.getLocalName();
-
-                        boolean parentPreserve = !elementStack.isEmpty() && elementStack.peek().preserveSpace;
-                        boolean preserve = parentPreserve;
-                        int attrCount = reader.getAttributeCount();
-                        for (int i = 0; i < attrCount; i++) {
-                            String aPrefix = reader.getAttributePrefix(i);
-                            String aLocalName = reader.getAttributeLocalName(i);
-                            if ("xml".equals(aPrefix) && "space".equals(aLocalName)) {
-                                String val = reader.getAttributeValue(i);
-                                if ("preserve".equals(val)) {
-                                    preserve = true;
-                                } else if ("default".equals(val)) {
-                                    preserve = false;
-                                }
-                            }
-                        }
-
-                        String rawQName = (prefix != null && !prefix.isEmpty()) ? prefix + ":" + localName : localName;
-                        boolean dtdStrip = !preserve && dtdMetadata != null && dtdMetadata.isElementOnly(rawQName);
-                        boolean strip = (!preserve && filter != null && filter.shouldStrip(uri != null ? uri : "", localName)) || dtdStrip;
-                        elementStack.push(new ElementContext(preserve, strip));
-
-                        int elemId = builder.startElement(prefix, uri, localName, elemLine, elemCol);
-                        if (elemSysId != null && !elemSysId.isEmpty()) {
-                            String norm = normalizeFileUri(elemSysId);
-                            if (rootNormSysId == null) {
-                                rootNormSysId = norm;
-                            } else if (!norm.equals(rootNormSysId)) {
-                                if (entityBaseUris == null) {
-                                    entityBaseUris = new HashMap<>();
-                                }
-                                entityBaseUris.put(elemId, elemSysId);
-                            }
-                        }
-                        int nsCount = reader.getNamespaceCount();
-                        if (nsCount > 0) {
-                            for (int i = 0; i < nsCount; i++) {
-                                String p = reader.getNamespacePrefix(i);
-                                String u = reader.getNamespaceURI(i);
-                                int pCode = namePool.allocatePrefixCode(p != null ? p : "");
-                                int uCode = namePool.allocateUriCode(u != null ? u : "");
-                                builder.addNamespaceDeclaration(elemId, pCode, uCode);
-                            }
-                        }
-
-                        for (int i = 0; i < attrCount; i++) {
-                            String aPrefix = reader.getAttributePrefix(i);
-                            String aUri = reader.getAttributeNamespace(i);
-                            String aLocalName = reader.getAttributeLocalName(i);
-                            String aValue = reader.getAttributeValue(i);
-                            int attrId = builder.addAttribute(aPrefix, aUri, aLocalName, aValue, elemLine, elemCol);
-                            String aType = reader.getAttributeType(i);
-                            dtdMetadata = DtdMetadata.recordAttrType(dtdMetadata, attrId, aType);
-                        }
-                    }
-                    case XMLStreamConstants.END_ELEMENT -> {
-                        flushText(builder, textBuffer, elementStack, textLine, textCol, hasCdata && !hasRegularText);
-                        textLine = -1;
-                        textCol = -1;
-                        hasRegularText = false;
-                        hasCdata = false;
-                        if (!elementStack.isEmpty()) {
-                            elementStack.pop();
-                        }
-                        builder.endElement();
-                    }
-                    case XMLStreamConstants.CHARACTERS, XMLStreamConstants.SPACE -> {
-                        char[] textChars = reader.getTextCharacters();
-                        int start = reader.getTextStart();
-                        int length = reader.getTextLength();
-                        if (length > 0) {
-                            hasRegularText = true;
-                            if (trackSourceLocations && textBuffer.isEmpty()) {
-                                Location loc = reader.getLocation();
-                                if (loc != null) {
-                                    textLine = loc.getLineNumber();
-                                    textCol = loc.getColumnNumber();
-                                }
-                            }
-                            textBuffer.append(textChars, start, length);
-                        }
-                    }
-                    case XMLStreamConstants.CDATA -> {
-                        char[] textChars = reader.getTextCharacters();
-                        int start = reader.getTextStart();
-                        int length = reader.getTextLength();
-                        if (length > 0) {
-                            hasCdata = true;
-                            if (trackSourceLocations && textBuffer.isEmpty()) {
-                                Location loc = reader.getLocation();
-                                if (loc != null) {
-                                    textLine = loc.getLineNumber();
-                                    textCol = loc.getColumnNumber();
-                                }
-                            }
-                            textBuffer.append(textChars, start, length);
-                        }
-                    }
-                    case XMLStreamConstants.COMMENT -> {
-                        if (stripCommentsAndPis) {
-                            break;
-                        }
-                        flushText(builder, textBuffer, elementStack, textLine, textCol, hasCdata && !hasRegularText);
-                        textLine = -1;
-                        textCol = -1;
-                        hasRegularText = false;
-                        hasCdata = false;
-                        int cLine = -1;
-                        int cCol = -1;
-                        if (trackSourceLocations) {
+                            int elemLine = -1;
+                            int elemCol = -1;
                             Location loc = reader.getLocation();
-                            if (loc != null) {
-                                cLine = loc.getLineNumber();
-                                cCol = loc.getColumnNumber();
+                            String elemSysId = loc != null ? loc.getSystemId() : null;
+                            if (trackSourceLocations && loc != null) {
+                                elemLine = loc.getLineNumber();
+                                elemCol = loc.getColumnNumber();
+                            }
+
+                            String prefix = reader.getPrefix();
+                            String uri = reader.getNamespaceURI();
+                            String localName = reader.getLocalName();
+
+                            boolean parentPreserve = !elementStack.isEmpty() && elementStack.peek().preserveSpace;
+                            boolean preserve = parentPreserve;
+                            int attrCount = reader.getAttributeCount();
+                            for (int i = 0; i < attrCount; i++) {
+                                String aPrefix = reader.getAttributePrefix(i);
+                                String aLocalName = reader.getAttributeLocalName(i);
+                                if ("xml".equals(aPrefix) && "space".equals(aLocalName)) {
+                                    String val = reader.getAttributeValue(i);
+                                    if ("preserve".equals(val)) {
+                                        preserve = true;
+                                    } else if ("default".equals(val)) {
+                                        preserve = false;
+                                    }
+                                }
+                            }
+
+                            String rawQName = (prefix != null && !prefix.isEmpty()) ? prefix + ":" + localName : localName;
+                            boolean dtdStrip = !preserve && dtdMetadata != null && dtdMetadata.isElementOnly(rawQName);
+                            boolean strip = (!preserve && filter != null && filter.shouldStrip(uri != null ? uri : "", localName)) || dtdStrip;
+                            elementStack.push(new ElementContext(preserve, strip));
+
+                            int elemId = builder.startElement(prefix, uri, localName, elemLine, elemCol);
+                            if (elemSysId != null && !elemSysId.isEmpty()) {
+                                String norm = normalizeFileUri(elemSysId);
+                                if (rootNormSysId == null) {
+                                    rootNormSysId = norm;
+                                } else if (!norm.equals(rootNormSysId)) {
+                                    if (entityBaseUris == null) {
+                                        entityBaseUris = new HashMap<>();
+                                    }
+                                    entityBaseUris.put(elemId, elemSysId);
+                                }
+                            }
+                            int nsCount = reader.getNamespaceCount();
+                            if (nsCount > 0) {
+                                for (int i = 0; i < nsCount; i++) {
+                                    String p = reader.getNamespacePrefix(i);
+                                    String u = reader.getNamespaceURI(i);
+                                    int pCode = namePool.allocatePrefixCode(p != null ? p : "");
+                                    int uCode = namePool.allocateUriCode(u != null ? u : "");
+                                    builder.addNamespaceDeclaration(elemId, pCode, uCode);
+                                }
+                            }
+
+                            for (int i = 0; i < attrCount; i++) {
+                                String aPrefix = reader.getAttributePrefix(i);
+                                String aUri = reader.getAttributeNamespace(i);
+                                String aLocalName = reader.getAttributeLocalName(i);
+                                String aValue = reader.getAttributeValue(i);
+                                int attrId = builder.addAttribute(aPrefix, aUri, aLocalName, aValue, elemLine, elemCol);
+                                String aType = reader.getAttributeType(i);
+                                dtdMetadata = DtdMetadata.recordAttrType(dtdMetadata, attrId, aType);
                             }
                         }
-                        String comment = reader.getText();
-                        builder.addComment(comment, cLine, cCol);
-                    }
-                    case XMLStreamConstants.PROCESSING_INSTRUCTION -> {
-                        if (stripCommentsAndPis) {
-                            break;
+                        case XMLStreamConstants.END_ELEMENT -> {
+                            flushText(builder, textBuffer, elementStack, textLine, textCol, hasCdata && !hasRegularText);
+                            textLine = -1;
+                            textCol = -1;
+                            hasRegularText = false;
+                            hasCdata = false;
+                            if (!elementStack.isEmpty()) {
+                                elementStack.pop();
+                            }
+                            builder.endElement();
                         }
-                        flushText(builder, textBuffer, elementStack, textLine, textCol, hasCdata && !hasRegularText);
-                        textLine = -1;
-                        textCol = -1;
-                        hasRegularText = false;
-                        hasCdata = false;
-                        int piLine = -1;
-                        int piCol = -1;
-                        Location piLoc = reader.getLocation();
-                        String piSysId = piLoc != null ? piLoc.getSystemId() : null;
-                        if (trackSourceLocations) {
-                            if (piLoc != null) {
-                                piLine = piLoc.getLineNumber();
-                                piCol = piLoc.getColumnNumber();
+                        case XMLStreamConstants.CHARACTERS, XMLStreamConstants.SPACE -> {
+                            char[] textChars = reader.getTextCharacters();
+                            int start = reader.getTextStart();
+                            int length = reader.getTextLength();
+                            if (length > 0) {
+                                hasRegularText = true;
+                                if (trackSourceLocations && textBuffer.isEmpty()) {
+                                    Location loc = reader.getLocation();
+                                    if (loc != null) {
+                                        textLine = loc.getLineNumber();
+                                        textCol = loc.getColumnNumber();
+                                    }
+                                }
+                                textBuffer.append(textChars, start, length);
                             }
                         }
-                        String target = reader.getPITarget();
-                        String data = reader.getPIData();
-                        int piId = builder.addProcessingInstruction(target, data, piLine, piCol);
-                        if (piSysId != null && !piSysId.isEmpty() && rootNormSysId != null) {
-                            String norm = normalizeFileUri(piSysId);
-                            if (!norm.equals(rootNormSysId)) {
-                                if (entityBaseUris == null) entityBaseUris = new HashMap<>();
-                                entityBaseUris.put(piId, piSysId);
+                        case XMLStreamConstants.CDATA -> {
+                            char[] textChars = reader.getTextCharacters();
+                            int start = reader.getTextStart();
+                            int length = reader.getTextLength();
+                            if (length > 0) {
+                                hasCdata = true;
+                                if (trackSourceLocations && textBuffer.isEmpty()) {
+                                    Location loc = reader.getLocation();
+                                    if (loc != null) {
+                                        textLine = loc.getLineNumber();
+                                        textCol = loc.getColumnNumber();
+                                    }
+                                }
+                                textBuffer.append(textChars, start, length);
                             }
                         }
-                    }
-                    case XMLStreamConstants.END_DOCUMENT -> {
-                        flushText(builder, textBuffer, elementStack, textLine, textCol, hasCdata && !hasRegularText);
-                        textLine = -1;
-                        textCol = -1;
-                        hasRegularText = false;
-                        hasCdata = false;
-                        builder.endDocument();
-                    }
-                    case XMLStreamConstants.DTD -> {
-                        DtdMetadata parsed = DtdMetadata.fromWoodstoxDtd(reader, baseUri != null ? baseUri : documentUri);
-                        if (dtdMetadata == null) {
-                            dtdMetadata = parsed != null ? parsed : new DtdMetadata();
+                        case XMLStreamConstants.COMMENT -> {
+                            if (stripCommentsAndPis) {
+                                break;
+                            }
+                            flushText(builder, textBuffer, elementStack, textLine, textCol, hasCdata && !hasRegularText);
+                            textLine = -1;
+                            textCol = -1;
+                            hasRegularText = false;
+                            hasCdata = false;
+                            int cLine = -1;
+                            int cCol = -1;
+                            if (trackSourceLocations) {
+                                Location loc = reader.getLocation();
+                                if (loc != null) {
+                                    cLine = loc.getLineNumber();
+                                    cCol = loc.getColumnNumber();
+                                }
+                            }
+                            String comment = reader.getText();
+                            builder.addComment(comment, cLine, cCol);
                         }
-                    }
-                    default -> {
-                        // Ignore DTD, ENTITY_REFERENCE, etc.
+                        case XMLStreamConstants.PROCESSING_INSTRUCTION -> {
+                            if (stripCommentsAndPis) {
+                                break;
+                            }
+                            flushText(builder, textBuffer, elementStack, textLine, textCol, hasCdata && !hasRegularText);
+                            textLine = -1;
+                            textCol = -1;
+                            hasRegularText = false;
+                            hasCdata = false;
+                            int piLine = -1;
+                            int piCol = -1;
+                            Location piLoc = reader.getLocation();
+                            String piSysId = piLoc != null ? piLoc.getSystemId() : null;
+                            if (trackSourceLocations) {
+                                if (piLoc != null) {
+                                    piLine = piLoc.getLineNumber();
+                                    piCol = piLoc.getColumnNumber();
+                                }
+                            }
+                            String target = reader.getPITarget();
+                            String data = reader.getPIData();
+                            int piId = builder.addProcessingInstruction(target, data, piLine, piCol);
+                            if (piSysId != null && !piSysId.isEmpty() && rootNormSysId != null) {
+                                String norm = normalizeFileUri(piSysId);
+                                if (!norm.equals(rootNormSysId)) {
+                                    if (entityBaseUris == null) entityBaseUris = new HashMap<>();
+                                    entityBaseUris.put(piId, piSysId);
+                                }
+                            }
+                        }
+                        case XMLStreamConstants.END_DOCUMENT -> {
+                            flushText(builder, textBuffer, elementStack, textLine, textCol, hasCdata && !hasRegularText);
+                            textLine = -1;
+                            textCol = -1;
+                            hasRegularText = false;
+                            hasCdata = false;
+                            builder.endDocument();
+                        }
+                        case XMLStreamConstants.DTD -> {
+                            DtdMetadata parsed = DtdMetadata.fromWoodstoxDtd(reader, baseUri != null ? baseUri : documentUri);
+                            if (dtdMetadata == null) {
+                                dtdMetadata = parsed != null ? parsed : new DtdMetadata();
+                            }
+                        }
+                        default -> {
+                            // Ignore DTD, ENTITY_REFERENCE, etc.
+                        }
                     }
                 }
+            } finally {
+                try {
+                    reader.close();
+                } catch (XMLStreamException ignored) {
+                }
             }
-        } finally {
-            try {
-                reader.close();
-            } catch (XMLStreamException ignored) {
-            }
-        }
 
-        if (entityBaseUris != null) {
-            builder.setEntityBaseUris(entityBaseUris);
+            if (entityBaseUris != null) {
+                builder.setEntityBaseUris(entityBaseUris);
+            }
+            if (dtdMetadata != null) {
+                builder.setDtdMetadata(dtdMetadata);
+            }
+            return builder.buildNodeStore(sharedOffheapArena);
         }
-        if (dtdMetadata != null) {
-            builder.setDtdMetadata(dtdMetadata);
-        }
-        return builder.buildNodeStore();
     }
 
     private static String normalizeFileUri(String sysId) {

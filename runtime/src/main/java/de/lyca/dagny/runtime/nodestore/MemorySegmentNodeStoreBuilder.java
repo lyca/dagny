@@ -20,8 +20,9 @@ import static de.lyca.dagny.runtime.nodestore.OffHeapBuilderHelper.setInt;
 
 /**
  * Document-order builder constructing an off-heap {@link MemorySegmentNodeStore}.
- * Uses native off-heap growable segments during construction and compacts into a single
- * exact-size {@code Arena.ofAuto()} {@link MemorySegment} on {@link #build()}.
+ * Uses a confined off-heap scratch {@link Arena} during construction and deterministically releases
+ * it immediately upon {@link #build()} or {@link #close()}, after compacting into a single
+ * exact-size {@link MemorySegment}.
  */
 public final class MemorySegmentNodeStoreBuilder implements NodeStoreBuilder {
 
@@ -31,7 +32,7 @@ public final class MemorySegmentNodeStoreBuilder implements NodeStoreBuilder {
     private static final int INITIAL_NS_CAPACITY = 32;
 
     private final NamePool namePool;
-    private final Arena scratchArena = Arena.ofAuto();
+    private final Arena scratchArena = Arena.ofConfined();
     private BitSet cdataNodes;
 
     private int capacity;
@@ -93,6 +94,17 @@ public final class MemorySegmentNodeStoreBuilder implements NodeStoreBuilder {
         this.nsElemIds = allocInts(scratchArena, nsCapacity, 0);
         this.nsPrefixCodes = allocInts(scratchArena, nsCapacity, 0);
         this.nsUriCodes = allocInts(scratchArena, nsCapacity, 0);
+    }
+
+    boolean isScratchAlive() {
+        return scratchArena.scope().isAlive();
+    }
+
+    @Override
+    public void close() {
+        if (scratchArena.scope().isAlive()) {
+            scratchArena.close();
+        }
     }
 
     @Override public NamePool getNamePool() { return namePool; }
@@ -444,38 +456,73 @@ public final class MemorySegmentNodeStoreBuilder implements NodeStoreBuilder {
         return build();
     }
 
+    @Override
+    public NodeStore buildNodeStore(boolean sharedOffheapArena) {
+        return sharedOffheapArena ? buildShared() : build();
+    }
+
     public MemorySegmentNodeStore build() {
-        if (stackTop == 0 && parentStack[0] == 0 && getByte(nodeKind, 0) == NodeKind.DOCUMENT) {
-            endDocument();
-        }
-        if (stackTop >= 0) {
-            throw new IllegalStateException(
-                    "Cannot build MemorySegmentNodeStore: there are unclosed elements on the stack");
-        }
-        setInt(textOffset, nodeCount, textLength);
-        boolean hasLocations = trackSourceLocations && lineNumbers != null;
-        OffHeapLayout layout = OffHeapLayout.compute(nodeCount, nsTotalCount, textLength, hasLocations);
-        MemorySegment packed = Arena.ofAuto().allocate(layout.totalBytes(), 8);
+        return buildInternal(null, false);
+    }
 
-        long nodeIntBytes = ((long) nodeCount) << 2;
-        MemorySegment.copy(parent, 0, packed, layout.parentOff(), nodeIntBytes);
-        MemorySegment.copy(prevSibling, 0, packed, layout.prevSiblingOff(), nodeIntBytes);
-        MemorySegment.copy(firstAttribute, 0, packed, layout.firstAttrOff(), nodeIntBytes);
-        MemorySegment.copy(nameCode, 0, packed, layout.nameCodeOff(), nodeIntBytes);
-        MemorySegment.copy(textOffset, 0, packed, layout.textOffsetOff(), ((long) nodeCount + 1L) << 2);
-        MemorySegment.copy(subtreeEnd, 0, packed, layout.subtreeEndOff(), nodeIntBytes);
-        MemorySegment.copy(nodeKind, 0, packed, layout.nodeKindOff(), nodeCount);
-        if (textLength > 0) {
-            MemorySegment.copy(textBuffer, 0, packed, layout.textBufOff(), ((long) textLength) << 1);
-        }
-        if (hasLocations) {
-            MemorySegment.copy(lineNumbers, 0, packed, layout.lineOff(), nodeIntBytes);
-            MemorySegment.copy(columnNumbers, 0, packed, layout.colOff(), nodeIntBytes);
-        }
-        OffHeapBuilderHelper.packNamespaces(
-                packed, layout, nodeCount, nsTotalCount, nsElemIds, nsPrefixCodes, nsUriCodes);
+    public MemorySegmentNodeStore buildShared() {
+        return buildInternal(null, true);
+    }
 
-        return new MemorySegmentNodeStore(packed, layout, nodeCount, nsTotalCount, textLength,
-                namePool, documentUri, baseUri, cdataNodes, entityBaseUris, dtdMetadata);
+    public MemorySegmentNodeStore build(Arena targetArena) {
+        return buildInternal(Objects.requireNonNull(targetArena, "targetArena must not be null"), false);
+    }
+
+    private MemorySegmentNodeStore buildInternal(Arena explicitArena, boolean ownArena) {
+        Arena targetArena = null;
+        boolean constructed = false;
+        try {
+            if (!scratchArena.scope().isAlive()) {
+                throw new IllegalStateException("MemorySegmentNodeStoreBuilder has already been closed or built");
+            }
+            if (stackTop == 0 && parentStack[0] == 0 && getByte(nodeKind, 0) == NodeKind.DOCUMENT) {
+                endDocument();
+            }
+            if (stackTop >= 0) {
+                throw new IllegalStateException(
+                        "Cannot build MemorySegmentNodeStore: there are unclosed elements on the stack");
+            }
+            setInt(textOffset, nodeCount, textLength);
+            boolean hasLocations = trackSourceLocations && lineNumbers != null;
+            OffHeapLayout layout = OffHeapLayout.compute(nodeCount, nsTotalCount, textLength, hasLocations);
+            targetArena = explicitArena != null
+                    ? explicitArena
+                    : (ownArena ? Arena.ofShared() : Arena.ofAuto());
+            MemorySegment packed = targetArena.allocate(layout.totalBytes(), 8);
+
+            long nodeIntBytes = ((long) nodeCount) << 2;
+            MemorySegment.copy(parent, 0, packed, layout.parentOff(), nodeIntBytes);
+            MemorySegment.copy(prevSibling, 0, packed, layout.prevSiblingOff(), nodeIntBytes);
+            MemorySegment.copy(firstAttribute, 0, packed, layout.firstAttrOff(), nodeIntBytes);
+            MemorySegment.copy(nameCode, 0, packed, layout.nameCodeOff(), nodeIntBytes);
+            MemorySegment.copy(textOffset, 0, packed, layout.textOffsetOff(), ((long) nodeCount + 1L) << 2);
+            MemorySegment.copy(subtreeEnd, 0, packed, layout.subtreeEndOff(), nodeIntBytes);
+            MemorySegment.copy(nodeKind, 0, packed, layout.nodeKindOff(), nodeCount);
+            if (textLength > 0) {
+                MemorySegment.copy(textBuffer, 0, packed, layout.textBufOff(), ((long) textLength) << 1);
+            }
+            if (hasLocations) {
+                MemorySegment.copy(lineNumbers, 0, packed, layout.lineOff(), nodeIntBytes);
+                MemorySegment.copy(columnNumbers, 0, packed, layout.colOff(), nodeIntBytes);
+            }
+            OffHeapBuilderHelper.packNamespaces(
+                    packed, layout, nodeCount, nsTotalCount, nsElemIds, nsPrefixCodes, nsUriCodes);
+
+            MemorySegmentNodeStore store = new MemorySegmentNodeStore(
+                    packed, ownArena ? targetArena : null, layout, nodeCount, nsTotalCount, textLength,
+                    namePool, documentUri, baseUri, cdataNodes, entityBaseUris, dtdMetadata);
+            constructed = true;
+            return store;
+        } finally {
+            if (!constructed && ownArena && targetArena != null && targetArena.scope().isAlive()) {
+                targetArena.close();
+            }
+            close();
+        }
     }
 }

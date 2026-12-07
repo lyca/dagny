@@ -125,6 +125,7 @@ public final class Controller {
     private final AccumulatorStateManager accumulators = new AccumulatorStateManager();
     private final TransientNodeRegistry transientNodes = new TransientNodeRegistry();
     private final ResourceConflictTracker resourceConflicts = new ResourceConflictTracker();
+    private final TransformResourceTracker resourceTracker = new TransformResourceTracker();
 
     private Executable exec;
     private DynamicContext dynamicContext;
@@ -704,11 +705,16 @@ public final class Controller {
     public void recordReadUri(String uri) { resourceConflicts.recordRead(uri); }
     public void recordWriteUri(String uri) { resourceConflicts.recordWrite(uri); }
 
+    public void trackResource(Object resource) { resourceTracker.track(resource); }
+    public boolean hasTrackedResources() { return resourceTracker.hasTrackedResources(); }
+    public void closeTransformResources(Set<NodeStore> retained) { resourceTracker.closeUnretained(retained); }
+
     public void reset() {
         frameManager.reset();
         stacks.reset();
         accumulators.reset();
         resourceConflicts.reset();
+        resourceTracker.closeAll();
         baseOutputUri = null;
         currentlyEvaluatingKeys.clear();
         documentCache.clear();

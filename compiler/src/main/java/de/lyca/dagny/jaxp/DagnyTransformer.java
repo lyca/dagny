@@ -14,6 +14,7 @@ import de.lyca.dagny.runtime.serializer.ResultDocumentHandler;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.TransformResourceTracker;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
@@ -41,6 +42,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 
 /**
  * Standard JAXP {@link Transformer} implementation delegating to a {@link CompiledStylesheet}.
@@ -246,6 +248,22 @@ public final class DagnyTransformer extends Transformer {
 
     private void transformInternal(Source xmlSource, Result xmlResult) throws Exception {
         controller.reset();
+        this.lastRawResult = null;
+        boolean completedNormally = false;
+        try {
+            executeTransform(xmlSource, xmlResult);
+            completedNormally = true;
+        } finally {
+            if (controller.hasTrackedResources()) {
+                Set<NodeStore> retained = completedNormally
+                        ? TransformResourceTracker.collectNodeStores(this.lastRawResult, controller.rawResultSequence())
+                        : Set.of();
+                controller.closeTransformResources(retained);
+            }
+        }
+    }
+
+    private void executeTransform(Source xmlSource, Result xmlResult) throws Exception {
         if (configuredDefaultLanguage != null) {
             controller.setDefaultLanguage(configuredDefaultLanguage);
         }
@@ -518,21 +536,23 @@ public final class DagnyTransformer extends Transformer {
         }
         de.lyca.dagny.runtime.loader.WhitespaceFilter filter = compiledStylesheet != null ? compiledStylesheet.getWhitespaceFilter() : null;
         if (source instanceof StreamSource streamSource) {
-            XmlTreeLoader loader = new XmlTreeLoader(overlay);
+            XmlTreeLoader loader = new XmlTreeLoader(overlay).setSharedOffheapArena(true);
+            NodeStore loaded;
             if (streamSource.getReader() != null) {
-                return loader.loadNodeStore(streamSource.getReader(), filter, streamSource.getSystemId());
-            }
-            if (streamSource.getInputStream() != null) {
-                return loader.loadNodeStore(streamSource.getInputStream(), filter, streamSource.getSystemId());
-            }
-            if (streamSource.getSystemId() != null) {
+                loaded = loader.loadNodeStore(streamSource.getReader(), filter, streamSource.getSystemId());
+            } else if (streamSource.getInputStream() != null) {
+                loaded = loader.loadNodeStore(streamSource.getInputStream(), filter, streamSource.getSystemId());
+            } else if (streamSource.getSystemId() != null) {
                 String sysId = streamSource.getSystemId();
                 java.nio.file.Path path = sysId.startsWith("file:") ? java.nio.file.Path.of(java.net.URI.create(sysId)) : java.nio.file.Path.of(sysId);
-                return configuredInitialDocumentUri != null
+                loaded = configuredInitialDocumentUri != null
                         ? loader.loadNodeStore(path, filter, configuredInitialDocumentUri)
                         : loader.loadNodeStore(path, filter);
+            } else {
+                return FlatNodeStore.builder(overlay).build();
             }
-            return FlatNodeStore.builder(overlay).build();
+            controller.trackResource(loaded);
+            return loaded;
         }
         throw new UnsupportedOperationException("Unsupported JAXP Source type: " + (source != null ? source.getClass().getName() : "null"));
     }

@@ -5,9 +5,12 @@ package de.lyca.dagny.jaxp;
 
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.MemorySegmentNodeStore;
+import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.Sequence;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import javax.xml.transform.TransformerException;
 import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
@@ -17,6 +20,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class OffHeapTransformTest {
 
@@ -66,10 +70,69 @@ class OffHeapTransformTest {
             offheapTransformer.transform(new StreamSource(mainFile.toFile()), new StreamResult(offheapOut));
 
             assertThat(offheapTransformer.getController().initialDocument()).isInstanceOf(MemorySegmentNodeStore.class);
+            MemorySegmentNodeStore initMem = (MemorySegmentNodeStore) offheapTransformer.getController().initialDocument();
+            assertThat(initMem.isOwnedArena()).isTrue();
+            assertThat(initMem.isClosed()).isTrue();
             assertThat(offheapOut.toString()).isEqualTo(heapOut.toString());
             assertThat(offheapOut.toString()).contains("docNote=\"Loaded via fn:doc\"");
             assertThat(offheapOut.toString()).contains("<bucket name=\"A\" size=\"20\"></bucket>");
             assertThat(offheapOut.toString()).contains("<bucket name=\"B\" size=\"20\"></bucket>");
+        } finally {
+            if (prevProp == null) {
+                System.clearProperty(THRESHOLD_PROP);
+            } else {
+                System.setProperty(THRESHOLD_PROP, prevProp);
+            }
+        }
+    }
+
+    @Test
+    void testRawResultPreservesOffHeapNodeStoreAndErrorsStillClose(@TempDir Path dir) throws Exception {
+        Path mainFile = dir.resolve("data.xml");
+        Files.writeString(mainFile, "<root><entry>Hello Raw OffHeap</entry></root>");
+
+        String rawXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:sequence select="/root/entry"/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String errorXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:message terminate="yes">Boom</xsl:message>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        TransformerFactory factory = new DagnyTransformerFactory();
+        var rawTemplates = factory.newTemplates(new StreamSource(new StringReader(rawXslt)));
+        var errTemplates = factory.newTemplates(new StreamSource(new StringReader(errorXslt)));
+
+        String prevProp = System.getProperty(THRESHOLD_PROP);
+        System.setProperty(THRESHOLD_PROP, "16");
+        try {
+            DagnyTransformer rawTransformer = (DagnyTransformer) rawTemplates.newTransformer();
+            rawTransformer.setRawDeliveryFormat(true);
+            rawTransformer.transform(new StreamSource(mainFile.toFile()), new StreamResult(new StringWriter()));
+
+            Sequence raw = rawTransformer.getLastRawResult();
+            assertThat(raw).isNotNull();
+            assertThat(raw.head()).isInstanceOf(NodeItem.class);
+            NodeItem item = (NodeItem) raw.head();
+            assertThat(item.nodeStore()).isInstanceOf(MemorySegmentNodeStore.class);
+            MemorySegmentNodeStore retained = (MemorySegmentNodeStore) item.nodeStore();
+            assertThat(retained.isClosed()).isFalse();
+            assertThat(item.stringValue()).isEqualTo("Hello Raw OffHeap");
+            retained.close();
+            assertThat(retained.isClosed()).isTrue();
+
+            DagnyTransformer errTransformer = (DagnyTransformer) errTemplates.newTransformer();
+            assertThatThrownBy(() -> errTransformer.transform(new StreamSource(mainFile.toFile()), new StreamResult(new StringWriter())))
+                    .isInstanceOf(TransformerException.class);
+            MemorySegmentNodeStore closedOnError = (MemorySegmentNodeStore) errTransformer.getController().initialDocument();
+            assertThat(closedOnError.isClosed()).isTrue();
         } finally {
             if (prevProp == null) {
                 System.clearProperty(THRESHOLD_PROP);

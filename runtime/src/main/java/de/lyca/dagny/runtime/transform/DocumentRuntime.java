@@ -195,7 +195,7 @@ public final class DocumentRuntime {
             }
         }
 
-        XmlTreeLoader loader = new XmlTreeLoader(resolveNamePool(ctrl, currentStore));
+        XmlTreeLoader loader = new XmlTreeLoader(resolveNamePool(ctrl, currentStore)).setSharedOffheapArena(ctrl != null);
         try {
             NodeStore loadedDoc;
             if (filePath != null) {
@@ -206,7 +206,7 @@ public final class DocumentRuntime {
                 }
             }
             if (ctrl != null) {
-                ctrl.documentCache().put(uriKey, loadedDoc); ctrl.recordReadUri(uriKey);
+                ctrl.trackResource(loadedDoc); ctrl.documentCache().put(uriKey, loadedDoc); ctrl.recordReadUri(uriKey);
             }
             return loadedDoc;
         } catch (Exception e) {
@@ -295,7 +295,7 @@ public final class DocumentRuntime {
             WhitespaceFilter filter = ctrl != null && ctrl.activeCompiledStylesheet() != null
                     ? ctrl.activeCompiledStylesheet().getWhitespaceFilter() : null;
             if (filter == null && ctrl != null) filter = ctrl.getAttachment("whitespaceFilter");
-            XmlTreeLoader loader = new XmlTreeLoader(resolveNamePool(ctrl, currentStore));
+            XmlTreeLoader loader = new XmlTreeLoader(resolveNamePool(ctrl, currentStore)).setSharedOffheapArena(ctrl != null);
             Controller.ResourceMapping mapped = UnparsedTextRuntime.findResourceMapping(ctrl, targetUri, uri);
             if (mapped != null && mapped.filePath() != null) {
                 loaded = loader.loadNodeStore(mapped.filePath(), filter);
@@ -329,7 +329,7 @@ public final class DocumentRuntime {
                 loaded = loader.loadNodeStore(targetUri.toURL().openStream(), filter, targetUri.toString());
             }
             if (ctrl != null) {
-                ctrl.documentCache().put(cacheKey, loaded); ctrl.recordReadUri(cacheKey);
+                ctrl.trackResource(loaded); ctrl.documentCache().put(cacheKey, loaded); ctrl.recordReadUri(cacheKey);
             }
             return NodeItem.of(loaded, loaded.getDocumentNode());
         } catch (Exception e) {

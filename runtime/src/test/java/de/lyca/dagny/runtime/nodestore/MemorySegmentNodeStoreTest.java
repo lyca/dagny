@@ -201,4 +201,73 @@ class MemorySegmentNodeStoreTest {
         store.writeStringValue(t, out);
         assertThat(out.toString()).isEqualTo(longText);
     }
+
+    @Test
+    void testDeterministicScratchAndSharedArenaLifecycleAndVirtualThreadReads() throws Exception {
+        for (int round = 0; round < 10; round++) {
+            MemorySegmentNodeStoreBuilder b = MemorySegmentNodeStore.builder();
+            assertThat(b.isScratchAlive()).isTrue();
+            b.startDocument();
+            b.startElement("catalog");
+            for (int i = 0; i < 500; i++) {
+                int item = b.startElement("item");
+                b.addNamespaceDeclaration(item, "ns", "urn:test");
+                b.addAttribute("id", String.valueOf(i));
+                b.addText("Payload " + round + "-" + i);
+                b.endElement();
+            }
+            b.endElement();
+            b.endDocument();
+
+            MemorySegmentNodeStore store = b.buildShared();
+            assertThat(b.isScratchAlive()).isFalse();
+            assertThat(store.isOwnedArena()).isTrue();
+            assertThat(store.isClosed()).isFalse();
+
+            try (store; var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+                List<Future<Integer>> futures = new ArrayList<>();
+                for (int t = 0; t < 8; t++) {
+                    futures.add(pool.submit(() -> AxisNavigator.select(
+                            AxisKind.DESCENDANT, store, store.getDocumentElement(), NodeFilters.elements()).size()));
+                }
+                for (Future<Integer> f : futures) {
+                    assertThat(f.get()).isEqualTo(500);
+                }
+            }
+
+            assertThat(store.isClosed()).isTrue();
+            store.close(); // idempotent
+            assertThatThrownBy(() -> store.getDocumentElement())
+                    .isInstanceOf(IllegalStateException.class);
+        }
+
+        // Scratch arena closes deterministically on build() failure and on builder.close()
+        MemorySegmentNodeStoreBuilder unclosedElemBuilder = MemorySegmentNodeStore.builder();
+        unclosedElemBuilder.startDocument();
+        unclosedElemBuilder.startElement("dangling");
+        assertThat(unclosedElemBuilder.isScratchAlive()).isTrue();
+        assertThatThrownBy(unclosedElemBuilder::buildShared)
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(unclosedElemBuilder.isScratchAlive()).isFalse();
+
+        try (MemorySegmentNodeStoreBuilder abandoned = MemorySegmentNodeStore.builder()) {
+            abandoned.startDocument();
+            abandoned.startElement("partial");
+            assertThat(abandoned.isScratchAlive()).isTrue();
+        }
+
+        // Standalone Arena.ofAuto() fallback remains readable and close() is a safe no-op
+        MemorySegmentNodeStoreBuilder autoBuilder = MemorySegmentNodeStore.builder();
+        autoBuilder.startDocument();
+        autoBuilder.startElement("root");
+        autoBuilder.addText("standalone");
+        autoBuilder.endElement();
+        autoBuilder.endDocument();
+        MemorySegmentNodeStore autoStore = autoBuilder.build();
+        assertThat(autoBuilder.isScratchAlive()).isFalse();
+        assertThat(autoStore.isOwnedArena()).isFalse();
+        assertThat(autoStore.isClosed()).isFalse();
+        autoStore.close();
+        assertThat(autoStore.getStringValue(autoStore.getDocumentElement())).isEqualTo("standalone");
+    }
 }
