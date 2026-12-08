@@ -36,6 +36,14 @@ public record AttributeSetDefinition(
         this(name, useAttributeSets, attributes, 0, "private", false);
     }
 
+    public AttributeSetDefinition withStreamable(boolean newStreamable) {
+        return new AttributeSetDefinition(name, useAttributeSets, attributes, importPrecedence, visibility, newStreamable);
+    }
+
+    public AttributeSetDefinition withAttributes(List<AttributeInstruction> newAttributes) {
+        return new AttributeSetDefinition(name, useAttributeSets, newAttributes, importPrecedence, visibility, streamable);
+    }
+
     @Override
     public void apply(NodeStore store, int contextNode, XmlSerializer serializer, Controller ctrl) {
         if (attributes == null || attributes.isEmpty() || serializer == null) return;

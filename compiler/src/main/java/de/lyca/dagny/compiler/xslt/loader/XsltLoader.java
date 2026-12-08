@@ -105,38 +105,32 @@ public final class XsltLoader {
     }
 
     public Stylesheet load(InputSource source, String systemId) throws Exception {
-        return load(source, systemId, this.staticParameters, this.uriResolver, false, false);
+        CompileOptions options = CompileOptions.builder()
+                .staticParameters(this.staticParameters)
+                .uriResolver(this.uriResolver)
+                .build();
+        return load(source, systemId, options, false, this.namePool);
+    }
+
+    public Stylesheet load(InputSource source, String systemId, CompileOptions options) throws Exception {
+        return load(source, systemId, options, false, this.namePool);
     }
 
     public Stylesheet load(
             InputSource source,
             String systemId,
-            Map<String, Sequence> staticParameters,
-            URIResolver uriResolver,
-            boolean streamingFallback,
-            boolean isSecondaryPackage) throws Exception {
-        return load(source, systemId, staticParameters, uriResolver, streamingFallback, isSecondaryPackage, this.namePool);
-    }
-
-    public Stylesheet load(
-            InputSource source,
-            String systemId,
-            Map<String, Sequence> staticParameters,
-            URIResolver uriResolver,
-            boolean streamingFallback,
+            CompileOptions options,
             boolean isSecondaryPackage,
             NamePool compilationNamePool) throws Exception {
-        Map<String, Sequence> params = staticParameters != null ? new HashMap<>(staticParameters) : new HashMap<>();
+        CompileOptions effOptions = options != null ? options : CompileOptions.DEFAULT;
         NamePool effectivePool = compilationNamePool != null ? compilationNamePool : this.namePool;
-        ModuleReader moduleReader = new ModuleReader(uriResolver, params, effectivePool);
+        ModuleReader moduleReader = new ModuleReader(effOptions.uriResolver(), effOptions.staticParameters(), effectivePool);
         PrecedenceResolver precedenceResolver = new PrecedenceResolver(
                 moduleReader,
                 this.modelBuilder,
                 this.packageLinker,
                 this.staticChecker,
-                uriResolver,
-                params,
-                streamingFallback,
+                effOptions,
                 isSecondaryPackage
         );
         return precedenceResolver.resolve(source, systemId);

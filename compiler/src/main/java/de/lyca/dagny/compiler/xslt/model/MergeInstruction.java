@@ -10,4 +10,10 @@ public record MergeInstruction(
         List<XsltInstruction> actionChildren,
         List<XsltInstruction> fallbacks
 ) implements XsltInstruction {
+    public MergeInstruction withSourcesAndChildren(
+            List<MergeSourceDefinition> newSources,
+            List<XsltInstruction> newActionChildren,
+            List<XsltInstruction> newFallbacks) {
+        return new MergeInstruction(newSources, newActionChildren, newFallbacks);
+    }
 }

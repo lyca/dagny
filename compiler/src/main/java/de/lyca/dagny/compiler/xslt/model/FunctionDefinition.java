@@ -73,6 +73,14 @@ public record FunctionDefinition(
         this(name, asType, visibility, params, body, (asType != null && !asType.isBlank()) ? SequenceTypeParser.parse(asType.trim()) : null, visibility);
     }
 
+    public FunctionDefinition withStreamability(String newStreamability) {
+        return new FunctionDefinition(name, namespaceUri, asType, visibility, params, body, asSequenceType, declaredVisibility, cached, newEachTime, declaringStylesheet, newStreamability);
+    }
+
+    public FunctionDefinition withBody(List<XsltInstruction> newBody) {
+        return new FunctionDefinition(name, namespaceUri, asType, visibility, params, newBody, asSequenceType, declaredVisibility, cached, newEachTime, declaringStylesheet, streamability);
+    }
+
     private record FunctionIdentityKey(FunctionDefinition fn) {
         @Override
         public boolean equals(Object o) {

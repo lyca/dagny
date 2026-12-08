@@ -48,6 +48,10 @@ public record AccumulatorDefinition(
         this(name, qnameKey, asType, asSequenceType, initialValue, initialValueAst, streamable, rules, 0);
     }
 
+    public AccumulatorDefinition withStreamable(boolean newStreamable) {
+        return new AccumulatorDefinition(name, qnameKey, asType, asSequenceType, initialValue, initialValueAst, newStreamable, rules, importPrecedence);
+    }
+
     private static CompiledStylesheet resolveCompiledStylesheet(Controller ctrl) {
         if (ctrl != null && ctrl.activeCompiledStylesheet() != null) {
             return ctrl.activeCompiledStylesheet();

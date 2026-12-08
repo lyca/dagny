@@ -4,6 +4,8 @@
 package de.lyca.dagny.jaxp;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
+import de.lyca.dagny.compiler.streaming.StreamingFallbackPolicy;
+import de.lyca.dagny.compiler.xslt.loader.CompileOptions;
 import de.lyca.dagny.compiler.xslt.loader.PackageRegistry;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
@@ -42,7 +44,7 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     private volatile ConcurrentHashMap<String, Sequence> staticParameters = new ConcurrentHashMap<>();
     private volatile URIResolver uriResolver;
     private volatile ErrorListener errorListener;
-    private volatile boolean streamingFallback;
+    private volatile StreamingFallbackPolicy streamingFallbackPolicy = StreamingFallbackPolicy.STRICT;
     private volatile boolean supportsStreaming = true;
     private volatile boolean supportsDynamicEvaluation = true;
     private volatile boolean supportsBackwardsCompatibility = true;
@@ -83,6 +85,14 @@ public final class DagnyTransformerFactory extends TransformerFactory {
         this.staticParameters = next;
     }
 
+    public void setStreamingFallbackPolicy(StreamingFallbackPolicy policy) {
+        this.streamingFallbackPolicy = Objects.requireNonNullElse(policy, StreamingFallbackPolicy.STRICT);
+    }
+
+    public StreamingFallbackPolicy getStreamingFallbackPolicy() {
+        return streamingFallbackPolicy;
+    }
+
     @Override
     public Transformer newTransformer() throws TransformerConfigurationException {
         String identityXslt = """
@@ -110,23 +120,25 @@ public final class DagnyTransformerFactory extends TransformerFactory {
             if (inputSource.getSystemId() == null && systemId != null) {
                 inputSource.setSystemId(systemId);
             }
-            Map<String, Sequence> staticParamsSnapshot = Map.copyOf(this.staticParameters);
-            URIResolver resolver = this.uriResolver;
-            boolean fallback = this.streamingFallback;
+            CompileOptions compileOptions = CompileOptions.builder()
+                    .staticParameters(this.staticParameters)
+                    .uriResolver(this.uriResolver)
+                    .streamingFallbackPolicy(this.streamingFallbackPolicy)
+                    .build();
             ProcessorCapabilities caps = new ProcessorCapabilities(
                     this.supportsStreaming,
                     this.supportsDynamicEvaluation,
                     this.supportsBackwardsCompatibility
             );
             NamePool compilePool = this.namePool.createChildPool();
-            XsltLoader loader = new XsltLoader(this.packageRegistry, resolver, compilePool);
+            XsltLoader loader = new XsltLoader(this.packageRegistry, compileOptions.uriResolver(), compilePool);
             Stylesheet stylesheet = ScopedValue.where(FunctionIntrospectionHelper.CURRENT_CAPABILITIES, caps)
-                    .call(() -> loader.load(inputSource, systemId, staticParamsSnapshot, resolver, fallback, false, compilePool));
+                    .call(() -> loader.load(inputSource, systemId, compileOptions, false, compilePool));
             CompiledStylesheet compiled = ScopedValue.where(FunctionIntrospectionHelper.CURRENT_CAPABILITIES, caps)
                     .call(() -> bytecodeCompiler.compile(stylesheet, compilePool));
             de.lyca.dagny.runtime.serializer.OutputProperties defaultProps = stylesheet.effectiveOutputProperties(null);
             Properties jaxpProps = toProperties(defaultProps);
-            return new DagnyTemplates(compiled, stylesheet, jaxpProps, staticParamsSnapshot, compilePool, caps);
+            return new DagnyTemplates(compiled, stylesheet, jaxpProps, compileOptions.staticParameters(), compilePool, caps);
         } catch (Exception e) {
             if (errorListener != null) {
                 try {
@@ -210,7 +222,9 @@ public final class DagnyTransformerFactory extends TransformerFactory {
             }
             this.staticParameters = next;
         } else if ("streaming-fallback".equals(name)) {
-            this.streamingFallback = parseBooleanAttribute(value);
+            this.streamingFallbackPolicy = parseBooleanAttribute(value)
+                    ? StreamingFallbackPolicy.FALLBACK_TO_NON_STREAMING
+                    : StreamingFallbackPolicy.STRICT;
         } else if ("supports-streaming".equals(name)) {
             this.supportsStreaming = parseBooleanAttribute(value);
         } else if ("supports-dynamic-evaluation".equals(name)) {
@@ -225,7 +239,7 @@ public final class DagnyTransformerFactory extends TransformerFactory {
         if ("static-parameters".equals(name)) {
             return Map.copyOf(this.staticParameters);
         } else if ("streaming-fallback".equals(name)) {
-            return streamingFallback;
+            return streamingFallbackPolicy == StreamingFallbackPolicy.FALLBACK_TO_NON_STREAMING;
         } else if ("supports-streaming".equals(name)) {
             return supportsStreaming;
         } else if ("supports-dynamic-evaluation".equals(name)) {

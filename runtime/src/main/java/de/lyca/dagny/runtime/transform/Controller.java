@@ -162,7 +162,7 @@ public final class Controller {
     private final Map<Object, Sequence> functionCache = new HashMap<>();
 
     private boolean assertionsEnabled = true;
-    private final List<String> recordedMessages = new ArrayList<>();
+    private MessageListener messageListener;
     private int messageDepth;
 
     private final Map<String, Sequence> suppliedParameters = new HashMap<>();
@@ -480,7 +480,8 @@ public final class Controller {
     // --- Messages, Assertions, Collections, Precedence, Collations ---
     public boolean assertionsEnabled() { return assertionsEnabled; }
     public void setAssertionsEnabled(boolean enabled) { this.assertionsEnabled = enabled; }
-    public List<String> recordedMessages() { return recordedMessages; }
+    public MessageListener messageListener() { return messageListener; }
+    public void setMessageListener(MessageListener listener) { this.messageListener = listener; }
     public int messageDepth() { return messageDepth; }
     public void setMessageDepth(int depth) { this.messageDepth = depth; }
 
@@ -731,7 +732,7 @@ public final class Controller {
         lastCapturedSequence = null;
         functionCache.clear();
         assertionsEnabled = true;
-        recordedMessages.clear();
+        messageListener = null;
         messageDepth = 0;
         suppliedParameters.clear();
         resultDocumentHandler = null;

@@ -4,18 +4,17 @@
 package de.lyca.dagny.jaxp;
 
 import de.lyca.dagny.compiler.codegen.CompilerRuntimeBridge;
-import de.lyca.dagny.runtime.collation.CollationResolver;
-import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.CaptureSerializer;
-import de.lyca.dagny.runtime.serializer.ResultDocumentHandler;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.ExecutionEntry;
 import de.lyca.dagny.runtime.transform.TransformResourceTracker;
+import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
@@ -42,6 +41,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 
@@ -62,63 +62,16 @@ public final class DagnyTransformer extends Transformer {
     private boolean overlayUsedInTransform;
     private Sequence lastRawResult;
     private final Controller controller;
-    private ResultDocumentHandler configuredResultDocumentHandler;
-    private Boolean configuredAssertionsEnabled;
-    private Boolean configuredDynamicEvaluationEnabled;
-    private Boolean configuredStreamingEnabled;
-    private Boolean configuredBackwardsCompatibilityEnabled;
-    private Integer configuredInitialContextNode;
-    private NodeStore configuredInitialSourceStore;
-    private int configuredInitialSourceNode = -1;
-    private String configuredInitialDocumentUri;
-    private String configuredDefaultLanguage;
-    private CollationResolver configuredCollationResolver;
-    private boolean rawDeliveryFormat;
+    private final TransformOptions defaultOptions;
+    private TransformOptions options;
     private boolean primaryOutputWritten;
 
-    public void setDefaultLanguage(String lang) {
-        this.configuredDefaultLanguage = lang;
+    public TransformOptions options() {
+        return options;
     }
 
-    public void setCollationResolver(CollationResolver resolver) {
-        this.configuredCollationResolver = resolver;
-    }
-
-    public void setResultDocumentHandler(ResultDocumentHandler handler) {
-        this.configuredResultDocumentHandler = handler;
-    }
-
-    public void setAssertionsEnabled(boolean enabled) {
-        this.configuredAssertionsEnabled = enabled;
-    }
-
-    public void setDynamicEvaluationEnabled(boolean enabled) {
-        this.configuredDynamicEvaluationEnabled = enabled;
-    }
-
-    public void setStreamingEnabled(boolean enabled) {
-        this.configuredStreamingEnabled = enabled;
-    }
-
-    public void setBackwardsCompatibilityEnabled(boolean enabled) {
-        this.configuredBackwardsCompatibilityEnabled = enabled;
-    }
-
-    public void setInitialContextNode(int nodeId) {
-        this.configuredInitialContextNode = nodeId;
-    }
-
-    public void setInitialSourceNode(NodeStore store, int nodeId) {
-        this.configuredInitialSourceStore = store;
-        this.configuredInitialSourceNode = nodeId;
-    }
-
-    public void setInitialDocumentUri(String documentUri) {
-        this.configuredInitialDocumentUri = documentUri;
-    }
-
-    public void setRawDeliveryFormat(boolean raw) {
-        this.rawDeliveryFormat = raw;
+    public void setOptions(TransformOptions options) {
+        this.options = Objects.requireNonNullElse(options, TransformOptions.DEFAULT);
     }
 
     public boolean isPrimaryOutputWritten() {
@@ -142,11 +95,20 @@ public final class DagnyTransformer extends Transformer {
         return controller;
     }
 
-    public DagnyTransformer(CompiledStylesheet compiledStylesheet, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet, Properties outputProperties, Controller controller, NamePool namePool) {
+    public DagnyTransformer(
+            CompiledStylesheet compiledStylesheet,
+            de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet,
+            Properties outputProperties,
+            Controller controller,
+            NamePool namePool,
+            TransformOptions defaultOptions
+    ) {
         this.compiledStylesheet = compiledStylesheet;
         this.stylesheet = stylesheet;
         this.outputProperties = outputProperties != null ? outputProperties : new Properties();
         this.defaultOutputProperties = (Properties) this.outputProperties.clone();
+        this.defaultOptions = defaultOptions != null ? defaultOptions : TransformOptions.DEFAULT;
+        this.options = this.defaultOptions;
         de.lyca.dagny.runtime.transform.Executable compiledExec = compiledStylesheet != null ? compiledStylesheet.getExecutable() : null;
         NamePool resolvedPool = namePool != null ? namePool
                 : (compiledExec != null && compiledExec.namePool() != null
@@ -173,16 +135,20 @@ public final class DagnyTransformer extends Transformer {
         }
     }
 
+    public DagnyTransformer(CompiledStylesheet compiledStylesheet, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet, Properties outputProperties, Controller controller, NamePool namePool) {
+        this(compiledStylesheet, stylesheet, outputProperties, controller, namePool, TransformOptions.DEFAULT);
+    }
+
     public DagnyTransformer(CompiledStylesheet compiledStylesheet, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet, Properties outputProperties, Controller controller) {
-        this(compiledStylesheet, stylesheet, outputProperties, controller, null);
+        this(compiledStylesheet, stylesheet, outputProperties, controller, null, TransformOptions.DEFAULT);
     }
 
     public DagnyTransformer(CompiledStylesheet compiledStylesheet, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet, Properties outputProperties) {
-        this(compiledStylesheet, stylesheet, outputProperties, null, null);
+        this(compiledStylesheet, stylesheet, outputProperties, null, null, TransformOptions.DEFAULT);
     }
 
     public DagnyTransformer(CompiledStylesheet compiledStylesheet, Properties outputProperties) {
-        this(compiledStylesheet, null, outputProperties, null, null);
+        this(compiledStylesheet, null, outputProperties, null, null, TransformOptions.DEFAULT);
     }
 
     public CompiledStylesheet compiledStylesheet() {
@@ -209,18 +175,7 @@ public final class DagnyTransformer extends Transformer {
         this.errorListener = null;
         this.lastRawResult = null;
         this.primaryOutputWritten = false;
-        this.configuredInitialSourceStore = null;
-        this.configuredInitialSourceNode = -1;
-        this.configuredInitialContextNode = null;
-        this.configuredInitialDocumentUri = null;
-        this.configuredResultDocumentHandler = null;
-        this.configuredAssertionsEnabled = null;
-        this.configuredDynamicEvaluationEnabled = null;
-        this.configuredStreamingEnabled = null;
-        this.configuredBackwardsCompatibilityEnabled = null;
-        this.configuredDefaultLanguage = null;
-        this.configuredCollationResolver = null;
-        this.rawDeliveryFormat = false;
+        this.options = this.defaultOptions;
         this.namePool = null;
         this.overlayUsedInTransform = false;
         controller.reset();
@@ -271,11 +226,15 @@ public final class DagnyTransformer extends Transformer {
     }
 
     private void executeTransform(Source xmlSource, Result xmlResult) throws Exception {
-        if (configuredDefaultLanguage != null) {
-            controller.setDefaultLanguage(configuredDefaultLanguage);
+        TransformOptions currentOptions = this.options;
+        if (currentOptions.defaultLanguage() != null) {
+            controller.setDefaultLanguage(currentOptions.defaultLanguage());
         }
-        if (configuredCollationResolver != null) {
-            controller.setCollationResolver(configuredCollationResolver);
+        if (currentOptions.collationResolver() != null) {
+            controller.setCollationResolver(currentOptions.collationResolver());
+        }
+        if (currentOptions.messageListener() != null) {
+            controller.setMessageListener(currentOptions.messageListener());
         }
         NamePool overlay = (!overlayUsedInTransform && this.namePool != null)
                 ? this.namePool
@@ -287,37 +246,30 @@ public final class DagnyTransformer extends Transformer {
         this.primaryOutputWritten = false;
         NodeStore store;
         int defaultInitNode;
-        if (configuredInitialSourceStore != null) {
-            store = configuredInitialSourceStore;
-            int srcNode = configuredInitialSourceNode >= 0 ? configuredInitialSourceNode : store.getDocumentNode();
+        if (currentOptions.initialSourceStore() != null) {
+            store = currentOptions.initialSourceStore();
+            int srcNode = currentOptions.initialSourceNode() >= 0 ? currentOptions.initialSourceNode() : store.getDocumentNode();
             defaultInitNode = srcNode;
         } else {
-            store = loadSourceToStore(xmlSource, overlay);
+            store = loadSourceToStore(xmlSource, overlay, currentOptions.initialDocumentUri());
             defaultInitNode = (xmlSource != null && store != null) ? store.getDocumentNode() : -1;
         }
         controller.setInitialDocument(store);
-        controller.setInitialContextNode(configuredInitialContextNode != null ? configuredInitialContextNode : defaultInitNode);
-        if (configuredResultDocumentHandler != null) {
-            controller.setResultDocumentHandler(configuredResultDocumentHandler);
+        controller.setInitialContextNode(currentOptions.initialContextNode() != null ? currentOptions.initialContextNode() : defaultInitNode);
+        if (currentOptions.resultDocumentHandler() != null) {
+            controller.setResultDocumentHandler(currentOptions.resultDocumentHandler());
         }
-        if (configuredAssertionsEnabled != null) {
-            controller.setAssertionsEnabled(configuredAssertionsEnabled);
-        }
-        if (configuredDynamicEvaluationEnabled != null) {
-            controller.setDynamicEvaluationEnabled(configuredDynamicEvaluationEnabled);
-        }
-        if (configuredStreamingEnabled != null) {
-            controller.setStreamingEnabled(configuredStreamingEnabled);
-        }
-        if (configuredBackwardsCompatibilityEnabled != null) {
-            controller.setBackwardsCompatibilityEnabled(configuredBackwardsCompatibilityEnabled);
-        }
+        controller.setAssertionsEnabled(currentOptions.assertionsEnabled());
+        controller.setDynamicEvaluationEnabled(currentOptions.dynamicEvaluationEnabled());
+        controller.setStreamingEnabled(currentOptions.streamingEnabled());
+        controller.setBackwardsCompatibilityEnabled(currentOptions.backwardsCompatibilityEnabled());
         Writer writer = getResultWriter(xmlResult);
         de.lyca.dagny.runtime.serializer.OutputProperties baseProps = stylesheet != null ? stylesheet.effectiveOutputProperties(null) : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
         de.lyca.dagny.runtime.serializer.OutputProperties effectiveProps = resolveOutputProperties(baseProps, outputProperties);
         XmlSerializer serializer;
         CaptureSerializer rawCapture = null;
-        if (rawDeliveryFormat) {
+        boolean rawDelivery = currentOptions.rawDeliveryFormat();
+        if (rawDelivery) {
             rawCapture = new CaptureSerializer(true);
             rawCapture.setTemporaryOutputState(false);
             serializer = rawCapture;
@@ -408,7 +360,7 @@ public final class DagnyTransformer extends Transformer {
         }
 
         if (initialFunction != null) {
-            compiledStylesheet.transform(controller, store, null, "__dagny_init_globals_only__", serializer);
+            compiledStylesheet.transform(controller, store, null, ExecutionEntry.INITIAL_FUNCTION, null, serializer);
 
             Object rawParams = parameters.get("initial-function-params");
             if (rawParams == null) {
@@ -453,7 +405,7 @@ public final class DagnyTransformer extends Transformer {
             Sequence result = func.invoke(store, -1, funcArgs, controller);
             this.lastRawResult = result;
             controller.setRawResultSequence(result);
-            if (!rawDeliveryFormat) {
+            if (!rawDelivery) {
                 TransformRuntime.emitSequence(result, serializer);
                 serializer.ensureDocumentEnded();
                 writer.flush();
@@ -469,7 +421,7 @@ public final class DagnyTransformer extends Transformer {
             initMatchSel = parameters.get("xsl:initial-match-selection");
         }
 
-        if (xmlSource == null && configuredInitialSourceStore == null && initialTemplate == null && initMatchSel == null) {
+        if (xmlSource == null && currentOptions.initialSourceStore() == null && initialTemplate == null && initMatchSel == null) {
             if (stylesheet != null && (stylesheet.findTemplateByName("xsl:initial-template") != null ||
                                        stylesheet.findTemplateByName("Q{http://www.w3.org/1999/XSL/Transform}initial-template") != null ||
                                        stylesheet.findTemplateByName("initial-template") != null)) {
@@ -480,7 +432,7 @@ public final class DagnyTransformer extends Transformer {
         }
 
         if (initMatchSel != null && initialTemplate == null) {
-            compiledStylesheet.transform(controller, store, initialMode, "__dagny_init_globals_only__", serializer);
+            compiledStylesheet.transform(controller, store, initialMode, ExecutionEntry.INIT_GLOBALS_ONLY, null, serializer);
             String effectiveMode = initialMode;
             if (effectiveMode == null || "#default".equals(effectiveMode)) {
                 effectiveMode = (stylesheet != null && stylesheet.defaultMode() != null) ? stylesheet.defaultMode() : "#default";
@@ -506,7 +458,10 @@ public final class DagnyTransformer extends Transformer {
             return;
         }
 
-        compiledStylesheet.transform(controller, store, initialMode, initialTemplate, serializer);
+        ExecutionEntry entry = (initialTemplate != null && !initialTemplate.isEmpty())
+                ? ExecutionEntry.NAMED_TEMPLATE
+                : ExecutionEntry.MATCH;
+        compiledStylesheet.transform(controller, store, initialMode, entry, initialTemplate, serializer);
         finishTransformOutput(serializer, rawCapture, writer);
     }
 
@@ -537,7 +492,7 @@ public final class DagnyTransformer extends Transformer {
         return StringValue.of(val.toString());
     }
 
-    private NodeStore loadSourceToStore(Source source, NamePool overlay) throws Exception {
+    private NodeStore loadSourceToStore(Source source, NamePool overlay, String initialDocumentUri) throws Exception {
         if (source == null) {
             de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder b = FlatNodeStore.builder(overlay);
             b.startDocument();
@@ -555,8 +510,8 @@ public final class DagnyTransformer extends Transformer {
             } else if (streamSource.getSystemId() != null) {
                 String sysId = streamSource.getSystemId();
                 java.nio.file.Path path = sysId.startsWith("file:") ? java.nio.file.Path.of(java.net.URI.create(sysId)) : java.nio.file.Path.of(sysId);
-                loaded = configuredInitialDocumentUri != null
-                        ? loader.loadNodeStore(path, filter, configuredInitialDocumentUri)
+                loaded = initialDocumentUri != null
+                        ? loader.loadNodeStore(path, filter, initialDocumentUri)
                         : loader.loadNodeStore(path, filter);
             } else {
                 return FlatNodeStore.builder(overlay).build();
@@ -651,9 +606,9 @@ public final class DagnyTransformer extends Transformer {
         String doctypePublic = p.getProperty(OutputKeys.DOCTYPE_PUBLIC, base.doctypePublic());
         String doctypeSystem = p.getProperty(OutputKeys.DOCTYPE_SYSTEM, base.doctypeSystem());
         String mediaType = p.getProperty(OutputKeys.MEDIA_TYPE, base.mediaType());
-        String escapeUri = p.getProperty("escape-uri-attributes", p.getProperty("{http://saxon.sf.net/}escape-uri-attributes"));
+        String escapeUri = p.getProperty("escape-uri-attributes");
         boolean isEscapeUri = escapeUri != null ? (!"no".equalsIgnoreCase(escapeUri.trim()) && !"false".equalsIgnoreCase(escapeUri.trim()) && !"0".equals(escapeUri.trim())) : base.escapeUriAttributes();
-        String incContentTypeStr = p.getProperty("include-content-type", p.getProperty("{http://saxon.sf.net/}include-content-type"));
+        String incContentTypeStr = p.getProperty("include-content-type");
         boolean isIncContentType = incContentTypeStr != null ? (!"no".equalsIgnoreCase(incContentTypeStr.trim()) && !"false".equalsIgnoreCase(incContentTypeStr.trim()) && !"0".equals(incContentTypeStr.trim())) : base.includeContentType();
         String undeclStr = p.getProperty("undeclare-prefixes");
         boolean isUndecl = undeclStr != null ? ("yes".equalsIgnoreCase(undeclStr.trim()) || "true".equalsIgnoreCase(undeclStr.trim()) || "1".equals(undeclStr.trim())) : base.undeclarePrefixes();

@@ -13,12 +13,15 @@ import de.lyca.dagny.runtime.xdm.Sequence;
  */
 public interface CompiledStylesheet {
 
+    void transform(Controller controller, NodeStore store, String initialMode,
+                   ExecutionEntry entry, String initialTemplate, XmlSerializer serializer);
+
     default void transform(NodeStore store, XmlSerializer serializer) {
         transform(store, null, null, serializer);
     }
 
     default void transform(Controller controller, NodeStore store, XmlSerializer serializer) {
-        transform(controller, store, null, null, serializer);
+        transform(controller, store, null, ExecutionEntry.MATCH, null, serializer);
     }
 
     default void transform(NodeStore store, String initialMode, XmlSerializer serializer) {
@@ -26,23 +29,19 @@ public interface CompiledStylesheet {
     }
 
     default void transform(Controller controller, NodeStore store, String initialMode, XmlSerializer serializer) {
-        transform(controller, store, initialMode, null, serializer);
+        transform(controller, store, initialMode, ExecutionEntry.MATCH, null, serializer);
     }
 
     default void transform(NodeStore store, String initialMode, String initialTemplate, XmlSerializer serializer) {
-        Controller ctrl = Controller.current();
-        if (ctrl != null) {
-            transform(ctrl, store, initialMode, initialTemplate, serializer);
-        } else {
-            Controller fresh = new Controller(getExecutable());
-            ScopedValue.where(Controller.CURRENT, fresh).run(() -> {
-                transform(fresh, store, initialMode, initialTemplate, serializer);
-            });
-        }
+        ExecutionEntry entry = (initialTemplate != null && !initialTemplate.isEmpty())
+                ? ExecutionEntry.NAMED_TEMPLATE : ExecutionEntry.MATCH;
+        TransformDispatchSupport.runCompiledStylesheet(this, store, initialMode, entry, initialTemplate, serializer);
     }
 
     default void transform(Controller controller, NodeStore store, String initialMode, String initialTemplate, XmlSerializer serializer) {
-        transform(store, initialMode, initialTemplate, serializer);
+        ExecutionEntry entry = (initialTemplate != null && !initialTemplate.isEmpty())
+                ? ExecutionEntry.NAMED_TEMPLATE : ExecutionEntry.MATCH;
+        transform(controller, store, initialMode, entry, initialTemplate, serializer);
     }
 
     default Executable getExecutable() {

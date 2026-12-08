@@ -78,10 +78,13 @@ public final class DagnyTemplates implements Templates {
     @Override
     public Transformer newTransformer() throws TransformerConfigurationException {
         Controller controller = new Controller(executable);
-        DagnyTransformer transformer = new DagnyTransformer(compiledStylesheet, stylesheet, (Properties) outputProperties.clone(), controller, namePool);
-        transformer.setStreamingEnabled(capabilities.streamingEnabled());
-        transformer.setDynamicEvaluationEnabled(capabilities.dynamicEvaluationEnabled());
-        transformer.setBackwardsCompatibilityEnabled(capabilities.backwardsCompatibilityEnabled());
+        TransformOptions defaultOptions = TransformOptions.builder()
+                .streamingEnabled(capabilities.streamingEnabled())
+                .dynamicEvaluationEnabled(capabilities.dynamicEvaluationEnabled())
+                .backwardsCompatibilityEnabled(capabilities.backwardsCompatibilityEnabled())
+                .build();
+        DagnyTransformer transformer = new DagnyTransformer(
+                compiledStylesheet, stylesheet, (Properties) outputProperties.clone(), controller, namePool, defaultOptions);
         for (var entry : staticParameters.entrySet()) {
             transformer.setParameter(entry.getKey(), entry.getValue());
         }

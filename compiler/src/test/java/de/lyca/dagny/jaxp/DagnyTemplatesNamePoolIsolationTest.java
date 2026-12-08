@@ -110,7 +110,9 @@ class DagnyTemplatesNamePoolIsolationTest {
         FlatNodeStore externalStore = new XmlTreeLoader(unrelatedPool).load(new StringReader(xml));
 
         DagnyTransformer transformer = (DagnyTransformer) templates.newTransformer();
-        transformer.setInitialSourceNode(externalStore, externalStore.getDocumentNode());
+        transformer.setOptions(transformer.options().toBuilder()
+                .initialSourceNode(externalStore, externalStore.getDocumentNode())
+                .build());
         StringWriter writer = new StringWriter();
         transformer.transform(null, new StreamResult(writer));
 
@@ -192,7 +194,9 @@ class DagnyTemplatesNamePoolIsolationTest {
         }
         FlatNodeStore store1 = new XmlTreeLoader(pool1).load(new StringReader(
                 "<x:catalog xmlns:x='urn:ext:alpha'><x:item aux='aux1.xml'><title>First</title></x:item></x:catalog>"));
-        transformer.setInitialSourceNode(store1, store1.getDocumentNode());
+        transformer.setOptions(transformer.options().toBuilder()
+                .initialSourceNode(store1, store1.getDocumentNode())
+                .build());
         StringWriter w1 = new StringWriter();
         transformer.transform(null, new StreamResult(w1));
         assertThat(w1.toString()).contains("<item>First</item>").contains("<docval ns=\"urn:aux:1\">AlphaOne</docval>");
@@ -207,7 +211,9 @@ class DagnyTemplatesNamePoolIsolationTest {
         FlatNodeStore store2 = new XmlTreeLoader(pool2).load(new StringReader(
                 "<y:catalog xmlns:y='urn:ext:alpha'><y:item aux='aux2.xml'><title>Second</title></y:item></y:catalog>"));
         pool2.freeze();
-        transformer.setInitialSourceNode(store2, store2.getDocumentNode());
+        transformer.setOptions(transformer.options().toBuilder()
+                .initialSourceNode(store2, store2.getDocumentNode())
+                .build());
         StringWriter w2 = new StringWriter();
         transformer.transform(null, new StreamResult(w2));
         assertThat(w2.toString()).contains("<item>Second</item>").contains("<docval ns=\"urn:aux:2\">BetaTwo</docval>");

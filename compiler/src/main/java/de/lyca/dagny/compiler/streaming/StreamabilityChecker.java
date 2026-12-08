@@ -61,29 +61,29 @@ import java.util.Set;
  */
 public final class StreamabilityChecker {
 
-    private final boolean streamingFallback;
     private final XPathStreamabilityAnalyzer xpathAnalyzer = new XPathStreamabilityAnalyzer();
     private Stylesheet currentStylesheet;
+    private boolean deferNestedStreamConstructs;
 
-    public StreamabilityChecker() {
-        this(false);
+    public StreamabilityChecker() {}
+
+    public static Stylesheet checkStylesheet(Stylesheet stylesheet) {
+        return checkStylesheet(stylesheet, StreamingFallbackPolicy.STRICT);
     }
 
-    public StreamabilityChecker(boolean streamingFallback) {
-        this.streamingFallback = streamingFallback;
-    }
-
-    public static void checkStylesheet(Stylesheet stylesheet) {
-        checkStylesheet(stylesheet, false);
-    }
-
-    public static void checkStylesheet(Stylesheet stylesheet, boolean streamingFallback) {
-        if (stylesheet == null || streamingFallback) return;
-        new StreamabilityChecker(false).verifyStylesheet(stylesheet);
+    public static Stylesheet checkStylesheet(Stylesheet stylesheet, StreamingFallbackPolicy policy) {
+        if (stylesheet == null) return null;
+        return new StreamabilityChecker().verifyStylesheet(stylesheet, policy);
     }
 
     public void verifyStylesheet(Stylesheet stylesheet) {
-        if (stylesheet == null || streamingFallback) return;
+        verifyStylesheet(stylesheet, StreamingFallbackPolicy.STRICT);
+    }
+
+    public Stylesheet verifyStylesheet(Stylesheet stylesheet, StreamingFallbackPolicy policy) {
+        if (stylesheet == null) return null;
+        StreamingFallbackPolicy effPolicy = policy != null ? policy : StreamingFallbackPolicy.STRICT;
+        boolean fallback = effPolicy == StreamingFallbackPolicy.FALLBACK_TO_NON_STREAMING;
         boolean hasSourceDoc = StreamabilityAstWalkers.containsSourceDocument(stylesheet);
 
         Set<String> streamableModes = new HashSet<>();
@@ -99,53 +99,132 @@ public final class StreamabilityChecker {
         boolean hasStreamableAttrSet = stylesheet.attributeSets().stream().anyMatch(AttributeSetDefinition::streamable);
 
         if (streamableModes.isEmpty() && !hasStreamableAcc && !hasStreamableFunc && !hasStreamableAttrSet && !hasSourceDoc) {
-            return;
+            return stylesheet;
         }
 
-        this.currentStylesheet = stylesheet;
-        this.xpathAnalyzer.currentStylesheet = stylesheet;
+        Stylesheet working = stylesheet;
+        this.currentStylesheet = working;
+        this.xpathAnalyzer.currentStylesheet = working;
         try {
-            String defMode = normalizeModeName(stylesheet.defaultMode(), "#default");
-            for (TemplateRule template : stylesheet.templates()) {
-                String tm = normalizeModeName(template.mode(), defMode);
-                if (streamableModes.contains(tm) || ("#all".equals(tm) && !streamableModes.isEmpty())) {
-                    verifyTemplateRule(template, true);
-                } else if (hasSourceDoc && template.body() != null) {
-                    scanForStreamableConstructs(template.body());
+            Set<String> downgradedAccumulators = new HashSet<>();
+            if (hasStreamableAcc) {
+                working = StreamabilityFallbackRewriter.checkAccumulatorsWithFallback(this, working, fallback, downgradedAccumulators);
+            }
+            if (hasStreamableFunc) {
+                working = StreamabilityFallbackRewriter.checkFunctionsWithFallback(this, working, fallback);
+            }
+            if (hasStreamableAttrSet) {
+                working = checkAttributeSetsWithFallback(working, fallback);
+            }
+            this.currentStylesheet = working;
+            this.xpathAnalyzer.currentStylesheet = working;
+
+            Set<String> downgradedModes = new HashSet<>();
+            if (fallback && !downgradedAccumulators.isEmpty()) {
+                for (ModeDeclaration md : working.modes()) {
+                    if (md.streamable() && modeUsesDowngradedAccumulator(md, downgradedAccumulators)) {
+                        downgradedModes.add(normalizeModeName(md.name(), "#default"));
+                    }
                 }
             }
 
-            if (hasSourceDoc) {
-                for (VariableInstruction var : stylesheet.globalVariables()) {
-                    if (var.body() != null) {
-                        scanForStreamableConstructs(var.body());
+            String defMode = normalizeModeName(working.defaultMode(), "#default");
+            this.deferNestedStreamConstructs = fallback;
+            try {
+                for (TemplateRule template : working.templates()) {
+                    String tm = normalizeModeName(template.mode(), defMode);
+                    boolean applies = streamableModes.contains(tm) || ("#all".equals(tm) && !streamableModes.isEmpty());
+                    if (!applies) {
+                        if (!fallback && hasSourceDoc && template.body() != null) {
+                            scanForStreamableConstructs(template.body());
+                        }
+                        continue;
+                    }
+                    if (fallback && !"#all".equals(tm) && downgradedModes.contains(tm)) continue;
+                    try {
+                        verifyTemplateRule(template, true);
+                    } catch (XsltStaticError e) {
+                        if (fallback && "XTSE3430".equals(e.getErrorCode())) {
+                            if ("#all".equals(tm)) {
+                                downgradedModes.addAll(streamableModes);
+                            } else {
+                                downgradedModes.add(tm);
+                            }
+                        } else {
+                            throw e;
+                        }
                     }
                 }
+            } finally {
+                this.deferNestedStreamConstructs = false;
             }
-            if (hasStreamableAcc) {
-                for (AccumulatorDefinition acc : stylesheet.accumulators()) {
-                    if (acc.streamable()) verifyAccumulator(acc);
-                }
-            }
-            if (hasStreamableFunc) {
-                for (FunctionDefinition func : stylesheet.functions()) {
-                    if (func.streamability() != null && !"unclassified".equals(func.streamability())) {
-                        verifyFunction(func);
+
+            if (!fallback) {
+                if (hasSourceDoc) {
+                    for (VariableInstruction var : working.globalVariables()) {
+                        if (var.body() != null) scanForStreamableConstructs(var.body());
                     }
                 }
+                return working;
             }
-            if (hasStreamableAttrSet) {
-                for (AttributeSetDefinition asd : stylesheet.attributeSets()) {
-                    if (asd.streamable()) verifyAttributeSet(asd);
-                }
+
+            if (!downgradedModes.isEmpty()) {
+                working = downgradeModes(working, downgradedModes);
+                this.currentStylesheet = working;
+                this.xpathAnalyzer.currentStylesheet = working;
             }
+
+            return StreamabilityFallbackRewriter.processNestedStreams(
+                    working, this, downgradedAccumulators, downgradedModes, defMode, fallback);
         } finally {
             this.currentStylesheet = null;
             this.xpathAnalyzer.currentStylesheet = null;
         }
     }
 
-    private static String normalizeModeName(String mode, String fallback) {
+    private Stylesheet checkAttributeSetsWithFallback(Stylesheet sheet, boolean fallback) {
+        List<AttributeSetDefinition> next = null;
+        for (int i = 0; i < sheet.attributeSets().size(); i++) {
+            AttributeSetDefinition asd = sheet.attributeSets().get(i);
+            if (!asd.streamable()) continue;
+            try { verifyAttributeSet(asd); }
+            catch (XsltStaticError e) {
+                if (fallback && "XTSE3430".equals(e.getErrorCode())) {
+                    if (next == null) next = new java.util.ArrayList<>(sheet.attributeSets());
+                    next.set(i, asd.withStreamable(false));
+                } else { throw e; }
+            }
+        }
+        return next != null ? sheet.withAttributeSets(next) : sheet;
+    }
+
+    private static Stylesheet downgradeModes(Stylesheet sheet, Set<String> downgradedModes) {
+        List<ModeDeclaration> next = new java.util.ArrayList<>(sheet.modes());
+        boolean changed = false;
+        for (int i = 0; i < next.size(); i++) {
+            ModeDeclaration md = next.get(i);
+            if (md.streamable() && downgradedModes.contains(normalizeModeName(md.name(), "#default"))) {
+                next.set(i, md.withStreamable(false));
+                changed = true;
+            }
+        }
+        return changed ? sheet.withModes(next) : sheet;
+    }
+
+    private static boolean modeUsesDowngradedAccumulator(ModeDeclaration md, Set<String> downgraded) {
+        if (md.useAccumulators() == null || md.useAccumulators().isEmpty()) return false;
+        if (md.useAccumulators().contains("#all")) return true;
+        for (String acc : md.useAccumulators()) {
+            if (downgraded.contains(acc)) return true;
+            String local = StreamabilityAstWalkers.extractLocal(acc);
+            for (String d : downgraded) {
+                if (d.equals(local) || StreamabilityAstWalkers.extractLocal(d).equals(local)) return true;
+            }
+        }
+        return false;
+    }
+
+    static String normalizeModeName(String mode, String fallback) {
         return (mode == null || mode.isEmpty() || "#unnamed".equals(mode)) ? fallback : mode;
     }
 
@@ -153,7 +232,7 @@ public final class StreamabilityChecker {
         new StreamabilityChecker().verifyAccumulator(acc);
     }
 
-    private void verifyAccumulator(AccumulatorDefinition acc) {
+    void verifyAccumulator(AccumulatorDefinition acc) {
         if (acc.initialValueAst() != null) {
             StreamabilityType initType = analyzeExpr(acc.initialValueAst(), StreamabilityType.STRIDING_MOTIONLESS, true, true, false);
             if (initType.isConsuming() || !initType.isGrounded()) {
@@ -204,7 +283,7 @@ public final class StreamabilityChecker {
         new StreamabilityChecker().verifyAttributeSet(asd);
     }
 
-    private void verifyAttributeSet(AttributeSetDefinition asd) {
+    void verifyAttributeSet(AttributeSetDefinition asd) {
         if (asd.attributes() != null) {
             for (AttributeInstruction attr : asd.attributes()) {
                 XPathNode ast = attr.selectAst() != null ? attr.selectAst()
@@ -244,8 +323,8 @@ public final class StreamabilityChecker {
         new StreamabilityChecker().verifyFunction(func);
     }
 
-    private void verifyFunction(FunctionDefinition func) {
-        FunctionStreamabilityAnalyzer.verifyFunction(func, xpathAnalyzer, streamingFallback);
+    void verifyFunction(FunctionDefinition func) {
+        FunctionStreamabilityAnalyzer.verifyFunction(func, xpathAnalyzer);
     }
 
     public static void checkForEach(ForEachInstruction forEach, StreamabilityType contextType, boolean inStreamableContext) {
@@ -360,7 +439,7 @@ public final class StreamabilityChecker {
         new StreamabilityChecker().verifySourceDocument(sdi);
     }
 
-    private void verifySourceDocument(SourceDocumentInstruction sdi) {
+    void verifySourceDocument(SourceDocumentInstruction sdi) {
         boolean streamable = "yes".equalsIgnoreCase(sdi.streamable()) || "true".equalsIgnoreCase(sdi.streamable()) || "1".equals(sdi.streamable());
         if (streamable && sdi.children() != null) {
             boolean prevFeg = xpathAnalyzer.insideForEachGroup;
@@ -378,24 +457,22 @@ public final class StreamabilityChecker {
         }
     }
 
+    void verifyMergeSource(MergeSourceDefinition src) {
+        if (StreamabilityFallbackRewriter.isStreamableAttr(src.streamable()) && src.selectAst() != null) {
+            StreamabilityType selType = analyzeExpr(src.selectAst(), StreamabilityType.STRIDING_MOTIONLESS, true, true, false);
+            if (selType.isCrawling() || selType.isRoaming()) {
+                throw new XsltStaticError("XTSE3430", "Streamable xsl:merge-source select expression cannot be crawling or roaming: " + src.select());
+            }
+            if (StreamabilityFallbackRewriter.isStreamableAttr(src.sortBeforeMerge()) && !selType.isGrounded()) {
+                throw new XsltStaticError("XTSE3430", "Streamable xsl:merge-source with sort-before-merge='yes' requires grounded select expression");
+            }
+        }
+    }
+
     private void verifyMerge(MergeInstruction mi) {
         if (mi.sources() != null) {
             for (MergeSourceDefinition src : mi.sources()) {
-                boolean streamable = "yes".equalsIgnoreCase(src.streamable())
-                        || "true".equalsIgnoreCase(src.streamable())
-                        || "1".equals(src.streamable());
-                if (streamable && src.selectAst() != null) {
-                    StreamabilityType selType = analyzeExpr(src.selectAst(), StreamabilityType.STRIDING_MOTIONLESS, true, true, false);
-                    if (selType.isCrawling() || selType.isRoaming()) {
-                        throw new XsltStaticError("XTSE3430", "Streamable xsl:merge-source select expression cannot be crawling or roaming: " + src.select());
-                    }
-                    boolean sortBeforeMerge = "yes".equalsIgnoreCase(src.sortBeforeMerge())
-                            || "true".equalsIgnoreCase(src.sortBeforeMerge())
-                            || "1".equals(src.sortBeforeMerge());
-                    if (sortBeforeMerge && !selType.isGrounded()) {
-                        throw new XsltStaticError("XTSE3430", "Streamable xsl:merge-source with sort-before-merge='yes' requires grounded select expression");
-                    }
-                }
+                verifyMergeSource(src);
             }
         }
         if (mi.actionChildren() != null) {
@@ -697,8 +774,8 @@ public final class StreamabilityChecker {
                     }
                     if (keyConsuming || valConsuming) { consumingCount++; postDescent = true; }
                 }
-                case SourceDocumentInstruction sdi -> verifySourceDocument(sdi);
-                case MergeInstruction mi -> verifyMerge(mi);
+                case SourceDocumentInstruction sdi -> { if (!deferNestedStreamConstructs) verifySourceDocument(sdi); }
+                case MergeInstruction mi -> { if (!deferNestedStreamConstructs) verifyMerge(mi); }
                 default -> {}
             }
         }

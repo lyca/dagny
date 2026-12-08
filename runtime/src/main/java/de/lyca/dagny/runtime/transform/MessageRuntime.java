@@ -53,7 +53,10 @@ public final class MessageRuntime {
             throw new XsltDynamicError("XTDE0030", "Invalid boolean value for terminate attribute on xsl:message: " + terminate);
         }
         boolean term = "yes".equalsIgnoreCase(trimmedTerm) || "true".equalsIgnoreCase(trimmedTerm) || "1".equals(trimmedTerm);
-        controller.recordedMessages().add(message != null ? message : "");
+        MessageListener listener = controller != null ? controller.messageListener() : null;
+        if (listener != null) {
+            listener.onMessage(message != null ? message : "");
+        }
         if (term) {
             String code = errorCode != null && !errorCode.isBlank() ? errorCode.trim() : "XTMM9000";
             if (!isValidQNameOrEQName(code)) {
@@ -99,6 +102,7 @@ public final class MessageRuntime {
         }
         return true;
     }
+
     public static void enterMessage(Controller ctrl) {
         if (ctrl != null) ctrl.setMessageDepth(ctrl.messageDepth() + 1);
     }

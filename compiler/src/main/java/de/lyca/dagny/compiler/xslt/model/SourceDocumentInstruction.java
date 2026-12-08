@@ -28,4 +28,14 @@ public record SourceDocumentInstruction(
     ) {
         this(hrefAvt, baseUri, streamable, useAccumulators, validation, type, children, fallbacks, null);
     }
+
+    public SourceDocumentInstruction withStreamable(String newStreamable) {
+        return new SourceDocumentInstruction(hrefAvt, baseUri, newStreamable, useAccumulators,
+                validation, type, children, fallbacks, hrefTemplate);
+    }
+
+    public SourceDocumentInstruction withChildrenAndFallbacks(List<XsltInstruction> newChildren, List<XsltInstruction> newFallbacks) {
+        return new SourceDocumentInstruction(hrefAvt, baseUri, streamable, useAccumulators,
+                validation, type, newChildren, newFallbacks, hrefTemplate);
+    }
 }

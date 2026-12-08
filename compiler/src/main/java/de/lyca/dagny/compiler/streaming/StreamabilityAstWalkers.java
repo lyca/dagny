@@ -10,7 +10,9 @@ import de.lyca.dagny.compiler.xpath.ast.PathExpr;
 import de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.model.AnalyzeStringInstruction;
+import de.lyca.dagny.compiler.xslt.model.ApplyImportsInstruction;
 import de.lyca.dagny.compiler.xslt.model.ApplyTemplatesInstruction;
+import de.lyca.dagny.compiler.xslt.model.NextMatchInstruction;
 import de.lyca.dagny.compiler.xslt.model.AssertInstruction;
 import de.lyca.dagny.compiler.xslt.model.AttributeInstruction;
 import de.lyca.dagny.compiler.xslt.model.AttributeSetDefinition;
@@ -37,6 +39,7 @@ import de.lyca.dagny.compiler.xslt.model.MergeInstruction;
 import de.lyca.dagny.compiler.xslt.model.MessageInstruction;
 import de.lyca.dagny.compiler.xslt.model.NamespaceInstruction;
 import de.lyca.dagny.compiler.xslt.model.OnEmptyInstruction;
+import de.lyca.dagny.compiler.xslt.model.OnCompletionInstruction;
 import de.lyca.dagny.compiler.xslt.model.OnNonEmptyInstruction;
 import de.lyca.dagny.compiler.xslt.model.ParamInstruction;
 import de.lyca.dagny.compiler.xslt.model.ProcessingInstructionInstruction;
@@ -52,8 +55,10 @@ import de.lyca.dagny.compiler.xslt.model.WherePopulatedInstruction;
 import de.lyca.dagny.compiler.xslt.model.WithParamInstruction;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 
 /**
  * AST/instruction tree walkers used by {@link StreamabilityChecker} to detect
@@ -120,6 +125,9 @@ final class StreamabilityAstWalkers {
             case ForEachInstruction fe -> visitor.accept(fe.body());
             case ForEachGroupInstruction feg -> visitor.accept(feg.body());
             case IterateInstruction iter -> {
+                if (iter.params() != null) {
+                    for (var pr : iter.params()) visitor.accept(pr.body());
+                }
                 visitor.accept(iter.body());
                 if (iter.onCompletion() != null) visitor.accept(iter.onCompletion().body());
             }
@@ -132,8 +140,26 @@ final class StreamabilityAstWalkers {
             case VariableInstruction var -> visitor.accept(var.body());
             case ParamInstruction param -> visitor.accept(param.body());
             case WithParamInstruction wp -> visitor.accept(wp.body());
+            case ApplyTemplatesInstruction at -> {
+                if (at.withParams() != null) {
+                    for (var wp : at.withParams()) visitor.accept(wp.body());
+                }
+            }
+            case ApplyImportsInstruction ai -> {
+                if (ai.withParams() != null) {
+                    for (var wp : ai.withParams()) visitor.accept(wp.body());
+                }
+            }
+            case NextMatchInstruction nm -> {
+                if (nm.withParams() != null) {
+                    for (var wp : nm.withParams()) visitor.accept(wp.body());
+                }
+                visitor.accept(nm.fallbacks());
+            }
             case CallTemplateInstruction call -> {
-                for (var wp : call.withParams()) visitor.accept(wp.body());
+                if (call.withParams() != null) {
+                    for (var wp : call.withParams()) visitor.accept(wp.body());
+                }
             }
             case SequenceInstruction seq -> visitor.accept(seq.children());
             case DocumentInstruction doc -> visitor.accept(doc.children());
@@ -171,6 +197,180 @@ final class StreamabilityAstWalkers {
             }
             default -> {}
         }
+    }
+
+    static XsltInstruction rewriteChildren(XsltInstruction inst, UnaryOperator<List<XsltInstruction>> rewriteList) {
+        return switch (inst) {
+            case ChooseInstruction choose -> {
+                List<ChooseInstruction.WhenClause> nextWhens = null;
+                for (int i = 0; i < choose.whenClauses().size(); i++) {
+                    ChooseInstruction.WhenClause wc = choose.whenClauses().get(i);
+                    List<XsltInstruction> body = rewriteList.apply(wc.body());
+                    if (body != wc.body()) {
+                        if (nextWhens == null) nextWhens = new ArrayList<>(choose.whenClauses());
+                        nextWhens.set(i, new ChooseInstruction.WhenClause(wc.test(), wc.testAst(), body, wc.defaultCollation()));
+                    }
+                }
+                List<XsltInstruction> oth = rewriteList.apply(choose.otherwise());
+                yield (nextWhens != null || oth != choose.otherwise())
+                        ? new ChooseInstruction(nextWhens != null ? nextWhens : choose.whenClauses(), oth, choose.otherwiseDefaultCollation())
+                        : choose;
+            }
+            case IfInstruction i -> {
+                List<XsltInstruction> b = rewriteList.apply(i.body());
+                yield b != i.body() ? new IfInstruction(i.test(), i.testAst(), b, i.backwardsCompatible()) : i;
+            }
+            case ForEachInstruction fe -> {
+                List<XsltInstruction> b = rewriteList.apply(fe.body());
+                yield b != fe.body() ? new ForEachInstruction(fe.select(), fe.selectAst(), fe.sorts(), b, fe.xpathDefaultNamespace(), fe.defaultCollation(), fe.isPerformSort()) : fe;
+            }
+            case ForEachGroupInstruction feg -> {
+                List<XsltInstruction> b = rewriteList.apply(feg.body());
+                yield b != feg.body() ? new ForEachGroupInstruction(feg.select(), feg.selectAst(), feg.groupBy(), feg.groupByAst(), feg.groupAdjacent(), feg.groupAdjacentAst(), feg.groupStartingWith(), feg.groupStartingWithAst(), feg.groupEndingWith(), feg.groupEndingWithAst(), feg.bindGroup(), feg.bindGroupingKey(), feg.collation(), feg.defaultCollation(), feg.composite(), feg.sorts(), b, feg.collationTemplate()) : feg;
+            }
+            case IterateInstruction iter -> {
+                List<XsltInstruction> b = rewriteList.apply(iter.body());
+                OnCompletionInstruction oc = iter.onCompletion();
+                OnCompletionInstruction nextOc = oc;
+                if (oc != null) {
+                    List<XsltInstruction> ocBody = rewriteList.apply(oc.body());
+                    if (ocBody != oc.body()) nextOc = new OnCompletionInstruction(oc.select(), oc.selectAst(), ocBody);
+                }
+                yield (b != iter.body() || nextOc != oc) ? new IterateInstruction(iter.select(), iter.selectAst(), iter.params(), b, nextOc) : iter;
+            }
+            case TryCatchInstruction tc -> {
+                List<XsltInstruction> tb = rewriteList.apply(tc.tryBody());
+                List<TryCatchInstruction.CatchClause> nextCatches = null;
+                if (tc.catchClauses() != null) {
+                    for (int i = 0; i < tc.catchClauses().size(); i++) {
+                        TryCatchInstruction.CatchClause cc = tc.catchClauses().get(i);
+                        List<XsltInstruction> cb = rewriteList.apply(cc.body());
+                        if (cb != cc.body()) {
+                            if (nextCatches == null) nextCatches = new ArrayList<>(tc.catchClauses());
+                            nextCatches.set(i, new TryCatchInstruction.CatchClause(cc.errors(), cc.select(), cc.selectAst(), cb));
+                        }
+                    }
+                }
+                yield (tb != tc.tryBody() || nextCatches != null) ? new TryCatchInstruction(tc.select(), tc.selectAst(), tc.rollbackOutput(), tb, nextCatches != null ? nextCatches : tc.catchClauses(), tc.location()) : tc;
+            }
+            case VariableInstruction v -> {
+                List<XsltInstruction> b = rewriteList.apply(v.body());
+                yield b != v.body() ? v.withBody(b) : v;
+            }
+            case ParamInstruction p -> {
+                List<XsltInstruction> b = rewriteList.apply(p.body());
+                yield b != p.body() ? new ParamInstruction(p.name(), p.select(), p.selectAst(), p.tunnel(), p.required(), b, p.asType(), p.slotIndex()) : p;
+            }
+            case WithParamInstruction wp -> {
+                List<XsltInstruction> b = rewriteList.apply(wp.body());
+                yield b != wp.body() ? new WithParamInstruction(wp.name(), wp.select(), wp.selectAst(), wp.tunnel(), b, wp.asType(), wp.slotIndex()) : wp;
+            }
+            case CallTemplateInstruction ct -> {
+                List<WithParamInstruction> wps = rewriteWithParams(ct.withParams(), rewriteList);
+                yield wps != ct.withParams() ? new CallTemplateInstruction(ct.name(), wps) : ct;
+            }
+            case ApplyTemplatesInstruction at -> {
+                List<WithParamInstruction> wps = rewriteWithParams(at.withParams(), rewriteList);
+                yield wps != at.withParams() ? new ApplyTemplatesInstruction(at.select(), at.selectAst(), at.mode(), wps, at.sorts(), at.defaultCollation(), at.backwardsCompatible()) : at;
+            }
+            case NextMatchInstruction nm -> {
+                List<WithParamInstruction> wps = rewriteWithParams(nm.withParams(), rewriteList);
+                List<XsltInstruction> fbs = rewriteList.apply(nm.fallbacks());
+                yield (wps != nm.withParams() || fbs != nm.fallbacks()) ? new NextMatchInstruction(wps, fbs) : nm;
+            }
+            case SequenceInstruction s -> {
+                List<XsltInstruction> c = rewriteList.apply(s.children());
+                yield c != s.children() ? new SequenceInstruction(s.select(), s.selectAst(), c, s.location()) : s;
+            }
+            case DocumentInstruction d -> {
+                List<XsltInstruction> c = rewriteList.apply(d.children());
+                yield c != d.children() ? new DocumentInstruction(d.validation(), d.type(), c) : d;
+            }
+            case ResultDocumentInstruction rd -> {
+                List<XsltInstruction> c = rewriteList.apply(rd.children());
+                yield c != rd.children() ? new ResultDocumentInstruction(rd.hrefAvt(), rd.format(), rd.method(), rd.indent(), rd.omitXmlDeclaration(), rd.encoding(), rd.byteOrderMark(), rd.cdataSectionElements(), rd.doctypePublic(), rd.doctypeSystem(), rd.mediaType(), rd.standalone(), rd.outputVersion(), rd.useCharacterMaps(), rd.inScopeNamespaces(), rd.htmlVersion(), rd.allowDuplicateNames(), rd.undeclarePrefixes(), rd.normalizationForm(), rd.escapeUriAttributes(), rd.includeContentType(), c, rd.hrefTemplate(), rd.itemSeparator(), rd.suppressIndentation(), rd.location(), rd.optionTemplates(), rd.parameterDocument(), rd.buildTree(), rd.jsonNodeOutputMethod(), rd.baseUri()) : rd;
+            }
+            case CopyInstruction cp -> {
+                List<XsltInstruction> c = rewriteList.apply(cp.children());
+                yield c != cp.children() ? new CopyInstruction(cp.select(), cp.selectAst(), cp.copyNamespaces(), cp.inheritNamespaces(), cp.copyAccumulators(), cp.useAttributeSets(), c) : cp;
+            }
+            case ElementInstruction el -> {
+                List<XsltInstruction> c = rewriteList.apply(el.children());
+                yield c != el.children() ? new ElementInstruction(el.id(), el.nameAvt(), el.namespaceAvt(), el.inScopeNamespaces(), el.defaultNamespace(), el.useAttributeSets(), c, el.nameTemplate(), el.namespaceTemplate(), el.inheritNamespaces()) : el;
+            }
+            case LiteralResultElement lre -> {
+                List<XsltInstruction> c = rewriteList.apply(lre.children());
+                yield c != lre.children() ? new LiteralResultElement(lre.prefix(), lre.localName(), lre.uri(), lre.useAttributeSets(), lre.attributes(), lre.inScopeNamespaces(), c, lre.defaultCollation(), lre.baseUri(), lre.backwardsCompatible(), lre.inheritNamespaces()) : lre;
+            }
+            case ForkInstruction fk -> {
+                List<XsltInstruction> c = rewriteList.apply(fk.children());
+                List<XsltInstruction> f = rewriteList.apply(fk.fallbacks());
+                yield (c != fk.children() || f != fk.fallbacks()) ? new ForkInstruction(c, f) : fk;
+            }
+            case MapInstruction m -> {
+                List<XsltInstruction> c = rewriteList.apply(m.children());
+                yield c != m.children() ? new MapInstruction(c) : m;
+            }
+            case MapEntryInstruction me -> {
+                List<XsltInstruction> c = rewriteList.apply(me.children());
+                yield c != me.children() ? new MapEntryInstruction(me.key(), me.keyAst(), me.select(), me.selectAst(), c) : me;
+            }
+            case WherePopulatedInstruction wp -> {
+                List<XsltInstruction> c = rewriteList.apply(wp.children());
+                yield c != wp.children() ? new WherePopulatedInstruction(c) : wp;
+            }
+            case OnEmptyInstruction oe -> {
+                List<XsltInstruction> c = rewriteList.apply(oe.children());
+                yield c != oe.children() ? new OnEmptyInstruction(oe.select(), oe.selectAst(), c) : oe;
+            }
+            case OnNonEmptyInstruction one -> {
+                List<XsltInstruction> c = rewriteList.apply(one.children());
+                yield c != one.children() ? new OnNonEmptyInstruction(one.select(), one.selectAst(), c) : one;
+            }
+            case FallbackInstruction fb -> {
+                List<XsltInstruction> c = rewriteList.apply(fb.instructions());
+                yield c != fb.instructions() ? new FallbackInstruction(c) : fb;
+            }
+            case ConditionalSequenceInstruction cs -> {
+                List<XsltInstruction> c = rewriteList.apply(cs.instructions());
+                yield c != cs.instructions() ? new ConditionalSequenceInstruction(c) : cs;
+            }
+            case AnalyzeStringInstruction asi -> {
+                List<XsltInstruction> ms = rewriteList.apply(asi.matchingSubstring());
+                List<XsltInstruction> nms = rewriteList.apply(asi.nonMatchingSubstring());
+                List<XsltInstruction> fb = rewriteList.apply(asi.fallbacks());
+                yield (ms != asi.matchingSubstring() || nms != asi.nonMatchingSubstring() || fb != asi.fallbacks())
+                        ? new AnalyzeStringInstruction(asi.select(), asi.selectAst(), asi.regexAvt(), asi.flagsAvt(), ms, nms, fb, asi.regexTemplate(), asi.flagsTemplate())
+                        : asi;
+            }
+            case AssertInstruction ai -> {
+                List<XsltInstruction> c = rewriteList.apply(ai.children());
+                yield c != ai.children() ? new AssertInstruction(ai.test(), ai.testAst(), ai.errorCodeAvt(), ai.select(), ai.selectAst(), c, ai.errorCodeTemplate()) : ai;
+            }
+            case BreakInstruction br -> {
+                List<XsltInstruction> b = rewriteList.apply(br.body());
+                yield b != br.body() ? new BreakInstruction(br.select(), br.selectAst(), b) : br;
+            }
+            case MessageInstruction msg -> {
+                List<XsltInstruction> b = rewriteList.apply(msg.body());
+                yield b != msg.body() ? new MessageInstruction(msg.select(), msg.selectAst(), msg.terminateAvt(), msg.errorCodeAvt(), b, msg.terminateTemplate(), msg.errorCodeTemplate()) : msg;
+            }
+            default -> inst;
+        };
+    }
+
+    private static List<WithParamInstruction> rewriteWithParams(List<WithParamInstruction> wps, UnaryOperator<List<XsltInstruction>> rewriteList) {
+        if (wps == null || wps.isEmpty()) return wps;
+        List<WithParamInstruction> next = null;
+        for (int i = 0; i < wps.size(); i++) {
+            WithParamInstruction wp = wps.get(i);
+            List<XsltInstruction> b = rewriteList.apply(wp.body());
+            if (b != wp.body()) {
+                if (next == null) next = new ArrayList<>(wps);
+                next.set(i, new WithParamInstruction(wp.name(), wp.select(), wp.selectAst(), wp.tunnel(), b, wp.asType(), wp.slotIndex()));
+            }
+        }
+        return next != null ? next : wps;
     }
 
     static boolean containsCurrentGroupCall(List<XsltInstruction> instructions) {

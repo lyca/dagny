@@ -74,4 +74,8 @@ public record VariableInstruction(
     public VariableInstruction withContextItemAbsent(boolean absent) {
         return new VariableInstruction(name, select, selectAst, body, asType, visibility, asTypeStr, absent, baseUri, backwardsCompatible, required, isParam, inScopeNamespaces, xpathDefaultNamespace, slotIndex);
     }
+
+    public VariableInstruction withBody(List<XsltInstruction> newBody) {
+        return new VariableInstruction(name, select, selectAst, newBody, asType, visibility, asTypeStr, contextItemAbsent, baseUri, backwardsCompatible, required, isParam, inScopeNamespaces, xpathDefaultNamespace, slotIndex);
+    }
 }

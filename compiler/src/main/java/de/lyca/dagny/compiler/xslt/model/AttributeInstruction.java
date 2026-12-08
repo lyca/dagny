@@ -44,4 +44,9 @@ public record AttributeInstruction(
     public AttributeInstruction(String nameAvt, String namespaceAvt, String select, List<XsltInstruction> children) {
         this(0, nameAvt, namespaceAvt, Map.of(), select, null, children, " ", null, null, null, null);
     }
+
+    public AttributeInstruction withChildren(List<XsltInstruction> newChildren) {
+        return new AttributeInstruction(id, nameAvt, namespaceAvt, inScopeNamespaces, select, selectAst,
+                newChildren, separator, nameTemplate, namespaceTemplate, separatorTemplate, baseUri);
+    }
 }

@@ -62,8 +62,7 @@ final class FunctionStreamabilityAnalyzer {
         }
     }
 
-    static void verifyFunction(FunctionDefinition func, XPathStreamabilityAnalyzer xpathAnalyzer, boolean streamingFallback) {
-        if (streamingFallback) return;
+    static void verifyFunction(FunctionDefinition func, XPathStreamabilityAnalyzer xpathAnalyzer) {
         String streamability = func.streamability();
         if (streamability == null || "unclassified".equals(streamability)) return;
         if (func.params().isEmpty()) {

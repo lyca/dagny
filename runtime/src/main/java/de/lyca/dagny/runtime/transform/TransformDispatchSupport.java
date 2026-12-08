@@ -72,18 +72,19 @@ final class TransformDispatchSupport {
         return controller;
     }
 
-    static void runCompiledStylesheet(CompiledStylesheet stylesheet, NodeStore store, String mode, String template, XmlSerializer serializer) {
+    static void runCompiledStylesheet(CompiledStylesheet stylesheet, NodeStore store, String mode,
+                                      ExecutionEntry entry, String template, XmlSerializer serializer) {
         if (Controller.CURRENT.isBound()) {
             Controller ctrl = Controller.CURRENT.get();
             ctrl.setActiveCompiledStylesheet(stylesheet);
             if (stylesheet != null) ctrl.bindExecutableIfAbsent(stylesheet.getExecutable());
-            stylesheet.transform(ctrl, store, mode, template, serializer);
+            stylesheet.transform(ctrl, store, mode, entry, template, serializer);
         } else {
             Controller fresh = new Controller(stylesheet != null ? stylesheet.getExecutable() : null);
             fresh.setActiveCompiledStylesheet(stylesheet);
             if (stylesheet != null) fresh.bindExecutableIfAbsent(stylesheet.getExecutable());
             ScopedValue.where(Controller.CURRENT, fresh).run(() ->
-                    stylesheet.transform(fresh, store, mode, template, serializer));
+                    stylesheet.transform(fresh, store, mode, entry, template, serializer));
         }
     }
 

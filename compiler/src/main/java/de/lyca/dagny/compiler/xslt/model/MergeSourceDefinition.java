@@ -64,4 +64,9 @@ public record MergeSourceDefinition(
     ) {
         this(name, forEachItem, null, forEachSource, null, select, null, sortBeforeMerge, streamable, validation, mergeKeys, null, null);
     }
+
+    public MergeSourceDefinition withStreamable(String newStreamable) {
+        return new MergeSourceDefinition(name, forEachItem, forEachItemAst, forEachSource, forEachSourceAst,
+                select, selectAst, sortBeforeMerge, newStreamable, validation, mergeKeys, baseUri, useAccumulators);
+    }
 }

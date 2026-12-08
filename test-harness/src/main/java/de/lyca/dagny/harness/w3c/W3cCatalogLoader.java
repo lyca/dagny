@@ -61,6 +61,7 @@ public final class W3cCatalogLoader {
                 W3cEnvironmentResolver.resolveAllEnvironments(doc, baseDir, testSetFile);
 
         boolean testSetSpecSupported = true;
+        boolean testSetStreamingFallback = false;
         Element rootEl = doc.getDocumentElement();
         if (rootEl != null) {
             NodeList rootChildren = rootEl.getChildNodes();
@@ -72,6 +73,14 @@ public final class W3cCatalogLoader {
                         if ("XSLT10".equals(specVal) || "XSLT20".equals(specVal) || "XSLT10 XSLT20".equals(specVal)) {
                             testSetSpecSupported = false;
                             break;
+                        }
+                    }
+                    NodeList rootFeats = depEl.getElementsByTagName("feature");
+                    for (int f = 0; f < rootFeats.getLength(); f++) {
+                        Element fe = (Element) rootFeats.item(f);
+                        if ("streaming-fallback".equals(fe.getAttribute("value").trim())
+                                && !"false".equals(fe.getAttribute("satisfied"))) {
+                            testSetStreamingFallback = true;
                         }
                     }
                 }
@@ -109,6 +118,7 @@ public final class W3cCatalogLoader {
             boolean dynamicEvaluationEnabled = true;
             boolean streamingEnabled = true;
             boolean backwardsCompatibilityEnabled = true;
+            boolean streamingFallbackEnabled = testSetStreamingFallback;
             for (int f = 0; f < featNodes.getLength(); f++) {
                 Element fe = (Element) featNodes.item(f);
                 String featVal = fe.getAttribute("value").trim();
@@ -118,9 +128,13 @@ public final class W3cCatalogLoader {
                     if ("schema_aware".equals(featVal)) {
                         featSupported = false;
                         break;
+                    } else if ("streaming-fallback".equals(featVal)) {
+                        streamingFallbackEnabled = true;
                     }
                 } else {
-                    if ("dynamic_evaluation".equals(featVal)) {
+                    if ("streaming-fallback".equals(featVal)) {
+                        streamingFallbackEnabled = false;
+                    } else if ("dynamic_evaluation".equals(featVal)) {
                         dynamicEvaluationEnabled = false;
                     } else if ("streaming".equals(featVal)) {
                         streamingEnabled = false;
@@ -392,7 +406,7 @@ public final class W3cCatalogLoader {
                 Map<String, W3cEnvironmentResolver.ResourceRef> tcResources = W3cEnvironmentResolver.extractResources(tcElem, baseDir, environments);
                 cases.add(new W3cTestCase(id, desc, stylesheetXml, stylesheetFile, inputXml, inputFile,
                         assertion != null ? assertion.expectedDescription() : "", assertion,
-                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall, finalSourceSelect, dynamicEvaluationEnabled, initialTemplateParams, initialModeParams, tcCollections, sourceParams, tcResources, streamingEnabled, backwardsCompatibilityEnabled, rawDelivery, initialModeSelect, defaultLanguage));
+                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall, finalSourceSelect, dynamicEvaluationEnabled, initialTemplateParams, initialModeParams, tcCollections, sourceParams, tcResources, streamingEnabled, backwardsCompatibilityEnabled, rawDelivery, initialModeSelect, defaultLanguage, streamingFallbackEnabled));
             }
         }
 

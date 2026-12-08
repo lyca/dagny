@@ -120,6 +120,7 @@ public final class BytecodeCompiler {
         ClassDesc compiledStylesheetInterface = ClassDesc.of("de.lyca.dagny.runtime.transform.CompiledStylesheet");
 
         ClassDesc cdController = ClassDesc.of("de.lyca.dagny.runtime.transform.Controller");
+        ClassDesc cdExecutionEntry = ClassDesc.of("de.lyca.dagny.runtime.transform.ExecutionEntry");
         ClassDesc cdNodeStore = ClassDesc.of("de.lyca.dagny.runtime.nodestore.NodeStore");
         ClassDesc cdXmlSerializer = ClassDesc.of("de.lyca.dagny.runtime.serializer.XmlSerializer");
         ClassDesc cdCharSequence = ClassDesc.of("java.lang.CharSequence");
@@ -137,12 +138,9 @@ public final class BytecodeCompiler {
 
         MethodTypeDesc templateType = MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer);
         MethodTypeDesc applyTemplatesType = MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer);
-        MethodTypeDesc transformType = MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, cdXmlSerializer);
-        MethodTypeDesc transformWithModeType = MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_String, cdXmlSerializer);
-        MethodTypeDesc transformWithModeAndTemplateType = MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_String, ConstantDescs.CD_String, cdXmlSerializer);
-        MethodTypeDesc transformControllerType = MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, cdXmlSerializer);
-        MethodTypeDesc transformControllerWithModeType = MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_String, cdXmlSerializer);
-        MethodTypeDesc transformControllerWithModeAndTemplateType = MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_String, ConstantDescs.CD_String, cdXmlSerializer);
+        MethodTypeDesc transformPrimaryType = MethodTypeDesc.of(
+                ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_String, cdExecutionEntry, ConstantDescs.CD_String, cdXmlSerializer
+        );
         MethodTypeDesc applyTemplatesSelectType = MethodTypeDesc.of(
                 ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, cdXPathNode, ConstantDescs.CD_String, cdXmlSerializer
         );
@@ -320,8 +318,7 @@ public final class BytecodeCompiler {
                     clb, thisClass, stylesheet, className, cdController, cdNodeStore, cdXmlSerializer,
                     cdHelper, cdXPathNode, compiledStylesheetInterface, constantPool, execIdx,
                     namedTemplateMethodMap, namedTemplateVisibilityMap, templateType, applyTemplatesType,
-                    transformControllerWithModeAndTemplateType, transformControllerWithModeType,
-                    transformControllerType, transformWithModeAndTemplateType, transformWithModeType, transformType
+                    cdExecutionEntry, transformPrimaryType
             );
 
             StylesheetMetadataBytecodeCompiler.emitMetadataAccessors(clb, stylesheet, execIdx);

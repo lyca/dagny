@@ -573,4 +573,49 @@ public record Stylesheet(
                 accumulators, dfs, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired
         );
     }
+
+    public Stylesheet withTemplates(List<TemplateRule> newTemplates) {
+        return new Stylesheet(
+                version, namespaces, newTemplates, globalVariables, functions, modes, attributeSets,
+                keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode,
+                baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired,
+                accumulators, decimalFormats, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired
+        );
+    }
+
+    public Stylesheet withGlobalVariables(List<VariableInstruction> newGlobalVariables) {
+        return new Stylesheet(
+                version, namespaces, templates, newGlobalVariables, functions, modes, attributeSets,
+                keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode,
+                baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired,
+                accumulators, decimalFormats, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired
+        );
+    }
+
+    public Stylesheet withFunctions(List<FunctionDefinition> newFunctions) {
+        return new Stylesheet(
+                version, namespaces, templates, globalVariables, newFunctions, modes, attributeSets,
+                keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode,
+                baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired,
+                accumulators, decimalFormats, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired
+        );
+    }
+
+    public Stylesheet withModes(List<ModeDeclaration> newModes) {
+        return new Stylesheet(
+                version, namespaces, templates, globalVariables, functions, newModes, attributeSets,
+                keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode,
+                baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired,
+                accumulators, decimalFormats, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired
+        );
+    }
+
+    public Stylesheet withAttributeSets(List<AttributeSetDefinition> newAttributeSets) {
+        return new Stylesheet(
+                version, namespaces, templates, globalVariables, functions, modes, newAttributeSets,
+                keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode,
+                baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired,
+                accumulators, decimalFormats, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired
+        );
+    }
 }

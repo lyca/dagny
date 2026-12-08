@@ -87,4 +87,8 @@ public record TemplateRule(
     public TemplateRule(String matchPattern, XPathNode patternAst, double priority, String mode, String name, List<XsltInstruction> body) {
         this(matchPattern, patternAst, priority, mode, name, body, 0, 0, 0, null, null, "private", false);
     }
+
+    public TemplateRule withBody(List<XsltInstruction> newBody) {
+        return new TemplateRule(matchPattern, patternAst, priority, mode, name, newBody, importPrecedence, minImportPrecedence, declarationId, asType, xpathDefaultNamespace, visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, baseUri, backwardsCompatible, declaringStylesheet, explicitPriority, inScopeNamespaces, elementDeclarationId);
+    }
 }

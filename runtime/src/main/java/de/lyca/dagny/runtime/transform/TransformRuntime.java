@@ -84,7 +84,7 @@ public final class TransformRuntime {
     public static void cleanupTransform() { Controller ctrl = Controller.current(); if (ctrl != null) ctrl.reset(); }
     public static void setActiveStylesheet(CompiledStylesheet stylesheet) { Controller ctrl = Controller.current(); if (ctrl != null) ctrl.setActiveCompiledStylesheet(stylesheet); }
     public static CompiledStylesheet getActiveStylesheet() { Controller ctrl = Controller.current(); return ctrl != null ? ctrl.activeCompiledStylesheet() : null; }
-    public static void runCompiledStylesheet(CompiledStylesheet stylesheet, NodeStore store, String mode, String template, XmlSerializer serializer) { TransformDispatchSupport.runCompiledStylesheet(stylesheet, store, mode, template, serializer); }
+    public static void runCompiledStylesheet(CompiledStylesheet stylesheet, NodeStore store, String mode, ExecutionEntry entry, String template, XmlSerializer serializer) { TransformDispatchSupport.runCompiledStylesheet(stylesheet, store, mode, entry, template, serializer); }
 
     // --- Registration & Initialization ---
     public static Integer getFunctionIndex(String className, String name, int arity) { return TransformDispatchSupport.getFunctionIndex(name, arity); }
@@ -93,8 +93,7 @@ public final class TransformRuntime {
     public static void initStylesheetAccumulators(String className) { TransformDispatchSupport.initStylesheetAccumulators(); }
     public static WhitespaceFilter getWhitespaceFilter(String className) { Controller ctrl = getController(); return (ctrl != null && ctrl.getExecutable() != null) ? ctrl.getExecutable().whitespaceFilter() : null; }
     public static void checkModeTyped(String className, String mode) { TransformInstructionHelper.checkModeTyped(className, mode); }
-    public static void initInitialDocumentAccumulators(Controller ctrl, NodeStore store, String className, String initialMode) { TransformInstructionHelper.initInitialDocumentAccumulators(ctrl, store, className, initialMode, null); }
-    public static void initInitialDocumentAccumulators(Controller ctrl, NodeStore store, String className, String initialMode, String initialTemplate) { TransformInstructionHelper.initInitialDocumentAccumulators(ctrl, store, className, initialMode, initialTemplate); }
+    public static void initInitialDocumentAccumulators(Controller ctrl, NodeStore store, String className, String initialMode, ExecutionEntry entry) { TransformInstructionHelper.initInitialDocumentAccumulators(ctrl, store, className, initialMode, entry); }
 
     // --- Template Frame Operations ---
     public static void enterTemplate(Controller controller, int contextNode, int precedence, int minPrecedence, int ruleRank, int declId, double priority, SequenceType asType) { RuntimeTemplateHelper.enterTemplate(controller, contextNode, precedence, minPrecedence, ruleRank, declId, priority, asType); }
@@ -371,8 +370,6 @@ public final class TransformRuntime {
     public static boolean areAssertionsEnabled() { return getController().assertionsEnabled(); }
     public static void setDynamicEvaluationEnabled(boolean enabled) { getController().setDynamicEvaluationEnabled(enabled); }
     public static boolean isDynamicEvaluationEnabled() { return getController().dynamicEvaluationEnabled(); }
-    public static void clearRecordedMessages() { getController().recordedMessages().clear(); }
-    public static List<String> getRecordedMessages() { return new ArrayList<>(getController().recordedMessages()); }
     public static void setRawResultSequence(Sequence seq) { getController().setRawResultSequence(seq); }
     public static Sequence getRawResultSequence() { return getController().rawResultSequence(); }
     public static void setCurrentResultDocumentHandler(ResultDocumentHandler handler) { getController().setResultDocumentHandler(handler); }

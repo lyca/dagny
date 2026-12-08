@@ -116,7 +116,7 @@ class OffHeapTransformTest {
         System.setProperty(THRESHOLD_PROP, "16");
         try {
             DagnyTransformer rawTransformer = (DagnyTransformer) rawTemplates.newTransformer();
-            rawTransformer.setRawDeliveryFormat(true);
+            rawTransformer.setOptions(rawTransformer.options().toBuilder().rawDeliveryFormat(true).build());
             rawTransformer.transform(new StreamSource(mainFile.toFile()), new StreamResult(new StringWriter()));
 
             Sequence raw = rawTransformer.getLastRawResult();

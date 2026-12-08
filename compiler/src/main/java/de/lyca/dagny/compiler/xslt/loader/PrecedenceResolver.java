@@ -24,10 +24,8 @@ import de.lyca.dagny.runtime.collation.CollationRegistry;
 import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
-import de.lyca.dagny.runtime.xdm.Sequence;
 import org.xml.sax.InputSource;
 
-import javax.xml.transform.URIResolver;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -41,9 +39,7 @@ public final class PrecedenceResolver {
     private final ModelBuilder modelBuilder;
     private final PackageLinker packageLinker;
     private final StaticChecker staticChecker;
-    private final URIResolver uriResolver;
-    private final Map<String, Sequence> staticParameters;
-    private final boolean streamingFallback;
+    private final CompileOptions compileOptions;
     private final boolean isSecondaryPackage;
 
     public PrecedenceResolver(
@@ -51,27 +47,13 @@ public final class PrecedenceResolver {
             ModelBuilder modelBuilder,
             PackageLinker packageLinker,
             StaticChecker staticChecker,
-            URIResolver uriResolver,
-            Map<String, Sequence> staticParameters) {
-        this(moduleReader, modelBuilder, packageLinker, staticChecker, uriResolver, staticParameters, false, false);
-    }
-
-    public PrecedenceResolver(
-            ModuleReader moduleReader,
-            ModelBuilder modelBuilder,
-            PackageLinker packageLinker,
-            StaticChecker staticChecker,
-            URIResolver uriResolver,
-            Map<String, Sequence> staticParameters,
-            boolean streamingFallback,
+            CompileOptions compileOptions,
             boolean isSecondaryPackage) {
         this.moduleReader = moduleReader;
         this.modelBuilder = modelBuilder;
         this.packageLinker = packageLinker;
         this.staticChecker = staticChecker;
-        this.uriResolver = uriResolver;
-        this.staticParameters = staticParameters != null ? new HashMap<>(staticParameters) : new HashMap<>();
-        this.streamingFallback = streamingFallback;
+        this.compileOptions = compileOptions != null ? compileOptions : CompileOptions.DEFAULT;
         this.isSecondaryPackage = isSecondaryPackage;
     }
 
@@ -216,7 +198,7 @@ public final class PrecedenceResolver {
             TextNodeCompiler.stripWhitespace(stylesheet);
             if (!isImported) {
                 stylesheet = new StylesheetStaticAnalyzer().analyze(stylesheet);
-                StreamabilityChecker.checkStylesheet(stylesheet, this.streamingFallback);
+                stylesheet = StreamabilityChecker.checkStylesheet(stylesheet, this.compileOptions.streamingFallbackPolicy());
             }
             return stylesheet;
         } finally {
@@ -506,7 +488,7 @@ public final class PrecedenceResolver {
                         isPrimary ? st.overriddenFunctions : new HashSet<>(),
                         isPrimary ? st.overriddenVariables : new HashSet<>(),
                         isPrimary ? st.overriddenAttributeSets : new HashSet<>(),
-                        this.staticParameters, this.uriResolver, this.streamingFallback);
+                        this.compileOptions);
                 if (usedPkg != null && ("required".equals(usedPkg.globalContextItemUse()) || usedPkg.libraryGlobalContextItemRequired())) {
                     st.globalContextItemDeclaration.libraryRequired = true;
                 }
@@ -738,7 +720,7 @@ public final class PrecedenceResolver {
     }
 
     public InputSource resolveSource(String href, String baseUri) throws Exception {
-        return ModuleIncludeHelper.resolveSource(href, baseUri, uriResolver);
+        return ModuleIncludeHelper.resolveSource(href, baseUri, compileOptions.uriResolver());
     }
 
     private static final class ModuleState {

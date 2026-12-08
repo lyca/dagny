@@ -25,7 +25,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 /**
- * Compiles the primary transform entry points, batched global variable initializers,
+ * Compiles the primary transform entry point, batched global variable initializers,
  * mode validation, and initial template dispatch.
  */
 final class TransformMethodCompiler {
@@ -53,14 +53,11 @@ final class TransformMethodCompiler {
             Map<String, String> namedTemplateVisibilityMap,
             MethodTypeDesc templateType,
             MethodTypeDesc applyTemplatesType,
-            MethodTypeDesc transformControllerWithModeAndTemplateType,
-            MethodTypeDesc transformControllerWithModeType,
-            MethodTypeDesc transformControllerType,
-            MethodTypeDesc transformWithModeAndTemplateType,
-            MethodTypeDesc transformWithModeType,
-            MethodTypeDesc transformType
+            ClassDesc cdExecutionEntry,
+            MethodTypeDesc transformPrimaryType
     ) {
-        List<VariableInstruction> sortedGlobals = BytecodeCompiler.sortGlobalVariables(stylesheet.globalVariables(), stylesheet.functions(), stylesheet.templates(), stylesheet.attributeSets(), stylesheet.namespaces());
+        List<VariableInstruction> sortedGlobals = BytecodeCompiler.sortGlobalVariables(
+                stylesheet.globalVariables(), stylesheet.functions(), stylesheet.templates(), stylesheet.attributeSets(), stylesheet.namespaces());
         int globalBatches = (sortedGlobals.size() + GLOBAL_VAR_BATCH_SIZE - 1) / GLOBAL_VAR_BATCH_SIZE;
 
         MethodTypeDesc initBatchType = MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int);
@@ -86,8 +83,10 @@ final class TransformMethodCompiler {
                 ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_String, cdXmlSerializer
         );
 
-        // Primary entry point: transform(Controller, NodeStore, String, String, XmlSerializer)V
-        clb.withMethodBody("transform", transformControllerWithModeAndTemplateType, ClassFile.ACC_PUBLIC, cob -> {
+        // Primary entry point:
+        // transform(Controller[1], NodeStore[2], String initialMode[3], ExecutionEntry entry[4], String initialTemplate[5], XmlSerializer serializer[6])V
+        // Local slots: effectiveMode = 7, initNode = 8
+        clb.withMethodBody("transform", transformPrimaryType, ClassFile.ACC_PUBLIC, cob -> {
             cob.aload(1); // controller
             cob.invokestatic(cdHelper, "initTransform", MethodTypeDesc.of(cdController, cdController));
             cob.astore(1); // ensure slot 1 has active controller
@@ -135,39 +134,52 @@ final class TransformMethodCompiler {
                     bodyCob.invokevirtual(thisClass, "initGlobalVariables_batch_" + b, initBatchType);
                 }
 
-                // Resolve effective initial mode in slot 6
+                // Resolve effective initial mode in slot 7
                 bodyCob.aload(0);
                 bodyCob.aload(3); // initialMode in slot 3
                 bodyCob.invokevirtual(thisClass, "resolveEffectiveInitialMode", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String));
-                bodyCob.astore(6);
+                bodyCob.astore(7);
 
                 bodyCob.aload(1); // controller
                 bodyCob.aload(2); // store
                 bodyCob.loadConstant(className);
-                bodyCob.aload(6); // initial mode
-                bodyCob.aload(4); // initial template
-                bodyCob.invokestatic(cdHelper, "initInitialDocumentAccumulators", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                bodyCob.aload(7); // effectiveMode in slot 7
+                bodyCob.aload(4); // entry in slot 4
+                bodyCob.invokestatic(cdHelper, "initInitialDocumentAccumulators",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_String, ConstantDescs.CD_String, cdExecutionEntry));
 
                 bodyCob.loadConstant(className);
-                bodyCob.aload(6); // initial mode
+                bodyCob.aload(7); // effectiveMode in slot 7
                 bodyCob.invokestatic(cdHelper, "checkModeTyped", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
 
                 // Validate initial mode
                 bodyCob.aload(0);
-                bodyCob.aload(3); // initialMode
+                bodyCob.aload(3); // initialMode in slot 3
                 bodyCob.invokevirtual(thisClass, "validateInitialMode", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
 
+                Label checkTemplate = bodyCob.newLabel();
                 Label tryDefaultTemplate = bodyCob.newLabel();
                 Label doneLabel = bodyCob.newLabel();
-                bodyCob.aload(4); // initialTemplate in slot 4
+
+                bodyCob.aload(4); // entry in slot 4
+                bodyCob.ifnull(checkTemplate);
+                bodyCob.aload(4);
+                bodyCob.getstatic(cdExecutionEntry, "INIT_GLOBALS_ONLY", cdExecutionEntry);
+                bodyCob.if_acmpeq(doneLabel);
+                bodyCob.aload(4);
+                bodyCob.getstatic(cdExecutionEntry, "INITIAL_FUNCTION", cdExecutionEntry);
+                bodyCob.if_acmpeq(doneLabel);
+
+                bodyCob.labelBinding(checkTemplate);
+                bodyCob.aload(5); // initialTemplate in slot 5
                 bodyCob.ifnull(tryDefaultTemplate);
 
                 // Dispatch explicit initial template
                 bodyCob.aload(0);
                 bodyCob.aload(1);
                 bodyCob.aload(2);
-                bodyCob.aload(4);
-                bodyCob.aload(5);
+                bodyCob.aload(5); // initialTemplate in slot 5
+                bodyCob.aload(6); // serializer in slot 6
                 bodyCob.invokevirtual(thisClass, "dispatchInitialTemplate", dispatchInitialTemplateType);
                 bodyCob.goto_(doneLabel);
 
@@ -194,7 +206,7 @@ final class TransformMethodCompiler {
                         bodyCob.aload(2);
                         bodyCob.aload(1); // controller
                         bodyCob.invokevirtual(cdController, "initialContextNode", MethodTypeDesc.of(ConstantDescs.CD_int));
-                        bodyCob.aload(5); // serializer
+                        bodyCob.aload(6); // serializer in slot 6
                         bodyCob.invokevirtual(thisClass, defInitial, templateType);
                     }
                 } else {
@@ -203,8 +215,8 @@ final class TransformMethodCompiler {
                     bodyCob.aload(2); // store
                     bodyCob.aload(2); // store
                     bodyCob.invokestatic(cdHelper, "getInitialContextNode", MethodTypeDesc.of(ConstantDescs.CD_int, cdNodeStore));
-                    bodyCob.aload(6); // effective initial mode in slot 6
-                    bodyCob.aload(5); // serializer in slot 5
+                    bodyCob.aload(7); // effective initial mode in slot 7
+                    bodyCob.aload(6); // serializer in slot 6
                     bodyCob.invokevirtual(thisClass, "applyTemplates", applyTemplatesType);
                 }
                 bodyCob.labelBinding(doneLabel);
@@ -222,62 +234,6 @@ final class TransformMethodCompiler {
             } else {
                 emitBody.accept(cob);
             }
-            cob.return_();
-        });
-
-        // Overloaded entry points for transform
-        clb.withMethodBody("transform", transformControllerWithModeType, ClassFile.ACC_PUBLIC, cob -> {
-            cob.aload(0);
-            cob.aload(1);
-            cob.aload(2);
-            cob.aload(3);
-            cob.aconst_null();
-            cob.aload(4);
-            cob.invokevirtual(thisClass, "transform", transformControllerWithModeAndTemplateType);
-            cob.return_();
-        });
-
-        clb.withMethodBody("transform", transformControllerType, ClassFile.ACC_PUBLIC, cob -> {
-            cob.aload(0);
-            cob.aload(1);
-            cob.aload(2);
-            cob.aconst_null();
-            cob.aconst_null();
-            cob.aload(3);
-            cob.invokevirtual(thisClass, "transform", transformControllerWithModeAndTemplateType);
-            cob.return_();
-        });
-
-        clb.withMethodBody("transform", transformWithModeAndTemplateType, ClassFile.ACC_PUBLIC, cob -> {
-            cob.aload(0);
-            cob.aload(1);
-            cob.aload(2);
-            cob.aload(3);
-            cob.aload(4);
-            cob.invokestatic(cdHelper, "runCompiledStylesheet",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, compiledStylesheetInterface, cdNodeStore, ConstantDescs.CD_String, ConstantDescs.CD_String, cdXmlSerializer));
-            cob.return_();
-        });
-
-        clb.withMethodBody("transform", transformWithModeType, ClassFile.ACC_PUBLIC, cob -> {
-            cob.aload(0);
-            cob.aload(1);
-            cob.aload(2);
-            cob.aconst_null();
-            cob.aload(3);
-            cob.invokestatic(cdHelper, "runCompiledStylesheet",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, compiledStylesheetInterface, cdNodeStore, ConstantDescs.CD_String, ConstantDescs.CD_String, cdXmlSerializer));
-            cob.return_();
-        });
-
-        clb.withMethodBody("transform", transformType, ClassFile.ACC_PUBLIC, cob -> {
-            cob.aload(0);
-            cob.aload(1);
-            cob.aconst_null();
-            cob.aconst_null();
-            cob.aload(2);
-            cob.invokestatic(cdHelper, "runCompiledStylesheet",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, compiledStylesheetInterface, cdNodeStore, ConstantDescs.CD_String, ConstantDescs.CD_String, cdXmlSerializer));
             cob.return_();
         });
     }
@@ -429,7 +385,6 @@ final class TransformMethodCompiler {
             Stylesheet stylesheet,
             ClassDesc cdHelper
     ) {
-        // Collect all distinct modes that can match
         Set<String> seenModes = new LinkedHashSet<>();
         List<ModeCheck> modeChecks = new ArrayList<>();
 
@@ -448,8 +403,7 @@ final class TransformMethodCompiler {
         for (TemplateRule tr : stylesheet.templates()) {
             if (tr.mode() != null && !tr.mode().isEmpty() && !"#default".equals(tr.mode()) && !"#unnamed".equals(tr.mode())) {
                 if (seenModes.add(tr.mode())) {
-                    boolean isPrivate = false;
-                    modeChecks.add(new ModeCheck(tr.mode(), isPrivate));
+                    modeChecks.add(new ModeCheck(tr.mode(), false));
                 }
             }
         }
@@ -579,14 +533,6 @@ final class TransformMethodCompiler {
         );
 
         clb.withMethodBody("dispatchInitialTemplate", dispatchInitialTemplateType, ClassFile.ACC_PRIVATE, cob -> {
-            Label notInitGlobals = cob.newLabel();
-            cob.aload(3); // initialTemplate
-            cob.loadConstant("__dagny_init_globals_only__");
-            cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
-            cob.ifeq(notInitGlobals);
-            cob.return_();
-
-            cob.labelBinding(notInitGlobals);
             for (int b = 0; b < tmplBatches; b++) {
                 cob.aload(0);
                 cob.aload(1);

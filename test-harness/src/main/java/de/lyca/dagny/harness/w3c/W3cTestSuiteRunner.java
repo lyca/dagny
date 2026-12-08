@@ -3,36 +3,38 @@
 
 package de.lyca.dagny.harness.w3c;
 
-import de.lyca.dagny.runtime.collation.Collation;
-import de.lyca.dagny.runtime.collation.CollationRegistry;
-import de.lyca.dagny.runtime.collation.CollationResolver;
-import de.lyca.dagny.runtime.loader.XmlTreeLoader;
-import de.lyca.dagny.runtime.xdm.NodeItem;
-
-import de.lyca.dagny.jaxp.DagnyTransformerFactory;
-import de.lyca.dagny.jaxp.DagnyTransformer;
+import de.lyca.dagny.compiler.streaming.StreamingFallbackPolicy;
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
+import de.lyca.dagny.jaxp.DagnyTransformer;
+import de.lyca.dagny.jaxp.DagnyTransformerFactory;
+import de.lyca.dagny.jaxp.TransformOptions;
+import de.lyca.dagny.runtime.collation.Collation;
+import de.lyca.dagny.runtime.collation.CollationRegistry;
+import de.lyca.dagny.runtime.collation.CollationResolver;
+import de.lyca.dagny.runtime.error.XsltException;
+import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
-import de.lyca.dagny.runtime.xdm.Sequence;
-import java.io.IOException;
-import java.io.Writer;
 import de.lyca.dagny.runtime.serializer.InMemoryResultDocumentHandler;
-import java.util.HashMap;
-import java.util.Map;
-import de.lyca.dagny.runtime.error.XsltException;
+import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.Sequence;
 
 import javax.xml.transform.Templates;
 import javax.xml.transform.Transformer;
-import java.util.concurrent.ConcurrentHashMap;
 import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
+import java.io.IOException;
 import java.io.StringReader;
+import java.io.Writer;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Executes test cases using the Dagný XSLT engine and generates a {@link TestReport}.
@@ -54,7 +56,8 @@ public final class W3cTestSuiteRunner {
         List<SecondaryPackageRef> secondaryPackages,
         boolean streamingEnabled,
         boolean dynamicEvaluationEnabled,
-        boolean backwardsCompatibilityEnabled
+        boolean backwardsCompatibilityEnabled,
+        boolean streamingFallbackEnabled
     ) {
         public static TemplatesCacheKey of(W3cTestCase tc) {
             String key;
@@ -69,7 +72,8 @@ public final class W3cTestSuiteRunner {
             Map<String, String> sp = tc.staticParams() != null && !tc.staticParams().isEmpty() ? tc.staticParams() : Map.of();
             List<SecondaryPackageRef> pkgs = tc.secondaryPackages() != null && !tc.secondaryPackages().isEmpty() ? tc.secondaryPackages() : List.of();
             return new TemplatesCacheKey(key, sp, pkgs,
-                    tc.streamingEnabled(), tc.dynamicEvaluationEnabled(), tc.backwardsCompatibilityEnabled());
+                    tc.streamingEnabled(), tc.dynamicEvaluationEnabled(),
+                    tc.backwardsCompatibilityEnabled(), tc.streamingFallbackEnabled());
         }
     }
 
@@ -114,7 +118,7 @@ public final class W3cTestSuiteRunner {
 
     public TestResult runTestCase(W3cTestCase tc) {
         long start = System.nanoTime();
-        boolean isFallback = tc.id() != null && tc.id().startsWith("streaming-fallback");
+        List<String> recordedMessages = Collections.synchronizedList(new ArrayList<>());
         Transformer transformer = null;
         TemplatesCacheKey cacheKey = cachingEnabled ? TemplatesCacheKey.of(tc) : null;
         try {
@@ -124,9 +128,9 @@ public final class W3cTestSuiteRunner {
                 factory.setAttribute("supports-streaming", tc.streamingEnabled());
                 factory.setAttribute("supports-dynamic-evaluation", tc.dynamicEvaluationEnabled());
                 factory.setAttribute("supports-backwards-compatibility", tc.backwardsCompatibilityEnabled());
-                if (isFallback) {
-                    factory.setAttribute("streaming-fallback", true);
-                }
+                factory.setStreamingFallbackPolicy(tc.streamingFallbackEnabled()
+                        ? StreamingFallbackPolicy.FALLBACK_TO_NON_STREAMING
+                        : StreamingFallbackPolicy.STRICT);
                 if (tc.staticParams() != null && !tc.staticParams().isEmpty()) {
                     Map<String, Sequence> evaluatedStatic = new HashMap<>();
                     NodeStore dummyStore = FlatNodeStore.builder().build();
@@ -273,31 +277,30 @@ public final class W3cTestSuiteRunner {
             }
 
             BoundedStringWriter writer = new BoundedStringWriter(5 * 1024 * 1024);
+            InMemoryResultDocumentHandler resultDocHandler = new InMemoryResultDocumentHandler();
+            TransformOptions.Builder optionsBuilder = TransformOptions.builder()
+                    .collationResolver(HARNESS_COLLATION_RESOLVER)
+                    .resultDocumentHandler(resultDocHandler)
+                    .messageListener(recordedMessages::add)
+                    .assertionsEnabled(tc.assertionsEnabled())
+                    .streamingEnabled(tc.streamingEnabled())
+                    .dynamicEvaluationEnabled(tc.dynamicEvaluationEnabled())
+                    .backwardsCompatibilityEnabled(tc.backwardsCompatibilityEnabled())
+                    .rawDeliveryFormat(tc.rawDelivery());
+            if (tc.defaultLanguage() != null) {
+                optionsBuilder.defaultLanguage(tc.defaultLanguage());
+            }
+
             StreamSource src = null;
             if (tc.inputFile() != null && tc.inputFile().exists()) {
                 src = new StreamSource(tc.inputFile());
-                if (tc.inputSystemId() != null && transformer instanceof DagnyTransformer dt) {
-                    dt.setInitialDocumentUri(tc.inputSystemId());
+                if (tc.inputSystemId() != null) {
+                    optionsBuilder.initialDocumentUri(tc.inputSystemId());
                 }
             } else if (tc.inputXml() != null && !tc.inputXml().isEmpty()) {
                 src = tc.inputSystemId() != null
                         ? new StreamSource(new StringReader(tc.inputXml()), tc.inputSystemId())
                         : new StreamSource(new StringReader(tc.inputXml()));
-            }
-            InMemoryResultDocumentHandler resultDocHandler = new InMemoryResultDocumentHandler();
-            if (transformer instanceof DagnyTransformer dt) {
-                dt.setCollationResolver(HARNESS_COLLATION_RESOLVER);
-                dt.setResultDocumentHandler(resultDocHandler);
-                dt.setAssertionsEnabled(tc.assertionsEnabled());
-                dt.setStreamingEnabled(tc.streamingEnabled());
-                dt.setDynamicEvaluationEnabled(tc.dynamicEvaluationEnabled());
-                dt.setBackwardsCompatibilityEnabled(tc.backwardsCompatibilityEnabled());
-                if (tc.defaultLanguage() != null) {
-                    dt.setDefaultLanguage(tc.defaultLanguage());
-                }
-                if (tc.rawDelivery()) {
-                    dt.setRawDeliveryFormat(true);
-                }
             }
             if (tc.assertion() != null && tc.assertion().requiresXml()) {
                 transformer.setOutputProperty(javax.xml.transform.OutputKeys.METHOD, "xml");
@@ -309,12 +312,12 @@ public final class W3cTestSuiteRunner {
                 transformer.setParameter("base-output-uri", tc.baseOutputUri());
             }
 
-            if (tc.collections() != null && transformer instanceof de.lyca.dagny.jaxp.DagnyTransformer dt && dt.controller() != null) {
+            if (tc.collections() != null && transformer instanceof DagnyTransformer dt && dt.controller() != null) {
                 for (var entry : tc.collections().entrySet()) {
                     dt.controller().registerCollection(entry.getKey(), entry.getValue());
                 }
             }
-            if (tc.resources() != null && transformer instanceof de.lyca.dagny.jaxp.DagnyTransformer dt && dt.controller() != null) {
+            if (tc.resources() != null && transformer instanceof DagnyTransformer dt && dt.controller() != null) {
                 for (var entry : tc.resources().entrySet()) {
                     W3cEnvironmentResolver.ResourceRef r = entry.getValue();
                     dt.controller().registerResource(entry.getKey(), r.filePath(), r.encoding(), r.mediaType());
@@ -371,16 +374,16 @@ public final class W3cTestSuiteRunner {
                         var selAst = XPathParser.parse(tc.sourceSelect());
                         Sequence selSeq = XPathEvaluator.eval(selAst, docStore, docStore.getDocumentNode(), Map.of());
                         if (selSeq != null && !selSeq.isEmpty() && selSeq.head() instanceof NodeItem ni) {
-                            if (transformer instanceof DagnyTransformer dt) {
-                                dt.setInitialContextNode(ni.nodeId());
-                            }
+                            optionsBuilder.initialContextNode(ni.nodeId());
                         } else if (selSeq == null || selSeq.isEmpty()) {
-                            if (transformer instanceof DagnyTransformer dt) {
-                                dt.setInitialContextNode(-1);
-                            }
+                            optionsBuilder.initialContextNode(-1);
                         }
                     }
                 } catch (Exception ignored) {}
+            }
+
+            if (transformer instanceof DagnyTransformer dt) {
+                dt.setOptions(optionsBuilder.build());
             }
 
             transformer.transform(src, streamResult);
@@ -388,9 +391,7 @@ public final class W3cTestSuiteRunner {
             long duration = System.nanoTime() - start;
             String actual = writer.toString();
             Map<String, String> secondaryDocs = resultDocHandler.getResults();
-            List<String> messages = (transformer instanceof de.lyca.dagny.jaxp.DagnyTransformer dt && dt.controller() != null)
-                    ? new java.util.ArrayList<>(dt.controller().recordedMessages())
-                    : List.of();
+            List<String> messages = List.copyOf(recordedMessages);
 
             Sequence rawResult = null;
             if (transformer instanceof DagnyTransformer dt) {
@@ -416,9 +417,7 @@ public final class W3cTestSuiteRunner {
             }
             long duration = System.nanoTime() - start;
             String errorCode = extractErrorCode(e);
-            List<String> messages = (transformer instanceof DagnyTransformer dt && dt.controller() != null)
-                    ? new java.util.ArrayList<>(dt.controller().recordedMessages())
-                    : List.of();
+            List<String> messages = List.copyOf(recordedMessages);
             ResultAssertion assertion = tc.assertion();
             if (assertion != null && assertion.matchesError(errorCode, e, messages)) {
                 return TestResult.success(tc.id(), "[" + errorCode + "]", assertion.expectedDescription(), duration);

@@ -6,6 +6,7 @@ package de.lyca.dagny.compiler.codegen;
 import de.lyca.dagny.compiler.xslt.loader.PackageRegistry;
 import de.lyca.dagny.jaxp.DagnyTransformer;
 import de.lyca.dagny.jaxp.DagnyTransformerFactory;
+import de.lyca.dagny.jaxp.TransformOptions;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.error.XsltException;
 import de.lyca.dagny.runtime.error.XsltTypeError;
@@ -114,10 +115,9 @@ public final class TransformFunctionRuntime {
         }
 
         copyEnvironmentToController(ctrl, dt.controller());
-        configureTransformerOptions(dt, map, sourceNode, imsSeq, baseOutputUri, deliveryFormat);
-
         InMemoryResultDocumentHandler secHandler = new InMemoryResultDocumentHandler();
-        dt.setResultDocumentHandler(secHandler);
+        configureTransformerOptions(dt, map, sourceNode, imsSeq, baseOutputUri, deliveryFormat, secHandler);
+
         StringWriter sw = new StringWriter();
         StreamResult res = new StreamResult(sw);
         if (baseOutputUri != null) res.setSystemId(baseOutputUri);
@@ -276,8 +276,21 @@ public final class TransformFunctionRuntime {
     }
 
     private static void configureTransformerOptions(
-            DagnyTransformer dt, MapItem map, NodeItem sourceNode, Sequence imsSeq, String baseOutputUri, String deliveryFormat) {
-        if (sourceNode != null) dt.setInitialSourceNode(sourceNode.nodeStore(), sourceNode.nodeId());
+            DagnyTransformer dt,
+            MapItem map,
+            NodeItem sourceNode,
+            Sequence imsSeq,
+            String baseOutputUri,
+            String deliveryFormat,
+            InMemoryResultDocumentHandler secHandler
+    ) {
+        TransformOptions.Builder optionsBuilder = dt.options().toBuilder()
+                .resultDocumentHandler(secHandler)
+                .rawDeliveryFormat("raw".equals(deliveryFormat));
+        if (sourceNode != null) {
+            optionsBuilder.initialSourceNode(sourceNode.nodeStore(), sourceNode.nodeId());
+        }
+        dt.setOptions(optionsBuilder.build());
         if (imsSeq != null && !imsSeq.isEmpty()) dt.setParameter("initial-match-selection", imsSeq);
 
         Sequence itSeq = map.get(StringValue.of("initial-template"));
@@ -314,7 +327,6 @@ public final class TransformFunctionRuntime {
             }
         }
         if (baseOutputUri != null) dt.setParameter("base-output-uri", baseOutputUri);
-        if ("raw".equals(deliveryFormat)) dt.setRawDeliveryFormat(true);
     }
 
     private static void putParamMap(DagnyTransformer dt, MapItem map, String optKey, String paramKey) {

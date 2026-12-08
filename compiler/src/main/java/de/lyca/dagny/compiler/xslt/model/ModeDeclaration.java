@@ -48,4 +48,9 @@ public record ModeDeclaration(
         return new ModeDeclaration(name, onNoMatch, onMultipleMatch, warningOnNoMatch, warningOnMultipleMatch,
                 streamable, newVisibility, typed, useAccumulators, eligibleInitial, isImplicit);
     }
+
+    public ModeDeclaration withStreamable(boolean newStreamable) {
+        return new ModeDeclaration(name, onNoMatch, onMultipleMatch, warningOnNoMatch, warningOnMultipleMatch,
+                newStreamable, visibility, typed, useAccumulators, eligibleInitialMode, isImplicit);
+    }
 }
