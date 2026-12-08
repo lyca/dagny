@@ -3,41 +3,31 @@
 
 package de.lyca.dagny.compiler.xslt.loader;
 
-import de.lyca.dagny.runtime.transform.TypeValidator;
-import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
-import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
-import de.lyca.dagny.runtime.nodestore.NodeStore;
-import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
-import de.lyca.dagny.runtime.nodestore.NamePool;
-import de.lyca.dagny.runtime.nodestore.NodeKind;
-import de.lyca.dagny.runtime.error.SourceLocation;
-import de.lyca.dagny.runtime.error.XPathException;
-import de.lyca.dagny.runtime.error.TypeError;
-import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
-
-import de.lyca.dagny.runtime.type.SequenceTypeParser;
-import de.lyca.dagny.compiler.xpath.XPathParser;
-import de.lyca.dagny.compiler.xpath.ast.BinaryExpr;
-import de.lyca.dagny.compiler.xpath.ast.BinaryOp;
-import de.lyca.dagny.compiler.xpath.ast.FilterExpr;
+import de.lyca.dagny.compiler.xpath.analyzer.ConstantFolder;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
-import de.lyca.dagny.runtime.xdm.Sequence;
-import de.lyca.dagny.runtime.xdm.XdmCoercion;
+import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
+import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
+import de.lyca.dagny.runtime.collation.CollationRegistry;
+import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.error.StaticError;
+import de.lyca.dagny.runtime.error.TypeError;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.transform.TypeValidator;
 import de.lyca.dagny.runtime.type.SequenceType;
+import de.lyca.dagny.runtime.xdm.Sequence;
 import org.xml.sax.InputSource;
 
 import javax.xml.transform.URIResolver;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class LoaderUtils {
     private LoaderUtils() {}
@@ -278,46 +268,7 @@ public final class LoaderUtils {
     }
 
     public static String lookupNamespaceUri(FlatNodeStore store, int elemId, String prefix) {
-        if (store == null || elemId < 0) return null;
-        if ("xml".equals(prefix)) {
-            return "http://www.w3.org/XML/1998/namespace";
-        }
-        if ("xmlns".equals(prefix)) {
-            return null;
-        }
-        String p = prefix != null ? prefix : "";
-        int targetPCode = store.getNamePool().allocatePrefixCode(p);
-        if (targetPCode == -1 && !p.isEmpty()) {
-            return null;
-        }
-        int curr = elemId;
-        int[] nsDeclCount = store.getNsDeclCount();
-        int[] nsDeclStart = store.getNsDeclStart();
-        int[] nsPrefixCodes = store.getNsPrefixCodes();
-        int[] nsUriCodes = store.getNsUriCodes();
-        NamePool pool = store.getNamePool();
-
-        while (curr != NodeStore.NULL_NODE) {
-            if (store.getNodeKind(curr) == NodeKind.ELEMENT) {
-                int count = (nsDeclCount != null && curr < nsDeclCount.length) ? nsDeclCount[curr] : 0;
-                if (count > 0) {
-                    int start = nsDeclStart[curr];
-                    int end = start + count;
-                    for (int i = start; i < end; i++) {
-                        if (nsPrefixCodes[i] == targetPCode) {
-                            int uCode = nsUriCodes[i];
-                            if (uCode == NamePool.URI_NONE) {
-                                return null;
-                            }
-                            String uri = pool.getUriByCode(uCode);
-                            return (uri != null && !uri.isEmpty()) ? uri : null;
-                        }
-                    }
-                }
-            }
-            curr = store.getParent(curr);
-        }
-        return null;
+        return LoaderNamespaceQNameHelper.lookupNamespaceUri(store, elemId, prefix);
     }
 
     public static void validateAllowedAttributes(FlatNodeStore store, int elemId, Set<String> allowedAttrs, String currentVersion) {
@@ -429,128 +380,19 @@ public final class LoaderUtils {
     }
 
     public static String resolveModeQName(FlatNodeStore store, int elemId, String mode, String currentDefaultMode) {
-        if (mode == null || mode.isEmpty()) return mode;
-        mode = mode.trim();
-        if ("#unnamed".equals(mode)) return "#unnamed";
-        if ("#default".equals(mode)) {
-            return currentDefaultMode != null ? currentDefaultMode : "#default";
-        }
-        if ("#all".equals(mode) || "#current".equals(mode)) return mode;
-        return resolveQName(store, elemId, mode);
+        return LoaderNamespaceQNameHelper.resolveModeQName(store, elemId, mode, currentDefaultMode);
     }
 
     public static String resolveQName(FlatNodeStore store, int elemId, String qname) {
-        if (qname == null || qname.isEmpty()) return qname;
-        qname = qname.trim();
-        if (qname.startsWith("Q{")) {
-            int close = qname.indexOf('}');
-            if (close >= 0) {
-                String uri = qname.substring(2, close);
-                String local = qname.substring(close + 1).trim();
-                if (!isValidNCName(local)) {
-                    throw new StaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid local name in EQName: '" + local + "'");
-                }
-                if (uri.isEmpty()) {
-                    return local;
-                }
-                return "Q{" + uri + "}" + local;
-            }
-            return qname;
-        }
-        int colon = qname.indexOf(':');
-        if (colon > 0) {
-            String prefix = qname.substring(0, colon);
-            String local = qname.substring(colon + 1);
-            if (!isValidNCName(prefix) || !isValidNCName(local) || local.contains(":")) {
-                throw new StaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid QName: '" + qname + "'");
-            }
-            String uri = (store != null && elemId >= 0) ? lookupNamespaceUri(store, elemId, prefix) : null;
-            if (uri != null) {
-                return "Q{" + uri + "}" + local;
-            } else {
-                throw new StaticError("XTSE0280", getSourceLocation(store, elemId), "Undeclared prefix '" + prefix + "' in QName '" + qname + "'");
-            }
-        }
-        if (colon == 0 || !isValidNCName(qname)) {
-            throw new StaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid NCName/QName: '" + qname + "'");
-        }
-        return qname;
+        return LoaderNamespaceQNameHelper.resolveQName(store, elemId, qname);
     }
 
     public static String resolveCdataQName(FlatNodeStore store, int elemId, String qname) {
-        if (qname == null || qname.isEmpty()) return qname;
-        qname = qname.trim();
-        if (qname.startsWith("Q{")) {
-            int close = qname.indexOf('}');
-            if (close >= 0) {
-                String uri = qname.substring(2, close);
-                String local = qname.substring(close + 1).trim();
-                if (!isValidNCName(local)) {
-                    throw new StaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid local name in EQName: '" + local + "'");
-                }
-                if (uri.isEmpty()) {
-                    return local;
-                }
-                return "Q{" + uri + "}" + local;
-            }
-            throw new StaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid EQName: '" + qname + "'");
-        }
-        int colon = qname.indexOf(':');
-        if (colon > 0) {
-            String prefix = qname.substring(0, colon);
-            String local = qname.substring(colon + 1);
-            if (!isValidNCName(prefix) || !isValidNCName(local) || local.contains(":")) {
-                throw new StaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid QName: '" + qname + "'");
-            }
-            String uri = (store != null && elemId >= 0) ? lookupNamespaceUri(store, elemId, prefix) : null;
-            if (uri != null) {
-                return "Q{" + uri + "}" + local;
-            } else {
-                throw new StaticError("XTSE0280", getSourceLocation(store, elemId), "Undeclared prefix '" + prefix + "' in QName '" + qname + "'");
-            }
-        }
-        if (colon == 0 || !isValidNCName(qname)) {
-            throw new StaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid NCName/QName: '" + qname + "'");
-        }
-        String defaultNs = (store != null && elemId >= 0) ? lookupNamespaceUri(store, elemId, "") : null;
-        if (defaultNs != null && !defaultNs.isEmpty()) {
-            return "Q{" + defaultNs + "}" + qname;
-        }
-        return qname;
+        return LoaderNamespaceQNameHelper.resolveCdataQName(store, elemId, qname);
     }
 
     public static Set<String> parseExtensionPrefixes(FlatNodeStore store, int elemId, Set<String> current, Map<Integer, Map<String, String>> overrides) {
-        if (store == null || elemId < 0) return current;
-        String extPrefixes = getAttribute(store, elemId, "extension-element-prefixes", overrides);
-        if (extPrefixes == null) {
-            extPrefixes = getAttribute(store, elemId, XSLT_NS, "extension-element-prefixes", overrides);
-        }
-        if (extPrefixes == null) {
-            extPrefixes = getAttribute(store, elemId, "xsl:extension-element-prefixes", overrides);
-        }
-
-        if (extPrefixes == null || extPrefixes.isBlank()) {
-            return current;
-        }
-
-        Set<String> next = new HashSet<>(current);
-        String[] prefixes = extPrefixes.trim().split("\\s+");
-        for (String prefix : prefixes) {
-            String uri;
-            if ("#default".equals(prefix)) {
-                uri = lookupNamespaceUri(store, elemId, "");
-            } else {
-                uri = lookupNamespaceUri(store, elemId, prefix);
-            }
-            if (uri == null) {
-                throw new StaticError("XTSE1430", getSourceLocation(store, elemId), "Undeclared prefix in extension-element-prefixes: " + prefix);
-            }
-            if (RESERVED_EXTENSION_NAMESPACES.contains(uri)) {
-                throw new StaticError("XTSE0800", getSourceLocation(store, elemId), "Reserved namespace cannot be used as an extension namespace: " + uri);
-            }
-            next.add(uri);
-        }
-        return Collections.unmodifiableSet(next);
+        return LoaderNamespaceQNameHelper.parseExtensionPrefixes(store, elemId, current, overrides);
     }
 
     public static Set<String> parseExtensionPrefixes(FlatNodeStore store, int elemId, Set<String> current) {
@@ -558,24 +400,11 @@ public final class LoaderUtils {
     }
 
     public static Map<String, String> getInScopeNamespaces(FlatNodeStore store, int elemId) {
-        return (store != null && elemId >= 0) ? store.getInScopeNamespaces(elemId) : Map.of();
+        return LoaderNamespaceQNameHelper.getInScopeNamespaces(store, elemId);
     }
 
     public static Map<String, String> getLocalDeclaredNamespaces(FlatNodeStore store, int elemId) {
-        if (store == null || elemId < 0) return Map.of();
-        int count = store.getNsDeclCount(elemId);
-        if (count <= 0) return Map.of();
-        int start = store.getNsDeclStart(elemId);
-        int[] prefixCodes = store.getNsPrefixCodes();
-        int[] uriCodes = store.getNsUriCodes();
-        NamePool pool = store.getNamePool();
-        Map<String, String> map = new HashMap<>();
-        for (int i = start; i < start + count; i++) {
-            String prefix = pool.getPrefixByCode(prefixCodes[i]);
-            String uri = pool.getUriByCode(uriCodes[i]);
-            map.put(prefix != null ? prefix : "", uri != null ? uri : "");
-        }
-        return map;
+        return LoaderNamespaceQNameHelper.getLocalDeclaredNamespaces(store, elemId);
     }
 
     public static String getInScopeDefaultCollation(FlatNodeStore store, int elemId) {
@@ -587,7 +416,7 @@ public final class LoaderUtils {
                     String val = getAttribute(store, curr, "default-collation");
                     if (val != null) {
                         val = val.trim();
-                        if (!val.isEmpty()) return validateCollationList(val);
+                        if (!val.isEmpty()) return LoaderPatternAvtHelper.validateCollationList(val);
                     }
                 }
                 String val = getAttribute(store, curr, XSLT_NS, "default-collation");
@@ -599,12 +428,12 @@ public final class LoaderUtils {
                 }
                 if (val != null) {
                     val = val.trim();
-                    if (!val.isEmpty()) return validateCollationList(val);
+                    if (!val.isEmpty()) return LoaderPatternAvtHelper.validateCollationList(val);
                 }
             }
             curr = store.getParent(curr);
         }
-        return de.lyca.dagny.runtime.collation.CollationRegistry.CODEPOINT_URI;
+        return CollationRegistry.CODEPOINT_URI;
     }
 
     public static boolean isPreserveSpace(FlatNodeStore store, int nodeId) {
@@ -625,16 +454,7 @@ public final class LoaderUtils {
     }
 
     public static SequenceType parseSequenceType(String asStr, FlatNodeStore store, int elemId, String defaultNs) {
-        if (asStr == null || asStr.isBlank()) {
-            return null;
-        }
-        java.util.function.Function<String, String> resolver = prefix -> {
-            if (prefix == null || prefix.isEmpty()) {
-                return defaultNs;
-            }
-            return (store != null && elemId >= 0) ? lookupNamespaceUri(store, elemId, prefix) : null;
-        };
-        return SequenceTypeParser.parse(asStr, resolver);
+        return LoaderNamespaceQNameHelper.parseSequenceType(asStr, store, elemId, defaultNs);
     }
 
     public static String resolvePrefixForNameTest(FlatNodeStore store, int elemId, String prefix, Map<Integer, Map<String, String>> overrides) {
@@ -642,21 +462,15 @@ public final class LoaderUtils {
     }
 
     public static String resolvePrefixForNameTest(FlatNodeStore store, int elemId, String prefix) {
-        if ("#default".equals(prefix)) {
-            return null;
-        }
-        String uri = (store != null && elemId >= 0) ? lookupNamespaceUri(store, elemId, prefix) : null;
-        if (uri == null) {
-            throw new StaticError("XTSE0280", getSourceLocation(store, elemId), "Undeclared prefix in strip-space/preserve-space: " + prefix);
-        }
-        return uri;
+        return LoaderNamespaceQNameHelper.resolvePrefixForNameTest(store, elemId, prefix);
     }
 
     public static Sequence inferStaticSequence(XPathNode node) {
-        return de.lyca.dagny.compiler.xpath.analyzer.ConstantFolder.evaluateConstant(node);
+        return ConstantFolder.evaluateConstant(node);
     }
-    public static final java.util.concurrent.atomic.AtomicInteger INSTRUCTION_ID_COUNTER = new java.util.concurrent.atomic.AtomicInteger();
-    public static final java.util.concurrent.atomic.AtomicInteger TEMPLATE_DECL_COUNTER = new java.util.concurrent.atomic.AtomicInteger();
+
+    public static final AtomicInteger INSTRUCTION_ID_COUNTER = new AtomicInteger();
+    public static final AtomicInteger TEMPLATE_DECL_COUNTER = new AtomicInteger();
     public static final String XSLT_NS = "http://www.w3.org/1999/XSL/Transform";
 
     public static final Set<String> ALLOWED_PACKAGE_ATTRS = Set.of(
@@ -712,149 +526,31 @@ public final class LoaderUtils {
     }
 
     public static List<String> splitUnionPatterns(String match) {
-        List<String> result = new ArrayList<>();
-        int bracketDepth = 0;
-        int parenDepth = 0;
-        int commentDepth = 0;
-        boolean inSingleQuote = false;
-        boolean inDoubleQuote = false;
-        int start = 0;
-
-        for (int i = 0; i < match.length(); i++) {
-            char c = match.charAt(i);
-            if (commentDepth > 0) {
-                if (c == '(' && i + 1 < match.length() && match.charAt(i + 1) == ':') {
-                    commentDepth++;
-                    i++;
-                } else if (c == ':' && i + 1 < match.length() && match.charAt(i + 1) == ')') {
-                    commentDepth--;
-                    i++;
-                }
-                continue;
-            }
-            if (c == '\'' && !inDoubleQuote) inSingleQuote = !inSingleQuote;
-            else if (c == '"' && !inSingleQuote) inDoubleQuote = !inDoubleQuote;
-            else if (!inSingleQuote && !inDoubleQuote) {
-                if (c == '(' && i + 1 < match.length() && match.charAt(i + 1) == ':') {
-                    commentDepth++;
-                    i++;
-                } else if (c == '[') bracketDepth++;
-                else if (c == ']') bracketDepth--;
-                else if (c == '(') parenDepth++;
-                else if (c == ')') parenDepth--;
-                else if (c == '|' && bracketDepth == 0 && parenDepth == 0) {
-                    result.add(match.substring(start, i).trim());
-                    start = i + 1;
-                } else if (bracketDepth == 0 && parenDepth == 0
-                        && match.regionMatches(i, "union", 0, 5)
-                        && isTopLevelUnionKeyword(match, start, i)) {
-                    result.add(match.substring(start, i).trim());
-                    start = i + 5;
-                    i += 4;
-                }
-            }
-        }
-        result.add(match.substring(start).trim());
-        return result;
-    }
-
-    private static boolean isTopLevelUnionKeyword(String match, int start, int index) {
-        if (index > 0 && isNameOrTokenCharBeforeUnion(match.charAt(index - 1))) {
-            return false;
-        }
-        if (index + 5 < match.length() && isNameOrTokenCharAfterUnion(match.charAt(index + 5))) {
-            return false;
-        }
-        String left = XPathParser.stripComments(match.substring(start, index)).trim();
-        String right = XPathParser.stripComments(match.substring(index + 5)).trim();
-        if (left.isEmpty() || right.isEmpty()) {
-            return false;
-        }
-        char lastLeft = left.charAt(left.length() - 1);
-        if (lastLeft == '/' || lastLeft == ':' || lastLeft == '@' || lastLeft == '|') {
-            return false;
-        }
-        if (endsWithKeyword(left, "intersect") || endsWithKeyword(left, "except") || endsWithKeyword(left, "union")) {
-            return false;
-        }
-        return true;
-    }
-
-    private static boolean endsWithKeyword(String s, String kw) {
-        if (!s.endsWith(kw)) return false;
-        int before = s.length() - kw.length() - 1;
-        return before < 0 || !isNameOrTokenCharBeforeUnion(s.charAt(before));
-    }
-
-    private static boolean isNameOrTokenCharBeforeUnion(char c) {
-        return Character.isLetterOrDigit(c) || c == '_' || c == '-' || c == '.' || c == ':' || c == '}';
-    }
-
-    private static boolean isNameOrTokenCharAfterUnion(char c) {
-        return Character.isLetterOrDigit(c) || c == '_' || c == '-' || c == '.' || c == ':' || c == '{';
+        return LoaderPatternAvtHelper.splitUnionPatterns(match);
     }
 
     public static List<XPathNode> unwrapTopLevelUnion(XPathNode patternAst) {
-        if (patternAst instanceof BinaryExpr bin && bin.op() == BinaryOp.UNION) {
-            List<XPathNode> branches = new ArrayList<>();
-            branches.addAll(unwrapTopLevelUnion(bin.left()));
-            branches.addAll(unwrapTopLevelUnion(bin.right()));
-            return branches;
-        }
-        if (patternAst instanceof FilterExpr filter && filter.predicates().isEmpty()
-                && filter.expr() instanceof BinaryExpr bin && bin.op() == BinaryOp.UNION) {
-            return unwrapTopLevelUnion(bin);
-        }
-        return List.of(patternAst);
+        return LoaderPatternAvtHelper.unwrapTopLevelUnion(patternAst);
     }
 
     public static boolean isValidQName(String name) {
-        if (name == null || name.isEmpty()) return false;
-        if (name.startsWith("Q{")) {
-            int close = name.indexOf('}');
-            if (close < 2) return false;
-            String local = name.substring(close + 1);
-            return isValidNCName(local);
-        }
-        String[] parts = name.split(":", -1);
-        if (parts.length > 2) return false;
-        for (String part : parts) {
-            if (part.isEmpty() || !isValidNCName(part)) return false;
-        }
-        return true;
+        return LoaderNamespaceQNameHelper.isValidQName(name);
     }
 
     public static boolean isValidURI(String s) {
-        try {
-            new java.net.URI(s);
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
+        return LoaderNamespaceQNameHelper.isValidURI(s);
     }
 
     public static boolean isValidNCName(String s) {
-        if (s.isEmpty() || (!Character.isLetter(s.charAt(0)) && s.charAt(0) != '_')) return false;
-        for (int i = 1; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (!Character.isLetterOrDigit(c) && c != '.' && c != '-' && c != '_') return false;
-        }
-        return true;
+        return LoaderNamespaceQNameHelper.isValidNCName(s);
     }
 
     public static boolean isBooleanLiteral(String val) {
-        return "yes".equals(val) || "no".equals(val) || "true".equals(val) || "false".equals(val) || "1".equals(val) || "0".equals(val);
+        return LoaderNamespaceQNameHelper.isBooleanLiteral(val);
     }
 
     public static String extractLocalName(String name) {
-        if (name == null) return null;
-        if (name.contains("}")) {
-            return name.substring(name.indexOf('}') + 1);
-        }
-        if (name.contains(":")) {
-            return name.substring(name.indexOf(':') + 1);
-        }
-        return name;
+        return LoaderNamespaceQNameHelper.extractLocalName(name);
     }
 
     public static InputSource resolveSource(String href, String baseUri, URIResolver uriResolver) throws Exception {
@@ -894,73 +590,15 @@ public final class LoaderUtils {
     }
 
     public static XPathNode parseXPath(String expr, String defaultNs, Map<String, String> namespaces) {
-        if (expr == null) return null;
-        return XPathParser.parse(expr, defaultNs, namespaces);
+        return LoaderPatternAvtHelper.parseXPath(expr, defaultNs, namespaces);
     }
 
     public static AttributeValueTemplate parseAvt(String raw, String defaultNs, Map<String, String> namespaces) {
-        if (raw == null) return null;
-        if (!raw.contains("{") && !raw.contains("}")) return null;
-        return AttributeValueTemplate.parse(raw, defaultNs, namespaces);
+        return LoaderPatternAvtHelper.parseAvt(raw, defaultNs, namespaces);
     }
 
     public static boolean isAbsentExpression(String expr) {
-        if (expr == null || expr.isEmpty()) return true;
-        int len = expr.length();
-        int commentDepth = 0;
-        boolean inSingleQuote = false;
-        boolean inDoubleQuote = false;
-        for (int i = 0; i < len; i++) {
-            char ch = expr.charAt(i);
-            char next = (i + 1 < len) ? expr.charAt(i + 1) : '\0';
-
-            if (commentDepth > 0) {
-                if (ch == '(' && next == ':') {
-                    commentDepth++;
-                    i++;
-                } else if (ch == ':' && next == ')') {
-                    commentDepth--;
-                    i++;
-                }
-                continue;
-            }
-
-            if (inSingleQuote) {
-                if (ch == '\'') {
-                    if (next == '\'') i++;
-                    else inSingleQuote = false;
-                }
-                return false;
-            } else if (inDoubleQuote) {
-                if (ch == '"') {
-                    if (next == '"') i++;
-                    else inDoubleQuote = false;
-                }
-                return false;
-            } else if (ch == '\'') {
-                inSingleQuote = true;
-                return false;
-            } else if (ch == '"') {
-                inDoubleQuote = true;
-                return false;
-            } else if (ch == '(' && next == ':') {
-                commentDepth++;
-                i++;
-            } else if (!Character.isWhitespace(ch)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static String validateCollationList(String collationList) {
-        String[] tokens = collationList.split("\\s+");
-        for (String tok : tokens) {
-            if (!isValidURI(tok)) {
-                throw new StaticError("XTSE0020", "Invalid URI in default-collation: " + tok);
-            }
-        }
-        return de.lyca.dagny.runtime.collation.CollationRegistry.resolveFirstRecognized(collationList);
+        return LoaderPatternAvtHelper.isAbsentExpression(expr);
     }
 
     public static List<String> parseUseAttributeSets(String raw) {
@@ -1048,16 +686,7 @@ public final class LoaderUtils {
     );
 
     public static boolean containsUnquotedBrace(String s) {
-        if (s == null) return false;
-        boolean inSingle = false;
-        boolean inDouble = false;
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (c == '\'' && !inDouble) inSingle = !inSingle;
-            else if (c == '"' && !inSingle) inDouble = !inDouble;
-            else if (!inSingle && !inDouble && (c == '{' || c == '}')) return true;
-        }
-        return false;
+        return LoaderPatternAvtHelper.containsUnquotedBrace(s);
     }
 
     public static String evaluateStaticAvt(String avtPattern, Map<String, Sequence> staticVars, String defaultNamespace) {
@@ -1073,81 +702,18 @@ public final class LoaderUtils {
     }
 
     public static String evaluateStaticAvt(String avtPattern, FlatNodeStore store, Map<String, Sequence> staticVars, String defaultNamespace, Map<String, String> inScopeNamespaces, String baseUri) {
-        if (avtPattern == null || !avtPattern.contains("{")) {
-            return avtPattern != null ? avtPattern : "";
-        }
-        AttributeValueTemplate avt = AttributeValueTemplate.parse(avtPattern, defaultNamespace, inScopeNamespaces);
-        StringBuilder sb = new StringBuilder();
-        for (var part : avt.parts()) {
-            if (part instanceof AttributeValueTemplate.LiteralPart lit) {
-                sb.append(lit.text());
-            } else if (part instanceof AttributeValueTemplate.ExpressionPart exp) {
-                if (exp.ast() == null || exp.expr().isEmpty()) {
-                    continue;
-                }
-                try {
-                    Sequence res = XPathEvaluator.evalStatic(exp.ast(), store, staticVars, inScopeNamespaces, baseUri);
-                    res = XdmCoercion.atomize(res);
-                    var it = res.iterate();
-                    boolean first = true;
-                    while (it.hasNext()) {
-                        if (!first) sb.append(' ');
-                        sb.append(it.next().stringValue());
-                        first = false;
-                    }
-                } catch (Exception e) {
-                    if (e instanceof XPathException xe) throw xe;
-                    throw new StaticError("XTSE0350", "Error evaluating shadow attribute AVT '{" + exp.expr() + "}': " + e.getMessage(), e);
-                }
-            }
-        }
-        return sb.toString();
+        return LoaderPatternAvtHelper.evaluateStaticAvt(avtPattern, store, staticVars, defaultNamespace, inScopeNamespaces, baseUri);
     }
 
     public static boolean isXmlSpacePreserve(FlatNodeStore store, int elemId) {
-        int cur = elemId;
-        while (cur >= 0) {
-            String xmlSpace = getAttribute(store, cur, "http://www.w3.org/XML/1998/namespace", "space");
-            if (xmlSpace == null) xmlSpace = getAttribute(store, cur, "xml:space");
-            if (xmlSpace != null) return "preserve".equals(xmlSpace.trim());
-            cur = store.getParent(cur);
-        }
-        return false;
+        return LoaderPatternAvtHelper.isXmlSpacePreserve(store, elemId);
     }
 
     public static void validateExcludeResultPrefixes(FlatNodeStore store, int elemId, String exclVal) {
-        if (exclVal == null || exclVal.isBlank()) return;
-        Map<String, String> inScope = store.getInScopeNamespaces(elemId);
-        for (String token : exclVal.trim().split("\\s+")) {
-            if (token.isEmpty()) continue;
-            if ("#all".equals(token) || "#unnamed".equals(token)) continue;
-            if ("#default".equals(token)) {
-                String defNs = inScope != null ? inScope.get("") : null;
-                if (defNs == null || defNs.isEmpty()) {
-                    throw new StaticError("XTSE0809", getSourceLocation(store, elemId), "#default used in exclude-result-prefixes but no default namespace in scope");
-                }
-            } else {
-                if (!"xml".equals(token) && (inScope == null || !inScope.containsKey(token) || inScope.get(token) == null)) {
-                    throw new StaticError("XTSE0808", getSourceLocation(store, elemId), "Prefix '" + token + "' in exclude-result-prefixes is not declared in scope");
-                }
-            }
-        }
+        LoaderPatternAvtHelper.validateExcludeResultPrefixes(store, elemId, exclVal);
     }
 
     public static void validateEmptyElement(FlatNodeStore store, int elemId, String elementName) {
-        for (int child = store.getFirstChild(elemId); child != -1; child = store.getNextSibling(child)) {
-            byte kind = store.getNodeKind(child);
-            if (kind == NodeKind.COMMENT || kind == NodeKind.PROCESSING_INSTRUCTION) continue;
-            if (kind == NodeKind.TEXT) {
-                String text = store.getStringValue(child);
-                if (text == null || text.isEmpty()) continue;
-                boolean isWs = text.chars().allMatch(c -> c == ' ' || c == '\t' || c == '\r' || c == '\n');
-                if (!isWs || isXmlSpacePreserve(store, elemId)) {
-                    throw new StaticError("XTSE0260", getSourceLocation(store, elemId), "<" + elementName + "> element must be empty");
-                }
-                continue;
-            }
-            throw new StaticError("XTSE0260", getSourceLocation(store, elemId), "<" + elementName + "> element must be empty");
-        }
+        LoaderPatternAvtHelper.validateEmptyElement(store, elemId, elementName);
     }
 }
