@@ -5,10 +5,6 @@ package de.lyca.dagny.runtime.streaming;
 
 import de.lyca.dagny.runtime.loader.WhitespaceFilter;
 import de.lyca.dagny.runtime.nodestore.DtdMetadata;
-import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
-import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
-import de.lyca.dagny.runtime.nodestore.NamePool;
-import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import org.codehaus.stax2.XMLInputFactory2;
@@ -36,17 +32,6 @@ import java.util.Objects;
  * for streamable evaluation.
  */
 public class StaxStreamCursor implements AutoCloseable {
-    private FlatNodeStoreBuilder createBuilder() {
-        de.lyca.dagny.runtime.transform.Controller ctrl = de.lyca.dagny.runtime.transform.Controller.current();
-        NamePool pool = ctrl != null ? ctrl.namePool() : null;
-        FlatNodeStoreBuilder builder = pool != null ? FlatNodeStore.builder(pool) : FlatNodeStore.builder();
-        if (baseUri != null) {
-            builder.setBaseUri(baseUri);
-            builder.setDocumentUri(baseUri);
-        }
-        return builder;
-    }
-
 
     @FunctionalInterface
     public interface AccumulatorHook {
@@ -88,6 +73,8 @@ public class StaxStreamCursor implements AutoCloseable {
         public record AttributeData(String prefix, String uri, String localName, String value) {}
     }
 
+    record PrologEvent(int type, String target, String text) {}
+
     private XMLStreamReader reader;
     private AutoCloseable closeableResource;
     private final String baseUri;
@@ -104,7 +91,6 @@ public class StaxStreamCursor implements AutoCloseable {
     private boolean dtdScanned;
     private boolean deferredStartElement;
     private final ArrayDeque<PrologEvent> deferredProlog = new ArrayDeque<>();
-    private record PrologEvent(int type, String target, String text) {}
 
     public StaxStreamCursor(XMLStreamReader reader) {
         this(reader, null, null);
@@ -123,6 +109,26 @@ public class StaxStreamCursor implements AutoCloseable {
             this.depth = 1;
             recordCurrentElement();
         }
+    }
+
+    XMLStreamReader reader() {
+        return reader;
+    }
+
+    List<AncestorElement> ancestorStack() {
+        return ancestorStack;
+    }
+
+    DtdMetadata dtdMetadata() {
+        return dtdMetadata;
+    }
+
+    boolean deferredStartElement() {
+        return deferredStartElement;
+    }
+
+    ArrayDeque<PrologEvent> deferredProlog() {
+        return deferredProlog;
     }
 
     public WhitespaceFilter getWhitespaceFilter() {
@@ -491,20 +497,7 @@ public class StaxStreamCursor implements AutoCloseable {
      * Posture transitions to GROUNDED.
      */
     public NodeItem materializeSubtree() throws XMLStreamException {
-        if (reader.getEventType() != XMLStreamConstants.START_ELEMENT) {
-            throw new IllegalStateException("Cursor must be at START_ELEMENT to materialize subtree");
-        }
-        int targetDepth = depth;
-        FlatNodeStoreBuilder builder = createBuilder();
-        builder.startDocument();
-        DtdMetadata[] matDtd = { dtdMetadata != null ? dtdMetadata.copyEntitiesOnly() : null };
-        int rootElemId = copyCurrentElementAndSubtree(builder, targetDepth, matDtd);
-        builder.endDocument();
-        if (matDtd[0] != null) {
-            builder.setDtdMetadata(matDtd[0]);
-        }
-        FlatNodeStore store = builder.build();
-        return NodeItem.of(store, rootElemId);
+        return StreamMaterializer.materializeSubtree(this);
     }
 
     /**
@@ -513,232 +506,21 @@ public class StaxStreamCursor implements AutoCloseable {
      * Posture transitions to GROUNDED.
      */
     public NodeItem materializeSnapshotSubtree() throws XMLStreamException {
-        if (reader.getEventType() != XMLStreamConstants.START_ELEMENT) {
-            throw new IllegalStateException("Cursor must be at START_ELEMENT to materialize snapshot subtree");
-        }
-        int targetDepth = depth;
-        FlatNodeStoreBuilder builder = createBuilder();
-        builder.startDocument();
-
-        // 1. Ancestor spine
-        List<AncestorElement> ancestors = getAncestorElements();
-        for (AncestorElement a : ancestors) {
-            int aid = builder.startElement(a.prefix(), a.uri(), a.localName());
-            for (Map.Entry<String, String> nsEntry : a.namespaces().entrySet()) {
-                builder.addNamespaceDeclaration(aid, nsEntry.getKey(), nsEntry.getValue());
-            }
-            for (AncestorElement.AttributeData ad : a.attributes()) {
-                builder.addAttribute(ad.prefix(), ad.uri(), ad.localName(), ad.value());
-            }
-        }
-
-        // 2. Target element and full subtree
-        DtdMetadata[] matDtd = { dtdMetadata != null ? dtdMetadata.copyEntitiesOnly() : null };
-        int targetNodeId = copyCurrentElementAndSubtree(builder, targetDepth, matDtd);
-
-        // 3. Close ancestor spine
-        for (int i = 0; i < ancestors.size(); i++) {
-            builder.endElement();
-        }
-        builder.endDocument();
-
-        if (matDtd[0] != null) {
-            builder.setDtdMetadata(matDtd[0]);
-        }
-        FlatNodeStore store = builder.build();
-        return NodeItem.of(store, targetNodeId);
+        return StreamMaterializer.materializeSnapshotSubtree(this);
     }
 
     /**
      * Materializes a snapshot of a non-element streamed node (attribute, text, comment, PI, or document).
      */
     public NodeItem materializeSnapshotNode(StreamedNodeItem sni) throws XMLStreamException {
-        if (sni.nodeKind() == NodeKind.DOCUMENT) {
-            return materializeDocument();
-        }
-        if (sni.nodeKind() == NodeKind.ELEMENT) {
-            if (reader.getEventType() == XMLStreamConstants.START_ELEMENT && depth == sni.depth()) {
-                return materializeSnapshotSubtree();
-            }
-            FlatNodeStoreBuilder builder = createBuilder();
-            builder.startDocument();
-            List<AncestorElement> ancestors = ancestorStack;
-            int targetIdx = Math.min(sni.depth() - 1, ancestors.size() - 1);
-            int targetNodeId = -1;
-            for (int i = 0; i <= targetIdx && i < ancestors.size(); i++) {
-                AncestorElement a = ancestors.get(i);
-                int aid = builder.startElement(a.prefix(), a.uri(), a.localName());
-                if (i == targetIdx) {
-                    targetNodeId = aid;
-                }
-                for (Map.Entry<String, String> nsEntry : a.namespaces().entrySet()) {
-                    builder.addNamespaceDeclaration(aid, nsEntry.getKey(), nsEntry.getValue());
-                }
-                for (AncestorElement.AttributeData ad : a.attributes()) {
-                    builder.addAttribute(ad.prefix(), ad.uri(), ad.localName(), ad.value());
-                }
-            }
-            for (int i = 0; i <= targetIdx && i < ancestors.size(); i++) {
-                builder.endElement();
-            }
-            builder.endDocument();
-            if (dtdMetadata != null) {
-                builder.setDtdMetadata(dtdMetadata.copyEntitiesOnly());
-            }
-            FlatNodeStore store = builder.build();
-            return NodeItem.of(store, targetNodeId != -1 ? targetNodeId : store.getDocumentNode());
-        }
-        FlatNodeStoreBuilder builder = createBuilder();
-        builder.startDocument();
-
-        int targetDepth = sni.depth() > 0 ? sni.depth() : ancestorStack.size();
-        int count = Math.min(targetDepth, ancestorStack.size());
-        List<AncestorElement> ancestors = count > 0 ? new ArrayList<>(ancestorStack.subList(0, count)) : Collections.emptyList();
-
-        for (AncestorElement a : ancestors) {
-            int aid = builder.startElement(a.prefix(), a.uri(), a.localName());
-            for (Map.Entry<String, String> nsEntry : a.namespaces().entrySet()) {
-                builder.addNamespaceDeclaration(aid, nsEntry.getKey(), nsEntry.getValue());
-            }
-            for (AncestorElement.AttributeData ad : a.attributes()) {
-                builder.addAttribute(ad.prefix(), ad.uri(), ad.localName(), ad.value());
-            }
-        }
-
-        int targetNodeId;
-        switch (sni.nodeKind()) {
-            case NodeKind.ATTRIBUTE -> {
-                targetNodeId = builder.addAttribute(sni.prefix(), sni.uri(), sni.localName(), sni.stringValue());
-            }
-            case NodeKind.TEXT -> {
-                targetNodeId = builder.addText(sni.stringValue());
-            }
-            case NodeKind.COMMENT -> {
-                targetNodeId = builder.addComment(sni.stringValue());
-            }
-            case NodeKind.PROCESSING_INSTRUCTION -> {
-                targetNodeId = builder.addProcessingInstruction(sni.localName(), sni.stringValue());
-            }
-            default -> throw new IllegalArgumentException("Unsupported streamed node kind for snapshot: " + sni.nodeKind());
-        }
-
-        for (int i = 0; i < ancestors.size(); i++) {
-            builder.endElement();
-        }
-        builder.endDocument();
-        if (dtdMetadata != null) {
-            builder.setDtdMetadata(dtdMetadata.copyEntitiesOnly());
-        }
-        FlatNodeStore store = builder.build();
-        return NodeItem.of(store, targetNodeId);
+        return StreamMaterializer.materializeSnapshotNode(this, sni);
     }
 
     /**
      * Materializes the entire streaming document into a memory-backed FlatNodeStore.
      */
     public NodeItem materializeDocument() throws XMLStreamException {
-        FlatNodeStoreBuilder builder = createBuilder();
-        builder.startDocument();
-        while (!deferredProlog.isEmpty()) {
-            PrologEvent pe = deferredProlog.poll();
-            if (pe.type() == XMLStreamConstants.COMMENT) {
-                builder.addComment(pe.text());
-            } else if (pe.type() == XMLStreamConstants.PROCESSING_INSTRUCTION) {
-                builder.addProcessingInstruction(pe.target(), pe.text());
-            }
-        }
-        DtdMetadata[] matDtd = { dtdMetadata };
-        if (!deferredStartElement && reader.getEventType() == XMLStreamConstants.START_ELEMENT) {
-            copyCurrentElementAndSubtree(builder, depth, matDtd);
-        }
-        while (deferredStartElement || reader.hasNext()) {
-            int event = next();
-            if (event == XMLStreamConstants.START_ELEMENT) {
-                copyCurrentElementAndSubtree(builder, depth, matDtd);
-            } else if (event == XMLStreamConstants.COMMENT) {
-                builder.addComment(reader.getText());
-            } else if (event == XMLStreamConstants.PROCESSING_INSTRUCTION) {
-                builder.addProcessingInstruction(reader.getPITarget(), reader.getPIData());
-            } else if (event == XMLStreamConstants.CHARACTERS || event == XMLStreamConstants.CDATA) {
-                builder.addText(reader.getText());
-            } else if (event == XMLStreamConstants.END_DOCUMENT) {
-                break;
-            }
-        }
-        builder.endDocument();
-        DtdMetadata finalDtd = matDtd[0] != null ? matDtd[0] : dtdMetadata;
-        if (finalDtd != null) {
-            builder.setDtdMetadata(finalDtd);
-        }
-        FlatNodeStore store = builder.build();
-        return NodeItem.of(store, store.getDocumentNode());
-    }
-
-    private int copyCurrentElementAndSubtree(FlatNodeStoreBuilder builder, int targetDepth, DtdMetadata[] matDtd) throws XMLStreamException {
-        String rootPrefix = reader.getPrefix() == null ? "" : reader.getPrefix();
-        String rootUri = reader.getNamespaceURI() == null ? "" : reader.getNamespaceURI();
-        String rootLocalName = reader.getLocalName();
-        int rootElemId = builder.startElement(rootPrefix, rootUri, rootLocalName);
-
-        Map<String, String> inScope = getInScopeNamespaces();
-        for (Map.Entry<String, String> entry : inScope.entrySet()) {
-            String p = entry.getKey();
-            String u = entry.getValue();
-            if (!"xml".equals(p)) {
-                builder.addNamespaceDeclaration(rootElemId, p, u);
-            }
-        }
-
-        for (int i = 0; i < reader.getAttributeCount(); i++) {
-            String aPrefix = reader.getAttributePrefix(i) == null ? "" : reader.getAttributePrefix(i);
-            String aLocal = reader.getAttributeLocalName(i);
-            String aUri = reader.getAttributeNamespace(i) == null ? "" : reader.getAttributeNamespace(i);
-            String aVal = reader.getAttributeValue(i);
-            int attrId = builder.addAttribute(aPrefix, aUri, aLocal, aVal);
-            if (matDtd != null) {
-                matDtd[0] = DtdMetadata.recordAttrType(matDtd[0], attrId, reader.getAttributeType(i));
-            }
-        }
-
-        while (reader.hasNext()) {
-            int event = next();
-            if (event == XMLStreamConstants.START_ELEMENT) {
-                String prefix = reader.getPrefix() == null ? "" : reader.getPrefix();
-                String uri = reader.getNamespaceURI() == null ? "" : reader.getNamespaceURI();
-                String localName = reader.getLocalName();
-                int elemId = builder.startElement(prefix, uri, localName);
-
-                int nsCount = reader.getNamespaceCount();
-                for (int i = 0; i < nsCount; i++) {
-                    String p = reader.getNamespacePrefix(i);
-                    String u = reader.getNamespaceURI(i);
-                    builder.addNamespaceDeclaration(elemId, p != null ? p : "", u != null ? u : "");
-                }
-
-                for (int i = 0; i < reader.getAttributeCount(); i++) {
-                    String aPrefix = reader.getAttributePrefix(i) == null ? "" : reader.getAttributePrefix(i);
-                    String aLocal = reader.getAttributeLocalName(i);
-                    String aUri = reader.getAttributeNamespace(i) == null ? "" : reader.getAttributeNamespace(i);
-                    String aVal = reader.getAttributeValue(i);
-                    int attrId = builder.addAttribute(aPrefix, aUri, aLocal, aVal);
-                    if (matDtd != null) {
-                        matDtd[0] = DtdMetadata.recordAttrType(matDtd[0], attrId, reader.getAttributeType(i));
-                    }
-                }
-            } else if (event == XMLStreamConstants.CHARACTERS || event == XMLStreamConstants.CDATA) {
-                builder.addText(reader.getText());
-            } else if (event == XMLStreamConstants.COMMENT) {
-                builder.addComment(reader.getText());
-            } else if (event == XMLStreamConstants.PROCESSING_INSTRUCTION) {
-                builder.addProcessingInstruction(reader.getPITarget(), reader.getPIData());
-            } else if (event == XMLStreamConstants.END_ELEMENT) {
-                builder.endElement();
-                if (depth < targetDepth) {
-                    break;
-                }
-            }
-        }
-        return rootElemId;
+        return StreamMaterializer.materializeDocument(this);
     }
 
     /**
@@ -746,122 +528,14 @@ public class StaxStreamCursor implements AutoCloseable {
      * without intermediate heap materialization (O(1) memory), advancing until the matching END_ELEMENT.
      */
     public void streamSubtreeToSerializer(XmlSerializer serializer, boolean copyNamespaces) throws XMLStreamException {
-        if (reader.getEventType() != XMLStreamConstants.START_ELEMENT) {
-            throw new IllegalStateException("Cursor must be at START_ELEMENT to stream subtree");
-        }
-        int targetDepth = depth;
-
-        String prefix = reader.getPrefix() == null ? "" : reader.getPrefix();
-        String uri = reader.getNamespaceURI() == null ? "" : reader.getNamespaceURI();
-        String local = reader.getLocalName();
-        serializer.startElement(prefix, local, uri);
-
-        if (copyNamespaces) {
-            Map<String, String> inScope = getInScopeNamespaces();
-            for (Map.Entry<String, String> entry : inScope.entrySet()) {
-                String p = entry.getKey();
-                if (!"xml".equals(p)) {
-                    serializer.namespace(p, entry.getValue());
-                }
-            }
-        } else {
-            if (prefix.isEmpty()) {
-                if (uri != null && !uri.isEmpty()) {
-                    serializer.namespace("", uri);
-                }
-            } else if (!"xml".equals(prefix)) {
-                serializer.namespace(prefix, uri != null ? uri : "");
-            }
-        }
-
-        int attrCount = reader.getAttributeCount();
-        for (int i = 0; i < attrCount; i++) {
-            String ap = reader.getAttributePrefix(i) == null ? "" : reader.getAttributePrefix(i);
-            String al = reader.getAttributeLocalName(i);
-            String au = reader.getAttributeNamespace(i) == null ? "" : reader.getAttributeNamespace(i);
-            String aVal = reader.getAttributeValue(i);
-            String qName = ap.isEmpty() ? al : ap + ":" + al;
-            if (!copyNamespaces && !ap.isEmpty() && !"xml".equals(ap) && au != null && !au.isEmpty()) {
-                serializer.namespace(ap, au);
-            }
-            serializer.attribute(qName, aVal);
-        }
-
-        while (reader.hasNext()) {
-            int event = next();
-            if (event == XMLStreamConstants.START_ELEMENT) {
-                String cp = reader.getPrefix() == null ? "" : reader.getPrefix();
-                String cu = reader.getNamespaceURI() == null ? "" : reader.getNamespaceURI();
-                String cl = reader.getLocalName();
-                serializer.startElement(cp, cl, cu);
-
-                int nsCount = reader.getNamespaceCount();
-                for (int i = 0; i < nsCount; i++) {
-                    String p = reader.getNamespacePrefix(i);
-                    String u = reader.getNamespaceURI(i);
-                    if (!"xml".equals(p)) {
-                        serializer.namespace(p != null ? p : "", u != null ? u : "");
-                    }
-                }
-
-                int cAttrCount = reader.getAttributeCount();
-                for (int i = 0; i < cAttrCount; i++) {
-                    String ap = reader.getAttributePrefix(i) == null ? "" : reader.getAttributePrefix(i);
-                    String al = reader.getAttributeLocalName(i);
-                    String au = reader.getAttributeNamespace(i) == null ? "" : reader.getAttributeNamespace(i);
-                    String aVal = reader.getAttributeValue(i);
-                    String qName = ap.isEmpty() ? al : ap + ":" + al;
-                    if (!copyNamespaces && !ap.isEmpty() && !"xml".equals(ap) && au != null && !au.isEmpty()) {
-                        serializer.namespace(ap, au);
-                    }
-                    serializer.attribute(qName, aVal);
-                }
-            } else if (event == XMLStreamConstants.CHARACTERS || event == XMLStreamConstants.CDATA) {
-                serializer.characters(reader.getText(), false);
-            } else if (event == XMLStreamConstants.COMMENT) {
-                serializer.comment(reader.getText());
-            } else if (event == XMLStreamConstants.PROCESSING_INSTRUCTION) {
-                serializer.processingInstruction(reader.getPITarget(), reader.getPIData());
-            } else if (event == XMLStreamConstants.END_ELEMENT) {
-                String ep = reader.getPrefix() == null ? "" : reader.getPrefix();
-                String el = reader.getLocalName();
-                serializer.endElement(ep, el);
-                if (depth < targetDepth) {
-                    break;
-                }
-            }
-        }
+        StreamMaterializer.streamSubtreeToSerializer(this, serializer, copyNamespaces);
     }
 
     /**
      * Streams the entire document directly into the given {@link XmlSerializer}.
      */
     public void streamDocumentToSerializer(XmlSerializer serializer, boolean copyNamespaces) throws XMLStreamException {
-        while (!deferredProlog.isEmpty()) {
-            PrologEvent pe = deferredProlog.poll();
-            if (pe.type() == XMLStreamConstants.COMMENT) {
-                serializer.comment(pe.text());
-            } else if (pe.type() == XMLStreamConstants.PROCESSING_INSTRUCTION) {
-                serializer.processingInstruction(pe.target(), pe.text());
-            }
-        }
-        if (!deferredStartElement && reader.getEventType() == XMLStreamConstants.START_ELEMENT) {
-            streamSubtreeToSerializer(serializer, copyNamespaces);
-        }
-        while (deferredStartElement || reader.hasNext()) {
-            int event = next();
-            if (event == XMLStreamConstants.START_ELEMENT) {
-                streamSubtreeToSerializer(serializer, copyNamespaces);
-            } else if (event == XMLStreamConstants.COMMENT) {
-                serializer.comment(reader.getText());
-            } else if (event == XMLStreamConstants.PROCESSING_INSTRUCTION) {
-                serializer.processingInstruction(reader.getPITarget(), reader.getPIData());
-            } else if (event == XMLStreamConstants.CHARACTERS || event == XMLStreamConstants.CDATA) {
-                serializer.characters(reader.getText(), false);
-            } else if (event == XMLStreamConstants.END_DOCUMENT) {
-                break;
-            }
-        }
+        StreamMaterializer.streamDocumentToSerializer(this, serializer, copyNamespaces);
     }
 
     /**

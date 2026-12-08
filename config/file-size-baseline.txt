@@ -4,9 +4,3 @@
 # Grandfathered LOC ratchet for existing Java source files exceeding the 850 LOC limit.
 # These files must never grow beyond their recorded line count; all other Java files are
 # strictly capped at 850 LOC (and new classes must stay <= 500 LOC per project guidelines).
-runtime/src/main/java/de/lyca/dagny/runtime/fn/BuiltInFunctions.java=1033
-runtime/src/main/java/de/lyca/dagny/runtime/nodestore/FlatNodeStore.java=914
-runtime/src/main/java/de/lyca/dagny/runtime/serializer/CaptureSerializer.java=1054
-runtime/src/main/java/de/lyca/dagny/runtime/streaming/StaxStreamCursor.java=933
-runtime/src/main/java/de/lyca/dagny/runtime/transform/DocumentRuntime.java=899
-runtime/src/test/java/de/lyca/dagny/runtime/nodestore/FlatNodeStoreTest.java=924
