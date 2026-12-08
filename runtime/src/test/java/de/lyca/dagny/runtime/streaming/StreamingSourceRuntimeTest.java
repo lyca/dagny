@@ -8,11 +8,13 @@ import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.transform.Controller;
 import org.codehaus.stax2.XMLInputFactory2;
+import org.codehaus.stax2.XMLStreamReader2;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.xml.stream.XMLStreamConstants;
+import java.io.Reader;
 import java.io.StringReader;
 import java.net.URI;
 import java.nio.file.Files;
@@ -24,6 +26,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class StreamingSourceRuntimeTest {
+
+    private static StaxStreamCursor openTestCursor(Reader reader) throws Exception {
+        XMLInputFactory2 factory = StreamingSourceRuntime.createInputFactory();
+        XMLStreamReader2 xmlReader = (XMLStreamReader2) factory.createXMLStreamReader((String) null, reader);
+        return new StaxStreamCursor(xmlReader, reader, null);
+    }
 
     @Test
     @DisplayName("Input factory is configured with namespace awareness and entity limits")
@@ -124,10 +132,10 @@ class StreamingSourceRuntimeTest {
     }
 
     @Test
-    @DisplayName("openCursor from Reader works without error")
+    @DisplayName("StaxStreamCursor from Reader works without error")
     void testOpenCursorFromReader() throws Exception {
         String xml = "<items><item n=\"1\"/><item n=\"2\"/></items>";
-        try (StaxStreamCursor cursor = StreamingSourceRuntime.openCursor(new StringReader(xml))) {
+        try (StaxStreamCursor cursor = openTestCursor(new StringReader(xml))) {
             assertThat(cursor.getEventType()).isEqualTo(XMLStreamConstants.START_DOCUMENT);
             int event = cursor.next();
             assertThat(event).isEqualTo(XMLStreamConstants.START_ELEMENT);

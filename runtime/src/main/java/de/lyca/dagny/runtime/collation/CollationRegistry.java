@@ -22,14 +22,14 @@ public final class CollationRegistry {
     public static final String HTML_ASCII_URI = HtmlAsciiCaseInsensitiveCollation.URI;
     public static final String UCA_BASE_URI = "http://www.w3.org/2013/collation/UCA";
     public static final String UCA_2005_BASE_URI = "http://www.w3.org/2005/xpath-functions/collation/UCA";
-    public static final String QT_FOTS_CASEBLIND_URI = "http://www.w3.org/2010/09/qt-fots-catalog/collation/caseblind";
+
+    public static final ScopedValue<CollationResolver> CURRENT_RESOLVER = ScopedValue.newInstance();
 
     private static final Map<String, Collation> BUILTIN_COLLATIONS = Map.of(
             CODEPOINT_URI, CodepointCollation.INSTANCE,
             HTML_ASCII_URI, HtmlAsciiCaseInsensitiveCollation.INSTANCE,
             UCA_BASE_URI, new UcaCollation(UCA_BASE_URI),
-            UCA_2005_BASE_URI, new UcaCollation(UCA_2005_BASE_URI),
-            QT_FOTS_CASEBLIND_URI, new UcaCollation(UCA_BASE_URI + "?strength=secondary")
+            UCA_2005_BASE_URI, new UcaCollation(UCA_2005_BASE_URI)
     );
 
     private static final ConcurrentHashMap<String, Collation> DYNAMIC_CACHE = new ConcurrentHashMap<>();
@@ -50,6 +50,14 @@ public final class CollationRegistry {
         } finally {
             EVICTION_LOCK.unlock();
         }
+    }
+
+    private static CollationResolver activeResolver() {
+        Controller ctrl = Controller.current();
+        if (ctrl != null && ctrl.collationResolver() != null) {
+            return ctrl.collationResolver();
+        }
+        return CURRENT_RESOLVER.isBound() ? CURRENT_RESOLVER.get() : null;
     }
 
     private static Collation lookupCached(String uri) {
@@ -87,15 +95,33 @@ public final class CollationRegistry {
     }
 
     public static boolean isRecognized(String uri) {
+        return isRecognized(uri, activeResolver());
+    }
+
+    public static boolean isRecognized(String uri, CollationResolver resolver) {
         if (uri == null || uri.isBlank()) return true;
         uri = uri.trim();
-        if (uri.equals(CODEPOINT_URI) || uri.equals(HTML_ASCII_URI) || uri.equals(QT_FOTS_CASEBLIND_URI)) {
+        if (uri.equals(CODEPOINT_URI) || uri.equals(HTML_ASCII_URI)) {
             return true;
         }
-        return isUcaUri(uri);
+        if (isUcaUri(uri)) {
+            return true;
+        }
+        if (resolver != null) {
+            try {
+                return resolver.resolve(new URI(uri)) != null;
+            } catch (URISyntaxException | IllegalArgumentException ignored) {
+                return false;
+            }
+        }
+        return false;
     }
 
     public static Collation getCollation(String uri) {
+        return getCollation(uri, activeResolver());
+    }
+
+    public static Collation getCollation(String uri, CollationResolver resolver) {
         if (uri == null || uri.isBlank() || uri.equals(CODEPOINT_URI)) {
             return CodepointCollation.INSTANCE;
         }
@@ -103,12 +129,15 @@ public final class CollationRegistry {
         Collation cached = lookupCached(uri);
         if (cached != null) return cached;
 
+        URI parsed;
         try {
-            URI parsed = new URI(uri);
+            parsed = new URI(uri);
             if (!parsed.isAbsolute()) {
                 String base = DocumentRuntime.currentBaseUri(Controller.current());
                 if (base != null && !base.isEmpty()) {
-                    uri = new URI(base).resolve(parsed).toString();
+                    URI resolved = new URI(base).resolve(parsed);
+                    uri = resolved.toString();
+                    parsed = resolved;
                     cached = lookupCached(uri);
                     if (cached != null) return cached;
                 }
@@ -123,6 +152,13 @@ public final class CollationRegistry {
 
         if (isUcaUri(uri)) {
             return cacheDynamic(uri, new UcaCollation(uri));
+        }
+
+        if (resolver != null) {
+            Collation custom = resolver.resolve(parsed);
+            if (custom != null) {
+                return custom;
+            }
         }
 
         throw new XsltDynamicError("FOCH0002", "Unsupported collation: " + uri);
@@ -149,12 +185,16 @@ public final class CollationRegistry {
     }
 
     public static String resolveFirstRecognized(String defaultCollationAttribute) {
+        return resolveFirstRecognized(defaultCollationAttribute, activeResolver());
+    }
+
+    public static String resolveFirstRecognized(String defaultCollationAttribute, CollationResolver resolver) {
         if (defaultCollationAttribute == null || defaultCollationAttribute.isBlank()) {
             return CODEPOINT_URI;
         }
         String[] parts = defaultCollationAttribute.trim().split("\\s+");
         for (String part : parts) {
-            if (isRecognized(part)) {
+            if (isRecognized(part, resolver)) {
                 return part;
             }
         }

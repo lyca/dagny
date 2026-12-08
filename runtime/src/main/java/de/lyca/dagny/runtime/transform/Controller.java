@@ -3,6 +3,7 @@
 
 package de.lyca.dagny.runtime.transform;
 
+import de.lyca.dagny.runtime.collation.CollationResolver;
 import de.lyca.dagny.runtime.error.XsltDynamicError;
 import de.lyca.dagny.runtime.fn.DecimalFormatResolver;
 import de.lyca.dagny.runtime.nodestore.FingerprintRemappingTable;
@@ -175,6 +176,7 @@ public final class Controller {
     private final Deque<TryScope> tryScopeStack = new ArrayDeque<>();
     private final Map<Object, Object> attachments = new HashMap<>();
     private String defaultLanguage = "en";
+    private CollationResolver collationResolver;
     private Long randomSeed;
 
     public Controller(Executable exec, DynamicContext dynamicContext, CompilerServices compilerServices) {
@@ -508,6 +510,8 @@ public final class Controller {
     public void popDefaultCollation() { stacks.popDefaultCollation(); }
     public String currentDefaultCollation() { return stacks.defaultCollation(); }
     public void setDefaultCollation(String defaultCollation) { stacks.setDefaultCollation(defaultCollation); }
+    public CollationResolver collationResolver() { return collationResolver; }
+    public void setCollationResolver(CollationResolver resolver) { this.collationResolver = resolver; }
     public String defaultLanguage() { return defaultLanguage; }
     public void setDefaultLanguage(String lang) { this.defaultLanguage = (lang != null && !lang.isBlank()) ? lang : "en"; }
     public long randomSeed() {
@@ -742,6 +746,7 @@ public final class Controller {
         initialContextNode = -1;
         initialContextNodeSet = false;
         defaultLanguage = "en";
+        collationResolver = null;
         randomSeed = null;
         lastRemapSourcePool = null;
         lastRemapTargetPool = null;

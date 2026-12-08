@@ -350,9 +350,9 @@ class BuiltInFunctionsTest {
 
     @Test
     void testCollationDistinctValuesTemporalRangeCountNumberAndCodepoints() {
-        // qt-fots caseblind collation & compare strictness
+        // UCA secondary strength case-insensitive collation & compare strictness
         assertThat(BuiltInFunctions.compare(StringValue.of("abc"), StringValue.of("ABC"),
-                StringValue.of(CollationRegistry.QT_FOTS_CASEBLIND_URI))).isEqualTo(IntegerValue.ZERO);
+                StringValue.of(CollationRegistry.UCA_BASE_URI + "?strength=secondary"))).isEqualTo(IntegerValue.ZERO);
         assertThatThrownBy(() -> BuiltInFunctions.compare(IntegerValue.of(123), IntegerValue.of(456)))
                 .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
         assertThatThrownBy(() -> BuiltInFunctions.compare(IntegerValue.of(123), Sequence.empty()))

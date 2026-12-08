@@ -4,6 +4,7 @@
 package de.lyca.dagny.jaxp;
 
 import de.lyca.dagny.compiler.codegen.CompilerRuntimeBridge;
+import de.lyca.dagny.runtime.collation.CollationResolver;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
@@ -71,11 +72,16 @@ public final class DagnyTransformer extends Transformer {
     private int configuredInitialSourceNode = -1;
     private String configuredInitialDocumentUri;
     private String configuredDefaultLanguage;
+    private CollationResolver configuredCollationResolver;
     private boolean rawDeliveryFormat;
     private boolean primaryOutputWritten;
 
     public void setDefaultLanguage(String lang) {
         this.configuredDefaultLanguage = lang;
+    }
+
+    public void setCollationResolver(CollationResolver resolver) {
+        this.configuredCollationResolver = resolver;
     }
 
     public void setResultDocumentHandler(ResultDocumentHandler handler) {
@@ -213,6 +219,7 @@ public final class DagnyTransformer extends Transformer {
         this.configuredStreamingEnabled = null;
         this.configuredBackwardsCompatibilityEnabled = null;
         this.configuredDefaultLanguage = null;
+        this.configuredCollationResolver = null;
         this.rawDeliveryFormat = false;
         this.namePool = null;
         this.overlayUsedInTransform = false;
@@ -266,6 +273,9 @@ public final class DagnyTransformer extends Transformer {
     private void executeTransform(Source xmlSource, Result xmlResult) throws Exception {
         if (configuredDefaultLanguage != null) {
             controller.setDefaultLanguage(configuredDefaultLanguage);
+        }
+        if (configuredCollationResolver != null) {
+            controller.setCollationResolver(configuredCollationResolver);
         }
         NamePool overlay = (!overlayUsedInTransform && this.namePool != null)
                 ? this.namePool

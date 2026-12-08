@@ -3,6 +3,9 @@
 
 package de.lyca.dagny.harness.w3c;
 
+import de.lyca.dagny.runtime.collation.Collation;
+import de.lyca.dagny.runtime.collation.CollationRegistry;
+import de.lyca.dagny.runtime.collation.CollationResolver;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 
@@ -37,6 +40,13 @@ import java.util.List;
 public final class W3cTestSuiteRunner {
 
     private final TransformerFactory transformerFactory = new DagnyTransformerFactory();
+
+    private static final String QT_FOTS_CASEBLIND_URI =
+            "http://www.w3.org/2010/09/qt-fots-catalog/collation/caseblind";
+    private static final Collation QT_FOTS_CASEBLIND_COLLATION =
+            CollationRegistry.getCollation(CollationRegistry.UCA_BASE_URI + "?strength=secondary");
+    private static final CollationResolver HARNESS_COLLATION_RESOLVER = uri ->
+            uri != null && QT_FOTS_CASEBLIND_URI.equals(uri.toString()) ? QT_FOTS_CASEBLIND_COLLATION : null;
 
     private record TemplatesCacheKey(
         String stylesheetKey,
@@ -166,7 +176,9 @@ public final class W3cTestSuiteRunner {
                     }
                 }
 
-                templates = factory.newTemplates(stylesheetSource);
+                final StreamSource finalStylesheetSource = stylesheetSource;
+                templates = ScopedValue.where(CollationRegistry.CURRENT_RESOLVER, HARNESS_COLLATION_RESOLVER)
+                        .call(() -> factory.newTemplates(finalStylesheetSource));
                 if (cacheKey != null) {
                     templatesCache.put(cacheKey, templates);
                 }
@@ -274,6 +286,7 @@ public final class W3cTestSuiteRunner {
             }
             InMemoryResultDocumentHandler resultDocHandler = new InMemoryResultDocumentHandler();
             if (transformer instanceof DagnyTransformer dt) {
+                dt.setCollationResolver(HARNESS_COLLATION_RESOLVER);
                 dt.setResultDocumentHandler(resultDocHandler);
                 dt.setAssertionsEnabled(tc.assertionsEnabled());
                 dt.setStreamingEnabled(tc.streamingEnabled());

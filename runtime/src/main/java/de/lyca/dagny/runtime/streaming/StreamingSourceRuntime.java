@@ -18,11 +18,9 @@ import org.codehaus.stax2.XMLInputFactory2;
 import org.codehaus.stax2.XMLStreamReader2;
 
 import javax.xml.stream.XMLStreamConstants;
-import javax.xml.stream.XMLStreamException;
 import java.io.BufferedInputStream;
 import java.io.File;
 import java.io.InputStream;
-import java.io.Reader;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -266,37 +264,6 @@ public final class StreamingSourceRuntime {
         }
         String href = ctrl != null ? ctrl.evaluateAvt(currentStore, currentContextNode, hrefAvt) : hrefAvt;
         return openCursor(href, baseUri, ctrl);
-    }
-
-    /**
-     * Creates a {@link StaxStreamCursor} from an existing Reader (primarily for testing).
-     */
-    public static StaxStreamCursor openCursor(Reader reader) throws XMLStreamException {
-        return openCursor(reader, null);
-    }
-
-    /**
-     * Creates a {@link StaxStreamCursor} from an existing Reader and base URI (primarily for testing).
-     */
-    public static StaxStreamCursor openCursor(Reader reader, String systemId) throws XMLStreamException {
-        Objects.requireNonNull(reader, "reader must not be null");
-        XMLInputFactory2 factory = createInputFactory();
-        XMLStreamReader2 xmlReader = (XMLStreamReader2) factory.createXMLStreamReader(systemId, reader);
-        return new StaxStreamCursor(xmlReader, reader, systemId);
-    }
-
-    /**
-     * Creates a {@link StaxStreamCursor} from an existing InputStream (primarily for testing).
-     */
-    public static StaxStreamCursor openCursor(InputStream in, String systemId) throws XMLStreamException {
-        Objects.requireNonNull(in, "in must not be null");
-        XMLInputFactory2 factory = createInputFactory();
-        XMLStreamReader2 xmlReader = (XMLStreamReader2) factory.createXMLStreamReader(systemId, readerSafe(in));
-        return new StaxStreamCursor(xmlReader, in, systemId);
-    }
-
-    private static InputStream readerSafe(InputStream in) {
-        return in;
     }
 
     /**
