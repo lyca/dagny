@@ -4,8 +4,8 @@
 package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.accumulator.AccumulatorRuntime;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltException;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.XPathException;
 import de.lyca.dagny.runtime.key.KeyRuntime;
 import de.lyca.dagny.runtime.loader.WhitespaceFilter;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -243,7 +243,7 @@ public final class TransformRuntime {
     // --- Error Variables & Location ---
     public static String bindErrorVariables(Throwable t) { return TransformErrorHelper.bindErrorVariables(t, getController()); }
     public static boolean matchesErrorCode(String errorCode, String errorsPattern) { return TransformErrorHelper.matchesErrorCode(errorCode, errorsPattern); }
-    public static boolean isCatchable(Throwable t) { return !(t instanceof XsltException xe) || xe.isCatchable(); }
+    public static boolean isCatchable(Throwable t) { return !(t instanceof XPathException xe) || xe.isCatchable(); }
 
     // --- Output, Buffering & Serializers ---
     public static StringWriter createBufferingWriter() { return new StringWriter(); }
@@ -350,7 +350,7 @@ public final class TransformRuntime {
     public static void pushBackwardsCompatible(boolean bc) {
         Controller ctrl = getController();
         if (bc && !ctrl.isBackwardsCompatibilityEnabled()) {
-            throw new XsltDynamicError("XTDE0160", "Backwards-compatible behavior is not enabled in this processor configuration");
+            throw new DynamicError("XTDE0160", "Backwards-compatible behavior is not enabled in this processor configuration");
         }
         ctrl.backwardsCompatibleStack().push(bc);
     }

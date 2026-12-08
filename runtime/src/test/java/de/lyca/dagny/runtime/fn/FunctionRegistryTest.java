@@ -3,9 +3,9 @@
 
 package de.lyca.dagny.runtime.fn;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltStaticError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.StaticError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.transform.FunctionLookupRuntimeHelper;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
@@ -75,7 +75,7 @@ class FunctionRegistryTest {
         assertThat(numericFn.call(new Sequence[]{IntegerValue.of(42)})).isEqualTo(IntegerValue.of(42));
         assertThat(numericFn.call(new Sequence[]{Sequence.empty()})).isEqualTo(Sequence.empty());
         assertThatThrownBy(() -> numericFn.call(new Sequence[]{StringValue.of("12.5f2")}))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FORG0001");
     }
 
@@ -96,7 +96,7 @@ class FunctionRegistryTest {
                 {StringValue.of("http://example.com"), IntegerValue.of(100)}
         }) {
             assertThatThrownBy(() -> qnameFn.call(badTypes))
-                    .isInstanceOf(XsltTypeError.class)
+                    .isInstanceOf(TypeError.class)
                     .hasMessageContaining("XPTY0004");
         }
 
@@ -109,7 +109,7 @@ class FunctionRegistryTest {
         }) {
             assertThatThrownBy(() -> qnameFn.call(new Sequence[]{
                     StringValue.of(badLexical[0]), StringValue.of(badLexical[1])}))
-                    .isInstanceOf(XsltDynamicError.class)
+                    .isInstanceOf(DynamicError.class)
                     .hasMessageContaining("FOCA0002");
         }
     }
@@ -120,7 +120,7 @@ class FunctionRegistryTest {
                 QNameValue.of("", "", "round"), IntegerValue.of(1), null)).isEqualTo(Sequence.empty());
         assertThatThrownBy(() -> FunctionLookupRuntimeHelper.resolveNamedRef(
                 (FunctionLookupRuntimeHelper.FocusSnapshot) null, "Q{}round", 1, null))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XPST0017");
         assertThat(FunctionLookupRuntimeHelper.resolveNamedRef(
                 (FunctionLookupRuntimeHelper.FocusSnapshot) null, "fn:round", 1, null)).isNotNull();
@@ -129,7 +129,7 @@ class FunctionRegistryTest {
                 .isEqualTo(Sequence.empty());
         assertThatThrownBy(() -> FunctionLookupRuntimeHelper.lookup((FunctionLookupRuntimeHelper.FocusSnapshot) null,
                 Sequence.empty(), IntegerValue.of(1), null))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XPTY0004");
 
         FunctionRegistry registry = FunctionRegistry.standard();

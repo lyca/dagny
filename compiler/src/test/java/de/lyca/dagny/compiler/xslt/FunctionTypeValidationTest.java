@@ -6,8 +6,8 @@ package de.lyca.dagny.compiler.xslt;
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.XsltStaticError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.StaticError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -53,7 +53,7 @@ class FunctionTypeValidationTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loadStylesheet(xslt))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0760");
     }
 
@@ -70,7 +70,7 @@ class FunctionTypeValidationTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loadStylesheet(xslt))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0760");
     }
 
@@ -87,8 +87,8 @@ class FunctionTypeValidationTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loadStylesheet(xslt))
-                .isInstanceOf(XsltStaticError.class)
-                .extracting(e -> ((XsltStaticError) e).errorCode())
+                .isInstanceOf(StaticError.class)
+                .extracting(e -> ((StaticError) e).errorCode())
                 .isEqualTo("XTSE0020");
     }
 
@@ -108,7 +108,7 @@ class FunctionTypeValidationTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loadStylesheet(xslt))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageMatching(".*(XTSE0770|XTSE0580).*");
     }
 
@@ -129,7 +129,7 @@ class FunctionTypeValidationTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loadStylesheet(xslt))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0770");
     }
 
@@ -146,7 +146,7 @@ class FunctionTypeValidationTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loadStylesheet(xslt))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0740");
     }
 
@@ -162,7 +162,7 @@ class FunctionTypeValidationTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loadStylesheet(xslt))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0080");
     }
 
@@ -185,7 +185,7 @@ class FunctionTypeValidationTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> runCompiled(DUMMY_XML, xslt))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XPTY0004");
     }
 
@@ -208,7 +208,7 @@ class FunctionTypeValidationTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> runCompiled(DUMMY_XML, xslt))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XTTE0780");
     }
 
@@ -229,7 +229,7 @@ class FunctionTypeValidationTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> runCompiled(DUMMY_XML, xslt))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XTTE0780");
     }
 
@@ -310,7 +310,7 @@ class FunctionTypeValidationTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loadStylesheet(xslt))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0010");
     }
 
@@ -326,7 +326,7 @@ class FunctionTypeValidationTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loadStylesheet(xslt))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0740");
     }
 
@@ -341,7 +341,7 @@ class FunctionTypeValidationTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loadStylesheet(xslt))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0080");
     }
 }

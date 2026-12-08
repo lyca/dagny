@@ -7,8 +7,8 @@ import de.lyca.dagny.compiler.xpath.ast.ArgumentPlaceholder;
 import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator.DynamicContext;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
 import de.lyca.dagny.runtime.fn.XPathFunction;
@@ -87,21 +87,21 @@ final class XPathFunctionEvaluator {
                 && (uri == null || uri.isEmpty() || FunctionRegistry.FN_URI.equals(uri));
         if (isFnNs && "system-property".equals(fn.localName()) && allArgs.size() == 1) {
             if (ctx.isDynamicEvaluation()) {
-                throw new XsltDynamicError("XTDE3160", "fn:system-property() is not allowed in dynamic XPath evaluation");
+                throw new DynamicError("XTDE3160", "fn:system-property() is not allowed in dynamic XPath evaluation");
             }
             return de.lyca.dagny.runtime.transform.ContextFunctionRuntimeHelper.fnSystemProperty(
                     ctx.controller(), allArgs.get(0), resolveInScopeNamespaces(fn.inScopeNamespaces(), ctx));
         }
         if (isFnNs && "function-available".equals(fn.localName()) && (allArgs.size() == 1 || allArgs.size() == 2)) {
             if (ctx.isDynamicEvaluation()) {
-                throw new XsltDynamicError("XTDE3160", "fn:function-available() is not allowed in dynamic XPath evaluation");
+                throw new DynamicError("XTDE3160", "fn:function-available() is not allowed in dynamic XPath evaluation");
             }
             return BuiltInFunctions.functionAvailable(allArgs.get(0), allArgs.size() == 2 ? allArgs.get(1) : null,
                     resolveInScopeNamespaces(fn.inScopeNamespaces(), ctx));
         }
         if (isFnNs && "element-available".equals(fn.localName()) && allArgs.size() == 1) {
             if (ctx.isDynamicEvaluation()) {
-                throw new XsltDynamicError("XTDE3160", "fn:element-available() is not allowed in dynamic XPath evaluation");
+                throw new DynamicError("XTDE3160", "fn:element-available() is not allowed in dynamic XPath evaluation");
             }
             return BuiltInFunctions.elementAvailable(allArgs.get(0), resolveInScopeNamespaces(fn.inScopeNamespaces(), ctx));
         }
@@ -150,9 +150,9 @@ final class XPathFunctionEvaluator {
                 ? ctx.controller().backwardsCompatibleStack().peek()
                 : TransformRuntime.isCurrentBackwardsCompatible();
         if (bc && uri != null && !uri.isEmpty()) {
-            throw new XsltDynamicError("XTDE1425", "Extension function not available in backwards-compatible mode: " + fullFuncName);
+            throw new DynamicError("XTDE1425", "Extension function not available in backwards-compatible mode: " + fullFuncName);
         }
 
-        throw new XsltStaticError("XPST0017", "Unknown function: " + fullFuncName + "#" + argValues.size());
+        throw new StaticError("XPST0017", "Unknown function: " + fullFuncName + "#" + argValues.size());
     }
 }

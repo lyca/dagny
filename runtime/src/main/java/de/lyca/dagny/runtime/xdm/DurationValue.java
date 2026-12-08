@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.xdm;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -46,7 +46,7 @@ public record DurationValue(
         if (sign == 0) sign = 1;
         if (durationType == null) durationType = AtomicType.DURATION;
         if (Double.isNaN(seconds) || Double.isInfinite(seconds)) {
-            throw new XsltDynamicError("FODT0002", "Seconds component overflow in duration");
+            throw new DynamicError("FODT0002", "Seconds component overflow in duration");
         }
 
         if (months >= 12) {
@@ -54,7 +54,7 @@ public record DurationValue(
                 years = Math.addExact(years, months / 12);
                 months %= 12;
             } catch (ArithmeticException e) {
-                throw new XsltDynamicError("FODT0002", "Year component overflow in duration", e);
+                throw new DynamicError("FODT0002", "Year component overflow in duration", e);
             }
         }
         if (hours >= 24 || minutes >= 60 || seconds >= 60.0 || (days > 0 && (hours != 0 || minutes != 0 || seconds != 0))) {
@@ -66,7 +66,7 @@ public record DurationValue(
 
             BigDecimal[] divRem = totalSec.divideAndRemainder(SECONDS_PER_DAY);
             if (divRem[0].compareTo(MAX_INT_BD) > 0) {
-                throw new XsltDynamicError("FODT0002", "Day component overflow in duration: " + divRem[0]);
+                throw new DynamicError("FODT0002", "Day component overflow in duration: " + divRem[0]);
             }
             days = divRem[0].intValue();
             long rem = divRem[1].longValue();
@@ -99,20 +99,20 @@ public record DurationValue(
 
     public static DurationValue ofMonths(long totalMonths) {
         if (totalMonths == Long.MIN_VALUE) {
-            throw new XsltDynamicError("FODT0002", "Month component overflow in duration");
+            throw new DynamicError("FODT0002", "Month component overflow in duration");
         }
         int s = totalMonths < 0 ? -1 : 1;
         long absMonths = Math.abs(totalMonths);
         long y = absMonths / 12;
         if (y > Integer.MAX_VALUE) {
-            throw new XsltDynamicError("FODT0002", "Year component overflow in duration: " + y);
+            throw new DynamicError("FODT0002", "Year component overflow in duration: " + y);
         }
         return new DurationValue(AtomicType.YEAR_MONTH_DURATION, s, (int) y, (int) (absMonths % 12), 0, 0, 0, 0);
     }
 
     public static DurationValue ofSeconds(double totalSecs) {
         if (!Double.isFinite(totalSecs)) {
-            throw new XsltDynamicError("FODT0002", "Duration seconds overflow/NaN: " + totalSecs);
+            throw new DynamicError("FODT0002", "Duration seconds overflow/NaN: " + totalSecs);
         }
         return ofSeconds(BigDecimal.valueOf(totalSecs));
     }
@@ -129,7 +129,7 @@ public record DurationValue(
         BigDecimal absSecs = rounded.abs();
         BigDecimal[] divRem = absSecs.divideAndRemainder(SECONDS_PER_DAY);
         if (divRem[0].compareTo(MAX_INT_BD) > 0) {
-            throw new XsltDynamicError("FODT0002", "Day component overflow in duration: " + divRem[0]);
+            throw new DynamicError("FODT0002", "Day component overflow in duration: " + divRem[0]);
         }
         int days = divRem[0].intValue();
         long rem = divRem[1].longValue();
@@ -147,7 +147,7 @@ public record DurationValue(
 
     public static DurationValue parse(String text, AtomicType expectedType) {
         if (text == null || text.isBlank()) {
-            throw new XsltDynamicError("FORG0001", "Invalid duration string: " + text);
+            throw new DynamicError("FORG0001", "Invalid duration string: " + text);
         }
         String s = text.trim();
         Pattern pattern = switch (expectedType != null ? expectedType : AtomicType.DURATION) {
@@ -157,7 +157,7 @@ public record DurationValue(
         };
         Matcher m = pattern.matcher(s);
         if (!m.matches()) {
-            throw new XsltDynamicError("FORG0001", "Invalid duration string does not match W3C lexical space: " + text);
+            throw new DynamicError("FORG0001", "Invalid duration string does not match W3C lexical space: " + text);
         }
         try {
             int sign = "-".equals(m.group(1)) ? -1 : 1;
@@ -180,17 +180,17 @@ public record DurationValue(
                 String sStr = m.group(5);
                 if (dStr != null) {
                     long dl = Long.parseLong(dStr);
-                    if (dl > Integer.MAX_VALUE) throw new XsltDynamicError("FODT0002", "Day component overflow in: " + text);
+                    if (dl > Integer.MAX_VALUE) throw new DynamicError("FODT0002", "Day component overflow in: " + text);
                     days = (int) dl;
                 }
                 if (hStr != null) {
                     long hl = Long.parseLong(hStr);
-                    if (hl > Integer.MAX_VALUE) throw new XsltDynamicError("FODT0002", "Hour component overflow in: " + text);
+                    if (hl > Integer.MAX_VALUE) throw new DynamicError("FODT0002", "Hour component overflow in: " + text);
                     hours = (int) hl;
                 }
                 if (miStr != null) {
                     long ml = Long.parseLong(miStr);
-                    if (ml > Integer.MAX_VALUE) throw new XsltDynamicError("FODT0002", "Minute component overflow in: " + text);
+                    if (ml > Integer.MAX_VALUE) throw new DynamicError("FODT0002", "Minute component overflow in: " + text);
                     minutes = (int) ml;
                 }
                 if (sStr != null) seconds = Double.parseDouble(sStr);
@@ -205,28 +205,28 @@ public record DurationValue(
                 if (moStr != null) months = Integer.parseInt(moStr);
                 if (dStr != null) {
                     long dl = Long.parseLong(dStr);
-                    if (dl > Integer.MAX_VALUE) throw new XsltDynamicError("FODT0002", "Day component overflow in: " + text);
+                    if (dl > Integer.MAX_VALUE) throw new DynamicError("FODT0002", "Day component overflow in: " + text);
                     days = (int) dl;
                 }
                 if (hStr != null) {
                     long hl = Long.parseLong(hStr);
-                    if (hl > Integer.MAX_VALUE) throw new XsltDynamicError("FODT0002", "Hour component overflow in: " + text);
+                    if (hl > Integer.MAX_VALUE) throw new DynamicError("FODT0002", "Hour component overflow in: " + text);
                     hours = (int) hl;
                 }
                 if (miStr != null) {
                     long ml = Long.parseLong(miStr);
-                    if (ml > Integer.MAX_VALUE) throw new XsltDynamicError("FODT0002", "Minute component overflow in: " + text);
+                    if (ml > Integer.MAX_VALUE) throw new DynamicError("FODT0002", "Minute component overflow in: " + text);
                     minutes = (int) ml;
                 }
                 if (sStr != null) seconds = Double.parseDouble(sStr);
             }
             return new DurationValue(expectedType != null ? expectedType : AtomicType.DURATION, sign, years, months, days, hours, minutes, seconds);
-        } catch (XsltDynamicError e) {
+        } catch (DynamicError e) {
             throw e;
         } catch (NumberFormatException e) {
-            throw new XsltDynamicError("FODT0002", "Duration component overflow in: " + text, e);
+            throw new DynamicError("FODT0002", "Duration component overflow in: " + text, e);
         } catch (Exception e) {
-            throw new XsltDynamicError("FORG0001", "Invalid duration string: " + text, e);
+            throw new DynamicError("FORG0001", "Invalid duration string: " + text, e);
         }
     }
 
@@ -238,7 +238,7 @@ public record DurationValue(
         try {
             return Math.toIntExact(totalMonthsLong());
         } catch (ArithmeticException e) {
-            throw new XsltDynamicError("FODT0002", "Month component overflow in duration", e);
+            throw new DynamicError("FODT0002", "Month component overflow in duration", e);
         }
     }
 
@@ -265,22 +265,22 @@ public record DurationValue(
         BigInteger monthsBi = totalM.add(new BigDecimal("0.5")).setScale(0, RoundingMode.FLOOR).toBigIntegerExact();
         BigInteger absYears = monthsBi.abs().divide(BigInteger.valueOf(12));
         if (absYears.compareTo(BigInteger.valueOf(Integer.MAX_VALUE)) > 0) {
-            throw new XsltDynamicError("FODT0002", "YearMonthDuration overflow: " + monthsBi);
+            throw new DynamicError("FODT0002", "YearMonthDuration overflow: " + monthsBi);
         }
         return DurationValue.ofMonths(monthsBi.longValueExact());
     }
 
     public DurationValue multiply(double factor) {
         if (Double.isNaN(factor)) {
-            throw new XsltDynamicError("FOCA0005", "Cannot multiply duration by NaN");
+            throw new DynamicError("FOCA0005", "Cannot multiply duration by NaN");
         }
         if (durationType == AtomicType.YEAR_MONTH_DURATION || (years != 0 || months != 0)) {
             long m = totalMonthsLong();
             if (Double.isInfinite(factor)) {
                 if (m == 0) {
-                    throw new XsltDynamicError("FOCA0005", "Cannot multiply zero duration by INF");
+                    throw new DynamicError("FOCA0005", "Cannot multiply zero duration by INF");
                 }
-                throw new XsltDynamicError("FODT0002", "YearMonthDuration overflow on multiply by INF");
+                throw new DynamicError("FODT0002", "YearMonthDuration overflow on multiply by INF");
             }
             BigDecimal totalM = BigDecimal.valueOf(m).multiply(BigDecimal.valueOf(factor));
             return roundMonthsToDuration(totalM);
@@ -288,9 +288,9 @@ public record DurationValue(
             BigDecimal sec = totalSecondsBigDecimal();
             if (Double.isInfinite(factor)) {
                 if (sec.signum() == 0) {
-                    throw new XsltDynamicError("FOCA0005", "Cannot multiply zero duration by INF");
+                    throw new DynamicError("FOCA0005", "Cannot multiply zero duration by INF");
                 }
-                throw new XsltDynamicError("FODT0002", "DayTimeDuration overflow on multiply by INF");
+                throw new DynamicError("FODT0002", "DayTimeDuration overflow on multiply by INF");
             }
             return DurationValue.ofSeconds(sec.multiply(BigDecimal.valueOf(factor)));
         }
@@ -298,10 +298,10 @@ public record DurationValue(
 
     public DurationValue divide(double divisor) {
         if (Double.isNaN(divisor)) {
-            throw new XsltDynamicError("FOCA0005", "Cannot divide duration by NaN");
+            throw new DynamicError("FOCA0005", "Cannot divide duration by NaN");
         }
         if (divisor == 0.0) {
-            throw new XsltDynamicError("FODT0002", "Duration division by zero");
+            throw new DynamicError("FODT0002", "Duration division by zero");
         }
         if (Double.isInfinite(divisor)) {
             return durationType == AtomicType.YEAR_MONTH_DURATION ? DurationValue.ofMonths(0) : DurationValue.ofSeconds(0.0);
@@ -320,7 +320,7 @@ public record DurationValue(
         try {
             m = Math.addExact(totalMonthsLong(), other.totalMonthsLong());
         } catch (ArithmeticException e) {
-            throw new XsltDynamicError("FODT0002", "YearMonthDuration overflow on addition", e);
+            throw new DynamicError("FODT0002", "YearMonthDuration overflow on addition", e);
         }
         BigDecimal sec = totalSecondsBigDecimal().add(other.totalSecondsBigDecimal());
         return combineDurationComponents(m, sec, (durationType == other.durationType) ? durationType : AtomicType.DURATION);
@@ -331,7 +331,7 @@ public record DurationValue(
         try {
             m = Math.subtractExact(totalMonthsLong(), other.totalMonthsLong());
         } catch (ArithmeticException e) {
-            throw new XsltDynamicError("FODT0002", "YearMonthDuration overflow on subtraction", e);
+            throw new DynamicError("FODT0002", "YearMonthDuration overflow on subtraction", e);
         }
         BigDecimal sec = totalSecondsBigDecimal().subtract(other.totalSecondsBigDecimal());
         return combineDurationComponents(m, sec, (durationType == other.durationType) ? durationType : AtomicType.DURATION);
@@ -350,13 +350,13 @@ public record DurationValue(
         long absM = Math.abs(m);
         long y = absM / 12;
         if (y > Integer.MAX_VALUE) {
-            throw new XsltDynamicError("FODT0002", "Year component overflow in duration: " + y);
+            throw new DynamicError("FODT0002", "Year component overflow in duration: " + y);
         }
         int s = (m < 0 || sec.signum() < 0) ? -1 : 1;
         BigDecimal absSec = sec.abs();
         BigDecimal[] divRem = absSec.divideAndRemainder(SECONDS_PER_DAY);
         if (divRem[0].compareTo(MAX_INT_BD) > 0) {
-            throw new XsltDynamicError("FODT0002", "Day component overflow in duration: " + divRem[0]);
+            throw new DynamicError("FODT0002", "Day component overflow in duration: " + divRem[0]);
         }
         int d = divRem[0].intValue();
         long rem = divRem[1].longValue();
@@ -380,7 +380,7 @@ public record DurationValue(
             }
             return date;
         } catch (DateTimeException | ArithmeticException e) {
-            throw new XsltDynamicError("FODT0001", "Date arithmetic overflow/underflow", e);
+            throw new DynamicError("FODT0001", "Date arithmetic overflow/underflow", e);
         }
     }
 
@@ -396,7 +396,7 @@ public record DurationValue(
             }
             return dt;
         } catch (DateTimeException | ArithmeticException e) {
-            throw new XsltDynamicError("FODT0001", "DateTime arithmetic overflow/underflow", e);
+            throw new DynamicError("FODT0001", "DateTime arithmetic overflow/underflow", e);
         }
     }
 
@@ -413,7 +413,7 @@ public record DurationValue(
             }
             return time;
         } catch (DateTimeException | ArithmeticException e) {
-            throw new XsltDynamicError("FODT0001", "Time arithmetic overflow/underflow", e);
+            throw new DynamicError("FODT0001", "Time arithmetic overflow/underflow", e);
         }
     }
 

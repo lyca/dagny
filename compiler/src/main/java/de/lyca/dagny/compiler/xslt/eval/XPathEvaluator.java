@@ -39,7 +39,7 @@ import de.lyca.dagny.runtime.collation.CollationContext;
 import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.error.StructuredQName;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.Controller;
@@ -502,7 +502,7 @@ public final class XPathEvaluator {
 
     private static Sequence evalContextItem(DynamicContext ctx) {
         if (ctx.isFocusAbsent()) {
-            throw new XsltDynamicError("XPDY0002", "Context item is absent");
+            throw new DynamicError("XPDY0002", "Context item is absent");
         }
         if (ctx.contextItem() != null) {
             return ctx.contextItem();
@@ -515,7 +515,7 @@ public final class XPathEvaluator {
                 de.lyca.dagny.runtime.streaming.StreamedNodeItem sni = ctx.controller().streamContext().currentNode();
                 if (sni != null) return sni;
             }
-            throw new XsltDynamicError("XPDY0002", "Context item is absent");
+            throw new DynamicError("XPDY0002", "Context item is absent");
         }
         if (TransientNodeRegistry.isSyntheticId(ctx.contextNode())) {
             Item synth = TransformRuntime.getSyntheticItem(ctx.contextNode());
@@ -532,7 +532,7 @@ public final class XPathEvaluator {
                 || TransformRuntime.isVariableEvaluating(varName)
                 || (localName != null && TransformRuntime.isVariableEvaluating(localName));
         if (isEval) {
-            throw new XsltDynamicError("XTDE0640", "Circular dependency detected for variable: " + varName);
+            throw new DynamicError("XTDE0640", "Circular dependency detected for variable: " + varName);
         }
 
         Sequence val = null;
@@ -547,7 +547,7 @@ public final class XPathEvaluator {
                 throw es.error();
             }
             if (val instanceof AbstractVariableSequence avs) {
-                throw new XsltDynamicError("XTDE3052", "Cannot evaluate abstract variable: " + avs.name());
+                throw new DynamicError("XTDE3052", "Cannot evaluate abstract variable: " + avs.name());
             }
             return val;
         }
@@ -559,7 +559,7 @@ public final class XPathEvaluator {
             activeStylesheet = XPathFunctionHelper.getCurrentStylesheet();
         }
         if (activeStylesheet != null && activeStylesheet.globalVariables().stream().anyMatch(g -> g.name().equals(varName) || g.name().equals(localName))) {
-            throw new XsltDynamicError("XTDE0640", "Circular dependency detected for variable: " + varName);
+            throw new DynamicError("XTDE0640", "Circular dependency detected for variable: " + varName);
         }
 
         String eqName = qname.eqName();

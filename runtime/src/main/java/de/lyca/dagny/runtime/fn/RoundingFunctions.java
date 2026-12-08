@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.fn;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.xdm.AtomicType;
 import de.lyca.dagny.runtime.xdm.DecimalValue;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
@@ -55,7 +55,7 @@ public final class RoundingFunctions {
             return bc ? DoubleValue.NaN : Sequence.empty();
         }
         if (atom.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "First argument to rounding function cannot have more than one item");
+            throw new TypeError("XPTY0004", "First argument to rounding function cannot have more than one item");
         }
 
         BigInteger prec = extractPrecision(precisionSeq);
@@ -68,14 +68,14 @@ public final class RoundingFunctions {
                 if (bc) {
                     return DoubleValue.NaN;
                 }
-                throw new XsltDynamicError("FORG0001", "Cannot cast untypedAtomic to xs:double: " + ua.stringValue(), e);
+                throw new DynamicError("FORG0001", "Cannot cast untypedAtomic to xs:double: " + ua.stringValue(), e);
             }
         }
         if (!(head instanceof NumericItem)) {
             if (bc) {
                 head = DoubleValue.of(BuiltInFunctions.toDouble(Sequence.of(head)));
             } else {
-                throw new XsltTypeError("XPTY0004", "First argument to rounding function must be numeric, got " + head.getClass().getSimpleName());
+                throw new TypeError("XPTY0004", "First argument to rounding function must be numeric, got " + head.getClass().getSimpleName());
             }
         }
 
@@ -97,10 +97,10 @@ public final class RoundingFunctions {
         }
         Sequence atomPrec = XdmCoercion.atomize(precisionSeq);
         if (atomPrec.isEmpty()) {
-            throw new XsltTypeError("XPTY0004", "Precision argument to rounding function cannot be empty sequence");
+            throw new TypeError("XPTY0004", "Precision argument to rounding function cannot be empty sequence");
         }
         if (atomPrec.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Precision argument to rounding function must be single xs:integer");
+            throw new TypeError("XPTY0004", "Precision argument to rounding function must be single xs:integer");
         }
         Item pItem = atomPrec.head();
         if (pItem instanceof IntegerItem iv) {
@@ -109,11 +109,11 @@ public final class RoundingFunctions {
         if (pItem instanceof UntypedAtomic ua) {
             String s = XsCastHelper.trimXmlWhitespace(ua.stringValue());
             if (!XsCastHelper.isValidIntegerLexical(s)) {
-                throw new XsltDynamicError("FORG0001", "Invalid xs:integer precision: " + ua.stringValue());
+                throw new DynamicError("FORG0001", "Invalid xs:integer precision: " + ua.stringValue());
             }
             return new BigInteger(s);
         }
-        throw new XsltTypeError("XPTY0004", "Precision argument to rounding function must be xs:integer, got " + pItem.getClass().getSimpleName());
+        throw new TypeError("XPTY0004", "Precision argument to rounding function must be xs:integer, got " + pItem.getClass().getSimpleName());
     }
 
     private static IntegerItem roundInteger(IntegerItem iv, BigInteger prec, boolean halfToEven) {

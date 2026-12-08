@@ -21,10 +21,10 @@ import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 import de.lyca.dagny.runtime.xdm.XsCastHelper;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.transform.FunctionLookupRuntimeHelper;
 import org.junit.jupiter.api.Test;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -125,17 +125,17 @@ class SequenceTypeTest {
 
         // Cardinality + or exactly one must throw
         assertThatThrownBy(() -> emptyNodeSeq.atomize(SequenceType.INTEGER))
-                .isInstanceOf(XsltTypeError.class)
-                .satisfies(e -> assertThat(((XsltTypeError) e).errorCode()).isEqualTo("XTTE0570"));
+                .isInstanceOf(TypeError.class)
+                .satisfies(e -> assertThat(((TypeError) e).errorCode()).isEqualTo("XTTE0570"));
 
         assertThatThrownBy(() -> emptyNodeSeq.atomize(SequenceType.INTEGER, "XTTE0590"))
-                .isInstanceOf(XsltTypeError.class)
-                .satisfies(e -> assertThat(((XsltTypeError) e).errorCode()).isEqualTo("XTTE0590"));
+                .isInstanceOf(TypeError.class)
+                .satisfies(e -> assertThat(((TypeError) e).errorCode()).isEqualTo("XTTE0590"));
 
         SequenceType integerPlus = new SequenceType(AtomicItemType.INTEGER, Occurrence.ONE_OR_MORE);
         assertThatThrownBy(() -> emptyNodeSeq.atomize(integerPlus))
-                .isInstanceOf(XsltTypeError.class)
-                .satisfies(e -> assertThat(((XsltTypeError) e).errorCode()).isEqualTo("XTTE0570"));
+                .isInstanceOf(TypeError.class)
+                .satisfies(e -> assertThat(((TypeError) e).errorCode()).isEqualTo("XTTE0570"));
     }
 
     @Test
@@ -153,11 +153,11 @@ class SequenceTypeTest {
 
         assertThat(XsCastHelper.castSequence(Sequence.empty(), "xs:error", true, null).isEmpty()).isTrue();
         assertThatThrownBy(() -> XsCastHelper.castSequence(Sequence.empty(), "xs:error", false, null))
-                .isInstanceOf(XsltDynamicError.class)
-                .satisfies(e -> assertThat(((XsltDynamicError) e).errorCode()).isEqualTo("XPTY0004"));
+                .isInstanceOf(DynamicError.class)
+                .satisfies(e -> assertThat(((DynamicError) e).errorCode()).isEqualTo("XPTY0004"));
         assertThatThrownBy(() -> XsCastHelper.castSequence(StringValue.of("abc"), "xs:error", true, null))
-                .isInstanceOf(XsltDynamicError.class)
-                .satisfies(e -> assertThat(((XsltDynamicError) e).errorCode()).isEqualTo("FORG0001"));
+                .isInstanceOf(DynamicError.class)
+                .satisfies(e -> assertThat(((DynamicError) e).errorCode()).isEqualTo("FORG0001"));
 
         assertThat(XsCastHelper.castableSequence(Sequence.empty(), "xs:error", true, null)).isTrue();
         assertThat(XsCastHelper.castableSequence(Sequence.empty(), "xs:error", false, null)).isFalse();
@@ -194,8 +194,8 @@ class SequenceTypeTest {
         assertThat(SequenceTypeParser.parse("xs:NOTATION").matches(StringValue.of("foo"))).isFalse();
 
         assertThatThrownBy(() -> SequenceTypeParser.parse("undeclaredPrefix:integer", p -> null))
-                .isInstanceOf(XsltStaticError.class)
-                .satisfies(e -> assertThat(((XsltStaticError) e).errorCode()).isEqualTo("XPST0081"));
+                .isInstanceOf(StaticError.class)
+                .satisfies(e -> assertThat(((StaticError) e).errorCode()).isEqualTo("XPST0081"));
     }
 
     @Test
@@ -244,7 +244,7 @@ class SequenceTypeTest {
         assertThat(SequenceTypeParser.parse("xs:dateTimeStamp").matches(plainDt)).isFalse();
         assertThat(SequenceTypeParser.parse("xs:dateTime").matches(plainDt)).isTrue();
         assertThatThrownBy(() -> XsCastHelper.castAtomicItem(StringValue.of("2025-01-01T12:00:00"), "xs:dateTimeStamp", null))
-                .isInstanceOf(XsltDynamicError.class).satisfies(e -> assertThat(((XsltDynamicError) e).errorCode()).isEqualTo("FORG0001"));
+                .isInstanceOf(DynamicError.class).satisfies(e -> assertThat(((DynamicError) e).errorCode()).isEqualTo("FORG0001"));
 
         MapItem map = MapItem.of(java.util.Map.of(StringValue.of("k"), IntegerValue.of(1)));
         assertThat(SequenceTypeParser.parse("function(xs:integer) as item()*").matches(map)).isTrue();

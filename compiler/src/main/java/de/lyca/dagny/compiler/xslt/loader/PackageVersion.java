@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.compiler.xslt.loader;
 
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -42,7 +42,7 @@ public final class PackageVersion implements Comparable<PackageVersion> {
 
     public static PackageVersion parse(String str) {
         if (str == null || str.isEmpty()) {
-            throw new XsltStaticError("XTSE0020", "Empty package version");
+            throw new StaticError("XTSE0020", "Empty package version");
         }
         int dash = str.indexOf('-');
         String numPart = dash >= 0 ? str.substring(0, dash) : str;
@@ -52,12 +52,12 @@ public final class PackageVersion implements Comparable<PackageVersion> {
         List<BigInteger> numbers = new ArrayList<>(parts.length);
         for (String p : parts) {
             if (p.isEmpty()) {
-                throw new XsltStaticError("XTSE0020", "Invalid package version: " + str);
+                throw new StaticError("XTSE0020", "Invalid package version: " + str);
             }
             for (int i = 0; i < p.length(); i++) {
                 char c = p.charAt(i);
                 if (c < '0' || c > '9') {
-                    throw new XsltStaticError("XTSE0020", "Invalid package version: " + str);
+                    throw new StaticError("XTSE0020", "Invalid package version: " + str);
                 }
             }
             numbers.add(new BigInteger(p));
@@ -65,11 +65,11 @@ public final class PackageVersion implements Comparable<PackageVersion> {
 
         if (namePart != null) {
             if (namePart.isEmpty()) {
-                throw new XsltStaticError("XTSE0020", "Empty name part in package version: " + str);
+                throw new StaticError("XTSE0020", "Empty name part in package version: " + str);
             }
             // Must be valid NCName: no colons
             if (namePart.contains(":")) {
-                throw new XsltStaticError("XTSE0020", "Disallowed colon in package version name part: " + str);
+                throw new StaticError("XTSE0020", "Disallowed colon in package version name part: " + str);
             }
             for (int i = 0; i < namePart.length(); i++) {
                 int cp = namePart.codePointAt(i);
@@ -77,7 +77,7 @@ public final class PackageVersion implements Comparable<PackageVersion> {
                     i++;
                 }
                 if ((cp >= 0xE000 && cp <= 0xF8FF) || (cp >= 0xF0000 && cp <= 0xFFFFD) || (cp >= 0x100000 && cp <= 0x10FFFD)) {
-                    throw new XsltStaticError("XTSE0020", "Disallowed character in package-version name part: " + str);
+                    throw new StaticError("XTSE0020", "Disallowed character in package-version name part: " + str);
                 }
             }
         }

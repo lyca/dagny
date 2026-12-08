@@ -7,8 +7,8 @@ import de.lyca.dagny.runtime.transform.Controller;
 
 
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.ArrayItem;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
@@ -90,7 +90,7 @@ public final class BuiltInFunctions {
         if (c != null) {
             return c.getCurrentGroup();
         }
-        throw new XsltDynamicError("XTDE1061", "current-group() called when current group is absent");
+        throw new DynamicError("XTDE1061", "current-group() called when current group is absent");
     }
 
     public static Sequence currentGroupingKey() {
@@ -98,7 +98,7 @@ public final class BuiltInFunctions {
         if (c != null) {
             return c.getCurrentGroupingKey();
         }
-        throw new XsltDynamicError("XTDE1071", "current-grouping-key() called when current grouping key is absent");
+        throw new DynamicError("XTDE1071", "current-grouping-key() called when current grouping key is absent");
     }
 
     public static Sequence currentMergeGroup() {
@@ -111,7 +111,7 @@ public final class BuiltInFunctions {
             String sourceName = (sourceNameSeq != null && sourceNameSeq.head() != null) ? sourceNameSeq.head().stringValue() : null;
             return c.getCurrentMergeGroup(sourceName);
         }
-        throw new XsltDynamicError("XTDE3480", "current-merge-group() called when current merge group is absent");
+        throw new DynamicError("XTDE3480", "current-merge-group() called when current merge group is absent");
     }
 
     public static Sequence currentMergeKey() {
@@ -119,7 +119,7 @@ public final class BuiltInFunctions {
         if (c != null) {
             return c.getCurrentMergeKey();
         }
-        throw new XsltDynamicError("XTDE3510", "current-merge-key() called when current merge key is absent");
+        throw new DynamicError("XTDE3510", "current-merge-key() called when current merge key is absent");
     }
 
     public static Sequence regexGroup(Sequence groupSeq) {
@@ -143,7 +143,7 @@ public final class BuiltInFunctions {
             return StringValue.EMPTY;
         }
         if (seq.size() > 1 && !NumericOperations.isBackwardsCompatible()) {
-            throw new XsltTypeError("XPTY0004", "fn:generate-id called with sequence of more than one item");
+            throw new TypeError("XPTY0004", "fn:generate-id called with sequence of more than one item");
         }
         Item item = seq.head();
         if (item instanceof NodeItem ni) {
@@ -152,7 +152,7 @@ public final class BuiltInFunctions {
         if (item instanceof XdmNode) {
             return StringValue.of("id" + System.identityHashCode(item));
         }
-        throw new XsltTypeError("XPTY0004", "fn:generate-id argument must be a node, got " + item.getClass().getSimpleName());
+        throw new TypeError("XPTY0004", "fn:generate-id argument must be a node, got " + item.getClass().getSimpleName());
     }
 
     // --- String Functions ---
@@ -307,10 +307,10 @@ public final class BuiltInFunctions {
     private static double requireSubsequenceDouble(Sequence argSeq, String argName) {
         if (argSeq == null || argSeq.isEmpty()) {
             if (NumericOperations.isBackwardsCompatible()) return Double.NaN;
-            throw new XsltTypeError("XPTY0004", "fn:subsequence " + argName + " must be a single xs:double");
+            throw new TypeError("XPTY0004", "fn:subsequence " + argName + " must be a single xs:double");
         }
         if (argSeq.size() != 1 && !NumericOperations.isBackwardsCompatible()) {
-            throw new XsltTypeError("XPTY0004", "fn:subsequence " + argName + " must be a single xs:double");
+            throw new TypeError("XPTY0004", "fn:subsequence " + argName + " must be a single xs:double");
         }
         Item item = argSeq.head();
         if (item instanceof DoubleValue dv) return dv.value();
@@ -327,10 +327,10 @@ public final class BuiltInFunctions {
                 return Double.parseDouble(raw);
             } catch (NumberFormatException e) {
                 if (NumericOperations.isBackwardsCompatible()) return Double.NaN;
-                throw new XsltDynamicError("FORG0001", "Cannot convert " + raw + " to xs:double in fn:subsequence", e);
+                throw new DynamicError("FORG0001", "Cannot convert " + raw + " to xs:double in fn:subsequence", e);
             }
         }
-        throw new XsltTypeError("XPTY0004", "fn:subsequence " + argName + " must be numeric, got " + item.getClass().getSimpleName());
+        throw new TypeError("XPTY0004", "fn:subsequence " + argName + " must be numeric, got " + item.getClass().getSimpleName());
     }
 
     public static Sequence subsequence(Sequence seq, Sequence startSeq) {
@@ -535,7 +535,7 @@ public final class BuiltInFunctions {
     public static String requireStringOrUntyped(Sequence seq) {
         if (seq == null || seq.isEmpty()) return "";
         if (seq.size() > 1 && !NumericOperations.isBackwardsCompatible()) {
-            throw new XsltTypeError("XPTY0004", "Expected at most one item for string argument");
+            throw new TypeError("XPTY0004", "Expected at most one item for string argument");
         }
         Item item = seq.head();
         if (item instanceof StringValue sv) return sv.stringValue();
@@ -546,7 +546,7 @@ public final class BuiltInFunctions {
         if (de.lyca.dagny.runtime.xdm.NumericOperations.isBackwardsCompatible()) {
             return item.stringValue();
         }
-        throw new XsltTypeError("XPTY0004", "Expected xs:string or xs:untypedAtomic, but got " + item.getClass().getSimpleName());
+        throw new TypeError("XPTY0004", "Expected xs:string or xs:untypedAtomic, but got " + item.getClass().getSimpleName());
     }
 
     public static Sequence localNameFromQName(Sequence seq) {
@@ -555,7 +555,7 @@ public final class BuiltInFunctions {
         if (head instanceof QNameValue qv) {
             return StringValue.of(qv.localName());
         }
-        throw new XsltTypeError("XPTY0004", "Expected xs:QName, but got " + head.getClass().getSimpleName());
+        throw new TypeError("XPTY0004", "Expected xs:QName, but got " + head.getClass().getSimpleName());
     }
 
     public static Sequence namespaceUriFromQName(Sequence seq) {
@@ -564,7 +564,7 @@ public final class BuiltInFunctions {
         if (head instanceof QNameValue qv) {
             return AnyUriValue.of(qv.namespaceUri());
         }
-        throw new XsltTypeError("XPTY0004", "Expected xs:QName, but got " + head.getClass().getSimpleName());
+        throw new TypeError("XPTY0004", "Expected xs:QName, but got " + head.getClass().getSimpleName());
     }
 
     public static Sequence prefixFromQName(Sequence seq) {
@@ -577,7 +577,7 @@ public final class BuiltInFunctions {
             }
             return StringValue.of(prefix);
         }
-        throw new XsltTypeError("XPTY0004", "Expected xs:QName, but got " + head.getClass().getSimpleName());
+        throw new TypeError("XPTY0004", "Expected xs:QName, but got " + head.getClass().getSimpleName());
     }
 
     public static Sequence dateTime(Sequence dateSeq, Sequence timeSeq) {
@@ -738,26 +738,26 @@ public final class BuiltInFunctions {
         SequenceIterator it = seq.iterate();
         Item first = it.next();
         if (it.hasNext()) {
-            throw new XsltDynamicError("FORG0003", "fn:zero-or-one called with a sequence of more than one item");
+            throw new DynamicError("FORG0003", "fn:zero-or-one called with a sequence of more than one item");
         }
         return first;
     }
 
     public static Sequence oneOrMore(Sequence seq) {
         if (seq == null || seq.isEmpty()) {
-            throw new XsltDynamicError("FORG0004", "fn:one-or-more called with an empty sequence");
+            throw new DynamicError("FORG0004", "fn:one-or-more called with an empty sequence");
         }
         return seq;
     }
 
     public static Sequence exactlyOne(Sequence seq) {
         if (seq == null || seq.isEmpty()) {
-            throw new XsltDynamicError("FORG0005", "fn:exactly-one called with an empty sequence");
+            throw new DynamicError("FORG0005", "fn:exactly-one called with an empty sequence");
         }
         SequenceIterator it = seq.iterate();
         Item first = it.next();
         if (it.hasNext()) {
-            throw new XsltDynamicError("FORG0005", "fn:exactly-one called with a sequence of more than one item");
+            throw new DynamicError("FORG0005", "fn:exactly-one called with a sequence of more than one item");
         }
         return first;
     }
@@ -786,13 +786,13 @@ public final class BuiltInFunctions {
 
     public static Sequence apply(Sequence fnSeq, Sequence arraySeq) {
         if (fnSeq == null || fnSeq.size() != 1 || !(fnSeq.head() instanceof FunctionItem fn)) {
-            throw new XsltTypeError("XPTY0004", "First argument to fn:apply must be a function item");
+            throw new TypeError("XPTY0004", "First argument to fn:apply must be a function item");
         }
         if (arraySeq == null || arraySeq.size() != 1 || !(arraySeq.head() instanceof ArrayItem arr)) {
-            throw new XsltTypeError("XPTY0004", "Second argument to fn:apply must be an array");
+            throw new TypeError("XPTY0004", "Second argument to fn:apply must be an array");
         }
         if (arr.arrayLength() != fn.arity()) {
-            throw new XsltDynamicError("FOAP0001", "Array size (" + arr.arrayLength() + ") does not match function arity (" + fn.arity() + ")");
+            throw new DynamicError("FOAP0001", "Array size (" + arr.arrayLength() + ") does not match function arity (" + fn.arity() + ")");
         }
         List<Sequence> args = new ArrayList<>(arr.arrayLength());
         for (int i = 1; i <= arr.arrayLength(); i++) {

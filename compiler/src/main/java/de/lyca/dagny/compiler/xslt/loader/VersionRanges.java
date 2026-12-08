@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.compiler.xslt.loader;
 
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -41,7 +41,7 @@ public final class VersionRanges {
         for (String part : parts) {
             String p = part.trim();
             if (p.isEmpty()) {
-                throw new XsltStaticError("XTSE3000", "Empty version range component: " + expr);
+                throw new StaticError("XTSE3000", "Empty version range component: " + expr);
             }
             list.add(parseSingleRange(p));
         }
@@ -57,7 +57,7 @@ public final class VersionRanges {
             String prefixStr = str.substring(0, str.length() - 2);
             PackageVersion pv = PackageVersion.parse(prefixStr);
             if (pv.namePart() != null) {
-                throw new XsltStaticError("XTSE3000", "Prefix range cannot have name part: " + str);
+                throw new StaticError("XTSE3000", "Prefix range cannot have name part: " + str);
             }
             return new PrefixRange(pv.numbers());
         }
@@ -73,7 +73,7 @@ public final class VersionRanges {
             PackageVersion v1 = v1Str.isEmpty() ? null : PackageVersion.parse(v1Str);
             PackageVersion v2 = v2Str.isEmpty() ? null : PackageVersion.parse(v2Str);
             if (v1 == null && v2 == null) {
-                throw new XsltStaticError("XTSE3000", "Invalid interval: " + str);
+                throw new StaticError("XTSE3000", "Invalid interval: " + str);
             }
             return new IntervalRange(v1, v2);
         }

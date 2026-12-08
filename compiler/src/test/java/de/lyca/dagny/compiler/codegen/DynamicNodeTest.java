@@ -5,8 +5,8 @@ package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.jaxp.DagnyTransformerFactory;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.StaticError;
 import org.junit.jupiter.api.Test;
 import org.xml.sax.InputSource;
 
@@ -60,7 +60,7 @@ class DynamicNodeTest {
         Transformer transformer = factory.newTransformer(new StreamSource(new StringReader(xslt)));
         StringWriter out = new StringWriter();
         assertThatThrownBy(() -> transformer.transform(new StreamSource(new StringReader("<dummy/>")), new StreamResult(out)))
-                .hasRootCauseInstanceOf(XsltDynamicError.class)
+                .hasRootCauseInstanceOf(DynamicError.class)
                 .hasMessageContaining("XTDE0820");
     }
 
@@ -80,7 +80,7 @@ class DynamicNodeTest {
         Transformer transformer = factory.newTransformer(new StreamSource(new StringReader(xslt)));
         StringWriter out = new StringWriter();
         assertThatThrownBy(() -> transformer.transform(new StreamSource(new StringReader("<dummy/>")), new StreamResult(out)))
-                .hasRootCauseInstanceOf(XsltDynamicError.class)
+                .hasRootCauseInstanceOf(DynamicError.class)
                 .hasMessageContaining("XTDE0850");
     }
 
@@ -101,7 +101,7 @@ class DynamicNodeTest {
         Transformer transformer = factory.newTransformer(new StreamSource(new StringReader(xslt)));
         StringWriter out = new StringWriter();
         assertThatThrownBy(() -> transformer.transform(new StreamSource(new StringReader("<dummy/>")), new StreamResult(out)))
-                .hasRootCauseInstanceOf(XsltDynamicError.class)
+                .hasRootCauseInstanceOf(DynamicError.class)
                 .hasMessageContaining("XTDE0410");
     }
 
@@ -117,7 +117,7 @@ class DynamicNodeTest {
 
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new InputSource(new StringReader(xslt)), null))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0020");
     }
 

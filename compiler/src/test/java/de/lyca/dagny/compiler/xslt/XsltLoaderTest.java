@@ -4,7 +4,7 @@
 package de.lyca.dagny.compiler.xslt;
 
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
-import de.lyca.dagny.runtime.error.XsltException;
+import de.lyca.dagny.runtime.error.XPathException;
 import de.lyca.dagny.compiler.xslt.model.ApplyTemplatesInstruction;
 import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
 import de.lyca.dagny.compiler.xslt.model.CallTemplateInstruction;
@@ -303,7 +303,7 @@ class XsltLoaderTest {
 
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .isInstanceOf(XsltException.class)
+                .isInstanceOf(XPathException.class)
                 .hasMessageContaining("must have a namespace prefix");
     }
 }

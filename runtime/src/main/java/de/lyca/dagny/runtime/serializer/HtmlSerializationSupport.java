@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.serializer;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -214,13 +214,13 @@ final class HtmlSerializationSupport {
 
     static void validateComment(CharSequence text) {
         if (text != null && text.toString().contains(">")) {
-            throw new XsltDynamicError("SERE0015", "HTML comment cannot contain '>'");
+            throw new DynamicError("SERE0015", "HTML comment cannot contain '>'");
         }
     }
 
     static void validateProcessingInstruction(String target, CharSequence data) {
         if ((target != null && target.contains(">")) || (data != null && data.toString().contains(">"))) {
-            throw new XsltDynamicError("SERE0015", "HTML processing instruction cannot contain '>'");
+            throw new DynamicError("SERE0015", "HTML processing instruction cannot contain '>'");
         }
     }
 

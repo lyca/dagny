@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.serializer;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.nodestore.DtdMetadata;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
@@ -218,16 +218,16 @@ public final class CaptureSerializer extends XmlSerializer {
     @Override
     public void validateCanWriteAttributeOrNamespace(String kind) {
         if (isClosed()) {
-            throw new XsltDynamicError("XTDE1490", "Primary result document is already closed");
+            throw new DynamicError("XTDE1490", "Primary result document is already closed");
         }
         if (elementDepth > 0) {
             if (!insideTag) {
-                throw new XsltDynamicError("XTDE0410", "Cannot write " + kind + " outside of start tag or after child nodes have been written");
+                throw new DynamicError("XTDE0410", "Cannot write " + kind + " outside of start tag or after child nodes have been written");
             }
             return;
         }
         if (hasDocumentRoot) {
-            throw new XsltDynamicError("XTDE0420", "Cannot write " + kind + " when no element is open");
+            throw new DynamicError("XTDE0420", "Cannot write " + kind + " when no element is open");
         }
         if (hasAsType) {
             return;
@@ -235,11 +235,11 @@ public final class CaptureSerializer extends XmlSerializer {
         if (parentSerializer != null) {
             parentSerializer.validateCanWriteAttributeOrNamespace(kind);
             if (hasWrittenTopLevelChild) {
-                throw new XsltDynamicError("XTDE0410", "Cannot write " + kind + " outside of start tag or after child nodes have been written");
+                throw new DynamicError("XTDE0410", "Cannot write " + kind + " outside of start tag or after child nodes have been written");
             }
             return;
         }
-        throw new XsltDynamicError("XTDE0420", "Cannot write " + kind + " when no element is open");
+        throw new DynamicError("XTDE0420", "Cannot write " + kind + " when no element is open");
     }
 
     @Override
@@ -967,16 +967,16 @@ public final class CaptureSerializer extends XmlSerializer {
                 byte kind = ni.nodeKind();
                 if (kind == NodeKind.ATTRIBUTE || kind == NodeKind.NAMESPACE) {
                     if (isDocument) {
-                        throw new XsltDynamicError("XTDE0420", "Cannot create attribute or namespace node as child of a document node");
+                        throw new DynamicError("XTDE0420", "Cannot create attribute or namespace node as child of a document node");
                     }
                     if (seenChild) {
-                        throw new XsltDynamicError("XTDE0410", "Cannot add attribute or namespace node after children have been written");
+                        throw new DynamicError("XTDE0410", "Cannot add attribute or namespace node after children have been written");
                     }
                 } else {
                     seenChild = true;
                 }
             } else if (itm instanceof FunctionItem || itm instanceof MapItem) {
-                throw new XsltDynamicError("XTDE0450", "Cannot copy a function or map item into complex content");
+                throw new DynamicError("XTDE0450", "Cannot copy a function or map item into complex content");
             } else {
                 seenChild = true;
             }

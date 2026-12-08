@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.axis;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
@@ -31,7 +31,7 @@ public final class AxisNavigator {
         Objects.requireNonNull(filter, "filter must not be null");
         Objects.requireNonNull(consumer, "consumer must not be null");
         if (contextNode < 0) {
-            throw new XsltDynamicError("XPDY0002", "Context item is absent for axis navigation");
+            throw new DynamicError("XPDY0002", "Context item is absent for axis navigation");
         }
 
         switch (axis) {

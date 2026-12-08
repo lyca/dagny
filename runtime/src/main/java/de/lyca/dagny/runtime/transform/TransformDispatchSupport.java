@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.CaptureSerializer;
 import de.lyca.dagny.runtime.serializer.RecordingXmlSerializer;
@@ -44,14 +44,14 @@ final class TransformDispatchSupport {
                 StreamedNodeItem sni = controller.streamContext().currentNode();
                 if (sni != null) return sni;
             }
-            throw new XsltDynamicError("XPDY0002", "Context item is absent");
+            throw new DynamicError("XPDY0002", "Context item is absent");
         }
         if (TransientNodeRegistry.isSyntheticId(contextNode)) {
             Item synth = TransformRuntime.getSyntheticItem(contextNode);
             if (synth != null) return synth;
         }
         if (store == null) {
-            throw new XsltDynamicError("XPDY0002", "Context item is absent");
+            throw new DynamicError("XPDY0002", "Context item is absent");
         }
         return NodeItem.of(store, contextNode);
     }
@@ -145,15 +145,15 @@ final class TransformDispatchSupport {
             if (ctrl != null && TransientNodeRegistry.isSyntheticId(contextNode)) {
                 Item synth = ctrl.getSyntheticItem(contextNode);
                 if (synth != null && !(synth instanceof NodeItem)) {
-                    throw new XsltDynamicError("XTTE0510", "Context item is not a node for xsl:apply-templates: " + synth);
+                    throw new DynamicError("XTTE0510", "Context item is not a node for xsl:apply-templates: " + synth);
                 }
             }
             if (ctrl != null && contextNode == NodeStore.NULL_NODE && ctrl.currentIterationItem() != null) {
                 if (!(ctrl.currentIterationItem() instanceof NodeItem)) {
-                    throw new XsltDynamicError("XTTE0510", "Context item is not a node for xsl:apply-templates: " + ctrl.currentIterationItem());
+                    throw new DynamicError("XTTE0510", "Context item is not a node for xsl:apply-templates: " + ctrl.currentIterationItem());
                 }
             }
-            if (contextNode < 0) throw new XsltDynamicError("XPDY0002", "Context item is absent");
+            if (contextNode < 0) throw new DynamicError("XPDY0002", "Context item is absent");
             if (store == null) return EMPTY_INT_ARRAY;
             int[] buf = new int[16];
             int count = 0;
@@ -306,7 +306,7 @@ final class TransformDispatchSupport {
 
     static int validateGlobalContextItem(Controller ctrl, NodeStore store, int initNode, String use, SequenceType asType, boolean libraryRequired) {
         if (libraryRequired) {
-            throw new XsltDynamicError("XTTE0590", "Used library package specifies xsl:global-context-item use='required'");
+            throw new DynamicError("XTTE0590", "Used library package specifies xsl:global-context-item use='required'");
         }
         Item contextItem = null;
         if (ctrl != null && ctrl.isFocusReset()) {
@@ -323,14 +323,14 @@ final class TransformDispatchSupport {
         }
         if (contextItem == null) {
             if ("required".equals(use)) {
-                throw new XsltDynamicError("XTDE3086", "Global context item is required but absent");
+                throw new DynamicError("XTDE3086", "Global context item is required but absent");
             }
             return initNode;
         }
         if (asType != null) {
             Sequence seq = Sequence.of(contextItem);
             if (!asType.matches(seq)) {
-                throw new XsltDynamicError("XTTE0590", "Global context item does not match required type " + asType + ": " + contextItem);
+                throw new DynamicError("XTTE0590", "Global context item does not match required type " + asType + ": " + contextItem);
             }
         }
         return initNode;

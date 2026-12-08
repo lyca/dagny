@@ -5,7 +5,7 @@ package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -100,7 +100,7 @@ class CopyInstructionTest {
 
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0010");
     }
 
@@ -118,7 +118,7 @@ class CopyInstructionTest {
 
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0260");
     }
 
@@ -134,7 +134,7 @@ class CopyInstructionTest {
 
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0020");
     }
 
@@ -150,7 +150,7 @@ class CopyInstructionTest {
 
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0090");
     }
 
@@ -166,7 +166,7 @@ class CopyInstructionTest {
 
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0020");
     }
 
@@ -182,7 +182,7 @@ class CopyInstructionTest {
 
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE1660");
     }
 
@@ -198,7 +198,7 @@ class CopyInstructionTest {
 
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE1505");
     }
 

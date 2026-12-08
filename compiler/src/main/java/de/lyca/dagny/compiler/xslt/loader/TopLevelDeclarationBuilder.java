@@ -24,7 +24,6 @@ import de.lyca.dagny.compiler.xslt.model.WhitespaceRule;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
 import de.lyca.dagny.runtime.error.StaticError;
-import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -50,19 +49,19 @@ final class TopLevelDeclarationBuilder {
         String rawName = context.getAttribute(store, elemId, "name");
         rawName = rawName != null ? rawName.trim() : "";
         if (rawName.isEmpty()) {
-            throw new XsltStaticError("XTSE0010", "Missing name attribute on xsl:key");
+            throw new StaticError("XTSE0010", "Missing name attribute on xsl:key");
         }
         String name = LoaderUtils.resolveQName(store, elemId, rawName);
         if (name.startsWith("Q{" + LoaderUtils.XSLT_NS + "}")) {
-            throw new XsltStaticError("XTSE0080", "xsl:key name cannot be in XSLT namespace: " + name);
+            throw new StaticError("XTSE0080", "xsl:key name cannot be in XSLT namespace: " + name);
         }
         String match = context.getAttribute(store, elemId, "match");
         match = match != null ? match.trim() : "";
         if (match.isEmpty()) {
-            throw new XsltStaticError("XTSE0010", "Missing match attribute on xsl:key");
+            throw new StaticError("XTSE0010", "Missing match attribute on xsl:key");
         }
         if (LoaderUtils.containsUnquotedBrace(match)) {
-            throw new XsltStaticError("XTSE0340", "Unquoted curly brace in key match pattern: " + match);
+            throw new StaticError("XTSE0340", "Unquoted curly brace in key match pattern: " + match);
         }
         String use = context.getAttribute(store, elemId, "use");
         use = use != null ? use.trim() : "";
@@ -81,10 +80,10 @@ final class TopLevelDeclarationBuilder {
         }
         boolean hasContent = !body.isEmpty() || hasNonWhitespaceText;
         if (use.isEmpty() && !hasContent) {
-            throw new XsltStaticError("XTSE1205", "Missing use attribute or content on xsl:key");
+            throw new StaticError("XTSE1205", "Missing use attribute or content on xsl:key");
         }
         if (!use.isEmpty() && hasContent) {
-            throw new XsltStaticError("XTSE1205", "xsl:key cannot have both use attribute and content");
+            throw new StaticError("XTSE1205", "xsl:key cannot have both use attribute and content");
         }
         XPathNode matchAst = LoaderUtils.parseXPath(match, context.xpathDefaultNamespace(), context.namespaces());
         XPathNode useAst = !use.isEmpty() ? LoaderUtils.parseXPath(use, context.xpathDefaultNamespace(), context.namespaces()) : null;
@@ -95,7 +94,7 @@ final class TopLevelDeclarationBuilder {
         }
         String collation = context.hasAttribute(store, elemId, "collation") ? context.getAttribute(store, elemId, "collation").trim() : LoaderUtils.getInScopeDefaultCollation(store, elemId);
         if (collation != null && !CollationRegistry.isRecognized(collation)) {
-            throw new XsltStaticError("XTSE1210", "Unrecognized collation on xsl:key: " + collation);
+            throw new StaticError("XTSE1210", "Unrecognized collation on xsl:key: " + collation);
         }
         return new KeyDefinition(name, match, matchAst, use, useAst, composite, collation, !body.isEmpty(), body);
     }
@@ -113,20 +112,20 @@ final class TopLevelDeclarationBuilder {
                 }
                 if (!Set.of("name", "initial-value", "as", "streamable").contains(aname) && !aname.startsWith("_")) {
                     if (!LoaderUtils.isForwardsCompatible(store, elemId, context.version(), context.attributeOverrides())) {
-                        throw new XsltStaticError("XTSE0090", "Attribute '" + aname + "' not allowed on <xsl:accumulator>");
+                        throw new StaticError("XTSE0090", "Attribute '" + aname + "' not allowed on <xsl:accumulator>");
                     }
                 }
             }
         }
         if (!context.hasAttribute(store, elemId, "name")) {
-            throw new XsltStaticError("XTSE0010", "xsl:accumulator requires a name attribute");
+            throw new StaticError("XTSE0010", "xsl:accumulator requires a name attribute");
         }
         String aName = context.getAttribute(store, elemId, "name").trim();
         if (!LoaderUtils.isValidQName(aName)) {
-            throw new XsltStaticError("XTSE0020", "Invalid QName for xsl:accumulator name: " + aName);
+            throw new StaticError("XTSE0020", "Invalid QName for xsl:accumulator name: " + aName);
         }
         if (!context.hasAttribute(store, elemId, "initial-value")) {
-            throw new XsltStaticError("XTSE0010", "xsl:accumulator requires an initial-value attribute");
+            throw new StaticError("XTSE0010", "xsl:accumulator requires an initial-value attribute");
         }
         String initialValue = context.getAttribute(store, elemId, "initial-value").trim();
 
@@ -134,7 +133,7 @@ final class TopLevelDeclarationBuilder {
         if (context.hasAttribute(store, elemId, "streamable")) {
             String str = context.getAttribute(store, elemId, "streamable").trim();
             if (!Set.of("yes", "no", "true", "false", "1", "0").contains(str)) {
-                throw new XsltStaticError("XTSE0020", "Invalid boolean value for streamable on xsl:accumulator: " + str);
+                throw new StaticError("XTSE0020", "Invalid boolean value for streamable on xsl:accumulator: " + str);
             }
             streamable = "yes".equals(str) || "true".equals(str) || "1".equals(str);
         }
@@ -147,7 +146,7 @@ final class TopLevelDeclarationBuilder {
             String local = aName.substring(aName.indexOf(":") + 1);
             String uri = store.getInScopeNamespaces(elemId).get(prefix);
             if (uri == null) {
-                throw new XsltStaticError("XTSE0280", "Undeclared prefix in xsl:accumulator name: " + prefix);
+                throw new StaticError("XTSE0280", "Undeclared prefix in xsl:accumulator name: " + prefix);
             }
             qnameKey = "Q{" + uri + "}" + local;
         } else {
@@ -175,13 +174,13 @@ final class TopLevelDeclarationBuilder {
                         if (!Set.of("match", "phase", "select").contains(raName) && !raName.startsWith("_")
                                 && !LoaderUtils.STANDARD_ATTRIBUTES.contains(raName)) {
                             if (!LoaderUtils.isForwardsCompatible(store, rChild, context.version(), context.attributeOverrides())) {
-                                throw new XsltStaticError("XTSE0090", "Attribute '" + raName + "' not allowed on <xsl:accumulator-rule>");
+                                throw new StaticError("XTSE0090", "Attribute '" + raName + "' not allowed on <xsl:accumulator-rule>");
                             }
                         }
                     }
                 }
                 if (!context.hasAttribute(store, rChild, "match")) {
-                    throw new XsltStaticError("XTSE0010", "xsl:accumulator-rule requires a match attribute");
+                    throw new StaticError("XTSE0010", "xsl:accumulator-rule requires a match attribute");
                 }
                 String match = context.getAttribute(store, rChild, "match").trim();
                 String phase = "start-tag";
@@ -192,7 +191,7 @@ final class TopLevelDeclarationBuilder {
                     } else if ("end".equals(p) || "end-tag".equals(p)) {
                         phase = "end-tag";
                     } else {
-                        throw new XsltStaticError("XTSE0020", "Invalid phase on xsl:accumulator-rule: " + p);
+                        throw new StaticError("XTSE0020", "Invalid phase on xsl:accumulator-rule: " + p);
                     }
                 }
 
@@ -210,7 +209,7 @@ final class TopLevelDeclarationBuilder {
                     }
                 }
                 if (select != null && hasChildren) {
-                    throw new XsltStaticError("XTSE0010", "xsl:accumulator-rule cannot have both a select attribute and child instructions");
+                    throw new StaticError("XTSE0010", "xsl:accumulator-rule cannot have both a select attribute and child instructions");
                 }
                 if (select == null && hasChildren) {
                     body = instructionBuilder.parseInstructionList(store, rChild, ruleContext);
@@ -225,12 +224,12 @@ final class TopLevelDeclarationBuilder {
                     }
                 }
             } else {
-                throw new XsltStaticError("XTSE0010", "Unexpected child element in xsl:accumulator: " + store.getLocalName(rChild));
+                throw new StaticError("XTSE0010", "Unexpected child element in xsl:accumulator: " + store.getLocalName(rChild));
             }
         }
 
         if (rules.isEmpty()) {
-            throw new XsltStaticError("XTSE0010", "xsl:accumulator must have at least one xsl:accumulator-rule");
+            throw new StaticError("XTSE0010", "xsl:accumulator must have at least one xsl:accumulator-rule");
         }
 
         return new AccumulatorDefinition(aName, qnameKey, asType, asSeqType, initialValue, initAst, streamable, rules, importPrecedence);
@@ -243,7 +242,7 @@ final class TopLevelDeclarationBuilder {
         String rawName = context.getAttribute(store, elemId, "name");
         rawName = rawName != null ? rawName.trim() : "";
         if (rawName.isEmpty()) {
-            throw new XsltStaticError("XTSE0010", "name attribute missing on xsl:attribute-set");
+            throw new StaticError("XTSE0010", "name attribute missing on xsl:attribute-set");
         }
         String name = LoaderUtils.resolveQName(store, elemId, rawName);
         List<String> useAttributeSets = LoaderUtils.parseUseAttributeSets(context.getAttribute(store, elemId, "use-attribute-sets"));
@@ -257,26 +256,26 @@ final class TopLevelDeclarationBuilder {
                     childCtx.recordLocation(attr, LoaderUtils.getSourceLocation(store, child));
                     attributes.add(attr);
                 } else {
-                    throw new XsltStaticError("XTSE0010", "Only xsl:attribute is allowed inside xsl:attribute-set, found: <" + store.getQName(child) + ">");
+                    throw new StaticError("XTSE0010", "Only xsl:attribute is allowed inside xsl:attribute-set, found: <" + store.getQName(child) + ">");
                 }
             } else if (kind == NodeKind.TEXT) {
                 String text = context.getText(store, child);
                 if (text != null && !text.trim().isEmpty()) {
-                    throw new XsltStaticError("XTSE0010", "Non-whitespace text is not allowed inside xsl:attribute-set");
+                    throw new StaticError("XTSE0010", "Non-whitespace text is not allowed inside xsl:attribute-set");
                 }
             }
         }
         String visibility = context.hasAttribute(store, elemId, "visibility") ? context.getAttribute(store, elemId, "visibility").trim() : null;
         if (visibility != null) {
             if (!LoaderUtils.VALID_VISIBILITY.contains(visibility)) {
-                throw new XsltStaticError("XTSE0020", "Invalid visibility on xsl:attribute-set: " + visibility);
+                throw new StaticError("XTSE0020", "Invalid visibility on xsl:attribute-set: " + visibility);
             }
             if ("abstract".equals(visibility)) {
                 if (!context.isPackage()) {
-                    throw new XsltStaticError("XTSE0020", "xsl:attribute-set visibility='abstract' only allowed in xsl:package");
+                    throw new StaticError("XTSE0020", "xsl:attribute-set visibility='abstract' only allowed in xsl:package");
                 }
                 if (!attributes.isEmpty() || !useAttributeSets.isEmpty()) {
-                    throw new XsltStaticError("XTSE3025", "abstract xsl:attribute-set cannot have content or use-attribute-sets");
+                    throw new StaticError("XTSE3025", "abstract xsl:attribute-set cannot have content or use-attribute-sets");
                 }
             }
         }
@@ -288,7 +287,7 @@ final class TopLevelDeclarationBuilder {
             } else if ("no".equals(s) || "false".equals(s) || "0".equals(s)) {
                 streamable = false;
             } else {
-                throw new XsltStaticError("XTSE0020", "Invalid streamable attribute on xsl:attribute-set: " + s);
+                throw new StaticError("XTSE0020", "Invalid streamable attribute on xsl:attribute-set: " + s);
             }
         }
         return new AttributeSetDefinition(name, useAttributeSets, attributes, importPrecedence, visibility, streamable);
@@ -298,7 +297,7 @@ final class TopLevelDeclarationBuilder {
         LoaderUtils.validateEmptyElement(store, elemId, "xsl:namespace-alias");
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("stylesheet-prefix", "result-prefix"), context.version(), context.attributeOverrides());
         if (!context.hasAttribute(store, elemId, "stylesheet-prefix") || !context.hasAttribute(store, elemId, "result-prefix")) {
-            throw new XsltStaticError("XTSE0010", LoaderUtils.getSourceLocation(store, elemId), "xsl:namespace-alias requires stylesheet-prefix and result-prefix attributes");
+            throw new StaticError("XTSE0010", LoaderUtils.getSourceLocation(store, elemId), "xsl:namespace-alias requires stylesheet-prefix and result-prefix attributes");
         }
         String stylesheetPrefix = context.getAttribute(store, elemId, "stylesheet-prefix");
         stylesheetPrefix = stylesheetPrefix != null ? stylesheetPrefix.trim() : "";
@@ -324,7 +323,7 @@ final class TopLevelDeclarationBuilder {
             return;
         }
         if (prefix.isEmpty() || !LoaderUtils.isValidNCName(prefix) || inScope == null || !inScope.containsKey(prefix) || inScope.get(prefix) == null) {
-            throw new XsltStaticError("XTSE0812", LoaderUtils.getSourceLocation(store, elemId), "Prefix '" + prefix + "' specified for " + attrName + " is not declared in scope");
+            throw new StaticError("XTSE0812", LoaderUtils.getSourceLocation(store, elemId), "Prefix '" + prefix + "' specified for " + attrName + " is not declared in scope");
         }
     }
 
@@ -333,7 +332,7 @@ final class TopLevelDeclarationBuilder {
         LoaderUtils.validateEmptyElement(store, elemId, "xsl:" + store.getLocalName(elemId));
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("elements"), context.version(), context.attributeOverrides());
         if (!context.hasAttribute(store, elemId, "elements")) {
-            throw new XsltStaticError("XTSE0010", "Missing required attribute 'elements' on <xsl:" + store.getLocalName(elemId) + ">");
+            throw new StaticError("XTSE0010", "Missing required attribute 'elements' on <xsl:" + store.getLocalName(elemId) + ">");
         }
         String elementsAttr = context.getAttribute(store, elemId, "elements").trim();
         if (elementsAttr.isEmpty()) {
@@ -361,7 +360,7 @@ final class TopLevelDeclarationBuilder {
             } else if (token.startsWith("Q{")) {
                 int closeBrace = token.indexOf("}");
                 if (closeBrace < 0) {
-                    throw new XsltStaticError("XTSE0280", "Malformed URI qualified name in elements: " + token);
+                    throw new StaticError("XTSE0280", "Malformed URI qualified name in elements: " + token);
                 }
                 String uri = token.substring(2, closeBrace);
                 String rest = token.substring(closeBrace + 1);
@@ -380,7 +379,7 @@ final class TopLevelDeclarationBuilder {
                 String rest = token.substring(colon + 1);
                 String uri = LoaderUtils.resolvePrefixForNameTest(store, elemId, prefix, context.attributeOverrides());
                 if (uri == null) {
-                    throw new XsltStaticError("XTSE0280", "Undeclared prefix in NameTest: " + prefix);
+                    throw new StaticError("XTSE0280", "Undeclared prefix in NameTest: " + prefix);
                 }
                 if ("*".equals(rest)) {
                     nsUri = uri;

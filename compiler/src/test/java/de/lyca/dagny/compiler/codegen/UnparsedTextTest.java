@@ -9,7 +9,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import de.lyca.dagny.jaxp.DagnyTransformerFactory;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import java.io.File;
 import java.io.StringReader;
 import java.io.StringWriter;
@@ -83,7 +83,7 @@ class UnparsedTextTest {
     @Test
     void testFragmentThrowsFOUT1170() {
         assertThatThrownBy(() -> TransformRuntime.unparsedText("test.txt#fragment", null))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FOUT1170");
     }
 
@@ -93,7 +93,7 @@ class UnparsedTextTest {
         Files.write(file.toPath(), new byte[] {'a', 0, 'b'});
 
         assertThatThrownBy(() -> TransformRuntime.unparsedText(file.toURI().toASCIIString(), "utf-8"))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FOUT1190");
     }
 }

@@ -20,7 +20,7 @@ import de.lyca.dagny.compiler.xslt.model.TemplateRule;
 import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
 import de.lyca.dagny.compiler.xslt.model.WhitespaceRule;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -128,11 +128,11 @@ final class ModuleIncludeHelper {
                 is.setSystemId(url.toString() + fragment);
                 return is;
             } catch (Exception e) {
-                throw new XsltStaticError("XTSE0165",
+                throw new StaticError("XTSE0165",
                         "Cannot resolve stylesheet module: " + origHref + (baseUri != null ? " (baseUri: " + baseUri + ")" : ""), e);
             }
         }
-        throw new XsltStaticError("XTSE0165",
+        throw new StaticError("XTSE0165",
                 "Cannot resolve stylesheet module: " + origHref + (baseUri != null ? " (baseUri: " + baseUri + ")" : ""));
     }
 
@@ -156,7 +156,7 @@ final class ModuleIncludeHelper {
                             return id;
                         }
                     }
-                    throw new XsltStaticError(notFoundErrCode,
+                    throw new StaticError(notFoundErrCode,
                             "Embedded stylesheet module fragment '#" + frag + "' not found in " + systemId);
                 }
             }
@@ -268,30 +268,30 @@ final class ModuleIncludeHelper {
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("use", "as"), context.version(), context.attributeOverrides());
         LoaderUtils.validateEmptyElement(store, elemId, "xsl:global-context-item");
         if (countInModule > 1) {
-            throw new XsltStaticError("XTSE3087", "More than one xsl:global-context-item declaration in stylesheet module");
+            throw new StaticError("XTSE3087", "More than one xsl:global-context-item declaration in stylesheet module");
         }
         String use = context.hasAttribute(store, elemId, "use") ? context.getAttribute(store, elemId, "use").trim() : "optional";
         if (use.isEmpty() || !Set.of("required", "optional", "absent").contains(use)) {
-            throw new XsltStaticError("XTSE0020", "Invalid use attribute on xsl:global-context-item: " + use);
+            throw new StaticError("XTSE0020", "Invalid use attribute on xsl:global-context-item: " + use);
         }
         String as = context.hasAttribute(store, elemId, "as") ? context.getAttribute(store, elemId, "as").trim() : "";
         if ("absent".equals(use) && context.hasAttribute(store, elemId, "as")) {
-            throw new XsltStaticError("XTSE3089", "as attribute is not allowed when use absent on xsl:global-context-item");
+            throw new StaticError("XTSE3089", "as attribute is not allowed when use absent on xsl:global-context-item");
         }
         if (context.hasAttribute(store, elemId, "as") && as.isEmpty()) {
-            throw new XsltStaticError("XTSE0020", "as attribute on xsl:global-context-item cannot be empty");
+            throw new StaticError("XTSE0020", "as attribute on xsl:global-context-item cannot be empty");
         }
         SequenceType parsedAs = null;
         if (!as.isEmpty()) {
             if (as.endsWith("?") || as.endsWith("*") || as.endsWith("+")) {
-                throw new XsltStaticError("XTSE0020", "Occurrence indicator not allowed on xsl:global-context-item/@as: " + as);
+                throw new StaticError("XTSE0020", "Occurrence indicator not allowed on xsl:global-context-item/@as: " + as);
             }
             parsedAs = LoaderUtils.parseSequenceType(as, store, elemId, context.xpathDefaultNamespace());
         }
         if (globalContextItemDeclaration.declared) {
             if (!Objects.equals(globalContextItemDeclaration.use, use)
                     || !Objects.equals(globalContextItemDeclaration.asType, parsedAs)) {
-                throw new XsltStaticError("XTSE3087", "Inconsistent xsl:global-context-item declarations across modules");
+                throw new StaticError("XTSE3087", "Inconsistent xsl:global-context-item declarations across modules");
             }
         } else {
             globalContextItemDeclaration.declared = true;
@@ -302,7 +302,7 @@ final class ModuleIncludeHelper {
 
     static ExposeDeclaration parseExposeDeclaration(ModuleReader.LoadedModule loaded, int elemId, ParseContext context) {
         if (!loaded.isPackage()) {
-            throw new XsltStaticError("XTSE0010", "xsl:expose is only allowed within xsl:package");
+            throw new StaticError("XTSE0010", "xsl:expose is only allowed within xsl:package");
         }
         for (LoaderUtils.NodeAttribute at : LoaderUtils.getEffectiveAttributes(loaded.store(), elemId, loaded.attributeOverrides())) {
             String atName = at.qName();
@@ -310,61 +310,61 @@ final class ModuleIncludeHelper {
                 if (!"component".equals(atName) && !"names".equals(atName) && !"visibility".equals(atName)
                         && !"version".equals(atName)
                         && !LoaderUtils.isForwardsCompatible(loaded.store(), elemId, loaded.version(), loaded.attributeOverrides())) {
-                    throw new XsltStaticError("XTSE0090", "Attribute '" + atName + "' not allowed on xsl:expose");
+                    throw new StaticError("XTSE0090", "Attribute '" + atName + "' not allowed on xsl:expose");
                 }
             }
         }
         if (!context.hasAttribute(loaded.store(), elemId, "component")) {
-            throw new XsltStaticError("XTSE0020", "xsl:expose requires component attribute");
+            throw new StaticError("XTSE0020", "xsl:expose requires component attribute");
         }
         String comp = context.getAttribute(loaded.store(), elemId, "component").trim();
         if (!Set.of("template", "function", "variable", "attribute-set", "mode", "*").contains(comp)) {
-            throw new XsltStaticError("XTSE0020", "Invalid component in xsl:expose: " + comp);
+            throw new StaticError("XTSE0020", "Invalid component in xsl:expose: " + comp);
         }
         if (!context.hasAttribute(loaded.store(), elemId, "visibility")) {
-            throw new XsltStaticError("XTSE0020", "xsl:expose requires visibility attribute");
+            throw new StaticError("XTSE0020", "xsl:expose requires visibility attribute");
         }
         String vis = context.getAttribute(loaded.store(), elemId, "visibility").trim();
         if (!Set.of("public", "private", "final", "abstract").contains(vis)) {
-            throw new XsltStaticError("XTSE0020", "Invalid visibility in xsl:expose: " + vis);
+            throw new StaticError("XTSE0020", "Invalid visibility in xsl:expose: " + vis);
         }
         if ("mode".equals(comp) && "abstract".equals(vis)) {
-            throw new XsltStaticError("XTSE3025", "component '" + comp + "' cannot have visibility='abstract' in xsl:expose");
+            throw new StaticError("XTSE3025", "component '" + comp + "' cannot have visibility='abstract' in xsl:expose");
         }
         if ("mode".equals(comp) && !Set.of("public", "private", "final").contains(vis)) {
-            throw new XsltStaticError("XTSE0020", "xsl:mode cannot have visibility='" + vis + "' in xsl:expose");
+            throw new StaticError("XTSE0020", "xsl:mode cannot have visibility='" + vis + "' in xsl:expose");
         }
         if (!context.hasAttribute(loaded.store(), elemId, "names")) {
-            throw new XsltStaticError("XTSE0020", "names attribute missing in xsl:expose");
+            throw new StaticError("XTSE0020", "names attribute missing in xsl:expose");
         }
         String namesStr = context.getAttribute(loaded.store(), elemId, "names").trim();
         if (namesStr.isEmpty()) {
-            throw new XsltStaticError("XTSE0020", "names attribute missing or empty in xsl:expose");
+            throw new StaticError("XTSE0020", "names attribute missing or empty in xsl:expose");
         }
         if (namesStr.contains("#unnamed")) {
-            throw new XsltStaticError("XTSE0020", "Invalid name in xsl:expose: #unnamed");
+            throw new StaticError("XTSE0020", "Invalid name in xsl:expose: #unnamed");
         }
         String[] rawTokens = namesStr.split("[ \t\r\n]+");
         List<String> tokens = new ArrayList<>();
         for (String tok : rawTokens) {
             if (tok.isEmpty()) continue;
             if ("*".equals(comp) && !tok.contains("*")) {
-                throw new XsltStaticError("XTSE3022", "xsl:expose with component='*' requires wildcard in each token of names attribute: " + tok);
+                throw new StaticError("XTSE3022", "xsl:expose with component='*' requires wildcard in each token of names attribute: " + tok);
             }
             if (tok.contains(":")) {
                 String prefix = tok.substring(0, tok.indexOf(':'));
                 if (!"*".equals(prefix) && !tok.startsWith("Q{")) {
                     String uri = loaded.store().getInScopeNamespaces(elemId).get(prefix);
                     if (uri == null) {
-                        throw new XsltStaticError("XTSE0020", "Undeclared prefix in xsl:expose names: " + prefix);
+                        throw new StaticError("XTSE0020", "Undeclared prefix in xsl:expose names: " + prefix);
                     }
                 }
             }
             if ("template".equals(comp) && tok.contains("#")) {
-                throw new XsltStaticError("XTSE3020", "Template name in xsl:expose must not specify arity: " + tok);
+                throw new StaticError("XTSE3020", "Template name in xsl:expose must not specify arity: " + tok);
             }
             if (!"function".equals(comp) && !"*".equals(comp) && tok.contains("#")) {
-                throw new XsltStaticError("XTSE3020", "Arity is not allowed for component '" + comp + "': " + tok);
+                throw new StaticError("XTSE3020", "Arity is not allowed for component '" + comp + "': " + tok);
             }
             tokens.add(tok);
         }
@@ -373,7 +373,7 @@ final class ModuleIncludeHelper {
 
     static String requireHref(FlatNodeStore store, int elemId, Map<Integer, Map<String, String>> attrOverrides, String elemLabel) {
         if (!LoaderUtils.hasAttribute(store, elemId, "href", attrOverrides)) {
-            throw new XsltStaticError("XTSE0010", LoaderUtils.getSourceLocation(store, elemId), "href attribute missing on " + elemLabel);
+            throw new StaticError("XTSE0010", LoaderUtils.getSourceLocation(store, elemId), "href attribute missing on " + elemLabel);
         }
         String href = LoaderUtils.getAttribute(store, elemId, "href", attrOverrides);
         return href != null ? href.trim() : "";
@@ -402,7 +402,7 @@ final class ModuleIncludeHelper {
                     ? LoaderUtils.lookupNamespaceUri(store, elemId, "")
                     : LoaderUtils.lookupNamespaceUri(store, elemId, prefix);
             if (uri == null) {
-                throw new XsltStaticError("XTSE1430", LoaderUtils.getSourceLocation(store, elemId),
+                throw new StaticError("XTSE1430", LoaderUtils.getSourceLocation(store, elemId),
                         "Undeclared prefix in extension-element-prefixes: " + prefix);
             }
             if (reservedOut != null && LoaderUtils.RESERVED_EXTENSION_NAMESPACES.contains(uri)) {
@@ -419,13 +419,13 @@ final class ModuleIncludeHelper {
         if (val == null) return;
         String trimmed = val.trim();
         if (!"strip".equals(trimmed) && !"preserve".equals(trimmed) && !"unspecified".equals(trimmed)) {
-            throw new XsltStaticError("XTSE0020", LoaderUtils.getSourceLocation(loaded.store(), loaded.rootId()),
+            throw new StaticError("XTSE0020", LoaderUtils.getSourceLocation(loaded.store(), loaded.rootId()),
                     "Invalid input-type-annotations attribute value: " + trimmed);
         }
         if ("strip".equals(trimmed) || "preserve".equals(trimmed)) {
             seenModes.add(trimmed);
             if (seenModes.contains("strip") && seenModes.contains("preserve")) {
-                throw new XsltStaticError("XTSE0265", LoaderUtils.getSourceLocation(loaded.store(), loaded.rootId()),
+                throw new StaticError("XTSE0265", LoaderUtils.getSourceLocation(loaded.store(), loaded.rootId()),
                         "Conflicting input-type-annotations ('strip' and 'preserve') across stylesheet modules");
             }
         }

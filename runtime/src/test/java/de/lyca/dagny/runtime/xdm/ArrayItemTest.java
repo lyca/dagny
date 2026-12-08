@@ -6,8 +6,8 @@ package de.lyca.dagny.runtime.xdm;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import java.math.BigInteger;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -27,11 +27,11 @@ class ArrayItemTest {
         ArrayItem arr = ArrayItem.of(StringValue.of("a"), StringValue.of("b"));
 
         assertThatThrownBy(() -> arr.invoke(List.of(Sequence.empty())))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XPTY0004");
 
         assertThatThrownBy(() -> arr.invoke(List.of(Sequence.of(IntegerValue.of(1), IntegerValue.of(2)))))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XPTY0004");
     }
 
@@ -40,19 +40,19 @@ class ArrayItemTest {
         ArrayItem arr = ArrayItem.of(StringValue.of("a"), StringValue.of("b"));
 
         assertThatThrownBy(() -> arr.invoke(List.of(DecimalValue.of("1.5"))))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XPTY0004");
 
         assertThatThrownBy(() -> arr.invoke(List.of(DoubleValue.of(1.0))))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XPTY0004");
 
         assertThatThrownBy(() -> arr.invoke(List.of(StringValue.of("1"))))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XPTY0004");
 
         assertThatThrownBy(() -> arr.invoke(List.of(UntypedAtomic.of("1.5"))))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FORG0001");
     }
 
@@ -61,15 +61,15 @@ class ArrayItemTest {
         ArrayItem arr = ArrayItem.of(StringValue.of("a"), StringValue.of("b"));
 
         assertThatThrownBy(() -> arr.invoke(List.of(IntegerValue.of(0))))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FOAY0001");
 
         assertThatThrownBy(() -> arr.invoke(List.of(IntegerValue.of(9_999_999_999_999L))))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FOAY0001");
 
         assertThatThrownBy(() -> arr.invoke(List.of(BigIntegerValue.of(new BigInteger("100000000000000000000")))))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FOAY0001");
     }
 }

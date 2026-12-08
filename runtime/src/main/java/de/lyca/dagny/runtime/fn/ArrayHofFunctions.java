@@ -5,7 +5,7 @@ package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.collation.Collation;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.transform.TransformComparisonHelper;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.ArrayItem;
@@ -38,7 +38,7 @@ public final class ArrayHofFunctions {
         for (Sequence member : arr.members()) {
             Sequence res = fn.invoke(List.of(member));
             if (res == null || res.size() != 1 || !(res.head() instanceof BooleanValue bv)) {
-                throw new XsltTypeError("XPTY0004",
+                throw new TypeError("XPTY0004",
                         "Callback function in array:filter must return a single xs:boolean");
             }
             if (bv.asBoolean()) {
@@ -158,7 +158,7 @@ public final class ArrayHofFunctions {
             Item it1 = k1.itemAt(k);
             Item it2 = k2.itemAt(k);
             if (!(it1 instanceof AtomicItem a1) || !(it2 instanceof AtomicItem a2)) {
-                throw new XsltTypeError("XPTY0004", "Sort keys must be atomic values");
+                throw new TypeError("XPTY0004", "Sort keys must be atomic values");
             }
             int cmp = TransformComparisonHelper.compareAtomicForSort(a1, a2, collation);
             if (cmp != 0) {
@@ -177,11 +177,11 @@ public final class ArrayHofFunctions {
             return StringFunctions.resolveCollation(null);
         }
         if (atomColl.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Collation argument to array:sort must be a single xs:string");
+            throw new TypeError("XPTY0004", "Collation argument to array:sort must be a single xs:string");
         }
         Item head = atomColl.head();
         if (!(head instanceof StringValue || head instanceof UntypedAtomic || head instanceof AnyUriValue || head instanceof DoeStringValue)) {
-            throw new XsltTypeError("XPTY0004",
+            throw new TypeError("XPTY0004",
                     "Collation argument to array:sort must be xs:string, got: " + head.getClass().getSimpleName());
         }
         return CollationRegistry.getCollation(head.stringValue());
@@ -189,17 +189,17 @@ public final class ArrayHofFunctions {
 
     private static ArrayItem requireArray(Sequence seq, String fnName) {
         if (seq == null || seq.size() != 1 || !(seq.head() instanceof ArrayItem arr)) {
-            throw new XsltTypeError("XPTY0004", "Expected a single array argument in " + fnName);
+            throw new TypeError("XPTY0004", "Expected a single array argument in " + fnName);
         }
         return arr;
     }
 
     private static FunctionItem requireFunction(Sequence seq, int expectedArity, String fnName) {
         if (seq == null || seq.size() != 1 || !(seq.head() instanceof FunctionItem fn)) {
-            throw new XsltTypeError("XPTY0004", "Expected a single function item in " + fnName);
+            throw new TypeError("XPTY0004", "Expected a single function item in " + fnName);
         }
         if (fn.arity() != expectedArity) {
-            throw new XsltTypeError("XPTY0004",
+            throw new TypeError("XPTY0004",
                     "Function passed to " + fnName + " must have arity " + expectedArity + ", got " + fn.arity());
         }
         return fn;

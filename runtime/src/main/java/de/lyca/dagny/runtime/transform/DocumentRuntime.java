@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.loader.WhitespaceFilter;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.NamePool;
@@ -94,13 +94,13 @@ public final class DocumentRuntime {
 
     private static NodeStore doLoadSourceDocument(Controller ctrl, NodeStore currentStore, String href, String baseUri) {
         if (href == null || href.isEmpty()) {
-            throw new XsltDynamicError("FODC0002", "Empty href for xsl:source-document");
+            throw new DynamicError("FODC0002", "Empty href for xsl:source-document");
         }
         if (href.contains("\\")) {
-            throw new XsltDynamicError("FODC0005", "Invalid URI containing backslashes: " + href);
+            throw new DynamicError("FODC0005", "Invalid URI containing backslashes: " + href);
         }
         if (href.contains("#")) {
-            throw new XsltDynamicError("FODC0005", "URI must not contain fragment identifier: " + href);
+            throw new DynamicError("FODC0005", "URI must not contain fragment identifier: " + href);
         }
         URI uri;
         try {
@@ -120,10 +120,10 @@ public final class DocumentRuntime {
             } else {
                 uri = rawUri;
             }
-        } catch (XsltDynamicError e) {
+        } catch (DynamicError e) {
             throw e;
         } catch (Exception e) {
-            throw new XsltDynamicError("FODC0005", "Invalid URI: " + href, e);
+            throw new DynamicError("FODC0005", "Invalid URI: " + href, e);
         }
 
         if (ctrl != null) {
@@ -156,23 +156,23 @@ public final class DocumentRuntime {
             Controller.ResourceMapping mapped = UnparsedTextRuntime.findResourceMapping(ctrl, uri, href);
             if (mapped != null && mapped.filePath() != null) {
                 Path rp = mapped.filePath();
-                if (!Files.exists(rp) || !Files.isReadable(rp) || Files.isDirectory(rp)) throw new XsltDynamicError("FODC0002", "Resource not found: " + rp);
+                if (!Files.exists(rp) || !Files.isReadable(rp) || Files.isDirectory(rp)) throw new DynamicError("FODC0002", "Resource not found: " + rp);
                 filePath = rp;
                 systemId = rp.toUri().toASCIIString();
             } else if (uri.getScheme() == null || "file".equalsIgnoreCase(uri.getScheme())) {
                 File file = "file".equalsIgnoreCase(uri.getScheme()) ? new File(uri) : new File(uri.getPath() != null ? uri.getPath() : uri.toString());
-                if (!file.exists() || !file.canRead() || file.isDirectory()) throw new XsltDynamicError("FODC0002", "Resource not found or cannot be read: " + file.getAbsolutePath());
+                if (!file.exists() || !file.canRead() || file.isDirectory()) throw new DynamicError("FODC0002", "Resource not found or cannot be read: " + file.getAbsolutePath());
                 filePath = file.toPath();
                 systemId = file.toURI().toASCIIString();
             } else if ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme())) {
                 in = uri.toURL().openStream();
             } else {
-                throw new XsltDynamicError("FODC0002", "Unsupported URI scheme: " + uri.getScheme());
+                throw new DynamicError("FODC0002", "Unsupported URI scheme: " + uri.getScheme());
             }
-        } catch (XsltDynamicError e) {
+        } catch (DynamicError e) {
             throw e;
         } catch (Exception e) {
-            throw new XsltDynamicError("FODC0002", "Error retrieving resource: " + href, e);
+            throw new DynamicError("FODC0002", "Error retrieving resource: " + href, e);
         }
 
         String uriKey = uri.toString();
@@ -210,7 +210,7 @@ public final class DocumentRuntime {
             }
             return loadedDoc;
         } catch (Exception e) {
-            throw new XsltDynamicError("FODC0002", "Failed to parse document: " + href, e);
+            throw new DynamicError("FODC0002", "Failed to parse document: " + href, e);
         }
     }
 
@@ -333,10 +333,10 @@ public final class DocumentRuntime {
             }
             return NodeItem.of(loaded, loaded.getDocumentNode());
         } catch (Exception e) {
-            if (e instanceof XsltDynamicError xde) {
+            if (e instanceof DynamicError xde) {
                 throw xde;
             }
-            throw new XsltDynamicError("FODC0002", "Error retrieving resource: " + uri, e);
+            throw new DynamicError("FODC0002", "Error retrieving resource: " + uri, e);
         }
     }
 
@@ -738,7 +738,7 @@ public final class DocumentRuntime {
             ctrl = Controller.current();
         }
         if ((currentSerializer != null && currentSerializer.isTemporaryOutputState()) || isTemporaryOutputState(ctrl)) {
-            throw new XsltDynamicError("XTDE1480", "Cannot evaluate xsl:result-document in temporary output state");
+            throw new DynamicError("XTDE1480", "Cannot evaluate xsl:result-document in temporary output state");
         }
         if (href != null) href = href.trim();
         if (format != null) format = format.trim();
@@ -776,7 +776,7 @@ public final class DocumentRuntime {
             XmlSerializer primary = ctrl != null ? ctrl.serializer() : null;
             if (primary == null) primary = currentSerializer;
             if ((ctrl != null && ctrl.primaryWrittenByResultDoc()) || (primary != null && primary.hasWrittenContent())) {
-                throw new XsltDynamicError("XTDE1490", "Primary result destination has already received output or an xsl:result-document instruction has already written to it");
+                throw new DynamicError("XTDE1490", "Primary result destination has already received output or an xsl:result-document instruction has already written to it");
             }
             if (ctrl != null) ctrl.setPrimaryWrittenByResultDoc(true);
             if (primary != null) primary.setProperties(effectiveProps);

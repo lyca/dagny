@@ -11,7 +11,7 @@ import de.lyca.dagny.jaxp.DagnyXPathFactory;
 
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -190,7 +190,7 @@ class RuntimeParserCouplingTest {
         String wrongNsXml = "<other:root xmlns:other=\"urn:other\"><other:foo>bad</other:foo></other:root>";
         FlatNodeStore wrongNsStore = new XmlTreeLoader().load(new StringReader(wrongNsXml));
         assertThatThrownBy(() -> compiled.transform(wrongNsStore, new XmlSerializer(new StringWriter())))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XTTE0590");
     }
 

@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.xdm;
 
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.type.SequenceType;
 import java.util.List;
 
@@ -35,7 +35,7 @@ public non-sealed interface FunctionItem extends Item {
 
     @Override
     default String stringValue() {
-        throw new XsltTypeError("FOTY0014", "Function item does not have a string value");
+        throw new TypeError("FOTY0014", "Function item does not have a string value");
     }
 
     /**

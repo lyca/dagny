@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.fn;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.xdm.AtomicType;
 import de.lyca.dagny.runtime.xdm.DateTimeValue;
 import de.lyca.dagny.runtime.xdm.DateValue;
@@ -46,7 +46,7 @@ public final class DateTimeFunctions {
         String tTz = extractTimezone(tVal.rawString());
 
         if (dTz != null && tTz != null && !normalizeTz(dTz).equals(normalizeTz(tTz))) {
-            throw new XsltDynamicError("FORG0008", "dateTime(): Incompatible timezones: " + dTz + " and " + tTz);
+            throw new DynamicError("FORG0008", "dateTime(): Incompatible timezones: " + dTz + " and " + tTz);
         }
 
         String tz = (tTz != null) ? tTz : ((dTz != null) ? dTz : "");
@@ -208,7 +208,7 @@ public final class DateTimeFunctions {
         BigDecimal abs = total.abs();
         if (abs.compareTo(BigDecimal.valueOf(50400)) > 0
                 || abs.remainder(BigDecimal.valueOf(60)).signum() != 0) {
-            throw new XsltDynamicError("FODT0003", "Timezone duration exceeds 14 hours or not whole minutes: " + dur);
+            throw new DynamicError("FODT0003", "Timezone duration exceeds 14 hours or not whole minutes: " + dur);
         }
         return total.intValueExact();
     }

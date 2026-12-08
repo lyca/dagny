@@ -10,8 +10,8 @@ import de.lyca.dagny.compiler.xslt.model.LiteralText;
 import de.lyca.dagny.compiler.xslt.model.TextInstruction;
 import de.lyca.dagny.compiler.xslt.model.WithParamInstruction;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.CaptureSerializer;
@@ -47,7 +47,7 @@ public final class AstDynamicEvaluator {
         }
         Controller ctrl = TransformRuntime.getController();
         if (ctrl != null && !ctrl.dynamicEvaluationEnabled()) {
-            throw new XsltDynamicError("XTDE3175", "Dynamic evaluation of XPath expressions via xsl:evaluate is disabled");
+            throw new DynamicError("XTDE3175", "Dynamic evaluation of XPath expressions via xsl:evaluate is disabled");
         }
 
         Map<String, Sequence> targetVars = new HashMap<>();
@@ -102,7 +102,7 @@ public final class AstDynamicEvaluator {
                     for (Map.Entry<Item, Sequence> entry : mapItem.asMap().entrySet()) {
                         Item key = entry.getKey();
                         if (!(key instanceof QNameValue qn)) {
-                            throw new XsltTypeError("XTTE3165", "Keys in with-params map must be xs:QName, found: " + key.toString());
+                            throw new TypeError("XTTE3165", "Keys in with-params map must be xs:QName, found: " + key.toString());
                         }
                         String paramName = qn.localName();
                         if (qn.prefix() != null && !qn.prefix().isEmpty()) {
@@ -115,7 +115,7 @@ public final class AstDynamicEvaluator {
                         targetVars.put(qn.localName(), entry.getValue());
                     }
                 } else {
-                    throw new XsltTypeError("XTTE3165", "with-params must evaluate to a map");
+                    throw new TypeError("XTTE3165", "with-params must evaluate to a map");
                 }
             }
         }
@@ -127,7 +127,7 @@ public final class AstDynamicEvaluator {
             if (ciSeq.isEmpty()) {
                 isFocusAbsent = true;
             } else if (ciSeq.size() > 1) {
-                throw new XsltTypeError("XTTE3210", "context-item expression evaluated to sequence of length > 1: " + ciSeq.size());
+                throw new TypeError("XTTE3210", "context-item expression evaluated to sequence of length > 1: " + ciSeq.size());
             } else {
                 targetContextItem = ciSeq.head();
             }
@@ -139,7 +139,7 @@ public final class AstDynamicEvaluator {
         if (inst.namespaceContextAst() != null) {
             Sequence ncSeq = XPathEvaluator.eval(inst.namespaceContextAst(), store, contextNode, Collections.emptyMap());
             if (ncSeq.size() != 1 || !(ncSeq.head() instanceof NodeItem ni && ni.nodeStore().getNodeKind(ni.nodeId()) == NodeKind.ELEMENT)) {
-                throw new XsltTypeError("XTTE3170", "namespace-context must evaluate to a single element node");
+                throw new TypeError("XTTE3170", "namespace-context must evaluate to a single element node");
             }
             NodeItem elemNode = (NodeItem) ncSeq.head();
             Map<String, String> inScope = elemNode.nodeStore().getInScopeNamespaces(elemNode.nodeId());
@@ -157,7 +157,7 @@ public final class AstDynamicEvaluator {
             } else if ("no".equals(saVal) || "false".equals(saVal) || "0".equals(saVal)) {
                 isSchemaAware = false;
             } else {
-                throw new XsltDynamicError("XTDE0030", "Invalid effective value for schema-aware attribute on xsl:evaluate: " + saVal);
+                throw new DynamicError("XTDE0030", "Invalid effective value for schema-aware attribute on xsl:evaluate: " + saVal);
             }
         }
 
@@ -183,7 +183,7 @@ public final class AstDynamicEvaluator {
             }
             dynamicAst = XPathParser.parse(dynamicQuery, defaultElemNs, dynamicNamespaces);
         } catch (Exception e) {
-            throw new XsltDynamicError("XTDE3160", "Syntax error in dynamic XPath expression [" + dynamicQuery + "]: " + e.getMessage(), e);
+            throw new DynamicError("XTDE3160", "Syntax error in dynamic XPath expression [" + dynamicQuery + "]: " + e.getMessage(), e);
         }
 
         int targetNodeId = (targetContextItem instanceof NodeItem ni) ? ni.nodeId() : NodeStore.NULL_NODE;

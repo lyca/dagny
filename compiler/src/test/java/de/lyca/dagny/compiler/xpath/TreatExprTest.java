@@ -7,7 +7,7 @@ import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -40,15 +40,15 @@ class TreatExprTest {
     @Test
     void testTreatAsTypeMismatchThrowsXPDY0050() {
         assertThatThrownBy(() -> eval("'abc' treat as xs:integer"))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XPDY0050");
 
         assertThatThrownBy(() -> eval("() treat as xs:integer"))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XPDY0050");
 
         assertThatThrownBy(() -> eval("(1, 2) treat as xs:integer"))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XPDY0050");
     }
 

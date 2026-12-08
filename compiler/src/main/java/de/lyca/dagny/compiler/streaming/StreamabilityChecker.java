@@ -48,7 +48,7 @@ import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
 import de.lyca.dagny.compiler.xslt.model.WherePopulatedInstruction;
 import de.lyca.dagny.compiler.xslt.model.WithParamInstruction;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 
 import java.util.HashSet;
 import java.util.List;
@@ -143,7 +143,7 @@ public final class StreamabilityChecker {
                     if (fallback && !"#all".equals(tm) && downgradedModes.contains(tm)) continue;
                     try {
                         verifyTemplateRule(template, true);
-                    } catch (XsltStaticError e) {
+                    } catch (StaticError e) {
                         if (fallback && "XTSE3430".equals(e.getErrorCode())) {
                             if ("#all".equals(tm)) {
                                 downgradedModes.addAll(streamableModes);
@@ -188,7 +188,7 @@ public final class StreamabilityChecker {
             AttributeSetDefinition asd = sheet.attributeSets().get(i);
             if (!asd.streamable()) continue;
             try { verifyAttributeSet(asd); }
-            catch (XsltStaticError e) {
+            catch (StaticError e) {
                 if (fallback && "XTSE3430".equals(e.getErrorCode())) {
                     if (next == null) next = new java.util.ArrayList<>(sheet.attributeSets());
                     next.set(i, asd.withStreamable(false));
@@ -236,7 +236,7 @@ public final class StreamabilityChecker {
         if (acc.initialValueAst() != null) {
             StreamabilityType initType = analyzeExpr(acc.initialValueAst(), StreamabilityType.STRIDING_MOTIONLESS, true, true, false);
             if (initType.isConsuming() || !initType.isGrounded()) {
-                throw new XsltStaticError("XTSE3430", "Initial-value expression of streamable accumulator must be motionless: " + acc.initialValue());
+                throw new StaticError("XTSE3430", "Initial-value expression of streamable accumulator must be motionless: " + acc.initialValue());
             }
         }
         for (AccumulatorRule rule : acc.rules()) {
@@ -250,7 +250,7 @@ public final class StreamabilityChecker {
             if (rule.selectAst() != null) {
                 StreamabilityType sType = analyzeExpr(rule.selectAst(), ruleCtx, true, true, isEnd);
                 if (sType.isConsuming() || !sType.isGrounded()) {
-                    throw new XsltStaticError("XTSE3430", "Select expression in streamable accumulator-rule must be motionless and grounded: " + rule.select());
+                    throw new StaticError("XTSE3430", "Select expression in streamable accumulator-rule must be motionless and grounded: " + rule.select());
                 }
             }
             if (rule.body() != null && !rule.body().isEmpty()) {
@@ -269,7 +269,7 @@ public final class StreamabilityChecker {
 
     private void verifyTemplateRule(TemplateRule rule, boolean inStreamableMode) {
         if (inStreamableMode && rule.backwardsCompatible()) {
-            throw new XsltStaticError("XTSE3430", "A template rule in 1.0 compatibility mode is roaming and free-ranging in a streamable mode");
+            throw new StaticError("XTSE3430", "A template rule in 1.0 compatibility mode is roaming and free-ranging in a streamable mode");
         }
         if (rule.patternAst() != null) {
             XPathStreamabilityAnalyzer.checkPatternStreamability(rule.patternAst());
@@ -291,7 +291,7 @@ public final class StreamabilityChecker {
                 if (ast != null) {
                     StreamabilityType type = analyzeExpr(ast, StreamabilityType.STRIDING_MOTIONLESS, true, true, false);
                     if (!type.isMotionless() || !type.isGrounded()) {
-                        throw new XsltStaticError("XTSE3430", "Attribute in streamable attribute-set must be motionless and grounded: " + attr.nameAvt());
+                        throw new StaticError("XTSE3430", "Attribute in streamable attribute-set must be motionless and grounded: " + attr.nameAvt());
                     }
                 }
             }
@@ -303,7 +303,7 @@ public final class StreamabilityChecker {
         for (String asName : useAttributeSets) {
             AttributeSetDefinition asd = findAttributeSet(currentStylesheet, asName);
             if (asd != null && !asd.streamable()) {
-                throw new XsltStaticError("XTSE3430", "Attribute set used in streaming context must be declared streamable: " + asName);
+                throw new StaticError("XTSE3430", "Attribute set used in streaming context must be declared streamable: " + asName);
             }
         }
     }
@@ -346,10 +346,10 @@ public final class StreamabilityChecker {
                     : (selectType.isCrawling() ? StreamabilityType.CRAWLING_MOTIONLESS : StreamabilityType.STRIDING_MOTIONLESS);
             int bodyConsuming = checkInstructionList(forEach.body(), itemType, true, inStreamableMode, false, insideNodeConstructor);
             if (selectType.isCrawling() && bodyConsuming > 0) {
-                throw new XsltStaticError("XTSE3430", "Crawling for-each cannot have consuming body on streamed input");
+                throw new StaticError("XTSE3430", "Crawling for-each cannot have consuming body on streamed input");
             }
             if ((inStreamableContext || inStreamableMode) && bodyConsuming > 0 && selectType.isGrounded()) {
-                throw new XsltStaticError("XTSE3430", "for-each with grounded select cannot have consuming body on streamed input");
+                throw new StaticError("XTSE3430", "for-each with grounded select cannot have consuming body on streamed input");
             }
         }
     }
@@ -377,16 +377,16 @@ public final class StreamabilityChecker {
             xpathAnalyzer.forEachGroupPopulation = (selectType);
             if (streamableIteration) {
                 if (selectType.isRoaming()) {
-                    throw new XsltStaticError("XTSE3430", "Streamed xsl:for-each-group cannot have roaming population");
+                    throw new StaticError("XTSE3430", "Streamed xsl:for-each-group cannot have roaming population");
                 }
                 if (feg.sorts() != null && !feg.sorts().isEmpty()) {
-                    throw new XsltStaticError("XTSE3430", "Sorting is not allowed on streamed xsl:for-each-group");
+                    throw new StaticError("XTSE3430", "Sorting is not allowed on streamed xsl:for-each-group");
                 }
                 if (feg.groupByAst() != null && !analyzeExpr(feg.groupByAst(), StreamabilityType.STRIDING_MOTIONLESS, true, inStreamableMode, false).isMotionless()) {
-                    throw new XsltStaticError("XTSE3430", "xsl:for-each-group group-by expression must be motionless on streamed input");
+                    throw new StaticError("XTSE3430", "xsl:for-each-group group-by expression must be motionless on streamed input");
                 }
                 if (feg.groupAdjacentAst() != null && !analyzeExpr(feg.groupAdjacentAst(), StreamabilityType.STRIDING_MOTIONLESS, true, inStreamableMode, false).isMotionless()) {
-                    throw new XsltStaticError("XTSE3430", "xsl:for-each-group group-adjacent expression must be motionless on streamed input");
+                    throw new StaticError("XTSE3430", "xsl:for-each-group group-adjacent expression must be motionless on streamed input");
                 }
                 if (feg.groupStartingWithAst() != null) {
                     XPathStreamabilityAnalyzer.checkPatternStreamability(feg.groupStartingWithAst());
@@ -396,7 +396,7 @@ public final class StreamabilityChecker {
                 }
                 int bodyConsuming = checkInstructionList(feg.body(), StreamabilityType.STRIDING_MOTIONLESS, true, inStreamableMode, false, insideNodeConstructor);
                 if (selectType.isCrawling() && bodyConsuming > 0) {
-                    throw new XsltStaticError("XTSE3430", "Crawling for-each-group cannot have consuming body on streamed input");
+                    throw new StaticError("XTSE3430", "Crawling for-each-group cannot have consuming body on streamed input");
                 }
             } else if (feg.body() != null) {
                 checkInstructionList(feg.body(), StreamabilityType.GROUNDED_MOTIONLESS, false, inStreamableMode, false, insideNodeConstructor);
@@ -427,7 +427,7 @@ public final class StreamabilityChecker {
                     : (selectType.isCrawling() ? StreamabilityType.CRAWLING_MOTIONLESS : StreamabilityType.STRIDING_MOTIONLESS);
             int bodyConsuming = checkInstructionList(iterate.body(), itemType, true, inStreamableMode, false, insideNodeConstructor);
             if (selectType.isCrawling() && bodyConsuming > 0) {
-                throw new XsltStaticError("XTSE3430", "Crawling iterate cannot have consuming body on streamed input");
+                throw new StaticError("XTSE3430", "Crawling iterate cannot have consuming body on streamed input");
             }
             if (iterate.onCompletion() != null && iterate.onCompletion().body() != null) {
                 checkInstructionList(iterate.onCompletion().body(), StreamabilityType.GROUNDED_MOTIONLESS, true, inStreamableMode, false, insideNodeConstructor);
@@ -461,10 +461,10 @@ public final class StreamabilityChecker {
         if (StreamabilityFallbackRewriter.isStreamableAttr(src.streamable()) && src.selectAst() != null) {
             StreamabilityType selType = analyzeExpr(src.selectAst(), StreamabilityType.STRIDING_MOTIONLESS, true, true, false);
             if (selType.isCrawling() || selType.isRoaming()) {
-                throw new XsltStaticError("XTSE3430", "Streamable xsl:merge-source select expression cannot be crawling or roaming: " + src.select());
+                throw new StaticError("XTSE3430", "Streamable xsl:merge-source select expression cannot be crawling or roaming: " + src.select());
             }
             if (StreamabilityFallbackRewriter.isStreamableAttr(src.sortBeforeMerge()) && !selType.isGrounded()) {
-                throw new XsltStaticError("XTSE3430", "Streamable xsl:merge-source with sort-before-merge='yes' requires grounded select expression");
+                throw new StaticError("XTSE3430", "Streamable xsl:merge-source with sort-before-merge='yes' requires grounded select expression");
             }
         }
     }
@@ -519,7 +519,7 @@ public final class StreamabilityChecker {
                     if (val.selectAst() != null) {
                         StreamabilityType valType = analyzeExpr(val.selectAst(), contextType, inStreamableContext, inStreamableMode, postDescent);
                         if ((inStreamableMode || inStreamableContext) && valType.isRoaming()) {
-                            throw new XsltStaticError("XTSE3430", "xsl:value-of cannot select roaming nodes on streamed input: " + val.select());
+                            throw new StaticError("XTSE3430", "xsl:value-of cannot select roaming nodes on streamed input: " + val.select());
                         }
                         if (valType.isConsuming() || !valType.isMotionless() || ((contextType.isStriding() || contextType.isCrawling()) && val.selectAst() instanceof ContextItemExpr)) {
                             consumingCount++; postDescent = true;
@@ -533,7 +533,7 @@ public final class StreamabilityChecker {
                     if (copyOf.selectAst() != null) {
                         StreamabilityType copyType = analyzeExpr(copyOf.selectAst(), contextType, inStreamableContext, inStreamableMode, postDescent);
                         if ((inStreamableMode || inStreamableContext) && copyType.isRoaming()) {
-                            throw new XsltStaticError("XTSE3430", "xsl:copy-of cannot select roaming nodes on streamed input: " + copyOf.select());
+                            throw new StaticError("XTSE3430", "xsl:copy-of cannot select roaming nodes on streamed input: " + copyOf.select());
                         }
                         if (copyType.isConsuming() || (inStreamableContext && !copyType.isGrounded())) {
                             consumingCount++; postDescent = true;
@@ -543,22 +543,22 @@ public final class StreamabilityChecker {
                 case NumberInstruction num -> {
                     if (inStreamableMode || inStreamableContext) {
                         if (num.valueAst() == null) {
-                            throw new XsltStaticError("XTSE3430", "xsl:number without a motionless grounded value expression is not streamable");
+                            throw new StaticError("XTSE3430", "xsl:number without a motionless grounded value expression is not streamable");
                         }
                         StreamabilityType valType = analyzeExpr(num.valueAst(), contextType, inStreamableContext, inStreamableMode, postDescent);
                         if (!valType.isGrounded() || !valType.isMotionless()) {
-                            throw new XsltStaticError("XTSE3430", "xsl:number value expression must be grounded and motionless in streamable context: " + num.value());
+                            throw new StaticError("XTSE3430", "xsl:number value expression must be grounded and motionless in streamable context: " + num.value());
                         }
                     }
                 }
                 case ApplyTemplatesInstruction at -> {
                     if (at.backwardsCompatible() && (inStreamableMode || inStreamableContext)) {
-                        throw new XsltStaticError("XTSE3430", "An instruction processed in 1.0 compatibility mode is roaming and free-ranging in a streamable context");
+                        throw new StaticError("XTSE3430", "An instruction processed in 1.0 compatibility mode is roaming and free-ranging in a streamable context");
                     }
                     if (at.selectAst() != null) {
                         StreamabilityType atType = analyzeExpr(at.selectAst(), contextType, inStreamableContext, inStreamableMode, postDescent);
                         if ((inStreamableMode || inStreamableContext) && (atType.isCrawling() || atType.isRoaming())) {
-                            throw new XsltStaticError("XTSE3430", "xsl:apply-templates cannot select crawling or roaming nodes on streamed input: " + at.select());
+                            throw new StaticError("XTSE3430", "xsl:apply-templates cannot select crawling or roaming nodes on streamed input: " + at.select());
                         }
                         if (atType.isConsuming()) { consumingCount++; postDescent = true; }
                     } else if (inStreamableContext && (contextType.isStriding() || contextType.isCrawling())) {
@@ -569,13 +569,13 @@ public final class StreamabilityChecker {
                     if (seq.selectAst() != null) {
                         StreamabilityType seqType = analyzeExpr(seq.selectAst(), contextType, inStreamableContext, inStreamableMode, postDescent);
                         if ((inStreamableMode || inStreamableContext) && seqType.isRoaming()) {
-                            throw new XsltStaticError("XTSE3430", "xsl:sequence cannot select roaming nodes on streamed input: " + seq.select());
+                            throw new StaticError("XTSE3430", "xsl:sequence cannot select roaming nodes on streamed input: " + seq.select());
                         }
                         if (inStreamableContext && !insideNodeConstructor && !seqType.isGrounded()) {
-                            throw new XsltStaticError("XTSE3430", "xsl:sequence in streamable context cannot return streamed node with posture " + seqType.posture());
+                            throw new StaticError("XTSE3430", "xsl:sequence in streamable context cannot return streamed node with posture " + seqType.posture());
                         }
                         if ((inStreamableContext || inStreamableMode) && insideNodeConstructor && seqType.isClimbing()) {
-                            throw new XsltStaticError("XTSE3430", "xsl:sequence inside node constructor cannot absorb climbing node");
+                            throw new StaticError("XTSE3430", "xsl:sequence inside node constructor cannot absorb climbing node");
                         }
                         if (seqType.isConsuming() || (insideNodeConstructor && (seqType.isStriding() || seqType.isCrawling()))) {
                             consumingCount++; postDescent = true;
@@ -589,7 +589,7 @@ public final class StreamabilityChecker {
                     if (var.selectAst() != null) {
                         StreamabilityType varType = analyzeExpr(var.selectAst(), contextType, inStreamableContext, inStreamableMode, postDescent);
                         if (inStreamableContext && !varType.isGrounded()) {
-                            throw new XsltStaticError("XTSE3430", "Cannot bind streamed node to variable with posture " + varType.posture());
+                            throw new StaticError("XTSE3430", "Cannot bind streamed node to variable with posture " + varType.posture());
                         }
                         if (varType.isConsuming()) { consumingCount++; postDescent = true; }
                     } else if (var.body() != null) {
@@ -609,7 +609,7 @@ public final class StreamabilityChecker {
                     if (copyContext.isGrounded() && xpathAnalyzer.insideForEachGroup
                             && xpathAnalyzer.forEachGroupPopulation != null && !xpathAnalyzer.forEachGroupPopulation.isGrounded()
                             && StreamabilityAstWalkers.containsCurrentGroupCall(copy.children())) {
-                        throw new XsltStaticError("XTSE3430", "Cannot reference streamed current-group() inside xsl:copy with grounded select");
+                        throw new StaticError("XTSE3430", "Cannot reference streamed current-group() inside xsl:copy with grounded select");
                     }
                     int c = checkInstructionList(copy.children(), copyContext, inStreamableContext, inStreamableMode, postDescent, true);
                     if (copy.selectAst() != null) {
@@ -629,7 +629,7 @@ public final class StreamabilityChecker {
                     if (inStreamableContext || inStreamableMode) checkAttributeSetsUsed(lre.useAttributeSets());
                     int lreConsuming = countConsumingAvtAttrs(lre, contextType, inStreamableContext, inStreamableMode, postDescent);
                     if ((inStreamableMode || inStreamableContext) && lreConsuming > 1) {
-                        throw new XsltStaticError("XTSE3430", "Literal result element has multiple consuming attribute expressions on streamed input: <" + lre.localName() + ">");
+                        throw new StaticError("XTSE3430", "Literal result element has multiple consuming attribute expressions on streamed input: <" + lre.localName() + ">");
                     }
                     if (lreConsuming > 0) { consumingCount += lreConsuming; postDescent = true; }
                     int c = checkInstructionList(lre.children(), contextType, inStreamableContext, inStreamableMode, postDescent, true);
@@ -672,7 +672,7 @@ public final class StreamabilityChecker {
                         assertConsuming += checkInstructionList(ai.children(), contextType, inStreamableContext, inStreamableMode, postDescent, true);
                     }
                     if (inStreamableContext && assertConsuming > 1) {
-                        throw new XsltStaticError("XTSE3430", "xsl:assert has multiple consuming operands on streamed input");
+                        throw new StaticError("XTSE3430", "xsl:assert has multiple consuming operands on streamed input");
                     }
                     if (assertConsuming > 0) { consumingCount += assertConsuming; postDescent = true; }
                 }
@@ -708,7 +708,7 @@ public final class StreamabilityChecker {
                             if (wp.selectAst() != null) {
                                 StreamabilityType wpType = analyzeExpr(wp.selectAst(), contextType, inStreamableContext, inStreamableMode, false);
                                 if (inStreamableContext && !wpType.isGrounded()) {
-                                    throw new XsltStaticError("XTSE3430", "Cannot pass streamed node to parameter with posture " + wpType.posture());
+                                    throw new StaticError("XTSE3430", "Cannot pass streamed node to parameter with posture " + wpType.posture());
                                 }
                                 if (wpType.isConsuming()) consumingCount++;
                             }
@@ -729,7 +729,7 @@ public final class StreamabilityChecker {
                             }
                         }
                         if (inStreamableContext && consumingProngs > 1 && anyUngroundedConsumingProng) {
-                            throw new XsltStaticError("XTSE3430", "xsl:fork cannot have multiple consuming prongs when returning ungrounded streamed nodes");
+                            throw new StaticError("XTSE3430", "xsl:fork cannot have multiple consuming prongs when returning ungrounded streamed nodes");
                         }
                         if (consumingProngs > 0) { consumingCount++; postDescent = true; }
                     }
@@ -757,20 +757,20 @@ public final class StreamabilityChecker {
                     if (me.keyAst() != null) {
                         StreamabilityType kType = analyzeExpr(me.keyAst(), contextType, inStreamableContext, inStreamableMode, postDescent);
                         if (kType.isRoaming() || kType.isCrawling()) {
-                            throw new XsltStaticError("XTSE3430", "Map entry key cannot return streamed node with posture " + kType.posture());
+                            throw new StaticError("XTSE3430", "Map entry key cannot return streamed node with posture " + kType.posture());
                         }
                         keyConsuming = kType.isConsuming() || kType.isStriding();
                     }
                     boolean valConsuming = false;
                     if (me.selectAst() != null) {
                         StreamabilityType vType = analyzeExpr(me.selectAst(), contextType, inStreamableContext, inStreamableMode, postDescent);
-                        if (!vType.isGrounded()) throw new XsltStaticError("XTSE3430", "Map entry value cannot return streamed node with posture " + vType.posture());
+                        if (!vType.isGrounded()) throw new StaticError("XTSE3430", "Map entry value cannot return streamed node with posture " + vType.posture());
                         valConsuming = vType.isConsuming();
                     } else if (me.children() != null && !me.children().isEmpty()) {
                         valConsuming = checkInstructionList(me.children(), contextType, inStreamableContext, inStreamableMode, postDescent, true) > 0;
                     }
                     if (keyConsuming && valConsuming) {
-                        throw new XsltStaticError("XTSE3430", "Map entry key and value cannot both be consuming on streamed input");
+                        throw new StaticError("XTSE3430", "Map entry key and value cannot both be consuming on streamed input");
                     }
                     if (keyConsuming || valConsuming) { consumingCount++; postDescent = true; }
                 }
@@ -781,7 +781,7 @@ public final class StreamabilityChecker {
         }
 
         if (inStreamableContext && contextType.isStriding() && consumingCount > 1) {
-            throw new XsltStaticError("XTSE3430", "Streamable template/for-each contains " + consumingCount + " consuming operations on streamed input");
+            throw new StaticError("XTSE3430", "Streamable template/for-each contains " + consumingCount + " consuming operations on streamed input");
         }
         return consumingCount;
     }

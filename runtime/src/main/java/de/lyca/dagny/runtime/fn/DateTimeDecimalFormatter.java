@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.fn;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -142,10 +142,10 @@ final class DateTimeDecimalFormatter {
                     zeroCp = famZero;
                     startsZero = (numVal == 0 && !sawOpt);
                 } else if (zeroCp != famZero) {
-                    throw new XsltDynamicError("FOFD1340", "Mixed digit families in format token: " + token);
+                    throw new DynamicError("FOFD1340", "Mixed digit families in format token: " + token);
                 }
                 if (fractional && sawOpt) {
-                    throw new XsltDynamicError("FOFD1340", "Mandatory digit after '#' in fractional seconds: " + token);
+                    throw new DynamicError("FOFD1340", "Mandatory digit after '#' in fractional seconds: " + token);
                 }
                 sawMand = true;
                 mand++;
@@ -153,7 +153,7 @@ final class DateTimeDecimalFormatter {
                 prevWasSep = false;
             } else if (cp == '#') {
                 if (!fractional && sawMand) {
-                    throw new XsltDynamicError("FOFD1340", "Optional digit '#' after mandatory digit in: " + token);
+                    throw new DynamicError("FOFD1340", "Optional digit '#' after mandatory digit in: " + token);
                 }
                 sawOpt = true;
                 opt++;
@@ -161,7 +161,7 @@ final class DateTimeDecimalFormatter {
                 prevWasSep = false;
             } else {
                 if (totalSlots == 0 || prevWasSep) {
-                    throw new XsltDynamicError("FOFD1340", "Invalid grouping separator placement in: " + token);
+                    throw new DynamicError("FOFD1340", "Invalid grouping separator placement in: " + token);
                 }
                 rawSeps.add(new int[]{totalSlots, cp});
                 prevWasSep = true;
@@ -170,7 +170,7 @@ final class DateTimeDecimalFormatter {
         }
 
         if (prevWasSep || mand == 0) {
-            throw new XsltDynamicError("FOFD1340", "Invalid decimal format token: " + token);
+            throw new DynamicError("FOFD1340", "Invalid decimal format token: " + token);
         }
 
         List<SeparatorSpec> seps = new ArrayList<>(rawSeps.size());

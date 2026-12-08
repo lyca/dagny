@@ -4,7 +4,7 @@
 package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
-import de.lyca.dagny.runtime.error.XsltException;
+import de.lyca.dagny.runtime.error.XPathException;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
@@ -210,7 +210,7 @@ class ModeTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltCurrentOnTemplate)))
-                .isInstanceOf(XsltException.class)
+                .isInstanceOf(XPathException.class)
                 .hasMessageContaining("XTSE0550");
 
         // XTSE0550: empty mode attribute on xsl:template is illegal
@@ -220,7 +220,7 @@ class ModeTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltEmptyMode)))
-                .isInstanceOf(XsltException.class)
+                .isInstanceOf(XPathException.class)
                 .hasMessageContaining("XTSE0550");
 
         // XTSE0550: duplicate token in mode attribute
@@ -230,7 +230,7 @@ class ModeTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltDuplicateMode)))
-                .isInstanceOf(XsltException.class)
+                .isInstanceOf(XPathException.class)
                 .hasMessageContaining("XTSE0550");
 
         // XTSE0550: #all combined with other tokens
@@ -240,7 +240,7 @@ class ModeTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltAllCombined)))
-                .isInstanceOf(XsltException.class)
+                .isInstanceOf(XPathException.class)
                 .hasMessageContaining("XTSE0550");
 
         // XTSE0020: empty mode attribute on xsl:apply-templates is illegal
@@ -252,7 +252,7 @@ class ModeTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltEmptyApplyMode)))
-                .isInstanceOf(XsltException.class)
+                .isInstanceOf(XPathException.class)
                 .hasMessageContaining("XTSE0020");
     }
 
@@ -516,7 +516,7 @@ class ModeTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltConflict)))
-                .isInstanceOf(XsltException.class)
+                .isInstanceOf(XPathException.class)
                 .hasMessageContaining("XTSE0545");
 
         // XTSE0020: invalid on-no-match attribute value
@@ -526,7 +526,7 @@ class ModeTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltInvalidOnNoMatch)))
-                .isInstanceOf(XsltException.class)
+                .isInstanceOf(XPathException.class)
                 .hasMessageContaining("XTSE0020");
 
         // XTSE0550: illegal mode name #current
@@ -536,7 +536,7 @@ class ModeTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltCurrentMode)))
-                .isInstanceOf(XsltException.class)
+                .isInstanceOf(XPathException.class)
                 .hasMessageContaining("XTSE0550");
 
         // XTSE0550: illegal mode name #all
@@ -546,7 +546,7 @@ class ModeTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltAllMode)))
-                .isInstanceOf(XsltException.class)
+                .isInstanceOf(XPathException.class)
                 .hasMessageContaining("XTSE0550");
     }
 
@@ -559,7 +559,7 @@ class ModeTest {
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" default-mode=""/>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltEmpty)))
-                .isInstanceOf(de.lyca.dagny.runtime.error.XsltStaticError.class)
+                .isInstanceOf(de.lyca.dagny.runtime.error.StaticError.class)
                 .hasMessageContaining("XTSE0020");
 
         // XTSE0550: default-mode="#current"
@@ -567,7 +567,7 @@ class ModeTest {
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" default-mode="#current"/>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltCurrent)))
-                .isInstanceOf(de.lyca.dagny.runtime.error.XsltStaticError.class)
+                .isInstanceOf(de.lyca.dagny.runtime.error.StaticError.class)
                 .hasMessageContaining("XTSE0550");
 
         // XTSE0550: default-mode="#all"
@@ -575,7 +575,7 @@ class ModeTest {
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" default-mode="#all"/>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltAll)))
-                .isInstanceOf(de.lyca.dagny.runtime.error.XsltStaticError.class)
+                .isInstanceOf(de.lyca.dagny.runtime.error.StaticError.class)
                 .hasMessageContaining("XTSE0550");
 
         // XTSE0020: invalid streamable attribute value on xsl:mode
@@ -585,7 +585,7 @@ class ModeTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltInvalidStreamable)))
-                .isInstanceOf(de.lyca.dagny.runtime.error.XsltStaticError.class)
+                .isInstanceOf(de.lyca.dagny.runtime.error.StaticError.class)
                 .hasMessageContaining("XTSE0020");
     }
 
@@ -651,7 +651,7 @@ class ModeTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltAll)))
-                .isInstanceOf(de.lyca.dagny.runtime.error.XsltStaticError.class)
+                .isInstanceOf(de.lyca.dagny.runtime.error.StaticError.class)
                 .hasMessageContaining("XTSE0550");
 
         // XTSE0550: invalid mode token on xsl:apply-templates
@@ -663,7 +663,7 @@ class ModeTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltInvalid)))
-                .isInstanceOf(de.lyca.dagny.runtime.error.XsltStaticError.class)
+                .isInstanceOf(de.lyca.dagny.runtime.error.StaticError.class)
                 .hasMessageContaining("XTSE0550");
     }
 
@@ -678,7 +678,7 @@ class ModeTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new StringReader(xsltChild)))
-                .isInstanceOf(de.lyca.dagny.runtime.error.XsltStaticError.class)
+                .isInstanceOf(de.lyca.dagny.runtime.error.StaticError.class)
                 .hasMessageContaining("XTSE0010");
     }
 

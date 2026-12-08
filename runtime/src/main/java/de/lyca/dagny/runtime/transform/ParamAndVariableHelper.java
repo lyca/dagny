@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltException;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.XPathException;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.ErrorSequence;
@@ -67,7 +67,7 @@ public final class ParamAndVariableHelper {
                     val = validateAndCoerce(name, val, asType, "XTTE0570");
                 }
                 bindSlotOrName(ctrl, slotIndex, name, val);
-            } catch (XsltDynamicError e) {
+            } catch (DynamicError e) {
                 boolean declaredOutsideTry = isGlobal || ctrl.tryScopeStack().isEmpty();
                 if (declaredOutsideTry) {
                     e.setCatchable(false);
@@ -93,7 +93,7 @@ public final class ParamAndVariableHelper {
                 return false;
             }
             if (!ctrl.currentlyEvaluatingVariables().add(name)) {
-                throw new XsltDynamicError("XTDE0640", "Circular variable dependency: $" + name);
+                throw new DynamicError("XTDE0640", "Circular variable dependency: $" + name);
             }
         }
         return true;
@@ -123,7 +123,7 @@ public final class ParamAndVariableHelper {
             if (t instanceof Error err) {
                 throw err;
             }
-            if (t instanceof XsltException e) {
+            if (t instanceof XPathException e) {
                 if (("XTDE0640".equals(e.errorCode()) && isGlobal)
                         || e instanceof de.lyca.dagny.runtime.error.StaticError
                         || (e.errorCode() != null && (e.errorCode().startsWith("XPST") || e.errorCode().startsWith("XTSE")))) {
@@ -133,14 +133,14 @@ public final class ParamAndVariableHelper {
                 if (declaredOutsideTry) {
                     e.setCatchable(false);
                 }
-                XsltDynamicError xde = (e instanceof XsltDynamicError err) ? err : new XsltDynamicError(e.errorCode(), e.getMessage(), e);
+                DynamicError xde = (e instanceof DynamicError err) ? err : new DynamicError(e.errorCode(), e.getMessage(), e);
                 if (declaredOutsideTry) {
                     xde.setCatchable(false);
                 }
                 bindSlotOrName(ctrl, slotIndex, name, new ErrorSequence(name, xde));
             } else {
                 boolean declaredOutsideTry = isGlobal || ctrl.tryScopeStack().isEmpty();
-                XsltDynamicError de = new XsltDynamicError("FOER0000", t.getMessage(), t);
+                DynamicError de = new DynamicError("FOER0000", t.getMessage(), t);
                 if (declaredOutsideTry) {
                     de.setCatchable(false);
                 }
@@ -276,19 +276,19 @@ public final class ParamAndVariableHelper {
 
     public static void checkRequiredParam(String name) {
         if (!isParamBound(name)) {
-            throw new XsltDynamicError("XTDE0700", "Missing required parameter: " + name);
+            throw new DynamicError("XTDE0700", "Missing required parameter: " + name);
         }
     }
 
     public static void checkRequiredTunnelParam(String name) {
         if (!isTunnelParamBound(name)) {
-            throw new XsltDynamicError("XTDE0700", "Missing required tunnel parameter: " + name);
+            throw new DynamicError("XTDE0700", "Missing required tunnel parameter: " + name);
         }
     }
 
     public static void startEvaluatingVariable(String name) {
         if (!getController().currentlyEvaluatingVariables().add(name)) {
-            throw new XsltDynamicError("XTDE0640", "Circular variable dependency: $" + name);
+            throw new DynamicError("XTDE0640", "Circular variable dependency: $" + name);
         }
     }
 

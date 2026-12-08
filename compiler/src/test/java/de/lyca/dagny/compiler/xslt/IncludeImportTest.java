@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.compiler.xslt;
 
-import de.lyca.dagny.runtime.error.XsltStaticError;
-import de.lyca.dagny.runtime.error.XsltException;
+import de.lyca.dagny.runtime.error.StaticError;
+import de.lyca.dagny.runtime.error.XPathException;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
@@ -211,7 +211,7 @@ public class IncludeImportTest {
                 """;
 
         XsltLoader loader = new XsltLoader();
-        Exception ex = assertThrows(XsltException.class, () -> loader.load(new StringReader(invalidXslt)));
+        Exception ex = assertThrows(XPathException.class, () -> loader.load(new StringReader(invalidXslt)));
         assertTrue(ex.getMessage().contains("XTSE0190"));
     }
 
@@ -235,7 +235,7 @@ public class IncludeImportTest {
             return content != null ? new StreamSource(new StringReader(content), href) : null;
         });
 
-        Exception ex = assertThrows(XsltException.class, () -> loader.load(new StringReader(moduleMap.get("a.xsl")), "a.xsl"));
+        Exception ex = assertThrows(XPathException.class, () -> loader.load(new StringReader(moduleMap.get("a.xsl")), "a.xsl"));
         assertTrue(ex.getMessage().contains("XTSE0180") || ex.getMessage().contains("XTSE0210"));
     }
 
@@ -325,7 +325,7 @@ public class IncludeImportTest {
                 </xsl:stylesheet>
                 """;
         XsltLoader loader = new XsltLoader();
-        XsltStaticError err = assertThrows(XsltStaticError.class, () -> loader.load(new StringReader(xslt)));
+        StaticError err = assertThrows(StaticError.class, () -> loader.load(new StringReader(xslt)));
         assertEquals("XTSE0010", err.getErrorCode());
     }
 
@@ -339,7 +339,7 @@ public class IncludeImportTest {
                 </xsl:stylesheet>
                 """;
         XsltLoader loader = new XsltLoader();
-        XsltStaticError err = assertThrows(XsltStaticError.class, () -> loader.load(new StringReader(xslt)));
+        StaticError err = assertThrows(StaticError.class, () -> loader.load(new StringReader(xslt)));
         assertEquals("XTSE0090", err.getErrorCode());
     }
 
@@ -355,7 +355,7 @@ public class IncludeImportTest {
                 </xsl:stylesheet>
                 """;
         XsltLoader loader = new XsltLoader();
-        XsltStaticError err = assertThrows(XsltStaticError.class, () -> loader.load(new StringReader(xslt)));
+        StaticError err = assertThrows(StaticError.class, () -> loader.load(new StringReader(xslt)));
         assertEquals("XTSE0010", err.getErrorCode());
     }
 
@@ -369,7 +369,7 @@ public class IncludeImportTest {
                 </xsl:stylesheet>
                 """;
         XsltLoader loader = new XsltLoader();
-        XsltStaticError err = assertThrows(XsltStaticError.class, () -> loader.load(new StringReader(xslt)));
+        StaticError err = assertThrows(StaticError.class, () -> loader.load(new StringReader(xslt)));
         assertEquals("XTSE0010", err.getErrorCode());
     }
 
@@ -382,7 +382,7 @@ public class IncludeImportTest {
                 </xsl:stylesheet>
                 """;
         XsltLoader loader = new XsltLoader();
-        XsltStaticError err = assertThrows(XsltStaticError.class, () -> loader.load(new StringReader(xslt)));
+        StaticError err = assertThrows(StaticError.class, () -> loader.load(new StringReader(xslt)));
         assertEquals("XTSE0210", err.getErrorCode());
     }
 
@@ -397,7 +397,7 @@ public class IncludeImportTest {
         XsltLoader loader = new XsltLoader();
         loader.setURIResolver((href, base) -> new javax.xml.transform.stream.StreamSource(
                 new java.io.StringReader("<xsl:stylesheet version=\"3.0\" xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\"/>"), href));
-        XsltStaticError err = assertThrows(XsltStaticError.class, () -> loader.load(new StringReader(xslt)));
+        StaticError err = assertThrows(StaticError.class, () -> loader.load(new StringReader(xslt)));
         assertEquals("XTSE0210", err.getErrorCode());
     }
 
@@ -410,7 +410,7 @@ public class IncludeImportTest {
                 </xsl:stylesheet>
                 """;
         XsltLoader loader = new XsltLoader();
-        XsltStaticError err = assertThrows(XsltStaticError.class, () -> loader.load(new StringReader(xslt)));
+        StaticError err = assertThrows(StaticError.class, () -> loader.load(new StringReader(xslt)));
         assertEquals("XTSE0210", err.getErrorCode());
     }
 
@@ -433,7 +433,7 @@ public class IncludeImportTest {
             String c = moduleMap.get(href);
             return c != null ? new javax.xml.transform.stream.StreamSource(new java.io.StringReader(c), href) : null;
         });
-        XsltStaticError err = assertThrows(XsltStaticError.class, () -> loader.load(new StringReader(xslt)));
+        StaticError err = assertThrows(StaticError.class, () -> loader.load(new StringReader(xslt)));
         assertEquals("XTSE0210", err.getErrorCode());
     }
 

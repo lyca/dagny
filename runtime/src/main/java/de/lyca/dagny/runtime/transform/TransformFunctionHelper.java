@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.serializer.CaptureSerializer;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.type.SequenceType;
@@ -48,7 +48,7 @@ public final class TransformFunctionHelper {
 
     public static void checkDynamicFunctionVisibility(Controller ctrl, String fnName) {
         if (ctrl != null && Boolean.TRUE.equals(ctrl.dynamicEvaluation())) {
-            throw new XsltDynamicError("XTDE3160",
+            throw new DynamicError("XTDE3160",
                     "Function cannot be called from xsl:evaluate because its visibility is not explicitly public or final: " + fnName);
         }
     }
@@ -168,7 +168,7 @@ public final class TransformFunctionHelper {
         }
         if ((varName != null && c.currentlyEvaluatingVariables().contains(varName))
                 || (localName != null && c.currentlyEvaluatingVariables().contains(localName))) {
-            throw new XsltDynamicError("XTDE0640", "Circular dependency detected for variable: " + varName);
+            throw new DynamicError("XTDE0640", "Circular dependency detected for variable: " + varName);
         }
         if (Boolean.TRUE.equals(c.dynamicEvaluation())) {
             return null;
@@ -195,7 +195,7 @@ public final class TransformFunctionHelper {
                 throw es.error();
             }
             if (val instanceof AbstractVariableSequence avs) {
-                throw new XsltDynamicError("XTDE3052", "Cannot evaluate abstract variable: " + avs.name());
+                throw new DynamicError("XTDE3052", "Cannot evaluate abstract variable: " + avs.name());
             }
             return val;
         }

@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.compiler.xslt.model;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
@@ -125,7 +125,7 @@ public record FunctionDefinition(
         if (Boolean.TRUE.equals(ctrl.dynamicEvaluation())) {
             boolean allowed = "public".equals(declaredVisibility) || "final".equals(declaredVisibility);
             if (!allowed) {
-                throw new XsltDynamicError("XTDE3160", "Function cannot be called from xsl:evaluate because its visibility is not explicitly public or final: " + name);
+                throw new DynamicError("XTDE3160", "Function cannot be called from xsl:evaluate because its visibility is not explicitly public or final: " + name);
             }
         }
 

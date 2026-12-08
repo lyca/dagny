@@ -5,7 +5,7 @@ package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.InMemoryResultDocumentHandler;
@@ -231,7 +231,7 @@ class TryCatchRollbackTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> transform(xml, xsltNoWithOutput))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XTDE3530");
 
         // 3. rollback-output="no": when error occurs BEFORE any output was produced,
@@ -330,7 +330,7 @@ class TryCatchRollbackTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> transform(xml, xsltXtde3530InVar))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XTDE3530");
     }
 

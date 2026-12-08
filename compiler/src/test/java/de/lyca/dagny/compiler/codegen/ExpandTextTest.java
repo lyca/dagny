@@ -5,7 +5,7 @@ package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -101,7 +101,7 @@ class ExpandTextTest {
 
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0020");
     }
 
@@ -117,7 +117,7 @@ class ExpandTextTest {
 
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageMatching(".*(XTSE0020|XTSE0350).*");
     }
 
@@ -133,7 +133,7 @@ class ExpandTextTest {
 
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageMatching(".*(XTSE0020|XTSE0370).*");
     }
 
@@ -181,7 +181,7 @@ class ExpandTextTest {
 
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0350");
     }
 

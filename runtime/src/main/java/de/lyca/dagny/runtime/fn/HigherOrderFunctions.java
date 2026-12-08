@@ -4,7 +4,7 @@
 package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.transform.TransformComparisonHelper;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.ArrayItem;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
@@ -67,7 +67,7 @@ public final class HigherOrderFunctions {
 
     public static Sequence forEach(Sequence seq, Sequence fnSeq) {
         if (fnSeq == null || fnSeq.size() != 1 || !(fnSeq.head() instanceof FunctionItem fn) || fn.arity() != 1) {
-            throw new XsltTypeError("XPTY0004", "Second argument to fn:for-each must be a single function item of arity 1");
+            throw new TypeError("XPTY0004", "Second argument to fn:for-each must be a single function item of arity 1");
         }
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         Sequence.Builder builder = Sequence.builder();
@@ -87,7 +87,7 @@ public final class HigherOrderFunctions {
 
     public static Sequence filter(Sequence seq, Sequence fnSeq) {
         if (fnSeq == null || fnSeq.size() != 1 || !(fnSeq.head() instanceof FunctionItem fn) || fn.arity() != 1) {
-            throw new XsltTypeError("XPTY0004", "Second argument to fn:filter must be a single function item of arity 1");
+            throw new TypeError("XPTY0004", "Second argument to fn:filter must be a single function item of arity 1");
         }
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         Sequence.Builder builder = Sequence.builder();
@@ -96,7 +96,7 @@ public final class HigherOrderFunctions {
             Item item = it.next();
             Sequence res = fn.invoke(List.of(item));
             if (res == null || res.size() != 1 || !(res.head() instanceof BooleanValue bv)) {
-                throw new XsltTypeError("XPTY0004", "Predicate function in fn:filter must return a single xs:boolean");
+                throw new TypeError("XPTY0004", "Predicate function in fn:filter must return a single xs:boolean");
             }
             if (bv.asBoolean()) {
                 builder.add(item);
@@ -268,7 +268,7 @@ public final class HigherOrderFunctions {
         FunctionItem keyFunc = null;
         if (hasKey) {
             if (keySeq == null || keySeq.size() != 1 || !(keySeq.head() instanceof FunctionItem fi) || fi.arity() != 1) {
-                throw new XsltTypeError("XPTY0004", "Key argument to fn:sort must be a function item of arity 1");
+                throw new TypeError("XPTY0004", "Key argument to fn:sort must be a function item of arity 1");
             }
             keyFunc = fi;
         }
@@ -287,7 +287,7 @@ public final class HigherOrderFunctions {
             Sequence atomKey = XdmCoercion.atomize(rawKey);
             for (int k = 0; k < atomKey.size(); k++) {
                 if (!(atomKey.itemAt(k) instanceof AtomicItem)) {
-                    throw new XsltTypeError("XPTY0004", "Sort keys must be atomic values");
+                    throw new TypeError("XPTY0004", "Sort keys must be atomic values");
                 }
             }
             keys.add(atomKey);
@@ -320,11 +320,11 @@ public final class HigherOrderFunctions {
             return resolveCollation(null);
         }
         if (atomColl.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Collation argument to fn:sort must be a single xs:string");
+            throw new TypeError("XPTY0004", "Collation argument to fn:sort must be a single xs:string");
         }
         Item head = atomColl.head();
         if (!(head instanceof StringValue || head instanceof UntypedAtomic || head instanceof AnyUriValue || head instanceof DoeStringValue)) {
-            throw new XsltTypeError("XPTY0004", "Collation argument to fn:sort must be xs:string, got: " + head.getClass().getSimpleName());
+            throw new TypeError("XPTY0004", "Collation argument to fn:sort must be xs:string, got: " + head.getClass().getSimpleName());
         }
         return CollationRegistry.getCollation(head.stringValue());
     }
@@ -342,7 +342,7 @@ public final class HigherOrderFunctions {
 
     public static Sequence foldLeft(Sequence seq, Sequence zero, Sequence fnSeq) {
         if (fnSeq == null || fnSeq.size() != 1 || !(fnSeq.head() instanceof FunctionItem fn) || fn.arity() != 2) {
-            throw new XsltTypeError("XPTY0004", "Third argument to fn:fold-left must be a single function item of arity 2");
+            throw new TypeError("XPTY0004", "Third argument to fn:fold-left must be a single function item of arity 2");
         }
         Sequence result = zero != null ? zero : Sequence.empty();
         if (seq == null || seq.isEmpty()) return result;
@@ -356,7 +356,7 @@ public final class HigherOrderFunctions {
 
     public static Sequence foldRight(Sequence seq, Sequence zero, Sequence fnSeq) {
         if (fnSeq == null || fnSeq.size() != 1 || !(fnSeq.head() instanceof FunctionItem fn) || fn.arity() != 2) {
-            throw new XsltTypeError("XPTY0004", "Third argument to fn:fold-right must be a single function item of arity 2");
+            throw new TypeError("XPTY0004", "Third argument to fn:fold-right must be a single function item of arity 2");
         }
         Sequence result = zero != null ? zero : Sequence.empty();
         if (seq == null || seq.isEmpty()) return result;
@@ -373,7 +373,7 @@ public final class HigherOrderFunctions {
 
     public static Sequence forEachPair(Sequence seq1, Sequence seq2, Sequence fnSeq) {
         if (fnSeq == null || fnSeq.size() != 1 || !(fnSeq.head() instanceof FunctionItem fn) || fn.arity() != 2) {
-            throw new XsltTypeError("XPTY0004", "Third argument to fn:for-each-pair must be a single function item of arity 2");
+            throw new TypeError("XPTY0004", "Third argument to fn:for-each-pair must be a single function item of arity 2");
         }
         if (seq1 == null || seq1.isEmpty() || seq2 == null || seq2.isEmpty()) return Sequence.empty();
         Sequence.Builder builder = Sequence.builder();
@@ -395,7 +395,7 @@ public final class HigherOrderFunctions {
 
     public static Sequence functionName(Sequence fnSeq) {
         if (fnSeq == null || fnSeq.size() != 1 || !(fnSeq.head() instanceof FunctionItem fn)) {
-            throw new XsltTypeError("XPTY0004", "Argument to fn:function-name must be a single function item");
+            throw new TypeError("XPTY0004", "Argument to fn:function-name must be a single function item");
         }
         QNameValue name = fn.functionName();
         return name != null ? name : Sequence.empty();
@@ -403,7 +403,7 @@ public final class HigherOrderFunctions {
 
     public static Sequence functionArity(Sequence fnSeq) {
         if (fnSeq == null || fnSeq.size() != 1 || !(fnSeq.head() instanceof FunctionItem fn)) {
-            throw new XsltTypeError("XPTY0004", "Argument to fn:function-arity must be a single function item");
+            throw new TypeError("XPTY0004", "Argument to fn:function-arity must be a single function item");
         }
         return IntegerValue.of(fn.arity());
     }
@@ -421,11 +421,11 @@ public final class HigherOrderFunctions {
         if (collationSeq != null) {
             Sequence atomColl = XdmCoercion.atomize(collationSeq);
             if (atomColl.isEmpty() || atomColl.size() > 1) {
-                throw new XsltTypeError("XPTY0004", "Collation argument to fn:deep-equal must be a single xs:string");
+                throw new TypeError("XPTY0004", "Collation argument to fn:deep-equal must be a single xs:string");
             }
             Item head = atomColl.head();
             if (!(head instanceof StringValue || head instanceof UntypedAtomic || head instanceof AnyUriValue || head instanceof DoeStringValue)) {
-                throw new XsltTypeError("XPTY0004", "Collation argument to fn:deep-equal must be xs:string");
+                throw new TypeError("XPTY0004", "Collation argument to fn:deep-equal must be xs:string");
             }
             collation = CollationRegistry.getCollation(head.stringValue());
         } else {
@@ -436,7 +436,7 @@ public final class HigherOrderFunctions {
 
     private static Sequence deepEqualWithCollation(Sequence seq1, Sequence seq2, Collation collation) {
         if (containsPlainFunctionItem(seq1) || containsPlainFunctionItem(seq2)) {
-            throw new XsltTypeError("FOTY0015", "Cannot compare function items with fn:deep-equal");
+            throw new TypeError("FOTY0015", "Cannot compare function items with fn:deep-equal");
         }
         return BooleanValue.of(deepEqualSequence(seq1, seq2, collation));
     }
@@ -506,7 +506,7 @@ public final class HigherOrderFunctions {
         }
         try {
             return TransformComparisonHelper.valueEqualAtomic(a1, a2, collation);
-        } catch (XsltTypeError e) {
+        } catch (TypeError e) {
             return false;
         }
     }

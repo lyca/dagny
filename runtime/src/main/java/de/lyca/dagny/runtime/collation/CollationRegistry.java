@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.collation;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.DocumentRuntime;
 
@@ -143,7 +143,7 @@ public final class CollationRegistry {
                 }
             }
         } catch (URISyntaxException | IllegalArgumentException e) {
-            throw new XsltDynamicError("FOCH0002", "Unsupported collation URI: " + uri, e);
+            throw new DynamicError("FOCH0002", "Unsupported collation URI: " + uri, e);
         }
 
         if (uri.equals(HTML_ASCII_URI)) {
@@ -161,7 +161,7 @@ public final class CollationRegistry {
             }
         }
 
-        throw new XsltDynamicError("FOCH0002", "Unsupported collation: " + uri);
+        throw new DynamicError("FOCH0002", "Unsupported collation: " + uri);
     }
 
     public static Collation createSortCollation(String collationUri, String lang, String caseOrder, String defaultCollation) {
@@ -198,6 +198,6 @@ public final class CollationRegistry {
                 return part;
             }
         }
-        throw new XsltStaticError("XTSE0125", "None of the collations in default-collation is recognized: " + defaultCollationAttribute);
+        throw new StaticError("XTSE0125", "None of the collations in default-collation is recognized: " + defaultCollationAttribute);
     }
 }

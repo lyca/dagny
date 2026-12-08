@@ -5,7 +5,7 @@ package de.lyca.dagny.runtime.streaming;
 
 import com.ctc.wstx.api.WstxInputProperties;
 import com.ctc.wstx.stax.WstxInputFactory;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.loader.WhitespaceFilter;
 import de.lyca.dagny.runtime.nodestore.DtdMetadata;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -202,19 +202,19 @@ public final class StreamingSourceRuntime {
                     file = new File(uri.getPath() != null ? uri.getPath() : uri.toString());
                 }
                 if (!file.exists() || !file.canRead() || file.isDirectory()) {
-                    throw new XsltDynamicError("FODC0002", "Resource not found or cannot be read: " + file.getAbsolutePath());
+                    throw new DynamicError("FODC0002", "Resource not found or cannot be read: " + file.getAbsolutePath());
                 }
                 in = new BufferedInputStream(new java.io.FileInputStream(file));
                 systemId = file.toURI().toASCIIString();
             } else if ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme())) {
                 in = new BufferedInputStream(uri.toURL().openStream());
             } else {
-                throw new XsltDynamicError("FODC0002", "Unsupported URI scheme: " + uri.getScheme());
+                throw new DynamicError("FODC0002", "Unsupported URI scheme: " + uri.getScheme());
             }
-        } catch (XsltDynamicError e) {
+        } catch (DynamicError e) {
             throw e;
         } catch (Exception e) {
-            throw new XsltDynamicError("FODC0002", "Error retrieving resource: " + href, e);
+            throw new DynamicError("FODC0002", "Error retrieving resource: " + href, e);
         }
 
         StaxStreamCursor cursor = null;
@@ -240,7 +240,7 @@ public final class StreamingSourceRuntime {
                 controller.recordReadUri(systemId);
             }
             return cursor;
-        } catch (XsltDynamicError e) {
+        } catch (DynamicError e) {
             closeCursor(cursor);
             throw e;
         } catch (Exception e) {
@@ -250,7 +250,7 @@ public final class StreamingSourceRuntime {
                     in.close();
                 } catch (Exception ignored) {}
             }
-            throw new XsltDynamicError("FODC0002", "Failed to open stream for document: " + href, e);
+            throw new DynamicError("FODC0002", "Failed to open stream for document: " + href, e);
         }
     }
 
@@ -325,13 +325,13 @@ public final class StreamingSourceRuntime {
      */
     public static URI resolveUri(String href, String baseUri, Controller ctrl) {
         if (href == null || href.isEmpty()) {
-            throw new XsltDynamicError("FODC0002", "Empty href for xsl:source-document");
+            throw new DynamicError("FODC0002", "Empty href for xsl:source-document");
         }
         if (href.contains("\\")) {
-            throw new XsltDynamicError("FODC0005", "Invalid URI containing backslashes: " + href);
+            throw new DynamicError("FODC0005", "Invalid URI containing backslashes: " + href);
         }
         if (href.contains("#")) {
-            throw new XsltDynamicError("FODC0005", "URI must not contain fragment identifier: " + href);
+            throw new DynamicError("FODC0005", "URI must not contain fragment identifier: " + href);
         }
         try {
             URI rawUri = new URI(href);
@@ -350,10 +350,10 @@ public final class StreamingSourceRuntime {
             } else {
                 return rawUri;
             }
-        } catch (XsltDynamicError e) {
+        } catch (DynamicError e) {
             throw e;
         } catch (Exception e) {
-            throw new XsltDynamicError("FODC0005", "Invalid URI: " + href, e);
+            throw new DynamicError("FODC0005", "Invalid URI: " + href, e);
         }
     }
 }

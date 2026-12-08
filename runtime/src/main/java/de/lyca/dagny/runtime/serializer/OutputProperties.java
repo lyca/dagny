@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.serializer;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 
 import java.math.BigDecimal;
 import java.nio.charset.Charset;
@@ -294,40 +294,40 @@ public record OutputProperties(
 
     public void validate() {
         if (undeclarePrefixes && "1.0".equals(version) && "xml".equalsIgnoreCase(method)) {
-            throw new XsltDynamicError("SEPM0010", "undeclare-prefixes='yes' cannot be used with version='1.0'");
+            throw new DynamicError("SEPM0010", "undeclare-prefixes='yes' cannot be used with version='1.0'");
         }
         if (normalizationForm != null && !normalizationForm.isEmpty()) {
             String nf = normalizationForm.trim();
             if (!"NFC".equalsIgnoreCase(nf) && !"NFD".equalsIgnoreCase(nf)
                     && !"NFKC".equalsIgnoreCase(nf) && !"NFKD".equalsIgnoreCase(nf) && !"none".equalsIgnoreCase(nf)) {
-                throw new XsltDynamicError("SESU0011", "Unsupported normalization-form: " + nf);
+                throw new DynamicError("SESU0011", "Unsupported normalization-form: " + nf);
             }
         }
         if (doctypePublic != null && !isValidPubid(doctypePublic)) {
-            throw new XsltDynamicError("SEPM0016", "Invalid doctype-public: " + doctypePublic);
+            throw new DynamicError("SEPM0016", "Invalid doctype-public: " + doctypePublic);
         }
         if (("xml".equalsIgnoreCase(method) || "xhtml".equalsIgnoreCase(method)) && omitXmlDeclaration) {
             if (standalone != null && !"omit".equalsIgnoreCase(standalone)) {
-                throw new XsltDynamicError("SEPM0009", "omit-xml-declaration='yes' cannot be combined with standalone='" + standalone + "'");
+                throw new DynamicError("SEPM0009", "omit-xml-declaration='yes' cannot be combined with standalone='" + standalone + "'");
             }
             if (version != null && !"1.0".equals(version) && doctypeSystem != null && !doctypeSystem.isEmpty()) {
-                throw new XsltDynamicError("SEPM0009", "omit-xml-declaration='yes' cannot be combined with version!=1.0 and doctype-system");
+                throw new DynamicError("SEPM0009", "omit-xml-declaration='yes' cannot be combined with version!=1.0 and doctype-system");
             }
         }
         if (encoding != null && !encoding.isEmpty()) {
             try {
                 Charset.forName(encoding);
             } catch (Exception e) {
-                throw new XsltDynamicError("SESU0007", "Unsupported encoding: " + encoding);
+                throw new DynamicError("SESU0007", "Unsupported encoding: " + encoding);
             }
         }
         if ("html".equalsIgnoreCase(method)) {
             if (doctypeSystem != null && !doctypeSystem.isEmpty() && (doctypePublic == null || doctypePublic.isEmpty())
                     && !HtmlSerializationSupport.isHtml5(this)) {
-                throw new XsltDynamicError("SESU0013", "doctype-system cannot be specified in HTML output method without doctype-public");
+                throw new DynamicError("SESU0013", "doctype-system cannot be specified in HTML output method without doctype-public");
             }
             if (version != null && !version.isEmpty() && !isSupportedHtmlVersion(version)) {
-                throw new XsltDynamicError("SESU0013", "Unsupported HTML version: " + version);
+                throw new DynamicError("SESU0013", "Unsupported HTML version: " + version);
             }
         }
     }

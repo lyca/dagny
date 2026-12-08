@@ -3,10 +3,9 @@
 
 package de.lyca.dagny.runtime.xdm;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.StaticError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.type.AtomicItemType;
 
 import java.math.BigInteger;
@@ -96,24 +95,24 @@ public final class XsCastHelper {
     public static Sequence castSequence(Sequence seq, String targetType, boolean allowsEmpty, Map<String, String> namespaces) {
         String clean = stripXsPrefix(targetType);
         if (isAbstractTargetType(clean)) {
-            throw new XsltStaticError("XPST0080", "Target type of cast cannot be " + targetType);
+            throw new StaticError("XPST0080", "Target type of cast cannot be " + targetType);
         }
         boolean isList = "NMTOKENS".equals(clean) || "IDREFS".equals(clean) || "ENTITIES".equals(clean);
         if (!"numeric".equals(clean) && !"error".equals(clean) && !isList && !KNOWN_CAST_ATOMIC_TYPES.contains(clean)) {
-            throw new XsltStaticError("XPST0051", "Unknown atomic type: " + targetType);
+            throw new StaticError("XPST0051", "Unknown atomic type: " + targetType);
         }
         Sequence atomized = XdmCoercion.atomize(seq);
         if (atomized.isEmpty()) {
             if (allowsEmpty) {
                 return Sequence.empty();
             }
-            throw new XsltDynamicError("XPTY0004", "Empty sequence not allowed for cast as " + targetType);
+            throw new DynamicError("XPTY0004", "Empty sequence not allowed for cast as " + targetType);
         }
         if (isList) {
             return constructListType(atomized, clean);
         }
         if (atomized.size() > 1) {
-            throw new XsltDynamicError("XPTY0004", "Sequence of more than one item cannot be cast to atomic type: size=" + atomized.size());
+            throw new DynamicError("XPTY0004", "Sequence of more than one item cannot be cast to atomic type: size=" + atomized.size());
         }
         AtomicItem item = (AtomicItem) atomized.head();
         return castAtomicItem(item, clean, namespaces);
@@ -121,17 +120,17 @@ public final class XsCastHelper {
 
     public static Sequence castSequence(Sequence seq, AtomicType targetType, boolean allowsEmpty, Map<String, String> namespaces) {
         if (targetType == null) {
-            throw new XsltStaticError("XPST0051", "Unknown atomic type: null");
+            throw new StaticError("XPST0051", "Unknown atomic type: null");
         }
         Sequence atomized = XdmCoercion.atomize(seq);
         if (atomized.isEmpty()) {
             if (allowsEmpty) {
                 return Sequence.empty();
             }
-            throw new XsltDynamicError("XPTY0004", "Empty sequence not allowed for cast as " + targetType);
+            throw new DynamicError("XPTY0004", "Empty sequence not allowed for cast as " + targetType);
         }
         if (atomized.size() > 1) {
-            throw new XsltDynamicError("XPTY0004", "Sequence of more than one item cannot be cast to atomic type: size=" + atomized.size());
+            throw new DynamicError("XPTY0004", "Sequence of more than one item cannot be cast to atomic type: size=" + atomized.size());
         }
         AtomicItem item = (AtomicItem) atomized.head();
         return targetType == AtomicType.QNAME ? castToQName(item, namespaces) : XdmCoercion.castAs(item, targetType);
@@ -139,7 +138,7 @@ public final class XsCastHelper {
 
     public static boolean castableSequence(Sequence seq, AtomicType targetType, boolean allowsEmpty, Map<String, String> namespaces) {
         if (targetType == null) {
-            throw new XsltStaticError("XPST0051", "Unknown atomic type: null");
+            throw new StaticError("XPST0051", "Unknown atomic type: null");
         }
         Sequence atomized;
         try {
@@ -169,20 +168,20 @@ public final class XsCastHelper {
 
     public static Sequence castSequence(Sequence seq, AtomicItemType targetType, boolean allowsEmpty, Map<String, String> namespaces) {
         if (targetType == null) {
-            throw new XsltStaticError("XPST0051", "Unknown atomic type: null");
+            throw new StaticError("XPST0051", "Unknown atomic type: null");
         }
         if (targetType == AtomicItemType.ANY_ATOMIC_TYPE || targetType == AtomicItemType.NOTATION) {
-            throw new XsltStaticError("XPST0080", "Target type of cast cannot be " + targetType.typeName());
+            throw new StaticError("XPST0080", "Target type of cast cannot be " + targetType.typeName());
         }
         Sequence atomized = XdmCoercion.atomize(seq);
         if (atomized.isEmpty()) {
             if (allowsEmpty) {
                 return Sequence.empty();
             }
-            throw new XsltDynamicError("XPTY0004", "Empty sequence not allowed for cast as " + targetType.typeName());
+            throw new DynamicError("XPTY0004", "Empty sequence not allowed for cast as " + targetType.typeName());
         }
         if (atomized.size() > 1) {
-            throw new XsltDynamicError("XPTY0004", "Sequence of more than one item cannot be cast to atomic type: size=" + atomized.size());
+            throw new DynamicError("XPTY0004", "Sequence of more than one item cannot be cast to atomic type: size=" + atomized.size());
         }
         AtomicItem item = (AtomicItem) atomized.head();
         return castAtomicItem(item, targetType, namespaces);
@@ -190,10 +189,10 @@ public final class XsCastHelper {
 
     public static boolean castableSequence(Sequence seq, AtomicItemType targetType, boolean allowsEmpty, Map<String, String> namespaces) {
         if (targetType == null) {
-            throw new XsltStaticError("XPST0051", "Unknown atomic type: null");
+            throw new StaticError("XPST0051", "Unknown atomic type: null");
         }
         if (targetType == AtomicItemType.ANY_ATOMIC_TYPE || targetType == AtomicItemType.NOTATION) {
-            throw new XsltStaticError("XPST0080", "Target type of castable cannot be " + targetType.typeName());
+            throw new StaticError("XPST0080", "Target type of castable cannot be " + targetType.typeName());
         }
         Sequence atomized;
         try {
@@ -220,11 +219,11 @@ public final class XsCastHelper {
     public static boolean castableSequence(Sequence seq, String targetType, boolean allowsEmpty, Map<String, String> namespaces) {
         String clean = stripXsPrefix(targetType);
         if (isAbstractTargetType(clean)) {
-            throw new XsltStaticError("XPST0080", "Target type of castable cannot be " + targetType);
+            throw new StaticError("XPST0080", "Target type of castable cannot be " + targetType);
         }
         boolean isList = "NMTOKENS".equals(clean) || "IDREFS".equals(clean) || "ENTITIES".equals(clean);
         if (!"numeric".equals(clean) && !"error".equals(clean) && !isList && !KNOWN_CAST_ATOMIC_TYPES.contains(clean)) {
-            throw new XsltStaticError("XPST0051", "Unknown atomic type: " + targetType);
+            throw new StaticError("XPST0051", "Unknown atomic type: " + targetType);
         }
         Sequence atomized;
         try {
@@ -259,7 +258,7 @@ public final class XsCastHelper {
     public static AtomicItem castAtomicItem(AtomicItem item, String targetType, Map<String, String> namespaces) {
         String clean = stripXsPrefix(targetType);
         if ("error".equals(clean)) {
-            throw new XsltDynamicError("FORG0001", "Cannot cast non-empty value to xs:error");
+            throw new DynamicError("FORG0001", "Cannot cast non-empty value to xs:error");
         }
         if ("numeric".equals(clean)) {
             return XdmCoercion.castToNumeric(item);
@@ -287,23 +286,23 @@ public final class XsCastHelper {
         if ("dateTimeStamp".equals(clean)) {
             DateTimeValue dt = (DateTimeValue) XdmCoercion.castAs(item, AtomicType.DATE_TIME);
             if (dt.offset() == null) {
-                throw new XsltDynamicError("FORG0001", "xs:dateTimeStamp requires an explicit timezone: " + item.stringValue());
+                throw new DynamicError("FORG0001", "xs:dateTimeStamp requires an explicit timezone: " + item.stringValue());
             }
             return new DateTimeValue(dt.asLocalDateTime(), dt.offset(), dt.rawString(), "dateTimeStamp");
         }
         AtomicType targetAtomicType = toPrimitiveAtomicType(clean);
         if (targetAtomicType == null) {
-            throw new XsltStaticError("XPST0051", "Unknown atomic type: " + targetType);
+            throw new StaticError("XPST0051", "Unknown atomic type: " + targetType);
         }
         return XdmCoercion.castAs(item, targetAtomicType);
     }
 
     public static AtomicItem castAtomicItem(AtomicItem item, AtomicItemType targetType, Map<String, String> namespaces) {
         if (targetType == null) {
-            throw new XsltStaticError("XPST0051", "Unknown atomic type: null");
+            throw new StaticError("XPST0051", "Unknown atomic type: null");
         }
         return switch (targetType) {
-            case ERROR -> throw new XsltDynamicError("FORG0001", "Cannot cast non-empty value to xs:error");
+            case ERROR -> throw new DynamicError("FORG0001", "Cannot cast non-empty value to xs:error");
             case NUMERIC -> XdmCoercion.castToNumeric(item);
             case STRING, NORMALIZED_STRING, TOKEN, LANGUAGE, NMTOKEN, NAME, NCNAME, ID, IDREF, ENTITY ->
                     castToStringSubtype(item.stringValue(), targetType.localName());
@@ -327,16 +326,16 @@ public final class XsCastHelper {
             case DATE_TIME_STAMP -> {
                 DateTimeValue dt = (DateTimeValue) XdmCoercion.castAs(item, AtomicType.DATE_TIME);
                 if (dt.offset() == null) {
-                    throw new XsltDynamicError("FORG0001", "xs:dateTimeStamp requires an explicit timezone: " + item.stringValue());
+                    throw new DynamicError("FORG0001", "xs:dateTimeStamp requires an explicit timezone: " + item.stringValue());
                 }
                 yield new DateTimeValue(dt.asLocalDateTime(), dt.offset(), dt.rawString(), "dateTimeStamp");
             }
             case ANY_ATOMIC_TYPE, NOTATION ->
-                    throw new XsltStaticError("XPST0080", "Target type of cast cannot be " + targetType.typeName());
+                    throw new StaticError("XPST0080", "Target type of cast cannot be " + targetType.typeName());
             default -> {
                 AtomicType prim = targetType.targetAtomicType();
                 if (prim == null) {
-                    throw new XsltStaticError("XPST0051", "Unknown atomic type: " + targetType.typeName());
+                    throw new StaticError("XPST0051", "Unknown atomic type: " + targetType.typeName());
                 }
                 yield XdmCoercion.castAs(item, prim);
             }
@@ -349,15 +348,15 @@ public final class XsCastHelper {
             return Sequence.empty();
         }
         if (atomized.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:" + localName);
+            throw new TypeError("XPTY0004", "Sequence of more than one item cannot be cast to xs:" + localName);
         }
         Item head = atomized.head();
         if (!(head instanceof StringValue || head instanceof UntypedAtomic || head instanceof DoeStringValue)) {
-            throw new XsltTypeError("XPTY0004", "Cannot cast " + head.getClass().getSimpleName() + " to xs:" + localName);
+            throw new TypeError("XPTY0004", "Cannot cast " + head.getClass().getSimpleName() + " to xs:" + localName);
         }
         String collapsed = collapseXmlWhitespace(head.stringValue());
         if (collapsed.isEmpty()) {
-            throw new XsltDynamicError("FORG0001", "Empty value is invalid for xs:" + localName + " (minLength=1)");
+            throw new DynamicError("FORG0001", "Empty value is invalid for xs:" + localName + " (minLength=1)");
         }
         String[] parts = collapsed.split(" ");
         String itemSubtype = switch (localName) {
@@ -372,12 +371,12 @@ public final class XsCastHelper {
             switch (localName) {
                 case "NMTOKENS" -> {
                     if (!isValidNmtoken(part)) {
-                        throw new XsltDynamicError("FORG0001", "Invalid NMTOKEN in xs:NMTOKENS: " + part);
+                        throw new DynamicError("FORG0001", "Invalid NMTOKEN in xs:NMTOKENS: " + part);
                     }
                 }
                 case "IDREFS", "ENTITIES" -> {
                     if (!isValidNCName(part)) {
-                        throw new XsltDynamicError("FORG0001", "Invalid NCName in xs:" + localName + ": " + part);
+                        throw new DynamicError("FORG0001", "Invalid NCName in xs:" + localName + ": " + part);
                     }
                 }
                 default -> {}
@@ -448,7 +447,7 @@ public final class XsCastHelper {
             default -> false;
         };
         if (!valid) {
-            throw new XsltDynamicError("FORG0001", "Invalid xs:" + subtype + " value: '" + raw + "'");
+            throw new DynamicError("FORG0001", "Invalid xs:" + subtype + " value: '" + raw + "'");
         }
         return StringValue.of(collapsed, subtype);
     }
@@ -458,11 +457,11 @@ public final class XsCastHelper {
             return qv;
         }
         if (!isStringCompatible(item.atomicType())) {
-            throw new XsltTypeError("XPTY0004", "Cannot cast " + item.atomicType() + " to xs:QName");
+            throw new TypeError("XPTY0004", "Cannot cast " + item.atomicType() + " to xs:QName");
         }
         String str = trimXmlWhitespace(item.stringValue());
         if (!isValidQName(str)) {
-            throw new XsltDynamicError("FORG0001", "Invalid lexical QName: '" + item.stringValue() + "'");
+            throw new DynamicError("FORG0001", "Invalid lexical QName: '" + item.stringValue() + "'");
         }
         int colon = str.indexOf(':');
         if (colon > 0) {
@@ -472,7 +471,7 @@ public final class XsCastHelper {
                     ? XML_NS
                     : (namespaces != null ? namespaces.get(prefix) : null);
             if (uri == null) {
-                throw new XsltDynamicError("FONS0004", "Namespace prefix '" + prefix + "' is not declared for QName cast");
+                throw new DynamicError("FONS0004", "Namespace prefix '" + prefix + "' is not declared for QName cast");
             }
             return QNameValue.of(prefix, uri, local);
         }
@@ -498,7 +497,7 @@ public final class XsCastHelper {
             default -> false;
         };
         if (!ok) {
-            throw new XsltDynamicError("FORG0001", "Value '" + raw + "' is out of range for xs:" + type);
+            throw new DynamicError("FORG0001", "Value '" + raw + "' is out of range for xs:" + type);
         }
     }
 

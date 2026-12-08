@@ -392,14 +392,14 @@ public final class DagnyTransformer extends Transformer {
 
             de.lyca.dagny.runtime.transform.FunctionDefinition func = TransformRuntime.getFunctionByQName(uri, local, arity);
             if (func == null) {
-                throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0041", "Initial function not found: " + initialFunction + "#" + arity);
+                throw new de.lyca.dagny.runtime.error.DynamicError("XTDE0041", "Initial function not found: " + initialFunction + "#" + arity);
             }
             String vis = func.declaredVisibility();
             if (!"public".equals(vis) && !"final".equals(vis)) {
-                throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0041", "Initial function must be declared public or final: " + initialFunction);
+                throw new de.lyca.dagny.runtime.error.DynamicError("XTDE0041", "Initial function must be declared public or final: " + initialFunction);
             }
             if ("abstract".equals(func.visibility())) {
-                throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE3052", "Cannot invoke abstract function: " + initialFunction + "#" + arity);
+                throw new de.lyca.dagny.runtime.error.DynamicError("XTDE3052", "Cannot invoke abstract function: " + initialFunction + "#" + arity);
             }
 
             Sequence result = func.invoke(store, -1, funcArgs, controller);
@@ -427,7 +427,7 @@ public final class DagnyTransformer extends Transformer {
                                        stylesheet.findTemplateByName("initial-template") != null)) {
                 initialTemplate = "xsl:initial-template";
             } else {
-                throw new de.lyca.dagny.runtime.error.XsltDynamicError("XTDE0044", "Transformation invoked without an initial template and without an initial match selection");
+                throw new de.lyca.dagny.runtime.error.DynamicError("XTDE0044", "Transformation invoked without an initial template and without an initial match selection");
             }
         }
 

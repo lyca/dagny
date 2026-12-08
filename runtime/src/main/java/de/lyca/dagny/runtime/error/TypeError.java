@@ -8,7 +8,7 @@ import de.lyca.dagny.runtime.xdm.Sequence;
 /**
  * Represents an XSLT or XPath type error (XTTE / XPTY).
  */
-public non-sealed class TypeError extends XPathException {
+public final class TypeError extends XPathException {
 
     public static final StructuredQName XPTY0004 = StructuredQName.of(StructuredQName.ERR_PREFIX, StructuredQName.ERR_NAMESPACE, "XPTY0004");
     public static final StructuredQName XPTY0019 = StructuredQName.of(StructuredQName.ERR_PREFIX, StructuredQName.ERR_NAMESPACE, "XPTY0019");
@@ -23,6 +23,10 @@ public non-sealed class TypeError extends XPathException {
 
     public TypeError(String errorCode, SourceLocation location, String message) {
         super(errorCode, location, message);
+    }
+
+    public TypeError(String errorCode, SourceLocation location, String message, Throwable cause) {
+        super(errorCode, location, message, cause);
     }
 
     public TypeError(String errorCode, String message) {

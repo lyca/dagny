@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.xdm;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import org.junit.jupiter.api.Test;
@@ -174,21 +174,21 @@ class XdmCoercionTest {
 
         // Non-zero padding bits in base64Binary -> FORG0001
         assertThatThrownBy(() -> BinaryValue.parseBase64("AB=="))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
         assertThatThrownBy(() -> BinaryValue.parseBase64("AAB="))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
         // Length not multiple of 4 -> FORG0001
         assertThatThrownBy(() -> BinaryValue.parseBase64("Zm9"))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
         // Disallowed binary casts -> XPTY0004
         assertThatThrownBy(() -> XdmCoercion.castAs(b64, AtomicType.INTEGER))
-                .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
+                .isInstanceOf(TypeError.class).hasMessageContaining("XPTY0004");
         assertThatThrownBy(() -> XdmCoercion.castAs(hex, AtomicType.ANY_URI))
-                .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
+                .isInstanceOf(TypeError.class).hasMessageContaining("XPTY0004");
 
         // Odd length hex -> FORG0001
         assertThatThrownBy(() -> BinaryValue.parseHex("0aF"))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
     }
 
     @Test
@@ -199,11 +199,11 @@ class XdmCoercionTest {
         assertThat(gmd.stringValue()).isEqualTo("--02-29Z");
 
         assertThatThrownBy(() -> GregorianValue.parse("0000", AtomicType.G_YEAR))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
         assertThatThrownBy(() -> GregorianValue.parse("02026", AtomicType.G_YEAR))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
         assertThatThrownBy(() -> GregorianValue.parse("--02-30", AtomicType.G_MONTH_DAY))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
 
         // Strict numeric lexical checks & FOCA0002
         assertThatThrownBy(() -> XdmCoercion.castAs(StringValue.of("1.0d"), AtomicType.DOUBLE))
@@ -228,7 +228,7 @@ class XdmCoercionTest {
         assertThat(XdmCoercion.castAs(DoubleValue.NaN, AtomicType.BOOLEAN)).isEqualTo(BooleanValue.FALSE);
         assertThat(XdmCoercion.castAs(FloatValue.of(-0.0f), AtomicType.BOOLEAN)).isEqualTo(BooleanValue.FALSE);
         assertThatThrownBy(() -> XdmCoercion.castAs(FloatValue.of(1.0f), AtomicType.ANY_URI))
-                .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
+                .isInstanceOf(TypeError.class).hasMessageContaining("XPTY0004");
     }
 
     @Test
@@ -246,11 +246,11 @@ class XdmCoercionTest {
         assertThatThrownBy(() -> XdmCoercion.effectiveBooleanValue((FunctionItem) args -> Sequence.empty()))
                 .isInstanceOf(XdmException.class).hasMessageContaining("FORG0006");
         assertThatThrownBy(() -> XdmCoercion.effectiveBooleanValue(new AbstractVariableSequence("v")))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("XTDE3052");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("XTDE3052");
 
         Sequence nestedArr = ArrayItem.of(IntegerValue.of(1), StringValue.of("x"));
         assertThat(XdmCoercion.atomize(nestedArr)).isEqualTo(Sequence.of(IntegerValue.of(1), StringValue.of("x")));
         assertThatThrownBy(() -> XdmCoercion.atomize((FunctionItem) args -> Sequence.empty()))
-                .isInstanceOf(XsltTypeError.class).hasMessageContaining("FOTY0013");
+                .isInstanceOf(TypeError.class).hasMessageContaining("FOTY0013");
     }
 }

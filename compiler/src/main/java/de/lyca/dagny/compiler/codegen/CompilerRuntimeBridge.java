@@ -9,7 +9,7 @@ import de.lyca.dagny.compiler.xslt.eval.AstAvtEvaluator;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
 import de.lyca.dagny.compiler.xslt.eval.XPathFunctionHelper;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.OutputProperties;
 import de.lyca.dagny.runtime.transform.CompilerServices;
@@ -89,7 +89,7 @@ public final class CompilerRuntimeBridge implements CompilerServices.Provider {
             if (format != null && !format.isEmpty() && stylesheet != null) {
                 String resolvedFormat = stylesheet.resolveNamedOutputFormat(format, inScopeNs);
                 if (resolvedFormat == null) {
-                    throw new XsltDynamicError("XTDE1460", "Unknown output format: " + format);
+                    throw new DynamicError("XTDE1460", "Unknown output format: " + format);
                 }
                 format = resolvedFormat;
             }

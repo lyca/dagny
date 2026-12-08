@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.fn;
 
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.xdm.AtomicType;
 import de.lyca.dagny.runtime.xdm.DateTimeValue;
 import de.lyca.dagny.runtime.xdm.DateValue;
@@ -29,7 +29,7 @@ public final class DateTimeComponentFunctions {
         Item head = arg.head();
         if (head instanceof DateTimeValue dtv) return dtv;
         if (head instanceof UntypedAtomic ua) return DateTimeValue.of(ua.stringValue());
-        throw new XsltTypeError("XPTY0004", fnName + " requires xs:dateTime?, got " + head.getClass().getSimpleName());
+        throw new TypeError("XPTY0004", fnName + " requires xs:dateTime?, got " + head.getClass().getSimpleName());
     }
 
     private static DateValue toDateValue(Sequence arg, String fnName) {
@@ -37,7 +37,7 @@ public final class DateTimeComponentFunctions {
         Item head = arg.head();
         if (head instanceof DateValue dv) return dv;
         if (head instanceof UntypedAtomic ua) return DateValue.of(ua.stringValue());
-        throw new XsltTypeError("XPTY0004", fnName + " requires xs:date?, got " + head.getClass().getSimpleName());
+        throw new TypeError("XPTY0004", fnName + " requires xs:date?, got " + head.getClass().getSimpleName());
     }
 
     private static TimeValue toTimeValue(Sequence arg, String fnName) {
@@ -45,7 +45,7 @@ public final class DateTimeComponentFunctions {
         Item head = arg.head();
         if (head instanceof TimeValue tv) return tv;
         if (head instanceof UntypedAtomic ua) return TimeValue.of(ua.stringValue());
-        throw new XsltTypeError("XPTY0004", fnName + " requires xs:time?, got " + head.getClass().getSimpleName());
+        throw new TypeError("XPTY0004", fnName + " requires xs:time?, got " + head.getClass().getSimpleName());
     }
 
     private static DurationValue toDurationValue(Sequence arg, String fnName) {
@@ -53,7 +53,7 @@ public final class DateTimeComponentFunctions {
         Item head = arg.head();
         if (head instanceof DurationValue dur) return dur;
         if (head instanceof UntypedAtomic ua) return DurationValue.parse(ua.stringValue(), AtomicType.DURATION);
-        throw new XsltTypeError("XPTY0004", fnName + " requires xs:duration?, got " + head.getClass().getSimpleName());
+        throw new TypeError("XPTY0004", fnName + " requires xs:duration?, got " + head.getClass().getSimpleName());
     }
 
     public static Sequence yearFromDateTime(Sequence arg) {

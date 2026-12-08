@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.serializer;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NamePool;
@@ -85,15 +85,15 @@ public final class SerializationParameterParser {
             } else {
                 Path p = Path.of(href.trim());
                 if (!Files.exists(p)) {
-                    throw new XsltDynamicError("SEPM0016", "Serialization parameter document not found: " + href);
+                    throw new DynamicError("SEPM0016", "Serialization parameter document not found: " + href);
                 }
                 store = loader.load(p, null);
             }
             return parseStore(store);
-        } catch (XsltDynamicError e) {
+        } catch (DynamicError e) {
             throw e;
         } catch (Exception e) {
-            throw new XsltDynamicError("SEPM0016", "Failed to load serialization parameter document '" + href + "': " + e.getMessage(), e);
+            throw new DynamicError("SEPM0016", "Failed to load serialization parameter document '" + href + "': " + e.getMessage(), e);
         }
     }
 
@@ -108,7 +108,7 @@ public final class SerializationParameterParser {
         }
         if (rootElem == NodeStore.NULL_NODE || !SERIALIZATION_NS.equals(store.getUri(rootElem))
                 || !"serialization-parameters".equals(store.getLocalName(rootElem))) {
-            throw new XsltDynamicError("SEPM0017", "Invalid serialization-parameters root element");
+            throw new DynamicError("SEPM0017", "Invalid serialization-parameters root element");
         }
         return parseElement(store, rootElem);
     }
@@ -180,7 +180,7 @@ public final class SerializationParameterParser {
                             String ch = store.getAttribute(cm, "character");
                             String ms = store.getAttribute(cm, "map-string");
                             if (ch == null || ch.codePointCount(0, ch.length()) != 1 || ms == null) {
-                                throw new XsltDynamicError("SEPM0016", "Invalid character-map entry in parameter document");
+                                throw new DynamicError("SEPM0016", "Invalid character-map entry in parameter document");
                             }
                             charMaps.put(ch, ms);
                         }
@@ -281,14 +281,14 @@ public final class SerializationParameterParser {
         Boolean effBuildTree = buildTreeStr != null ? Boolean.valueOf(parseBool(buildTreeStr, "build-tree", true)) : baseProps.buildTree();
 
         if (doctypePublic != null && !OutputProperties.isValidPubid(doctypePublic)) {
-            throw new XsltDynamicError("SEPM0016", "Invalid doctype-public in result-document: " + doctypePublic);
+            throw new DynamicError("SEPM0016", "Invalid doctype-public in result-document: " + doctypePublic);
         }
         if (htmlVersion != null) {
             htmlVersion = htmlVersion.trim();
             try {
                 new BigDecimal(htmlVersion);
             } catch (NumberFormatException e) {
-                throw new XsltDynamicError("XTSE0020", "Invalid html-version: " + htmlVersion);
+                throw new DynamicError("XTSE0020", "Invalid html-version: " + htmlVersion);
             }
         } else {
             htmlVersion = baseProps.htmlVersion();
@@ -298,7 +298,7 @@ public final class SerializationParameterParser {
             if (!"NFC".equalsIgnoreCase(normalizationForm) && !"NFD".equalsIgnoreCase(normalizationForm)
                     && !"NFKC".equalsIgnoreCase(normalizationForm) && !"NFKD".equalsIgnoreCase(normalizationForm)
                     && !"none".equalsIgnoreCase(normalizationForm)) {
-                throw new XsltDynamicError("SESU0011", "Unsupported normalization-form: " + normalizationForm);
+                throw new DynamicError("SESU0011", "Unsupported normalization-form: " + normalizationForm);
             }
         } else {
             normalizationForm = baseProps.normalizationForm();
@@ -307,7 +307,7 @@ public final class SerializationParameterParser {
         String effMethod = (method != null && !method.isBlank()) ? method.trim() : baseProps.method();
         String effVersion = outputVersion != null ? outputVersion.trim() : baseProps.version();
         if (undecl && "1.0".equals(effVersion) && "xml".equalsIgnoreCase(effMethod)) {
-            throw new XsltDynamicError("SEPM0010", "undeclare-prefixes='yes' cannot be used with version='1.0'");
+            throw new DynamicError("SEPM0010", "undeclare-prefixes='yes' cannot be used with version='1.0'");
         }
 
         return new OutputProperties(
@@ -333,19 +333,19 @@ public final class SerializationParameterParser {
         String v = raw.trim().toLowerCase();
         if ("yes".equals(v) || "true".equals(v) || "1".equals(v)) return true;
         if ("no".equals(v) || "false".equals(v) || "0".equals(v)) return false;
-        throw new XsltDynamicError("SEPM0016", "Invalid boolean value for " + attrName + ": " + raw);
+        throw new DynamicError("SEPM0016", "Invalid boolean value for " + attrName + ": " + raw);
     }
 
     private static String normalizeStandalone(String s) {
         if ("yes".equals(s) || "true".equals(s) || "1".equals(s)) return "yes";
         if ("no".equals(s) || "false".equals(s) || "0".equals(s)) return "no";
         if ("omit".equals(s)) return "omit";
-        throw new XsltDynamicError("SEPM0016", "Invalid standalone value: " + s);
+        throw new DynamicError("SEPM0016", "Invalid standalone value: " + s);
     }
 
     private static String resolveQName(String qname, Map<String, String> inScopeNs) {
         if (qname == null || qname.isEmpty()) {
-            throw new XsltDynamicError("SEPM0016", "Empty QName in serialization parameter");
+            throw new DynamicError("SEPM0016", "Empty QName in serialization parameter");
         }
         qname = qname.trim();
         if (qname.startsWith("Q{")) {
@@ -354,27 +354,27 @@ public final class SerializationParameterParser {
                 String uri = qname.substring(2, close);
                 String local = qname.substring(close + 1).trim();
                 if (!TypeValidator.isValidNCName(local)) {
-                    throw new XsltDynamicError("SEPM0016", "Invalid local name in EQName: '" + local + "'");
+                    throw new DynamicError("SEPM0016", "Invalid local name in EQName: '" + local + "'");
                 }
                 return uri.isEmpty() ? local : "Q{" + uri + "}" + local;
             }
-            throw new XsltDynamicError("SEPM0016", "Invalid EQName: '" + qname + "'");
+            throw new DynamicError("SEPM0016", "Invalid EQName: '" + qname + "'");
         }
         int colon = qname.indexOf(':');
         if (colon > 0) {
             String pfx = qname.substring(0, colon);
             String loc = qname.substring(colon + 1);
             if (!TypeValidator.isValidNCName(pfx) || !TypeValidator.isValidNCName(loc) || loc.contains(":")) {
-                throw new XsltDynamicError("SEPM0016", "Invalid QName: '" + qname + "'");
+                throw new DynamicError("SEPM0016", "Invalid QName: '" + qname + "'");
             }
             String uri = inScopeNs != null ? inScopeNs.get(pfx) : null;
             if (uri == null) {
-                throw new XsltDynamicError("SEPM0016", "Undeclared prefix '" + pfx + "' in QName '" + qname + "'");
+                throw new DynamicError("SEPM0016", "Undeclared prefix '" + pfx + "' in QName '" + qname + "'");
             }
             return "Q{" + uri + "}" + loc;
         }
         if (colon == 0 || !TypeValidator.isValidNCName(qname)) {
-            throw new XsltDynamicError("SEPM0016", "Invalid NCName/QName: '" + qname + "'");
+            throw new DynamicError("SEPM0016", "Invalid NCName/QName: '" + qname + "'");
         }
         String defUri = inScopeNs != null ? inScopeNs.get("") : null;
         return (defUri != null && !defUri.isEmpty()) ? "Q{" + defUri + "}" + qname : qname;

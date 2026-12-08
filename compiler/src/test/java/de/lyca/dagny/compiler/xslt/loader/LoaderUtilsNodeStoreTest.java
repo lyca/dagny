@@ -4,7 +4,7 @@
 package de.lyca.dagny.compiler.xslt.loader;
 
 import de.lyca.dagny.runtime.collation.CollationRegistry;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
@@ -202,11 +202,11 @@ class LoaderUtilsNodeStoreTest {
         assertThat(LoaderUtils.resolveQName(store, sheet, "plainName")).isEqualTo("plainName");
 
         assertThatThrownBy(() -> LoaderUtils.resolveQName(store, sheet, "unknown:func"))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0280");
 
         assertThatThrownBy(() -> LoaderUtils.resolveQName(store, sheet, ":invalid"))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0020");
 
         // Mode QName resolution
@@ -234,7 +234,7 @@ class LoaderUtilsNodeStoreTest {
         assertThat(exts).contains("http://example.com/ext");
 
         assertThatThrownBy(() -> LoaderUtils.parseExtensionPrefixes(store, res, Set.of()))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0800");
     }
 
@@ -289,7 +289,7 @@ class LoaderUtilsNodeStoreTest {
         assertThat(LoaderUtils.resolvePrefixForNameTest(store, sheet, "#default")).isNull();
         assertThat(LoaderUtils.resolvePrefixForNameTest(store, sheet, "xs")).isEqualTo("http://www.w3.org/2001/XMLSchema");
         assertThatThrownBy(() -> LoaderUtils.resolvePrefixForNameTest(store, sheet, "unknown"))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0280");
     }
 
@@ -306,11 +306,11 @@ class LoaderUtilsNodeStoreTest {
         int t2 = findElementWithAttr(store3, "template", "name", "t2");
 
         assertThatThrownBy(() -> LoaderUtils.validateAllowedAttributes(store3, t, Set.of("name"), "3.0"))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0090");
 
         assertThatThrownBy(() -> LoaderUtils.validateAllowedAttributes(store3, t2, Set.of("name"), "3.0"))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0090");
 
         // In 4.0 forwards compatibility mode, unknown unprefixed attribute is allowed

@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.xdm;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 
 import java.util.Arrays;
 import java.util.Base64;
@@ -40,19 +40,19 @@ public final class BinaryValue implements AtomicItem {
 
     public static BinaryValue parseHex(String raw) {
         if (raw == null) {
-            throw new XsltDynamicError("FORG0001", "Invalid xs:hexBinary: null");
+            throw new DynamicError("FORG0001", "Invalid xs:hexBinary: null");
         }
         String s = trimXmlWhitespace(raw);
         int len = s.length();
         if ((len & 1) != 0) {
-            throw new XsltDynamicError("FORG0001", "Invalid xs:hexBinary (odd length): " + raw);
+            throw new DynamicError("FORG0001", "Invalid xs:hexBinary (odd length): " + raw);
         }
         byte[] decoded = new byte[len >>> 1];
         for (int i = 0; i < len; i += 2) {
             int hi = hexDigit(s.charAt(i));
             int lo = hexDigit(s.charAt(i + 1));
             if (hi < 0 || lo < 0) {
-                throw new XsltDynamicError("FORG0001", "Invalid xs:hexBinary character in: " + raw);
+                throw new DynamicError("FORG0001", "Invalid xs:hexBinary character in: " + raw);
             }
             decoded[i >>> 1] = (byte) ((hi << 4) | lo);
         }
@@ -61,7 +61,7 @@ public final class BinaryValue implements AtomicItem {
 
     public static BinaryValue parseBase64(String raw) {
         if (raw == null) {
-            throw new XsltDynamicError("FORG0001", "Invalid xs:base64Binary: null");
+            throw new DynamicError("FORG0001", "Invalid xs:base64Binary: null");
         }
         StringBuilder cleaned = new StringBuilder(raw.length());
         for (int i = 0; i < raw.length(); i++) {
@@ -75,7 +75,7 @@ public final class BinaryValue implements AtomicItem {
             return new BinaryValue(AtomicType.BASE64_BINARY, new byte[0]);
         }
         if ((len & 3) != 0) {
-            throw new XsltDynamicError("FORG0001", "Invalid xs:base64Binary length (must be multiple of 4): " + raw);
+            throw new DynamicError("FORG0001", "Invalid xs:base64Binary length (must be multiple of 4): " + raw);
         }
         int pad = 0;
         if (cleaned.charAt(len - 1) == '=') {
@@ -87,25 +87,25 @@ public final class BinaryValue implements AtomicItem {
         int dataEnd = len - pad;
         for (int i = 0; i < dataEnd; i++) {
             if (!isBase64DataChar(cleaned.charAt(i))) {
-                throw new XsltDynamicError("FORG0001", "Invalid xs:base64Binary character in: " + raw);
+                throw new DynamicError("FORG0001", "Invalid xs:base64Binary character in: " + raw);
             }
         }
         if (pad == 2) {
             char c = cleaned.charAt(len - 3);
             if (B64_2EQ_PENULT.indexOf(c) < 0) {
-                throw new XsltDynamicError("FORG0001", "Invalid xs:base64Binary non-zero padding bits before '==': " + raw);
+                throw new DynamicError("FORG0001", "Invalid xs:base64Binary non-zero padding bits before '==': " + raw);
             }
         } else if (pad == 1) {
             char c = cleaned.charAt(len - 2);
             if (B64_1EQ_PENULT.indexOf(c) < 0) {
-                throw new XsltDynamicError("FORG0001", "Invalid xs:base64Binary non-zero padding bits before '=': " + raw);
+                throw new DynamicError("FORG0001", "Invalid xs:base64Binary non-zero padding bits before '=': " + raw);
             }
         }
         try {
             byte[] decoded = Base64.getDecoder().decode(cleaned.toString());
             return new BinaryValue(AtomicType.BASE64_BINARY, decoded);
         } catch (IllegalArgumentException e) {
-            throw new XsltDynamicError("FORG0001", "Invalid xs:base64Binary: " + raw, e);
+            throw new DynamicError("FORG0001", "Invalid xs:base64Binary: " + raw, e);
         }
     }
 

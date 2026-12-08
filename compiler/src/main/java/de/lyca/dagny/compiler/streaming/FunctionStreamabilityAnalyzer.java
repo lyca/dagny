@@ -37,7 +37,7 @@ import de.lyca.dagny.compiler.xslt.model.SequenceInstruction;
 import de.lyca.dagny.compiler.xslt.model.ValueOfInstruction;
 import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.type.SequenceType;
 
 import java.util.List;
@@ -66,12 +66,12 @@ final class FunctionStreamabilityAnalyzer {
         String streamability = func.streamability();
         if (streamability == null || "unclassified".equals(streamability)) return;
         if (func.params().isEmpty()) {
-            throw new XsltStaticError("XTSE3155", "Function with declared streamability cannot have arity zero: " + func.name());
+            throw new StaticError("XTSE3155", "Function with declared streamability cannot have arity zero: " + func.name());
         }
         ParamInstruction firstParam = func.params().get(0);
         SequenceType firstType = firstParam.asType();
         if (!"absorbing".equals(streamability) && (firstType == null || firstType.occurrence().allows(2))) {
-            throw new XsltStaticError("XTSE3430", "First parameter of streamable function must not allow more than one item: " + func.name());
+            throw new StaticError("XTSE3430", "First parameter of streamable function must not allow more than one item: " + func.name());
         }
         String streamedParamName = firstParam.name();
         if (!"ascent".equals(streamability) && !"inspection".equals(streamability) && !"filter".equals(streamability)) {
@@ -85,44 +85,44 @@ final class FunctionStreamabilityAnalyzer {
         switch (streamability) {
             case "absorbing" -> {
                 if (!bodyType.isGrounded()) {
-                    throw new XsltStaticError("XTSE3430", "Absorbing function must have grounded result posture: " + func.name());
+                    throw new StaticError("XTSE3430", "Absorbing function must have grounded result posture: " + func.name());
                 }
             }
             case "inspection" -> {
                 if (!bodyType.isGrounded()) {
-                    throw new XsltStaticError("XTSE3430", "Inspection function must have grounded result posture: " + func.name());
+                    throw new StaticError("XTSE3430", "Inspection function must have grounded result posture: " + func.name());
                 }
                 if (bodyType.isConsuming()) {
-                    throw new XsltStaticError("XTSE3430", "Inspection function must have motionless sweep: " + func.name());
+                    throw new StaticError("XTSE3430", "Inspection function must have motionless sweep: " + func.name());
                 }
             }
             case "filter" -> {
                 if (!bodyType.isStriding()) {
-                    throw new XsltStaticError("XTSE3430", "Filter function must have striding result posture: " + func.name());
+                    throw new StaticError("XTSE3430", "Filter function must have striding result posture: " + func.name());
                 }
                 if (bodyType.isConsuming()) {
-                    throw new XsltStaticError("XTSE3430", "Filter function must have motionless sweep: " + func.name());
+                    throw new StaticError("XTSE3430", "Filter function must have motionless sweep: " + func.name());
                 }
             }
             case "shallow-descent" -> {
                 if (!bodyType.isStriding()) {
-                    throw new XsltStaticError("XTSE3430", "Shallow-descent function must have striding result posture: " + func.name());
+                    throw new StaticError("XTSE3430", "Shallow-descent function must have striding result posture: " + func.name());
                 }
             }
             case "deep-descent" -> {
                 if (!bodyType.isStriding() && !bodyType.isCrawling()) {
-                    throw new XsltStaticError("XTSE3430", "Deep-descent function must have striding or crawling result posture: " + func.name());
+                    throw new StaticError("XTSE3430", "Deep-descent function must have striding or crawling result posture: " + func.name());
                 }
             }
             case "ascent" -> {
                 if (!bodyType.isGrounded() && !bodyType.isClimbing()) {
-                    throw new XsltStaticError("XTSE3430", "Ascent function must have grounded or climbing result posture: " + func.name());
+                    throw new StaticError("XTSE3430", "Ascent function must have grounded or climbing result posture: " + func.name());
                 }
                 if (bodyType.isConsuming()) {
-                    throw new XsltStaticError("XTSE3430", "Ascent function must have motionless sweep: " + func.name());
+                    throw new StaticError("XTSE3430", "Ascent function must have motionless sweep: " + func.name());
                 }
             }
-            default -> throw new XsltStaticError("XTSE0020", "Unknown streamability: " + streamability);
+            default -> throw new StaticError("XTSE0020", "Unknown streamability: " + streamability);
         }
     }
 
@@ -130,7 +130,7 @@ final class FunctionStreamabilityAnalyzer {
         if (body == null || body.isEmpty() || streamedParamName == null) return;
         ParamUsage usage = countParamUsageInList(body, streamedParamName);
         if (usage.consumingRefs() > 1 || (usage.consumingRefs() >= 1 && usage.bareSeqProbeRefs() >= 1)) {
-            throw new XsltStaticError("XTSE3430", "Streamed function parameter $" + streamedParamName + " cannot have multiple consuming references");
+            throw new StaticError("XTSE3430", "Streamed function parameter $" + streamedParamName + " cannot have multiple consuming references");
         }
     }
 
@@ -250,7 +250,7 @@ final class FunctionStreamabilityAnalyzer {
                 }
                 ParamUsage retU = countParamUsageInExpr(forExpr.returnExpr(), pName);
                 if (retU.consumingRefs() > 0 || retU.bareSeqProbeRefs() > 0 || containsAnyParamRef(forExpr.returnExpr(), pName)) {
-                    throw new XsltStaticError("XTSE3430", "Streamed function parameter $" + pName + " cannot be evaluated inside for-expression return clause");
+                    throw new StaticError("XTSE3430", "Streamed function parameter $" + pName + " cannot be evaluated inside for-expression return clause");
                 }
                 yield u;
             }

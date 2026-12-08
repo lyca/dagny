@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.fn;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
@@ -71,13 +71,13 @@ class IntegerFormatterTest {
     void testErrors() {
         assertThatThrownBy(() -> IntegerFormatter.formatInteger(
                 Sequence.of(IntegerValue.of(1), IntegerValue.of(2)), StringValue.of("1"), null))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XPTY0004");
 
         for (String bad : new String[]{"", ";", "0#", ",0", "0,", "1,,0", "0\u0660", "1^0", "37^0", "1;x"}) {
             assertThatThrownBy(() -> fmt(1, bad))
                     .as("Expected FODF1310 for: " + bad)
-                    .isInstanceOf(XsltDynamicError.class)
+                    .isInstanceOf(DynamicError.class)
                     .hasMessageContaining("FODF1310");
         }
     }

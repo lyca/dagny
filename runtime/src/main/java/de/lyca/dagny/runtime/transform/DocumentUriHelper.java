@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.key.KeyRuntime;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.xdm.Item;
@@ -27,7 +27,7 @@ public final class DocumentUriHelper {
 
     public static URI resolveDocumentUri(URI baseUri, String uri) {
         if (uri.contains("\\")) {
-            throw new XsltDynamicError("FODC0005", "Invalid URI containing backslash: " + uri);
+            throw new DynamicError("FODC0005", "Invalid URI containing backslash: " + uri);
         }
         try {
             URI raw = new URI(uri);
@@ -39,10 +39,10 @@ public final class DocumentUriHelper {
                     URI escapedUri = new URI(escaped);
                     return baseUri != null ? baseUri.resolve(escapedUri) : escapedUri;
                 } catch (Exception secondFailure) {
-                    throw new XsltDynamicError("FODC0005", "Invalid URI: " + uri, secondFailure);
+                    throw new DynamicError("FODC0005", "Invalid URI: " + uri, secondFailure);
                 }
             }
-            throw new XsltDynamicError("FODC0005", "Invalid URI: " + uri, firstFailure);
+            throw new DynamicError("FODC0005", "Invalid URI: " + uri, firstFailure);
         }
     }
 
@@ -99,7 +99,7 @@ public final class DocumentUriHelper {
             return;
         }
         if (!TypeValidator.isValidNCName(fragment)) {
-            throw new XsltDynamicError("XTDE1160", "Invalid fragment identifier in document(): #" + fragment);
+            throw new DynamicError("XTDE1160", "Invalid fragment identifier in document(): #" + fragment);
         }
 
         Sequence idMatches = KeyRuntime.lookupId(

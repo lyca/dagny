@@ -10,7 +10,7 @@ import de.lyca.dagny.compiler.xslt.model.ParamInstruction;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.compiler.xslt.model.TemplateRule;
 import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -39,23 +39,23 @@ final class PackageOverrideValidator {
             comp = "function";
         }
         if (!Set.of("template", "function", "variable", "attribute-set", "mode", "*").contains(comp)) {
-            throw new XsltStaticError("XTSE0020", "Invalid component in xsl:accept: " + comp);
+            throw new StaticError("XTSE0020", "Invalid component in xsl:accept: " + comp);
         }
         String vis = context.getAttribute(store, ch, "visibility");
         vis = vis != null ? vis.trim() : "";
         if ("abstract".equals(vis) && !isSecondaryPackage) {
-            throw new XsltStaticError("XTSE3080", "visibility='abstract' not allowed on xsl:accept in executable package");
+            throw new StaticError("XTSE3080", "visibility='abstract' not allowed on xsl:accept in executable package");
         }
         if (!Set.of("public", "private", "final", "abstract", "hidden").contains(vis)) {
-            throw new XsltStaticError("XTSE0020", "Invalid visibility in xsl:accept: " + vis);
+            throw new StaticError("XTSE0020", "Invalid visibility in xsl:accept: " + vis);
         }
         String names = context.getAttribute(store, ch, "names");
         names = names != null ? names.trim() : "";
         if (names.isEmpty()) {
-            throw new XsltStaticError("XTSE0020", "names attribute missing or empty in xsl:accept");
+            throw new StaticError("XTSE0020", "names attribute missing or empty in xsl:accept");
         }
         if ("*".equals(comp) && !names.equals("*") && !names.contains(":*") && !names.contains("*")) {
-            throw new XsltStaticError("XTSE3032", "xsl:accept component=* requires wildcard in names attribute");
+            throw new StaticError("XTSE3032", "xsl:accept component=* requires wildcard in names attribute");
         }
         List<String> resolvedTokens = new ArrayList<>();
         for (String tok : names.split("\\s+")) {
@@ -107,10 +107,10 @@ final class PackageOverrideValidator {
 
     private static void checkAcceptedComponent(boolean found, String visibility, String tok) {
         if (!found) {
-            throw new XsltStaticError("XTSE3030", "Component '" + tok + "' named in xsl:accept was not found in used package");
+            throw new StaticError("XTSE3030", "Component '" + tok + "' named in xsl:accept was not found in used package");
         }
         if ("private".equals(visibility) || "hidden".equals(visibility)) {
-            throw new XsltStaticError("XTSE3040", "Component '" + tok + "' named in xsl:accept is private in used package");
+            throw new StaticError("XTSE3040", "Component '" + tok + "' named in xsl:accept is private in used package");
         }
     }
 
@@ -129,7 +129,7 @@ final class PackageOverrideValidator {
             for (AcceptDeclaration ad : accepts) {
                 if ((ad.matches(ovComp, qname, arity) && ad.getPriority(ovComp, qname, arity) >= 0.0)
                         || (ad.matches(ovComp, rawName, arity) && ad.getPriority(ovComp, rawName, arity) >= 0.0)) {
-                    throw new XsltStaticError("XTSE3051", "Component overridden in xsl:override cannot be explicitly named in xsl:accept: " + rawName);
+                    throw new StaticError("XTSE3051", "Component overridden in xsl:override cannot be explicitly named in xsl:accept: " + rawName);
                 }
             }
         }
@@ -145,7 +145,7 @@ final class PackageOverrideValidator {
                 double prio = ad.getPriority(compType, qname, arity);
                 if ("abstract".equals(origVis) && ("public".equals(ad.visibility()) || "final".equals(ad.visibility()))) {
                     if (prio < 0.0) continue;
-                    throw new XsltStaticError("XTSE3040", "Cannot accept abstract component " + qname + " as " + ad.visibility());
+                    throw new StaticError("XTSE3040", "Cannot accept abstract component " + qname + " as " + ad.visibility());
                 }
                 if (prio > bestPriority) {
                     bestPriority = prio;
@@ -162,7 +162,7 @@ final class PackageOverrideValidator {
         }
 
         if (explicitVis.size() > 1) {
-            throw new XsltStaticError("XTSE3025", "Conflicting accept visibility for " + compType + " " + qname + ": " + explicitVis);
+            throw new StaticError("XTSE3025", "Conflicting accept visibility for " + compType + " " + qname + ": " + explicitVis);
         }
 
         String effectiveVis = lastVis != null ? lastVis : ("abstract".equals(origVis) ? "abstract" : "private");
@@ -170,7 +170,7 @@ final class PackageOverrideValidator {
             if (bestPriority < 0.0) {
                 effectiveVis = "final";
             } else {
-                throw new XsltStaticError("XTSE3040", "Cannot widen visibility of final " + compType + " to public: " + qname);
+                throw new StaticError("XTSE3040", "Cannot widen visibility of final " + compType + " to public: " + qname);
             }
         }
         return effectiveVis != null ? effectiveVis : "private";
@@ -218,13 +218,13 @@ final class PackageOverrideValidator {
         String eqName = LoaderUtils.resolveQName(store, ovEl, fName);
         String eqKey = eqName + "#" + arity;
         if (overriddenFuncs.contains(key) || overriddenFuncs.contains(eqKey)) {
-            throw new XsltStaticError("XTSE0770", "Duplicate override for function " + key);
+            throw new StaticError("XTSE0770", "Duplicate override for function " + key);
         }
         overriddenFuncs.add(key);
         overriddenFuncs.add(eqKey);
         FunctionDefinition target = PackageLinker.findFunctionInPackage(usedPkg, eqName, arity);
         if (target == null) {
-            throw new XsltStaticError("XTSE3058", "Overriding function not found in used package: " + key);
+            throw new StaticError("XTSE3058", "Overriding function not found in used package: " + key);
         }
         overriddenFuncs.add(target.name() + "#" + arity);
         if (target.namespaceUri() != null && !target.namespaceUri().isEmpty()) {
@@ -234,12 +234,12 @@ final class PackageOverrideValidator {
 
         String ovNewEachTime = context.hasAttribute(store, ovEl, "new-each-time") ? context.getAttribute(store, ovEl, "new-each-time").trim() : "maybe";
         if (!Objects.equals(target.newEachTime(), ovNewEachTime)) {
-            throw new XsltStaticError("XTSE3070", "Overriding function new-each-time does not match overridden function: " + key);
+            throw new StaticError("XTSE3070", "Overriding function new-each-time does not match overridden function: " + key);
         }
         String cacheAttr = context.getAttribute(store, ovEl, "cache");
         boolean ovCached = cacheAttr != null && ("yes".equals(cacheAttr.trim()) || "true".equals(cacheAttr.trim()));
         if (target.cached() != ovCached) {
-            throw new XsltStaticError("XTSE3070", "Overriding function cache does not match overridden function: " + key);
+            throw new StaticError("XTSE3070", "Overriding function cache does not match overridden function: " + key);
         }
 
         String origName = fName + "_original_";
@@ -253,17 +253,17 @@ final class PackageOverrideValidator {
         }
         FunctionDefinition ovFunc = modelBuilder.parseFunction(store, ovEl, rewritten != null ? rewritten : context);
         if (!declaredFunctionKeys.add(key)) {
-            throw new XsltStaticError("XTSE0770", "Duplicate function declaration: " + key);
+            throw new StaticError("XTSE0770", "Duplicate function declaration: " + key);
         }
         if (target.asType() != null && ovFunc.asType() != null && !target.asType().equals(ovFunc.asType())) {
-            throw new XsltStaticError("XTSE3070", "Overriding function return type does not match overridden function: " + key);
+            throw new StaticError("XTSE3070", "Overriding function return type does not match overridden function: " + key);
         }
         if (target.params() != null && ovFunc.params() != null) {
             for (int p = 0; p < Math.min(target.params().size(), ovFunc.params().size()); p++) {
                 SequenceType tType = target.params().get(p).asType();
                 SequenceType oType = ovFunc.params().get(p).asType();
                 if (tType != null && oType != null && !Objects.equals(tType, oType)) {
-                    throw new XsltStaticError("XTSE3070", "Overriding function param type does not match overridden function: " + key);
+                    throw new StaticError("XTSE3070", "Overriding function param type does not match overridden function: " + key);
                 }
             }
         }
@@ -278,13 +278,13 @@ final class PackageOverrideValidator {
         if (!tName.isEmpty()) {
             String tEq = LoaderUtils.resolveQName(store, ovEl, tName);
             if (overriddenTemplates.contains(tName) || overriddenTemplates.contains(tEq)) {
-                throw new XsltStaticError("XTSE0660", "Duplicate override for template " + tName);
+                throw new StaticError("XTSE0660", "Duplicate override for template " + tName);
             }
             overriddenTemplates.add(tName);
             overriddenTemplates.add(tEq);
             TemplateRule target = PackageLinker.findTemplateInPackage(usedPkg, tEq);
             if (target == null) {
-                throw new XsltStaticError("XTSE3058", "Overriding template not found in used package: " + tName);
+                throw new StaticError("XTSE3058", "Overriding template not found in used package: " + tName);
             }
             if (target.name() != null) {
                 overriddenTemplates.add(target.name());
@@ -315,17 +315,17 @@ final class PackageOverrideValidator {
             String modeAttr = context.hasAttribute(store, ovEl, "mode") ? context.getAttribute(store, ovEl, "mode").trim() : null;
             if (modeAttr == null || modeAttr.isEmpty()) {
                 if (effMode == null || effMode.isEmpty() || "#unnamed".equals(effMode) || "#default".equals(effMode)) {
-                    throw new XsltStaticError("XTSE3440", "Cannot override unnamed or default mode in xsl:override");
+                    throw new StaticError("XTSE3440", "Cannot override unnamed or default mode in xsl:override");
                 }
             } else {
                 for (String mTok : modeAttr.split("\\s+")) {
                     if ("#unnamed".equals(mTok) || "#default".equals(mTok) || "#all".equals(mTok)) {
-                        throw new XsltStaticError("XTSE3440", "Cannot override unnamed, default, or #all mode in xsl:override");
+                        throw new StaticError("XTSE3440", "Cannot override unnamed, default, or #all mode in xsl:override");
                     }
                     String resM = LoaderUtils.resolveModeQName(store, ovEl, mTok, effMode);
                     ModeDeclaration targetMode = PackageLinker.findModeInPackage(usedPkg, resM);
                     if (targetMode == null) {
-                        throw new XsltStaticError("XTSE3058", "Mode '" + resM + "' not found in used package");
+                        throw new StaticError("XTSE3058", "Mode '" + resM + "' not found in used package");
                     }
                     checkOverrideTargetVisibility(targetMode.visibility(), "mode", "'" + resM + "'");
                     declaredModeNames.add(resM);
@@ -341,11 +341,11 @@ final class PackageOverrideValidator {
         SequenceType targetAs = target.asType() != null ? target.asType() : SequenceType.ANY;
         SequenceType ovAs = ovTmpl.asType() != null ? ovTmpl.asType() : SequenceType.ANY;
         if (!Objects.equals(targetAs, ovAs)) {
-            throw new XsltStaticError("XTSE3070", "Return type of overriding template does not match overridden template: " + tName);
+            throw new StaticError("XTSE3070", "Return type of overriding template does not match overridden template: " + tName);
         }
         if (!Objects.equals(target.contextItemUse(), ovTmpl.contextItemUse())
                 || !Objects.equals(target.contextItemAs(), ovTmpl.contextItemAs())) {
-            throw new XsltStaticError("XTSE3070", "Context item declaration in overriding template does not match overridden template: " + tName);
+            throw new StaticError("XTSE3070", "Context item declaration in overriding template does not match overridden template: " + tName);
         }
         List<ParamInstruction> targetParams = target.body() != null
                 ? target.body().stream().filter(i -> i instanceof ParamInstruction).map(i -> (ParamInstruction) i).toList() : List.of();
@@ -358,21 +358,21 @@ final class PackageOverrideValidator {
             ParamInstruction op = ovParamMap.get(tp.name());
             if (op == null) {
                 if (!tp.tunnel()) {
-                    throw new XsltStaticError("XTSE3070", "Non-tunnel param '" + tp.name() + "' in overridden template missing from overriding template: " + tName);
+                    throw new StaticError("XTSE3070", "Non-tunnel param '" + tp.name() + "' in overridden template missing from overriding template: " + tName);
                 }
             } else {
                 if (tp.tunnel() != op.tunnel()) {
-                    throw new XsltStaticError("XTSE3070", "Param tunnel mismatch for '" + tp.name() + "' in overriding template: " + tName);
+                    throw new StaticError("XTSE3070", "Param tunnel mismatch for '" + tp.name() + "' in overriding template: " + tName);
                 }
                 if (!Objects.equals(tp.asType(), op.asType())) {
-                    throw new XsltStaticError("XTSE3070", "Param type mismatch for '" + tp.name() + "' in overriding template: " + tName);
+                    throw new StaticError("XTSE3070", "Param type mismatch for '" + tp.name() + "' in overriding template: " + tName);
                 }
             }
         }
         for (ParamInstruction op : ovParams) {
             ParamInstruction tp = targetParams.stream().filter(p -> p.name().equals(op.name())).findFirst().orElse(null);
             if (tp != null && tp.tunnel() != op.tunnel()) {
-                throw new XsltStaticError("XTSE3070", "Param tunnel mismatch for '" + op.name() + "' in overriding template: " + tName);
+                throw new StaticError("XTSE3070", "Param tunnel mismatch for '" + op.name() + "' in overriding template: " + tName);
             }
         }
     }
@@ -383,13 +383,13 @@ final class PackageOverrideValidator {
         String vName = context.getAttribute(store, ovEl, "name").trim();
         String vEq = LoaderUtils.resolveQName(store, ovEl, vName);
         if (overriddenVars.contains(vName) || overriddenVars.contains(vEq)) {
-            throw new XsltStaticError("XTSE0580", "Duplicate override for variable " + vName);
+            throw new StaticError("XTSE0580", "Duplicate override for variable " + vName);
         }
         overriddenVars.add(vName);
         overriddenVars.add(vEq);
         VariableInstruction target = PackageLinker.findVariableInPackage(usedPkg, vEq);
         if (target == null) {
-            throw new XsltStaticError("XTSE3058", "Overriding variable not found in used package: " + vName);
+            throw new StaticError("XTSE3058", "Overriding variable not found in used package: " + vName);
         }
         overriddenVars.add(target.name());
         String tEq = PackageExposeValidator.resolveComponentName(usedPkg.namespaces(), target.name());
@@ -409,14 +409,14 @@ final class PackageOverrideValidator {
         VariableInstruction ovVar = modelBuilder.parseVariable(store, ovEl, rewritten != null ? rewritten : context);
         if (target.asType() != null || ovVar.asType() != null) {
             if (target.asType() == null || ovVar.asType() == null || !Objects.equals(target.asType(), ovVar.asType())) {
-                throw new XsltStaticError("XTSE3070", "Overriding variable type does not match overridden variable: " + vName);
+                throw new StaticError("XTSE3070", "Overriding variable type does not match overridden variable: " + vName);
             }
         }
         if (target.asTypeStr() != null || ovVar.asTypeStr() != null) {
             if (target.asTypeStr() == null || ovVar.asTypeStr() == null
                     || !LoaderUtils.resolveQName(store, ovEl, target.asTypeStr().trim())
                     .equals(LoaderUtils.resolveQName(store, ovEl, ovVar.asTypeStr().trim()))) {
-                throw new XsltStaticError("XTSE3070", "Overriding variable declared type does not match overridden variable: " + vName);
+                throw new StaticError("XTSE3070", "Overriding variable declared type does not match overridden variable: " + vName);
             }
         }
         globalVariables.add(ovVar);
@@ -430,13 +430,13 @@ final class PackageOverrideValidator {
         String asName = context.getAttribute(store, ovEl, "name").trim();
         String asEq = LoaderUtils.resolveQName(store, ovEl, asName);
         if (overriddenAttrSets.contains(asName) || overriddenAttrSets.contains(asEq)) {
-            throw new XsltStaticError("XTSE3051", "Duplicate override for attribute-set " + asName);
+            throw new StaticError("XTSE3051", "Duplicate override for attribute-set " + asName);
         }
         overriddenAttrSets.add(asName);
         overriddenAttrSets.add(asEq);
         AttributeSetDefinition target = PackageLinker.findAttributeSetInPackage(usedPkg, asEq);
         if (target == null) {
-            throw new XsltStaticError("XTSE3058", "Overriding attribute-set not found in used package: " + asName);
+            throw new StaticError("XTSE3058", "Overriding attribute-set not found in used package: " + asName);
         }
         if (target.name() != null) {
             overriddenAttrSets.add(target.name());
@@ -462,7 +462,7 @@ final class PackageOverrideValidator {
 
     private static void checkOverrideTargetVisibility(String visibility, String kind, String name) {
         if ("final".equals(visibility) || "private".equals(visibility)) {
-            throw new XsltStaticError("XTSE3060", "Cannot override " + visibility + " " + kind + ": " + name);
+            throw new StaticError("XTSE3060", "Cannot override " + visibility + " " + kind + ": " + name);
         }
     }
 
@@ -490,7 +490,7 @@ final class PackageOverrideValidator {
             String prefix = tok.substring(0, tok.indexOf(':'));
             String uri = store.getInScopeNamespaces(elemId).get(prefix);
             if (uri != null) return "Q{" + uri + "}*";
-            throw new XsltStaticError("XTSE0280", "Undeclared prefix in xsl:accept names: " + prefix);
+            throw new StaticError("XTSE0280", "Undeclared prefix in xsl:accept names: " + prefix);
         }
         if (tok.contains("#")) {
             int hash = tok.indexOf('#');
@@ -501,7 +501,7 @@ final class PackageOverrideValidator {
                 String local = fn.substring(fn.indexOf(':') + 1);
                 String uri = store.getInScopeNamespaces(elemId).get(prefix);
                 if (uri != null) return "Q{" + uri + "}" + local + "#" + arity;
-                throw new XsltStaticError("XTSE0280", "Undeclared prefix in xsl:accept names: " + prefix);
+                throw new StaticError("XTSE0280", "Undeclared prefix in xsl:accept names: " + prefix);
             }
             return tok;
         }
@@ -510,7 +510,7 @@ final class PackageOverrideValidator {
             String local = tok.substring(tok.indexOf(':') + 1);
             String uri = store.getInScopeNamespaces(elemId).get(prefix);
             if (uri != null) return "Q{" + uri + "}" + local;
-            throw new XsltStaticError("XTSE0280", "Undeclared prefix in xsl:accept names: " + prefix);
+            throw new StaticError("XTSE0280", "Undeclared prefix in xsl:accept names: " + prefix);
         }
         return tok;
     }

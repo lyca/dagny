@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.fn;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
@@ -125,12 +125,12 @@ public final class XsltDecimalFormatter {
 
     private static ParsedPicture parsePicture(String picture, DecimalFormatSymbolsDefinition symbols) {
         if (picture == null) {
-            throw new XsltDynamicError("FODF1310", "Null picture in format-number");
+            throw new DynamicError("FODF1310", "Null picture in format-number");
         }
         String patternSep = symbols.patternSeparator();
         String[] subPics = picture.split(Pattern.quote(patternSep), -1);
         if (subPics.length > 2) {
-            throw new XsltDynamicError("FODF1310", "Picture contains more than one pattern separator: " + picture);
+            throw new DynamicError("FODF1310", "Picture contains more than one pattern separator: " + picture);
         }
         String posPic = subPics[0];
         String negPic = subPics.length > 1 ? subPics[1] : null;
@@ -355,7 +355,7 @@ public final class XsltDecimalFormatter {
     private static SubPicture parseSubPicture(String pic, DecimalFormatSymbolsDefinition symbols) {
         SubPicture sp = new SubPicture();
         if (pic == null || pic.isEmpty()) {
-            throw new XsltDynamicError("FODF1310", "Empty sub-picture in format-number");
+            throw new DynamicError("FODF1310", "Empty sub-picture in format-number");
         }
 
         String decSep = symbols.decimalSeparator();
@@ -388,11 +388,11 @@ public final class XsltDecimalFormatter {
         }
 
         if (firstActive == -1) {
-            throw new XsltDynamicError("FODF1310", "No digit, zero-digit, or decimal separator in picture: " + pic);
+            throw new DynamicError("FODF1310", "No digit, zero-digit, or decimal separator in picture: " + pic);
         }
 
         if (pctCount > 1 || pmCount > 1 || (pctCount > 0 && pmCount > 0)) {
-            throw new XsltDynamicError("FODF1310", "Invalid percent or per-mille in picture: " + pic);
+            throw new DynamicError("FODF1310", "Invalid percent or per-mille in picture: " + pic);
         }
 
         sp.prefix = pic.substring(0, firstActive);
@@ -407,7 +407,7 @@ public final class XsltDecimalFormatter {
         int expIdx = activePart.indexOf(expSep);
         if (expIdx >= 0) {
             if (sp.hasPercent || sp.hasPerMille) {
-                throw new XsltDynamicError("FODF1310", "Exponential picture cannot contain percent or per-mille: " + pic);
+                throw new DynamicError("FODF1310", "Exponential picture cannot contain percent or per-mille: " + pic);
             }
             sp.isExponential = true;
             expPart = activePart.substring(expIdx + expSep.length());
@@ -421,12 +421,12 @@ public final class XsltDecimalFormatter {
                 if (isDecimalDigit(cp, zeroCp)) {
                     expZero++;
                 } else {
-                    throw new XsltDynamicError("FODF1310", "Invalid character in exponent picture: " + expPart);
+                    throw new DynamicError("FODF1310", "Invalid character in exponent picture: " + expPart);
                 }
                 k += charLen;
             }
             if (expZero == 0) {
-                throw new XsltDynamicError("FODF1310", "Exponent picture must contain at least one digit");
+                throw new DynamicError("FODF1310", "Exponent picture must contain at least one digit");
             }
             sp.exponentMinDigits = expZero;
         }
@@ -439,7 +439,7 @@ public final class XsltDecimalFormatter {
             intPart = activePart.substring(0, decIdx);
             fracPart = activePart.substring(decIdx + decSep.length());
             if (fracPart.indexOf(decSep) >= 0) {
-                throw new XsltDynamicError("FODF1310", "Multiple decimal separators in picture: " + pic);
+                throw new DynamicError("FODF1310", "Multiple decimal separators in picture: " + pic);
             }
         } else {
             intPart = activePart;
@@ -458,16 +458,16 @@ public final class XsltDecimalFormatter {
             int charLen = Character.charCount(cp);
             if (cp == grpCp) {
                 if (j == 0 && intPart.length() == charLen) {
-                    throw new XsltDynamicError("FODF1310", "Grouping separator cannot be the only character");
+                    throw new DynamicError("FODF1310", "Grouping separator cannot be the only character");
                 }
                 if (lastGrpEndIdx == j) {
-                    throw new XsltDynamicError("FODF1310", "Adjacent grouping separators: " + pic);
+                    throw new DynamicError("FODF1310", "Adjacent grouping separators: " + pic);
                 }
                 grpDigitOffsets.add(intZeroCount + intOptCount);
                 j += charLen;
                 lastGrpEndIdx = j;
                 if (j == intPart.length()) {
-                    throw new XsltDynamicError("FODF1310", "Grouping separator cannot be the last character of integer part: " + pic);
+                    throw new DynamicError("FODF1310", "Grouping separator cannot be the last character of integer part: " + pic);
                 }
             } else if (isDecimalDigit(cp, zeroCp)) {
                 seenZero = true;
@@ -475,12 +475,12 @@ public final class XsltDecimalFormatter {
                 j += charLen;
             } else if (cp == digCp) {
                 if (seenZero) {
-                    throw new XsltDynamicError("FODF1310", "Optional digit '#' follows mandatory digit '0' in integer part: " + pic);
+                    throw new DynamicError("FODF1310", "Optional digit '#' follows mandatory digit '0' in integer part: " + pic);
                 }
                 intOptCount++;
                 j += charLen;
             } else {
-                throw new XsltDynamicError("FODF1310", "Unexpected character in integer picture: " + intPart);
+                throw new DynamicError("FODF1310", "Unexpected character in integer picture: " + intPart);
             }
         }
 
@@ -521,21 +521,21 @@ public final class XsltDecimalFormatter {
                 int charLen = Character.charCount(cp);
                 if (cp == grpCp) {
                     if (fj == 0) {
-                        throw new XsltDynamicError("FODF1310", "Grouping separator cannot immediately follow decimal separator: " + pic);
+                        throw new DynamicError("FODF1310", "Grouping separator cannot immediately follow decimal separator: " + pic);
                     }
                     if (lastFracGrpEndIdx == fj) {
-                        throw new XsltDynamicError("FODF1310", "Adjacent grouping separators in fraction part: " + pic);
+                        throw new DynamicError("FODF1310", "Adjacent grouping separators in fraction part: " + pic);
                     }
                     if (fracGrps == null) fracGrps = new HashSet<>();
                     fracGrps.add(fracZeroCount + fracOptCount);
                     fj += charLen;
                     lastFracGrpEndIdx = fj;
                     if (fj == fracPart.length()) {
-                        throw new XsltDynamicError("FODF1310", "Grouping separator cannot be the last character of fraction part: " + pic);
+                        throw new DynamicError("FODF1310", "Grouping separator cannot be the last character of fraction part: " + pic);
                     }
                 } else if (isDecimalDigit(cp, zeroCp)) {
                     if (seenOptInFrac) {
-                        throw new XsltDynamicError("FODF1310", "Mandatory digit '0' follows optional digit '#' in fraction part: " + pic);
+                        throw new DynamicError("FODF1310", "Mandatory digit '0' follows optional digit '#' in fraction part: " + pic);
                     }
                     fracZeroCount++;
                     fj += charLen;
@@ -544,7 +544,7 @@ public final class XsltDecimalFormatter {
                     fracOptCount++;
                     fj += charLen;
                 } else {
-                    throw new XsltDynamicError("FODF1310", "Unexpected character in fraction picture: " + fracPart);
+                    throw new DynamicError("FODF1310", "Unexpected character in fraction picture: " + fracPart);
                 }
             }
             sp.fractionMinDigits = fracZeroCount;
@@ -553,7 +553,7 @@ public final class XsltDecimalFormatter {
         }
 
         if (sp.integerMaxDigits + sp.fractionMaxDigits == 0) {
-            throw new XsltDynamicError("FODF1310", "Picture contains neither digit nor zero-digit: " + pic);
+            throw new DynamicError("FODF1310", "Picture contains neither digit nor zero-digit: " + pic);
         }
 
         if (sp.isExponential) {

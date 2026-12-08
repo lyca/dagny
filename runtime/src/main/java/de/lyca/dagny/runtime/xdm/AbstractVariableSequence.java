@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.xdm;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 
 /**
  * Placeholder sequence bound to an abstract package variable ({@code XTDE3052}).
@@ -20,8 +20,8 @@ public final class AbstractVariableSequence implements Sequence {
         return name;
     }
 
-    private XsltDynamicError error() {
-        return new XsltDynamicError("XTDE3052", "Cannot evaluate abstract variable: " + name);
+    private DynamicError error() {
+        return new DynamicError("XTDE3052", "Cannot evaluate abstract variable: " + name);
     }
 
     @Override

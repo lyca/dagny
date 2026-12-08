@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.fn;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.ArrayItem;
@@ -208,13 +208,13 @@ class BuiltInFunctionsTest {
 
         // Picture validation even for empty sequence & NaN; invalid input types
         assertThatThrownBy(() -> BuiltInFunctions.formatNumber(Sequence.empty(), StringValue.of("#,"), null))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FODF1310");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FODF1310");
         assertThatThrownBy(() -> BuiltInFunctions.formatNumber(DoubleValue.NaN, StringValue.of("#.#e0%"), null))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FODF1310");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FODF1310");
         assertThatThrownBy(() -> BuiltInFunctions.formatNumber(StringValue.of("abc"), StringValue.of("000"), null))
-                .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
+                .isInstanceOf(TypeError.class).hasMessageContaining("XPTY0004");
         assertThatThrownBy(() -> BuiltInFunctions.formatNumber(DecimalValue.of("1.5"), DecimalValue.of("1.5"), null))
-                .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
+                .isInstanceOf(TypeError.class).hasMessageContaining("XPTY0004");
     }
 
     @Test
@@ -235,13 +235,13 @@ class BuiltInFunctionsTest {
 
         // FORG0006 for mixed families, NaN + non-numeric, and unordered singletons
         assertThatThrownBy(() -> BuiltInFunctions.max(Sequence.of(StringValue.of("100"), IntegerValue.of(2))))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0006");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0006");
         assertThatThrownBy(() -> BuiltInFunctions.min(Sequence.of(DoubleValue.NaN, StringValue.of("a"))))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0006");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0006");
         assertThatThrownBy(() -> BuiltInFunctions.max(Sequence.of(DurationValue.parse("P1D", AtomicType.DURATION))))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0006");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0006");
         assertThatThrownBy(() -> BuiltInFunctions.min(Sequence.of(QNameValue.of("foo"))))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0006");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0006");
     }
 
     @Test
@@ -261,11 +261,11 @@ class BuiltInFunctionsTest {
             @Override public int arity() { return 0; }
         };
         assertThatThrownBy(() -> BuiltInFunctions.deepEqual(fn, fn))
-                .isInstanceOf(XsltTypeError.class).hasMessageContaining("FOTY0015");
+                .isInstanceOf(TypeError.class).hasMessageContaining("FOTY0015");
         assertThatThrownBy(() -> BuiltInFunctions.deepEqual(ArrayItem.of(fn), ArrayItem.of(IntegerValue.of(1))))
-                .isInstanceOf(XsltTypeError.class).hasMessageContaining("FOTY0015");
+                .isInstanceOf(TypeError.class).hasMessageContaining("FOTY0015");
         assertThatThrownBy(() -> BuiltInFunctions.deepEqual(MapItem.of(StringValue.of("k"), fn), MapItem.EMPTY))
-                .isInstanceOf(XsltTypeError.class).hasMessageContaining("FOTY0015");
+                .isInstanceOf(TypeError.class).hasMessageContaining("FOTY0015");
     }
 
     @Test
@@ -301,9 +301,9 @@ class BuiltInFunctionsTest {
 
         // Type errors for non-numeric arg or non-integer precision
         assertThatThrownBy(() -> BuiltInFunctions.roundHalfToEven(StringValue.of("a string"), null))
-                .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
+                .isInstanceOf(TypeError.class).hasMessageContaining("XPTY0004");
         assertThatThrownBy(() -> BuiltInFunctions.roundHalfToEven(DoubleValue.of(1.5), StringValue.of("two")))
-                .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
+                .isInstanceOf(TypeError.class).hasMessageContaining("XPTY0004");
     }
 
     @Test
@@ -314,11 +314,11 @@ class BuiltInFunctionsTest {
         Sequence b64Seq = Sequence.of(BinaryValue.parseBase64("AQID"), BinaryValue.parseBase64("AQ=="));
         assertThat(BuiltInFunctions.min(b64Seq).head()).isEqualTo(BinaryValue.parseBase64("AQ=="));
         assertThatThrownBy(() -> BuiltInFunctions.min(Sequence.of(BinaryValue.parseHex("01"), BinaryValue.parseBase64("AQ=="))))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0006");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0006");
 
         DurationValue bareDur = DurationValue.parse("P1D", AtomicType.DURATION);
-        assertThatThrownBy(() -> BuiltInFunctions.avg(bareDur)).isInstanceOf(XsltTypeError.class).hasMessageContaining("FORG0006");
-        assertThatThrownBy(() -> BuiltInFunctions.sum(bareDur)).isInstanceOf(XsltTypeError.class).hasMessageContaining("FORG0006");
+        assertThatThrownBy(() -> BuiltInFunctions.avg(bareDur)).isInstanceOf(TypeError.class).hasMessageContaining("FORG0006");
+        assertThatThrownBy(() -> BuiltInFunctions.sum(bareDur)).isInstanceOf(TypeError.class).hasMessageContaining("FORG0006");
         assertThat(BuiltInFunctions.sum(Sequence.empty(), bareDur)).isEqualTo(bareDur);
 
         FunctionItem negKey = new FunctionItem() {
@@ -329,23 +329,23 @@ class BuiltInFunctionsTest {
         assertThat(sorted.itemAt(0)).isEqualTo(IntegerValue.of(3));
         assertThat(sorted.itemAt(2)).isEqualTo(IntegerValue.of(1));
 
-        assertThatThrownBy(() -> BuiltInFunctions.encodeForUri(IntegerValue.of(1))).isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
-        assertThatThrownBy(() -> BuiltInFunctions.codepointEqual(Sequence.empty(), IntegerValue.of(1))).isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
-        assertThatThrownBy(() -> BuiltInFunctions.insertBefore(Sequence.empty(), StringValue.of("x"), Sequence.empty())).isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
-        assertThatThrownBy(() -> BuiltInFunctions.insertBefore(Sequence.empty(), UntypedAtomic.of("x"), Sequence.empty())).isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
-        assertThatThrownBy(() -> BuiltInFunctions.normalizeUnicode(StringValue.of("abc"), Sequence.empty())).isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
-        assertThatThrownBy(() -> BuiltInFunctions.stringJoin(StringValue.of("a"), Sequence.empty())).isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
-        assertThatThrownBy(() -> BuiltInFunctions.concat(negKey, StringValue.of("a"))).isInstanceOf(XsltTypeError.class).hasMessageContaining("FOTY0013");
+        assertThatThrownBy(() -> BuiltInFunctions.encodeForUri(IntegerValue.of(1))).isInstanceOf(TypeError.class).hasMessageContaining("XPTY0004");
+        assertThatThrownBy(() -> BuiltInFunctions.codepointEqual(Sequence.empty(), IntegerValue.of(1))).isInstanceOf(TypeError.class).hasMessageContaining("XPTY0004");
+        assertThatThrownBy(() -> BuiltInFunctions.insertBefore(Sequence.empty(), StringValue.of("x"), Sequence.empty())).isInstanceOf(TypeError.class).hasMessageContaining("XPTY0004");
+        assertThatThrownBy(() -> BuiltInFunctions.insertBefore(Sequence.empty(), UntypedAtomic.of("x"), Sequence.empty())).isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
+        assertThatThrownBy(() -> BuiltInFunctions.normalizeUnicode(StringValue.of("abc"), Sequence.empty())).isInstanceOf(TypeError.class).hasMessageContaining("XPTY0004");
+        assertThatThrownBy(() -> BuiltInFunctions.stringJoin(StringValue.of("a"), Sequence.empty())).isInstanceOf(TypeError.class).hasMessageContaining("XPTY0004");
+        assertThatThrownBy(() -> BuiltInFunctions.concat(negKey, StringValue.of("a"))).isInstanceOf(TypeError.class).hasMessageContaining("FOTY0013");
         assertThatThrownBy(() -> BuiltInFunctions.concat(Sequence.of(StringValue.of("a"), StringValue.of("b")), StringValue.of("c")))
-                .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
-        assertThatThrownBy(() -> BuiltInFunctions.forEach(Sequence.empty(), IntegerValue.of(1))).isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
-        assertThatThrownBy(() -> BuiltInFunctions.filter(IntegerValue.of(1), negKey)).isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
+                .isInstanceOf(TypeError.class).hasMessageContaining("XPTY0004");
+        assertThatThrownBy(() -> BuiltInFunctions.forEach(Sequence.empty(), IntegerValue.of(1))).isInstanceOf(TypeError.class).hasMessageContaining("XPTY0004");
+        assertThatThrownBy(() -> BuiltInFunctions.filter(IntegerValue.of(1), negKey)).isInstanceOf(TypeError.class).hasMessageContaining("XPTY0004");
         assertThatThrownBy(() -> de.lyca.dagny.runtime.transform.ContextFunctionRuntimeHelper.fnLang2(StringValue.of("en"), Sequence.empty()))
-                .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
+                .isInstanceOf(TypeError.class).hasMessageContaining("XPTY0004");
         assertThatThrownBy(() -> BuiltInFunctions.hasChildren(Sequence.of(IntegerValue.of(1), IntegerValue.of(2))))
-                .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
+                .isInstanceOf(TypeError.class).hasMessageContaining("XPTY0004");
         assertThatThrownBy(() -> de.lyca.dagny.runtime.transform.TransformExpressionHelper.unary(StringValue.of("abc"), true, false))
-                .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
+                .isInstanceOf(TypeError.class).hasMessageContaining("XPTY0004");
     }
 
     @Test
@@ -354,15 +354,15 @@ class BuiltInFunctionsTest {
         assertThat(BuiltInFunctions.compare(StringValue.of("abc"), StringValue.of("ABC"),
                 StringValue.of(CollationRegistry.UCA_BASE_URI + "?strength=secondary"))).isEqualTo(IntegerValue.ZERO);
         assertThatThrownBy(() -> BuiltInFunctions.compare(IntegerValue.of(123), IntegerValue.of(456)))
-                .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
+                .isInstanceOf(TypeError.class).hasMessageContaining("XPTY0004");
         assertThatThrownBy(() -> BuiltInFunctions.compare(IntegerValue.of(123), Sequence.empty()))
-                .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
+                .isInstanceOf(TypeError.class).hasMessageContaining("XPTY0004");
 
         // fractional minute timezone adjustment -> FODT0003
         assertThatThrownBy(() -> BuiltInFunctions.adjustDateTimeToTimezone(
                 DateTimeValue.of("2002-03-07T10:00:00-05:00"),
                 DurationValue.parse("PT1H0.4S", AtomicType.DAY_TIME_DURATION)))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FODT0003");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FODT0003");
 
         // contains-token strictly XML whitespace (not \f)
         assertThat(BuiltInFunctions.containsToken(StringValue.of("a\fb"), StringValue.of("a"), null))
@@ -399,8 +399,8 @@ class BuiltInFunctionsTest {
 
         // codepoints-to-string type & BigInteger range checks
         assertThatThrownBy(() -> BuiltInFunctions.codepointsToString(StringValue.of("65")))
-                .isInstanceOf(XsltTypeError.class).hasMessageContaining("XPTY0004");
+                .isInstanceOf(TypeError.class).hasMessageContaining("XPTY0004");
         assertThatThrownBy(() -> BuiltInFunctions.codepointsToString(BigIntegerValue.of(new java.math.BigInteger("99999999999999999999"))))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FOCH0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FOCH0001");
     }
 }

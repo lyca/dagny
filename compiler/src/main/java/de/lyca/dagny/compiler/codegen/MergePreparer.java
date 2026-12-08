@@ -11,8 +11,8 @@ import de.lyca.dagny.compiler.xslt.model.MergeSourceDefinition;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.collation.Collation;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 import de.lyca.dagny.runtime.fn.NodeCopyAndSnapshotFunctions;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -117,7 +117,7 @@ public final class MergePreparer {
                 Object orderAvt = mk.orderTemplate() != null ? mk.orderTemplate() : mk.order();
                 String order = orderAvt != null ? TransformRuntime.evaluateAvt(store, contextNode, orderAvt).trim() : "ascending";
                 if (!"ascending".equalsIgnoreCase(order) && !"descending".equalsIgnoreCase(order)) {
-                    throw new XsltDynamicError("XTDE0030", "Invalid order on xsl:merge-key: " + order);
+                    throw new DynamicError("XTDE0030", "Invalid order on xsl:merge-key: " + order);
                 }
                 order = order.toLowerCase();
 
@@ -126,7 +126,7 @@ public final class MergePreparer {
                 Object caseOrderAvt = mk.caseOrderTemplate() != null ? mk.caseOrderTemplate() : mk.caseOrder();
                 String caseOrder = caseOrderAvt != null ? TransformRuntime.evaluateAvt(store, contextNode, caseOrderAvt).trim() : "";
                 if (!caseOrder.isEmpty() && !"lower-first".equalsIgnoreCase(caseOrder) && !"upper-first".equalsIgnoreCase(caseOrder)) {
-                    throw new XsltDynamicError("XTDE0030", "Invalid case-order on xsl:merge-key: " + caseOrder);
+                    throw new DynamicError("XTDE0030", "Invalid case-order on xsl:merge-key: " + caseOrder);
                 }
                 caseOrder = caseOrder.toLowerCase();
 
@@ -146,7 +146,7 @@ public final class MergePreparer {
                     MergeKeyProperty first = keyProps[k];
                     if (!first.order().equals(order) || !first.lang().equals(lang) || !first.caseOrder().equals(caseOrder)
                             || !first.dataType().equalsIgnoreCase(dataType) || !Objects.equals(first.resolvedCollationUri(), resolvedCollationUri)) {
-                        throw new XsltDynamicError("XTDE2210", "Inconsistent merge-key attributes at key index " + (k + 1) + " between merge sources");
+                        throw new DynamicError("XTDE2210", "Inconsistent merge-key attributes at key index " + (k + 1) + " between merge sources");
                     }
                 }
             }
@@ -196,7 +196,7 @@ public final class MergePreparer {
                 for (int a = 0; a < numUris; a++) {
                     Item itm = uriSeq.itemAt(a);
                     if (!(itm instanceof StringValue || itm instanceof AnyUriValue || itm instanceof UntypedAtomic)) {
-                        throw new XsltTypeError("XPTY0004", "for-each-source items must be xs:string or xs:anyURI, but got " + itm.getClass().getSimpleName());
+                        throw new TypeError("XPTY0004", "for-each-source items must be xs:string or xs:anyURI, but got " + itm.getClass().getSimpleName());
                     }
                     String uriStr = itm.stringValue();
                     NodeStore docStore = DocumentRuntime.loadSourceDocumentResolved(store, contextNode, uriStr, src.baseUri());
@@ -368,7 +368,7 @@ public final class MergePreparer {
                 }
                 kSeq = XdmCoercion.atomize(kSeq);
                 if (kSeq.size() > 1) {
-                    throw new XsltDynamicError("XTTE1020", "xsl:merge-key evaluated to more than one atomic value");
+                    throw new DynamicError("XTTE1020", "xsl:merge-key evaluated to more than one atomic value");
                 }
                 keys[k] = kSeq;
             }
@@ -389,7 +389,7 @@ public final class MergePreparer {
             if (!seq.sortBeforeMerge && seq.cursor > 0 && seq.cursor < seq.items.size()) {
                 int cmp = compareCompositeKeys(seq.items.get(seq.cursor - 1).keys(), seq.items.get(seq.cursor).keys(), keyProps);
                 if (cmp > 0) {
-                    return new XsltDynamicError("XTDE2220", "Input sequence for xsl:merge-source "
+                    return new DynamicError("XTDE2220", "Input sequence for xsl:merge-source "
                             + (seq.sourceName != null ? "'" + seq.sourceName + "'" : "")
                             + " is not sorted according to the merge keys");
                 }
@@ -494,7 +494,7 @@ public final class MergePreparer {
             return prop.collation().compare(it1.stringValue(), it2.stringValue());
         }
 
-        throw new XsltDynamicError("XTTE2230", "Cannot compare merge keys of different types: " + it1 + " and " + it2);
+        throw new DynamicError("XTTE2230", "Cannot compare merge keys of different types: " + it1 + " and " + it2);
     }
 
     private static int compareDateTimeValues(DateTimeValue dt1, DateTimeValue dt2) {
@@ -552,7 +552,7 @@ public final class MergePreparer {
             double s2 = d2.sign() * (d2.days() * 86400.0 + d2.hours() * 3600.0 + d2.minutes() * 60.0 + d2.seconds());
             return Double.compare(s1, s2);
         }
-        throw new XsltDynamicError(errorCode != null ? errorCode : "XTDE1030", "Cannot compare duration types: " + d1.durationType() + " vs " + d2.durationType());
+        throw new DynamicError(errorCode != null ? errorCode : "XTDE1030", "Cannot compare duration types: " + d1.durationType() + " vs " + d2.durationType());
     }
 
     private static String resolveCollationUri(String collation, String baseUri, String defaultCollation) {

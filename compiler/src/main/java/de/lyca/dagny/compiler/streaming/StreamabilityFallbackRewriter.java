@@ -16,7 +16,7 @@ import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.compiler.xslt.model.TemplateRule;
 import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -59,7 +59,7 @@ final class StreamabilityFallbackRewriter {
             if (!acc.streamable()) continue;
             try {
                 checker.verifyAccumulator(acc);
-            } catch (XsltStaticError e) {
+            } catch (StaticError e) {
                 if (fallback && "XTSE3430".equals(e.getErrorCode())) {
                     if (next == null) next = new ArrayList<>(sheet.accumulators());
                     next.set(i, acc.withStreamable(false));
@@ -80,7 +80,7 @@ final class StreamabilityFallbackRewriter {
             if (func.streamability() == null || "unclassified".equals(func.streamability())) continue;
             try {
                 checker.verifyFunction(func);
-            } catch (XsltStaticError e) {
+            } catch (StaticError e) {
                 if (fallback && "XTSE3430".equals(e.getErrorCode())) {
                     if (next == null) next = new ArrayList<>(sheet.functions());
                     FunctionDefinition downgraded = func.withStreamability("unclassified");
@@ -236,7 +236,7 @@ final class StreamabilityFallbackRewriter {
         try {
             checker.verifySourceDocument(candidate);
             return candidate;
-        } catch (XsltStaticError e) {
+        } catch (StaticError e) {
             if (fallback && "XTSE3430".equals(e.getErrorCode())) {
                 SourceDocumentInstruction downgraded = candidate.withStreamable("no");
                 if (sourceLocations != null) sourceLocations.copy(candidate, downgraded);
@@ -262,7 +262,7 @@ final class StreamabilityFallbackRewriter {
                 }
                 try {
                     checker.verifyMergeSource(src);
-                } catch (XsltStaticError e) {
+                } catch (StaticError e) {
                     if (fallback && "XTSE3430".equals(e.getErrorCode())) {
                         if (nextSources == null) nextSources = new ArrayList<>(sources);
                         nextSources.set(i, src.withStreamable("no"));

@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.serializer;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
@@ -73,13 +73,13 @@ public final class SerializeFunctionSupport {
             if (item instanceof NodeItem ni) {
                 byte kind = ni.nodeKind();
                 if (kind == NodeKind.ATTRIBUTE || kind == NodeKind.NAMESPACE) {
-                    throw new XsltDynamicError("SENR0001",
+                    throw new DynamicError("SENR0001",
                             "Cannot serialize attribute or namespace node with method " + method);
                 }
             } else if (item instanceof StreamedNodeItem sni) {
                 byte kind = sni.nodeKind();
                 if (kind == NodeKind.ATTRIBUTE || kind == NodeKind.NAMESPACE) {
-                    throw new XsltDynamicError("SENR0001",
+                    throw new DynamicError("SENR0001",
                             "Cannot serialize attribute or namespace node with method " + method);
                 }
             }
@@ -117,7 +117,7 @@ public final class SerializeFunctionSupport {
             return OutputProperties.DEFAULT.withOmitXmlDeclaration(true);
         }
         if (params.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Second argument to fn:serialize() must be empty or a single item");
+            throw new TypeError("XPTY0004", "Second argument to fn:serialize() must be empty or a single item");
         }
         Item item = params.head();
         if (item instanceof MapItem map) {
@@ -126,7 +126,7 @@ public final class SerializeFunctionSupport {
         if (item instanceof NodeItem ni) {
             return parseNodeParams(ni);
         }
-        throw new XsltTypeError("XPTY0004",
+        throw new TypeError("XPTY0004",
                 "Second argument to fn:serialize() must be a map(*) or output:serialization-parameters element");
     }
 
@@ -145,13 +145,13 @@ public final class SerializeFunctionSupport {
         } else if (kind == NodeKind.ELEMENT) {
             rootElem = nodeId;
         } else {
-            throw new XsltTypeError("XPTY0004",
+            throw new TypeError("XPTY0004",
                     "Serialization parameters node must be output:serialization-parameters element or document");
         }
         if (rootElem == NodeStore.NULL_NODE
                 || !SerializationParameterParser.SERIALIZATION_NS.equals(store.getUri(rootElem))
                 || !"serialization-parameters".equals(store.getLocalName(rootElem))) {
-            throw new XsltDynamicError("SEPM0017", "Invalid serialization-parameters element");
+            throw new DynamicError("SEPM0017", "Invalid serialization-parameters element");
         }
         SerializationParameterParser.ParsedParams parsed = SerializationParameterParser.parseElement(store, rootElem);
         OutputProperties props = SerializationParameterParser.fromParsedParams(parsed);
@@ -210,7 +210,7 @@ public final class SerializeFunctionSupport {
                 case "encoding" -> {
                     encoding = requireSingleString(val, key);
                     if (encoding.isBlank()) {
-                        throw new XsltDynamicError("SEPM0016", "Invalid empty encoding serialization parameter");
+                        throw new DynamicError("SEPM0016", "Invalid empty encoding serialization parameter");
                     }
                 }
                 case "indent" -> indent = requireSingleBoolean(val, key);
@@ -249,50 +249,50 @@ public final class SerializeFunctionSupport {
 
     private static boolean requireSingleBoolean(Sequence seq, String paramName) {
         if (seq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Parameter '" + paramName + "' requires at most one xs:boolean");
+            throw new TypeError("XPTY0004", "Parameter '" + paramName + "' requires at most one xs:boolean");
         }
         Item head = seq.head();
         if (head instanceof BooleanValue bv) {
             return bv.asBoolean();
         }
-        throw new XsltTypeError("XPTY0004",
+        throw new TypeError("XPTY0004",
                 "Parameter '" + paramName + "' expects xs:boolean?, found " + head.getClass().getSimpleName());
     }
 
     private static String requireSingleString(Sequence seq, String paramName) {
         if (seq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Parameter '" + paramName + "' requires at most one xs:string");
+            throw new TypeError("XPTY0004", "Parameter '" + paramName + "' requires at most one xs:string");
         }
         Item head = seq.head();
         if (head instanceof StringValue || head instanceof UntypedAtomic) {
             return head.stringValue();
         }
-        throw new XsltTypeError("XPTY0004",
+        throw new TypeError("XPTY0004",
                 "Parameter '" + paramName + "' expects xs:string?, found " + head.getClass().getSimpleName());
     }
 
     private static String requireSingleDecimalString(Sequence seq, String paramName) {
         if (seq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Parameter '" + paramName + "' requires at most one xs:decimal");
+            throw new TypeError("XPTY0004", "Parameter '" + paramName + "' requires at most one xs:decimal");
         }
         Item head = seq.head();
         if (head instanceof DecimalValue || head instanceof IntegerItem) {
             return head.stringValue();
         }
-        throw new XsltTypeError("XPTY0004",
+        throw new TypeError("XPTY0004",
                 "Parameter '" + paramName + "' expects xs:decimal?, found " + head.getClass().getSimpleName());
     }
 
     private static String parseMethodValue(Sequence seq, String paramName) {
         if (seq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Parameter '" + paramName + "' requires at most one item");
+            throw new TypeError("XPTY0004", "Parameter '" + paramName + "' requires at most one item");
         }
         Item head = seq.head();
         String method;
         if (head instanceof StringValue || head instanceof UntypedAtomic) {
             method = head.stringValue();
             if (!STANDARD_METHODS.contains(method)) {
-                throw new XsltDynamicError("SEPM0016", "Invalid serialization " + paramName + ": " + method);
+                throw new DynamicError("SEPM0016", "Invalid serialization " + paramName + ": " + method);
             }
             return method;
         }
@@ -300,19 +300,19 @@ public final class SerializeFunctionSupport {
             if (qv.namespaceUri() == null || qv.namespaceUri().isEmpty()) {
                 method = qv.localName();
                 if (!STANDARD_METHODS.contains(method)) {
-                    throw new XsltDynamicError("SEPM0016", "Invalid serialization " + paramName + ": " + method);
+                    throw new DynamicError("SEPM0016", "Invalid serialization " + paramName + ": " + method);
                 }
                 return method;
             }
             return "Q{" + qv.namespaceUri() + "}" + qv.localName();
         }
-        throw new XsltTypeError("XPTY0004",
+        throw new TypeError("XPTY0004",
                 "Parameter '" + paramName + "' expects (xs:string | xs:QName)?, found " + head.getClass().getSimpleName());
     }
 
     private static String parseStandaloneValue(Sequence seq) {
         if (seq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Parameter 'standalone' requires at most one item");
+            throw new TypeError("XPTY0004", "Parameter 'standalone' requires at most one item");
         }
         Item head = seq.head();
         if (head instanceof BooleanValue bv) {
@@ -323,9 +323,9 @@ public final class SerializeFunctionSupport {
             if ("omit".equals(s) || "yes".equals(s) || "no".equals(s)) {
                 return s;
             }
-            throw new XsltDynamicError("SEPM0016", "Invalid standalone value: " + s);
+            throw new DynamicError("SEPM0016", "Invalid standalone value: " + s);
         }
-        throw new XsltTypeError("XPTY0004",
+        throw new TypeError("XPTY0004",
                 "Parameter 'standalone' expects (xs:boolean | xs:string)?, found " + head.getClass().getSimpleName());
     }
 
@@ -335,7 +335,7 @@ public final class SerializeFunctionSupport {
         while (it.hasNext()) {
             Item item = it.next();
             if (!(item instanceof QNameValue qv)) {
-                throw new XsltTypeError("XPTY0004",
+                throw new TypeError("XPTY0004",
                         "Parameter '" + paramName + "' expects xs:QName*, found " + item.getClass().getSimpleName());
             }
             String uri = qv.namespaceUri();
@@ -351,11 +351,11 @@ public final class SerializeFunctionSupport {
 
     private static Map<String, String> parseCharacterMaps(Sequence seq) {
         if (seq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Parameter 'use-character-maps' requires at most one map");
+            throw new TypeError("XPTY0004", "Parameter 'use-character-maps' requires at most one map");
         }
         Item head = seq.head();
         if (!(head instanceof MapItem charMap)) {
-            throw new XsltTypeError("XPTY0004",
+            throw new TypeError("XPTY0004",
                     "Parameter 'use-character-maps' expects map(xs:string, xs:string)?, found "
                             + head.getClass().getSimpleName());
         }
@@ -363,20 +363,20 @@ public final class SerializeFunctionSupport {
         for (Map.Entry<Item, Sequence> entry : charMap.asMap().entrySet()) {
             Item k = entry.getKey();
             if (!(k instanceof StringValue || k instanceof UntypedAtomic)) {
-                throw new XsltTypeError("XPTY0004", "Character map key must be xs:string");
+                throw new TypeError("XPTY0004", "Character map key must be xs:string");
             }
             String keyStr = k.stringValue();
             if (keyStr.codePointCount(0, keyStr.length()) != 1) {
-                throw new XsltDynamicError("SEPM0016",
+                throw new DynamicError("SEPM0016",
                         "Character map key must be a single character, got: " + keyStr);
             }
             Sequence valSeq = entry.getValue();
             if (valSeq == null || valSeq.size() != 1) {
-                throw new XsltTypeError("XPTY0004", "Character map value must be a single xs:string");
+                throw new TypeError("XPTY0004", "Character map value must be a single xs:string");
             }
             Item v = valSeq.head();
             if (!(v instanceof StringValue || v instanceof UntypedAtomic)) {
-                throw new XsltTypeError("XPTY0004", "Character map value must be xs:string");
+                throw new TypeError("XPTY0004", "Character map value must be xs:string");
             }
             result.put(keyStr, v.stringValue());
         }

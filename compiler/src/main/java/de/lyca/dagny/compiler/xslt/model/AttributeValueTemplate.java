@@ -5,7 +5,7 @@ package de.lyca.dagny.compiler.xslt.model;
 
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -132,7 +132,7 @@ public record AttributeValueTemplate(List<AvtPart> parts) {
                         }
                     }
                     if (close == -1 || commentDepth > 0) {
-                        throw new XsltStaticError("XTSE0350", "Unclosed '{' in attribute value template: " + raw);
+                        throw new StaticError("XTSE0350", "Unclosed '{' in attribute value template: " + raw);
                     }
                     String expr = raw.substring(i + 1, close).trim();
                     if (isAbsentExpression(expr)) {
@@ -142,13 +142,13 @@ public record AttributeValueTemplate(List<AvtPart> parts) {
                         try {
                             XPathNode ast = XPathParser.parse(expr, defaultNamespace, namespaces != null ? namespaces : Map.of());
                             parts.add(new ExpressionPart(expr, ast));
-                        } catch (de.lyca.dagny.runtime.error.XsltException e) {
+                        } catch (de.lyca.dagny.runtime.error.XPathException e) {
                             if ("XPST0003".equals(e.getErrorCode())) {
-                                throw new XsltStaticError("XTSE0350", "Invalid XPath expression in AVT: {" + expr + "}", e);
+                                throw new StaticError("XTSE0350", "Invalid XPath expression in AVT: {" + expr + "}", e);
                             }
                             throw e;
                         } catch (Exception e) {
-                            throw new XsltStaticError("XTSE0350", "Invalid XPath expression in AVT: {" + expr + "}", e);
+                            throw new StaticError("XTSE0350", "Invalid XPath expression in AVT: {" + expr + "}", e);
                         }
                     }
                     i = close + 1;
@@ -159,7 +159,7 @@ public record AttributeValueTemplate(List<AvtPart> parts) {
                     currentText.append('}');
                     i += 2;
                 } else {
-                    throw new XsltStaticError("XTSE0370", "Unmatched '}' in attribute value template: " + raw);
+                    throw new StaticError("XTSE0370", "Unmatched '}' in attribute value template: " + raw);
                 }
             } else {
                 currentText.append(c);

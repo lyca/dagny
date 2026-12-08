@@ -18,7 +18,7 @@ import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.error.StructuredQName;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -227,14 +227,14 @@ class XPathPrimitiveBytecodeCompilerTest {
         CompiledExpr idivZero = compileDirectExpr(new BinaryExpr(
                 BinaryOp.IDIV, new LiteralExpr(IntegerValue.of(10L)), new LiteralExpr(IntegerValue.of(0L))));
         assertThatThrownBy(() -> idivZero.eval(new Controller(), null, -1))
-                .isInstanceOf(XsltDynamicError.class)
-                .extracting(e -> ((XsltDynamicError) e).errorCode()).isEqualTo("FOAR0001");
+                .isInstanceOf(DynamicError.class)
+                .extracting(e -> ((DynamicError) e).errorCode()).isEqualTo("FOAR0001");
 
         CompiledExpr modZero = compileDirectExpr(new BinaryExpr(
                 BinaryOp.MOD, new LiteralExpr(IntegerValue.of(10L)), new LiteralExpr(IntegerValue.of(0L))));
         assertThatThrownBy(() -> modZero.eval(new Controller(), null, -1))
-                .isInstanceOf(XsltDynamicError.class)
-                .extracting(e -> ((XsltDynamicError) e).errorCode()).isEqualTo("FOAR0001");
+                .isInstanceOf(DynamicError.class)
+                .extracting(e -> ((DynamicError) e).errorCode()).isEqualTo("FOAR0001");
     }
 
     @Test
@@ -246,8 +246,8 @@ class XPathPrimitiveBytecodeCompilerTest {
                 new LiteralExpr(IntegerValue.of(1L))));
 
         assertThatThrownBy(() -> posPlusOne.eval(new Controller(), null, -1))
-                .isInstanceOf(XsltDynamicError.class)
-                .extracting(e -> ((XsltDynamicError) e).errorCode()).isEqualTo("XPDY0002");
+                .isInstanceOf(DynamicError.class)
+                .extracting(e -> ((DynamicError) e).errorCode()).isEqualTo("XPDY0002");
 
         Controller ctrl = new Controller();
         ctrl.pushIteration(3, 5, IntegerValue.ONE);

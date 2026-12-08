@@ -4,7 +4,7 @@
 package de.lyca.dagny.runtime.streaming;
 
 import com.ctc.wstx.api.WstxInputProperties;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.transform.Controller;
 import org.codehaus.stax2.XMLInputFactory2;
@@ -58,18 +58,18 @@ class StreamingSourceRuntimeTest {
 
         // Empty href -> FODC0002
         assertThatThrownBy(() -> StreamingSourceRuntime.resolveUri("", null, controller))
-                .isInstanceOf(XsltDynamicError.class)
-                .satisfies(e -> assertThat(((XsltDynamicError) e).getErrorCode()).isEqualTo("FODC0002"));
+                .isInstanceOf(DynamicError.class)
+                .satisfies(e -> assertThat(((DynamicError) e).getErrorCode()).isEqualTo("FODC0002"));
 
         // Backslash -> FODC0005
         assertThatThrownBy(() -> StreamingSourceRuntime.resolveUri("c:\\path\\file.xml", null, controller))
-                .isInstanceOf(XsltDynamicError.class)
-                .satisfies(e -> assertThat(((XsltDynamicError) e).getErrorCode()).isEqualTo("FODC0005"));
+                .isInstanceOf(DynamicError.class)
+                .satisfies(e -> assertThat(((DynamicError) e).getErrorCode()).isEqualTo("FODC0005"));
 
         // Fragment identifier -> FODC0005
         assertThatThrownBy(() -> StreamingSourceRuntime.resolveUri("file:///tmp/file.xml#frag", null, controller))
-                .isInstanceOf(XsltDynamicError.class)
-                .satisfies(e -> assertThat(((XsltDynamicError) e).getErrorCode()).isEqualTo("FODC0005"));
+                .isInstanceOf(DynamicError.class)
+                .satisfies(e -> assertThat(((DynamicError) e).getErrorCode()).isEqualTo("FODC0005"));
     }
 
     @Test
@@ -127,8 +127,8 @@ class StreamingSourceRuntimeTest {
     void testNonExistentFileThrowsFODC0002() {
         Controller controller = new Controller();
         assertThatThrownBy(() -> StreamingSourceRuntime.openCursor("file:///non_existent_file_12345.xml", null, controller))
-                .isInstanceOf(XsltDynamicError.class)
-                .satisfies(e -> assertThat(((XsltDynamicError) e).getErrorCode()).isEqualTo("FODC0002"));
+                .isInstanceOf(DynamicError.class)
+                .satisfies(e -> assertThat(((DynamicError) e).getErrorCode()).isEqualTo("FODC0002"));
     }
 
     @Test

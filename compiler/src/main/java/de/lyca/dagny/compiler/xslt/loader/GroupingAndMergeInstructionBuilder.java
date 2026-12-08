@@ -15,7 +15,7 @@ import de.lyca.dagny.compiler.xslt.model.MergeSourceDefinition;
 import de.lyca.dagny.compiler.xslt.model.SequenceInstruction;
 import de.lyca.dagny.compiler.xslt.model.SortInstruction;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -53,14 +53,14 @@ final class GroupingAndMergeInstructionBuilder {
                 if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "sort".equals(store.getLocalName(c))) {
                     body.removeIf(inst -> inst instanceof LiteralText lt && lt.text().trim().isEmpty());
                     if (!body.isEmpty()) {
-                        throw new XsltStaticError("XTSE0010", "xsl:sort must precede any other content in xsl:" + store.getLocalName(elemId));
+                        throw new StaticError("XTSE0010", "xsl:sort must precede any other content in xsl:" + store.getLocalName(elemId));
                     }
                     sorts.add(parseSort(store, c, sorts.isEmpty(), context));
                     continue;
                 }
                 if (rawSelect != null) {
                     if (!(LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "fallback".equals(store.getLocalName(c)))) {
-                        throw new XsltStaticError("XTSE1040", LoaderUtils.getSourceLocation(store, elemId), "xsl:perform-sort with select attribute must not contain child elements other than xsl:sort and xsl:fallback");
+                        throw new StaticError("XTSE1040", LoaderUtils.getSourceLocation(store, elemId), "xsl:perform-sort with select attribute must not contain child elements other than xsl:sort and xsl:fallback");
                     }
                 }
                 body.add(instructionBuilder.parseInstruction(store, c, context));
@@ -68,7 +68,7 @@ final class GroupingAndMergeInstructionBuilder {
                 if (rawSelect != null) {
                     String text = store.getStringValue(c);
                     if (text != null && !text.isBlank()) {
-                        throw new XsltStaticError("XTSE1040", LoaderUtils.getSourceLocation(store, elemId), "xsl:perform-sort with select attribute must not contain non-whitespace text");
+                        throw new StaticError("XTSE1040", LoaderUtils.getSourceLocation(store, elemId), "xsl:perform-sort with select attribute must not contain non-whitespace text");
                     }
                 }
                 int before = body.size();
@@ -85,7 +85,7 @@ final class GroupingAndMergeInstructionBuilder {
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("select"), context.version(), context.attributeOverrides());
         String selectRaw = context.getAttribute(store, elemId, "select");
         if (selectRaw == null) {
-            throw new XsltStaticError("XTSE0010", "xsl:for-each must have a select attribute");
+            throw new StaticError("XTSE0010", "xsl:for-each must have a select attribute");
         }
         String select = selectRaw.trim();
         XPathNode selectAst = LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces());
@@ -98,7 +98,7 @@ final class GroupingAndMergeInstructionBuilder {
                 if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "sort".equals(store.getLocalName(c))) {
                     body.removeIf(inst -> inst instanceof LiteralText lt && lt.text().trim().isEmpty());
                     if (!body.isEmpty()) {
-                        throw new XsltStaticError("XTSE0010", "xsl:sort must precede any other content in xsl:" + store.getLocalName(elemId));
+                        throw new StaticError("XTSE0010", "xsl:sort must precede any other content in xsl:" + store.getLocalName(elemId));
                     }
                     sorts.add(parseSort(store, c, sorts.isEmpty(), context));
                     continue;
@@ -120,11 +120,11 @@ final class GroupingAndMergeInstructionBuilder {
 
         String selectRaw = context.getAttribute(store, elemId, "select");
         if (selectRaw == null) {
-            throw new XsltStaticError("XTSE0010", "xsl:for-each-group must have a select attribute");
+            throw new StaticError("XTSE0010", "xsl:for-each-group must have a select attribute");
         }
         String select = selectRaw.trim();
         if (select.isEmpty()) {
-            throw new XsltStaticError("XTSE0020", "xsl:for-each-group must have a non-empty select attribute");
+            throw new StaticError("XTSE0020", "xsl:for-each-group must have a non-empty select attribute");
         }
         XPathNode selectAst = LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces());
         String groupBy = context.hasAttribute(store, elemId, "group-by") ? context.getAttribute(store, elemId, "group-by").trim() : null;
@@ -136,13 +136,13 @@ final class GroupingAndMergeInstructionBuilder {
         if (groupStartingWith != null) {
             try {
                 groupStartingWithAst = XPathParser.parse(groupStartingWith, context.xpathDefaultNamespace(), context.namespaces());
-            } catch (XsltStaticError e) {
+            } catch (StaticError e) {
                 if ("XPST0003".equals(e.getErrorCode())) {
-                    throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax: " + groupStartingWith, e);
+                    throw new StaticError("XTSE0340", "Invalid match pattern syntax: " + groupStartingWith, e);
                 }
                 throw e;
             } catch (Exception e) {
-                throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax: " + groupStartingWith, e);
+                throw new StaticError("XTSE0340", "Invalid match pattern syntax: " + groupStartingWith, e);
             }
         }
 
@@ -151,20 +151,20 @@ final class GroupingAndMergeInstructionBuilder {
         if (groupEndingWith != null) {
             try {
                 groupEndingWithAst = XPathParser.parse(groupEndingWith, context.xpathDefaultNamespace(), context.namespaces());
-            } catch (XsltStaticError e) {
+            } catch (StaticError e) {
                 if ("XPST0003".equals(e.getErrorCode())) {
-                    throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax: " + groupEndingWith, e);
+                    throw new StaticError("XTSE0340", "Invalid match pattern syntax: " + groupEndingWith, e);
                 }
                 throw e;
             } catch (Exception e) {
-                throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax: " + groupEndingWith, e);
+                throw new StaticError("XTSE0340", "Invalid match pattern syntax: " + groupEndingWith, e);
             }
         }
 
         int groupAttrCount = (groupBy != null ? 1 : 0) + (groupAdjacent != null ? 1 : 0)
                 + (groupStartingWith != null ? 1 : 0) + (groupEndingWith != null ? 1 : 0);
         if (groupAttrCount != 1) {
-            throw new XsltStaticError("XTSE1080", "xsl:for-each-group must have exactly one of group-by, group-adjacent, group-starting-with, group-ending-with");
+            throw new StaticError("XTSE1080", "xsl:for-each-group must have exactly one of group-by, group-adjacent, group-starting-with, group-ending-with");
         }
 
         boolean composite = false;
@@ -175,13 +175,13 @@ final class GroupingAndMergeInstructionBuilder {
             } else if ("no".equals(compVal) || "false".equals(compVal) || "0".equals(compVal)) {
                 composite = false;
             } else {
-                throw new XsltStaticError("XTSE0020", "Invalid boolean value for composite attribute: " + compVal);
+                throw new StaticError("XTSE0020", "Invalid boolean value for composite attribute: " + compVal);
             }
         }
 
         if (groupBy == null && groupAdjacent == null) {
             if (context.hasAttribute(store, elemId, "collation") || context.hasAttribute(store, elemId, "composite")) {
-                throw new XsltStaticError("XTSE1090", "The collation and composite attributes are only allowed when group-by or group-adjacent is specified");
+                throw new StaticError("XTSE1090", "The collation and composite attributes are only allowed when group-by or group-adjacent is specified");
             }
         }
 
@@ -197,7 +197,7 @@ final class GroupingAndMergeInstructionBuilder {
                 if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "sort".equals(store.getLocalName(c))) {
                     body.removeIf(inst -> inst instanceof LiteralText lt && lt.text().trim().isEmpty());
                     if (!body.isEmpty()) {
-                        throw new XsltStaticError("XTSE0010", "xsl:sort must precede any other content in xsl:" + store.getLocalName(elemId));
+                        throw new StaticError("XTSE0010", "xsl:sort must precede any other content in xsl:" + store.getLocalName(elemId));
                     }
                     sorts.add(parseSort(store, c, sorts.isEmpty(), context));
                     continue;
@@ -226,20 +226,20 @@ final class GroupingAndMergeInstructionBuilder {
         String stable = null;
         if (sortContext.hasAttribute(store, elemId, "stable")) {
             if (!isFirstSort) {
-                throw new XsltStaticError("XTSE1017", "stable attribute only allowed on first xsl:sort");
+                throw new StaticError("XTSE1017", "stable attribute only allowed on first xsl:sort");
             }
             stable = sortContext.getAttribute(store, elemId, "stable").trim();
             if (!stable.contains("{") && !stable.contains("}")
                     && !"yes".equals(stable) && !"no".equals(stable)
                     && !"true".equals(stable) && !"false".equals(stable)
                     && !"1".equals(stable) && !"0".equals(stable)) {
-                throw new XsltStaticError("XTSE0020", "invalid value for stable attribute: " + stable);
+                throw new StaticError("XTSE0020", "invalid value for stable attribute: " + stable);
             }
         }
         List<XsltInstruction> body = instructionBuilder.parseInstructionList(store, elemId, sortContext);
         String select = sortContext.hasAttribute(store, elemId, "select") ? sortContext.getAttribute(store, elemId, "select").trim() : null;
         if (select != null && !body.isEmpty()) {
-            throw new XsltStaticError("XTSE1015", "xsl:sort must not have both select attribute and a non-empty sequence constructor");
+            throw new StaticError("XTSE1015", "xsl:sort must not have both select attribute and a non-empty sequence constructor");
         }
         if (select == null && body.isEmpty()) {
             select = ".";
@@ -254,7 +254,7 @@ final class GroupingAndMergeInstructionBuilder {
         String caseOrder = sortContext.hasAttribute(store, elemId, "case-order") ? sortContext.getAttribute(store, elemId, "case-order").trim() : null;
         String lang = sortContext.hasAttribute(store, elemId, "lang") ? sortContext.getAttribute(store, elemId, "lang").trim() : null;
         if (lang != null && !lang.isEmpty() && !lang.contains("{") && !lang.contains("}") && !lang.matches("^[a-zA-Z]{1,8}(-[a-zA-Z0-9]{1,8})*$")) {
-            throw new XsltStaticError("XTSE0020", "Invalid lang attribute on xsl:sort: " + lang);
+            throw new StaticError("XTSE0020", "Invalid lang attribute on xsl:sort: " + lang);
         }
         String collation = sortContext.hasAttribute(store, elemId, "collation") ? sortContext.getAttribute(store, elemId, "collation").trim() : null;
         String defaultNs = sortContext.xpathDefaultNamespace();
@@ -286,51 +286,51 @@ final class GroupingAndMergeInstructionBuilder {
                 String localName = store.getLocalName(c);
                 if ("merge-source".equals(localName)) {
                     if (seenAction) {
-                        throw new XsltStaticError("XTSE0010", "xsl:merge-source must appear before xsl:merge-action");
+                        throw new StaticError("XTSE0010", "xsl:merge-source must appear before xsl:merge-action");
                     }
                     sources.add(parseMergeSource(store, c, context));
                 } else if ("merge-action".equals(localName)) {
                     if (seenAction) {
-                        throw new XsltStaticError("XTSE0010", "At most one xsl:merge-action allowed in xsl:merge");
+                        throw new StaticError("XTSE0010", "At most one xsl:merge-action allowed in xsl:merge");
                     }
                     seenAction = true;
                     LoaderUtils.validateAllowedAttributes(store, c, Set.of(), context.version(), context.attributeOverrides());
                     actionChildren.addAll(instructionBuilder.parseInstructionList(store, c, context));
                 } else if ("fallback".equals(localName)) {
                     if (!seenAction) {
-                        throw new XsltStaticError("XTSE0010", "xsl:fallback can appear only after xsl:merge-action child element in xsl:merge");
+                        throw new StaticError("XTSE0010", "xsl:fallback can appear only after xsl:merge-action child element in xsl:merge");
                     }
                     if (fallbacks == null) {
                         fallbacks = new ArrayList<>();
                     }
                     fallbacks.addAll(instructionBuilder.parseInstructionList(store, c, context));
                 } else {
-                    throw new XsltStaticError("XTSE0010", "Unexpected child element of xsl:merge: " + localName);
+                    throw new StaticError("XTSE0010", "Unexpected child element of xsl:merge: " + localName);
                 }
             } else {
-                throw new XsltStaticError("XTSE0010", "Unexpected child element in xsl:merge");
+                throw new StaticError("XTSE0010", "Unexpected child element in xsl:merge");
             }
         }
 
         if (sources.isEmpty()) {
-            throw new XsltStaticError("XTSE0010", "xsl:merge must contain at least one xsl:merge-source");
+            throw new StaticError("XTSE0010", "xsl:merge must contain at least one xsl:merge-source");
         }
         if (!seenAction) {
-            throw new XsltStaticError("XTSE0010", "xsl:merge must contain an xsl:merge-action element");
+            throw new StaticError("XTSE0010", "xsl:merge must contain an xsl:merge-action element");
         }
 
         Set<String> seenNames = new HashSet<>();
         for (MergeSourceDefinition src : sources) {
             if (src.name() != null && !src.name().isEmpty()) {
                 if (!seenNames.add(src.name())) {
-                    throw new XsltStaticError("XTSE3190", "Duplicate xsl:merge-source name: " + src.name());
+                    throw new StaticError("XTSE3190", "Duplicate xsl:merge-source name: " + src.name());
                 }
             }
         }
         int firstSourceKeyCount = sources.get(0).mergeKeys().size();
         for (MergeSourceDefinition src : sources) {
             if (src.mergeKeys().size() != firstSourceKeyCount) {
-                throw new XsltStaticError("XTSE2200", "All xsl:merge-source elements within xsl:merge must have the same number of merge keys");
+                throw new StaticError("XTSE2200", "All xsl:merge-source elements within xsl:merge must have the same number of merge keys");
             }
         }
 
@@ -344,29 +344,29 @@ final class GroupingAndMergeInstructionBuilder {
         String name = context.hasAttribute(store, elemId, "name") ? context.getAttribute(store, elemId, "name").trim() : null;
         if (name != null) {
             if (!LoaderUtils.isValidNCName(name) && !LoaderUtils.isValidQName(name)) {
-                throw new XsltStaticError("XTSE0020", "Invalid name attribute on xsl:merge-source: " + name);
+                throw new StaticError("XTSE0020", "Invalid name attribute on xsl:merge-source: " + name);
             }
         }
 
         String forEachItem = context.hasAttribute(store, elemId, "for-each-item") ? context.getAttribute(store, elemId, "for-each-item").trim() : null;
         String forEachSource = context.hasAttribute(store, elemId, "for-each-source") ? context.getAttribute(store, elemId, "for-each-source").trim() : (context.hasAttribute(store, elemId, "for-each-stream") ? context.getAttribute(store, elemId, "for-each-stream").trim() : null);
         if (forEachItem != null && forEachSource != null) {
-            throw new XsltStaticError("XTSE3195", "Cannot specify both for-each-item and for-each-source on xsl:merge-source");
+            throw new StaticError("XTSE3195", "Cannot specify both for-each-item and for-each-source on xsl:merge-source");
         }
 
         if (!context.hasAttribute(store, elemId, "select")) {
-            throw new XsltStaticError("XTSE0010", "xsl:merge-source requires a select attribute");
+            throw new StaticError("XTSE0010", "xsl:merge-source requires a select attribute");
         }
         String select = context.getAttribute(store, elemId, "select").trim();
 
         String sortBeforeMerge = context.hasAttribute(store, elemId, "sort-before-merge") ? context.getAttribute(store, elemId, "sort-before-merge").trim() : "no";
         if (!Set.of("yes", "no", "true", "false", "1", "0").contains(sortBeforeMerge)) {
-            throw new XsltStaticError("XTSE0020", "Invalid sort-before-merge attribute on xsl:merge-source: " + sortBeforeMerge);
+            throw new StaticError("XTSE0020", "Invalid sort-before-merge attribute on xsl:merge-source: " + sortBeforeMerge);
         }
 
         String streamable = context.hasAttribute(store, elemId, "streamable") ? context.getAttribute(store, elemId, "streamable").trim() : "no";
         if (!Set.of("yes", "no", "true", "false", "1", "0").contains(streamable)) {
-            throw new XsltStaticError("XTSE0020", "Invalid streamable attribute on xsl:merge-source: " + streamable);
+            throw new StaticError("XTSE0020", "Invalid streamable attribute on xsl:merge-source: " + streamable);
         }
 
         String useAccumulators = context.hasAttribute(store, elemId, "use-accumulators")
@@ -379,13 +379,13 @@ final class GroupingAndMergeInstructionBuilder {
         }
         String type = context.hasAttribute(store, elemId, "type") ? context.getAttribute(store, elemId, "type").trim() : null;
         if (type != null && validation != null) {
-            throw new XsltStaticError("XTSE1505", "Cannot specify both type and validation attributes on xsl:merge-source");
+            throw new StaticError("XTSE1505", "Cannot specify both type and validation attributes on xsl:merge-source");
         }
         if (forEachSource == null && (validation != null || type != null)) {
-            throw new XsltStaticError("XTSE0020", "The validation and type attributes must be absent if for-each-source is absent on xsl:merge-source");
+            throw new StaticError("XTSE0020", "The validation and type attributes must be absent if for-each-source is absent on xsl:merge-source");
         }
         if (type != null) {
-            throw new XsltStaticError("XTSE1660", "Basic XSLT processor does not support schema-awareness (type attribute on xsl:merge-source)");
+            throw new StaticError("XTSE1660", "Basic XSLT processor does not support schema-awareness (type attribute on xsl:merge-source)");
         }
 
         List<MergeKeyDefinition> mergeKeys = new ArrayList<>();
@@ -395,12 +395,12 @@ final class GroupingAndMergeInstructionBuilder {
             if (LoaderUtils.XSLT_NS.equals(store.getUri(c)) && "merge-key".equals(store.getLocalName(c))) {
                 mergeKeys.add(parseMergeKey(store, c, context));
             } else {
-                throw new XsltStaticError("XTSE0010", "Unexpected child element of xsl:merge-source: " + store.getLocalName(c));
+                throw new StaticError("XTSE0010", "Unexpected child element of xsl:merge-source: " + store.getLocalName(c));
             }
         }
 
         if (mergeKeys.isEmpty()) {
-            throw new XsltStaticError("XTSE0010", "xsl:merge-source must contain at least one xsl:merge-key");
+            throw new StaticError("XTSE0010", "xsl:merge-source must contain at least one xsl:merge-key");
         }
 
         String baseUri = store.getBaseUri(elemId);
@@ -420,7 +420,7 @@ final class GroupingAndMergeInstructionBuilder {
         String select = context.hasAttribute(store, elemId, "select") ? context.getAttribute(store, elemId, "select").trim() : null;
         List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, context);
         if (select != null && !children.isEmpty()) {
-            throw new XsltStaticError("XTSE3200", "xsl:merge-key cannot have both a select attribute and non-empty content");
+            throw new StaticError("XTSE3200", "xsl:merge-key cannot have both a select attribute and non-empty content");
         }
         if (select == null && children.isEmpty()) {
             select = ".";

@@ -41,7 +41,7 @@ import de.lyca.dagny.compiler.xpath.ast.VariableRefExpr;
 import de.lyca.dagny.compiler.xpath.ast.WildcardExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.loader.LoaderUtils;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.StringValue;
@@ -299,7 +299,7 @@ class XPathParserTest {
     void testReservedFunctionNamesInNamedFunctionRef() {
         for (String expr : List.of("attribute#0", "array#0", "map#0", "switch#0", "node#0", "if#1")) {
             assertThatThrownBy(() -> XPathParser.parse(expr))
-                    .isInstanceOf(XsltStaticError.class)
+                    .isInstanceOf(StaticError.class)
                     .hasMessageContaining("XPST0003");
         }
         assertThat(XPathParser.parse("fn:node#0")).isInstanceOf(NamedFunctionRefExpr.class);
@@ -310,7 +310,7 @@ class XPathParserTest {
     @Test
     void testTrailingSlashBeforeMultiplicationRejected() {
         assertThatThrownBy(() -> XPathParser.parse("/*/"))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XPST0003");
         assertThat(XPathParser.parse("(/) * 2")).isInstanceOf(BinaryExpr.class);
         assertThat(XPathParser.parse("/*")).isInstanceOf(PathExpr.class);
@@ -320,7 +320,7 @@ class XPathParserTest {
     void testWildcardInternalWhitespaceAndCommentsRejected() {
         for (String expr : List.of("*: foo", "foo :*", "*:(:hey:)ncname", "(:hey:)* :ncname")) {
             assertThatThrownBy(() -> XPathParser.parse(expr))
-                    .isInstanceOf(XsltStaticError.class)
+                    .isInstanceOf(StaticError.class)
                     .hasMessageContaining("XPST0003");
         }
         assertThat(XPathParser.parse("*:foo")).isInstanceOf(PathExpr.class);
@@ -342,13 +342,13 @@ class XPathParserTest {
     void testLeadingLoneSlashAndQNameWhitespaceValidation() {
         for (String expr : List.of("[/ is .]", "let $x := / return $x", "if (true()) then / else /a", "a : b", "a: b", "a :b")) {
             assertThatThrownBy(() -> XPathParser.parse(expr))
-                    .isInstanceOf(XsltStaticError.class)
+                    .isInstanceOf(StaticError.class)
                     .hasMessageContaining("XPST0003");
         }
         assertThat(XPathParser.parse("[ / ]")).isInstanceOf(ArrayConstructorExpr.class);
         Map<String, String> xsltNs = Map.of("xsl", "http://www.w3.org/1999/XSL/Transform");
         assertThatThrownBy(() -> XPathParser.parse("element(unknown:a)", null, xsltNs))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XPST0081");
     }
 
@@ -356,7 +356,7 @@ class XPathParserTest {
     void testNumericDelimiterChecksAndEmptyInlineFunctionBody() {
         for (String expr : List.of("10div 3", "10idiv 3", "10mod 3", "10e", "10foo", "1..2")) {
             assertThatThrownBy(() -> XPathParser.parse(expr))
-                    .isInstanceOf(XsltStaticError.class)
+                    .isInstanceOf(StaticError.class)
                     .hasMessageContaining("XPST0003");
         }
         assertThat(XPathParser.parse("10(:comment:)div 3")).isInstanceOf(BinaryExpr.class);
@@ -372,7 +372,7 @@ class XPathParserTest {
     void testEmptySelectRejected() {
         for (String empty : List.of("", "   ")) {
             assertThatThrownBy(() -> LoaderUtils.parseXPath(empty, null, Map.of()))
-                    .isInstanceOf(XsltStaticError.class)
+                    .isInstanceOf(StaticError.class)
                     .hasMessageContaining("XPST0003");
         }
     }
@@ -399,7 +399,7 @@ class XPathParserTest {
     void testNativeArrowReservedNamesAndUnaryLookupGrammar() {
         for (String invalidArrow : List.of("'a' => if()", "'a' => node()", "'a' => map()", "'a' => switch()")) {
             assertThatThrownBy(() -> XPathParser.parse(invalidArrow))
-                    .isInstanceOf(XsltStaticError.class)
+                    .isInstanceOf(StaticError.class)
                     .hasMessageContaining("XPST0003");
         }
         assertThat(XPathParser.parse("'a' => fn:node()")).isInstanceOf(ArrowExpr.class);
@@ -413,22 +413,22 @@ class XPathParserTest {
     @Test
     void testExactErrorLocationsAfterArrowAndUnaryLookup() {
         assertThatThrownBy(() -> XPathParser.parse("'a' => upper-case() +"))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XPST0003")
                 .hasMessageContaining("line 1:21");
 
         assertThatThrownBy(() -> XPathParser.parse("$m?foo?("))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XPST0003")
                 .hasMessageContaining("line 1:8");
 
         assertThatThrownBy(() -> XPathParser.parse("'a' => (: comment :)\n  upper-case() => +"))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XPST0003")
                 .hasMessageContaining("line 2:18");
 
         assertThatThrownBy(() -> XPathParser.parse("?a + (?"))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XPST0003")
                 .hasMessageContaining("line 1:7");
     }

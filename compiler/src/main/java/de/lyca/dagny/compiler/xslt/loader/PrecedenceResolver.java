@@ -23,7 +23,6 @@ import de.lyca.dagny.compiler.xslt.model.WhitespaceRule;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
 import de.lyca.dagny.runtime.error.StaticError;
-import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import org.xml.sax.InputSource;
 
@@ -79,7 +78,7 @@ public final class PrecedenceResolver {
 
         String visitKey = systemId != null && !systemId.isEmpty() ? systemId : (source != null && source.getSystemId() != null ? source.getSystemId() : "");
         if (!visitKey.isEmpty() && !visitedUris.add(visitKey)) {
-            throw new XsltStaticError("XTSE0210", "Circular xsl:import or xsl:include detected: " + visitKey);
+            throw new StaticError("XTSE0210", "Circular xsl:import or xsl:include detected: " + visitKey);
         }
 
         try {
@@ -90,7 +89,7 @@ public final class PrecedenceResolver {
             if (isImported) {
                 for (int elemId : loaded.otherElements()) {
                     if (LoaderUtils.XSLT_NS.equals(loaded.store().getUri(elemId)) && "use-package".equals(loaded.store().getLocalName(elemId))) {
-                        throw new XsltStaticError("XTSE3008", "xsl:use-package cannot appear in an imported stylesheet module");
+                        throw new StaticError("XTSE3008", "xsl:use-package cannot appear in an imported stylesheet module");
                     }
                 }
             }
@@ -103,7 +102,7 @@ public final class PrecedenceResolver {
                 LoaderUtils.validateEmptyElement(loaded.store(), importElemId, "xsl:import");
                 String href = ModuleIncludeHelper.requireHref(loaded.store(), importElemId, loaded.attributeOverrides(), "xsl:import");
                 if (href.isEmpty()) {
-                    throw new XsltStaticError("XTSE0165", LoaderUtils.getSourceLocation(loaded.store(), importElemId), "href attribute missing on xsl:import");
+                    throw new StaticError("XTSE0165", LoaderUtils.getSourceLocation(loaded.store(), importElemId), "href attribute missing on xsl:import");
                 }
                 String effBase = ModuleIncludeHelper.resolveEffectiveBase(loaded.store(), importElemId, loaded.attributeOverrides(), canonicalUri);
                 InputSource importSource = resolveSource(href, effBase);
@@ -230,13 +229,13 @@ public final class PrecedenceResolver {
         LoaderUtils.validateAllowedAttributes(store, includeElemId, Set.of("href"), "3.0", attrOverrides);
         String href = ModuleIncludeHelper.requireHref(store, includeElemId, attrOverrides, "xsl:include");
         if (href.isEmpty()) {
-            throw new XsltStaticError("XTSE0165", LoaderUtils.getSourceLocation(store, includeElemId), "href attribute missing on xsl:include");
+            throw new StaticError("XTSE0165", LoaderUtils.getSourceLocation(store, includeElemId), "href attribute missing on xsl:include");
         }
         String effBase = ModuleIncludeHelper.resolveEffectiveBase(store, includeElemId, attrOverrides, baseUri);
         InputSource incSource = resolveSource(href, effBase);
         String canonicalUri = incSource.getSystemId() != null && !incSource.getSystemId().isEmpty() ? incSource.getSystemId() : href;
         if (!canonicalUri.isEmpty() && !visitedIncludes.add(canonicalUri)) {
-            throw new XsltStaticError("XTSE0180", "Circular xsl:include detected: " + canonicalUri);
+            throw new StaticError("XTSE0180", "Circular xsl:include detected: " + canonicalUri);
         }
         try {
             ModuleReader.LoadedModule loadedMod;
@@ -246,22 +245,22 @@ public final class PrecedenceResolver {
                 try {
                     loadedMod = moduleReader.readIncluded(incSource, canonicalUri, null);
                     parsedModules.put(canonicalUri, loadedMod);
-                } catch (XsltStaticError e) {
+                } catch (StaticError e) {
                     throw e;
                 } catch (Exception e) {
-                    throw new XsltStaticError("XTSE0165", "Failed to parse included stylesheet: " + e.getMessage(), e);
+                    throw new StaticError("XTSE0165", "Failed to parse included stylesheet: " + e.getMessage(), e);
                 }
             }
 
             if (loadedMod.isPackage()) {
-                throw new XsltStaticError("XTSE0165", "Cannot include a package module (root element is <xsl:package>)");
+                throw new StaticError("XTSE0165", "Cannot include a package module (root element is <xsl:package>)");
             }
 
             for (int impElemId : loadedMod.importElements()) {
                 LoaderUtils.validateEmptyElement(loadedMod.store(), impElemId, "xsl:import");
                 String impHref = ModuleIncludeHelper.requireHref(loadedMod.store(), impElemId, loadedMod.attributeOverrides(), "xsl:import");
                 if (impHref.isEmpty()) {
-                    throw new XsltStaticError("XTSE0165", "href attribute missing on xsl:import");
+                    throw new StaticError("XTSE0165", "href attribute missing on xsl:import");
                 }
                 String impEffBase = ModuleIncludeHelper.resolveEffectiveBase(loadedMod.store(), impElemId, loadedMod.attributeOverrides(), loadedMod.systemId());
                 InputSource impSource = resolveSource(impHref, impEffBase);
@@ -305,10 +304,10 @@ public final class PrecedenceResolver {
                 if ("import".equals(localName)) {
                     if (isIncluded) {
                         if (loaded.isPackage()) {
-                            throw new XsltStaticError("XTSE0010", "xsl:import is not allowed in xsl:package");
+                            throw new StaticError("XTSE0010", "xsl:import is not allowed in xsl:package");
                         }
                         if (seenNonImport && verVal < 3.0) {
-                            throw new XsltStaticError("XTSE0210", "xsl:import must appear before any other declaration besides xsl:import");
+                            throw new StaticError("XTSE0210", "xsl:import must appear before any other declaration besides xsl:import");
                         }
                     }
                     continue;
@@ -321,13 +320,13 @@ public final class PrecedenceResolver {
                     LoaderUtils.validateEmptyElement(loaded.store(), elemId, "xsl:include");
                     String href = ModuleIncludeHelper.requireHref(loaded.store(), elemId, loaded.attributeOverrides(), "xsl:include");
                     if (href.isEmpty()) {
-                        throw new XsltStaticError("XTSE0165", LoaderUtils.getSourceLocation(loaded.store(), elemId), "href attribute missing on xsl:include");
+                        throw new StaticError("XTSE0165", LoaderUtils.getSourceLocation(loaded.store(), elemId), "href attribute missing on xsl:include");
                     }
                     String effBase = ModuleIncludeHelper.resolveEffectiveBase(loaded.store(), elemId, loaded.attributeOverrides(), canonicalUri);
                     InputSource incSource = resolveSource(href, effBase);
                     String incKey = incSource.getSystemId() != null && !incSource.getSystemId().isEmpty() ? incSource.getSystemId() : href;
                     if (!incKey.isEmpty() && !visitedPass1.add(incKey)) {
-                        throw new XsltStaticError("XTSE0180", "Circular xsl:include detected: " + incKey);
+                        throw new StaticError("XTSE0180", "Circular xsl:include detected: " + incKey);
                     }
                     try {
                         ModuleReader.LoadedModule preLoaded = parsedModules != null ? parsedModules.get(incKey) : null;
@@ -370,7 +369,7 @@ public final class PrecedenceResolver {
         LoaderUtils.validateEmptyElement(loaded.store(), elemId, "xsl:include");
         String href = ModuleIncludeHelper.requireHref(loaded.store(), elemId, loaded.attributeOverrides(), "xsl:include");
         if (href.isEmpty()) {
-            throw new XsltStaticError("XTSE0165", LoaderUtils.getSourceLocation(loaded.store(), elemId), "href attribute missing on xsl:include");
+            throw new StaticError("XTSE0165", LoaderUtils.getSourceLocation(loaded.store(), elemId), "href attribute missing on xsl:include");
         }
         String effBase = ModuleIncludeHelper.resolveEffectiveBase(loaded.store(), elemId, loaded.attributeOverrides(), canonicalUri);
         InputSource incSource = resolveSource(href, effBase);
@@ -391,7 +390,7 @@ public final class PrecedenceResolver {
 
         String visitKey = systemId != null && !systemId.isEmpty() ? systemId : (source != null && source.getSystemId() != null ? source.getSystemId() : "");
         if (!visitKey.isEmpty() && !visitedUris.add(visitKey)) {
-            throw new XsltStaticError("XTSE0180", "Circular xsl:include detected: " + visitKey);
+            throw new StaticError("XTSE0180", "Circular xsl:include detected: " + visitKey);
         }
 
         try {
@@ -514,16 +513,16 @@ public final class PrecedenceResolver {
                     if (context.hasAttribute(loaded.store(), elemId, "name")) {
                         String tName = LoaderUtils.resolveQName(loaded.store(), elemId, context.getAttribute(loaded.store(), elemId, "name").trim());
                         if (st.overriddenTemplates.contains(tName)) {
-                            throw new XsltStaticError("XTSE3055", "Declared template collides with overridden template in xsl:override: " + tName);
+                            throw new StaticError("XTSE3055", "Declared template collides with overridden template in xsl:override: " + tName);
                         }
                         if (st.acceptedTemplates.contains(tName)) {
-                            throw new XsltStaticError("XTSE3050", "Declared template collides with accepted template from used package: " + tName);
+                            throw new StaticError("XTSE3050", "Declared template collides with accepted template from used package: " + tName);
                         }
                         st.declaredTemplates.add(tName);
                     }
                     for (TemplateRule tr : parsedRules) {
                         if (tr.mode() != null && st.acceptedModeNames.contains(tr.mode())) {
-                            throw new XsltStaticError("XTSE3050", "Template rule outside xsl:override cannot specify accepted mode: " + tr.mode());
+                            throw new StaticError("XTSE3050", "Template rule outside xsl:override cannot specify accepted mode: " + tr.mode());
                         }
                     }
                 }
@@ -539,12 +538,12 @@ public final class PrecedenceResolver {
                 for (KeyDefinition existingKd : st.keys) {
                     if (existingKd.name().equals(kd.name())) {
                         if (existingKd.composite() != kd.composite()) {
-                            throw new XsltStaticError("XTSE1222", "All declarations of key '" + kd.name() + "' must have the same value for the composite attribute");
+                            throw new StaticError("XTSE1222", "All declarations of key '" + kd.name() + "' must have the same value for the composite attribute");
                         }
                         String c1 = existingKd.collation() != null ? existingKd.collation() : CollationRegistry.CODEPOINT_URI;
                         String c2 = kd.collation() != null ? kd.collation() : CollationRegistry.CODEPOINT_URI;
                         if (!c1.equals(c2)) {
-                            throw new XsltStaticError("XTSE1220", "All declarations of key '" + kd.name() + "' must have the same collation: " + c1 + " vs " + c2);
+                            throw new StaticError("XTSE1220", "All declarations of key '" + kd.name() + "' must have the same collation: " + c1 + " vs " + c2);
                         }
                     }
                 }
@@ -553,14 +552,14 @@ public final class PrecedenceResolver {
             case "attribute-set" -> {
                 String rawAsName = context.getAttribute(loaded.store(), elemId, "name");
                 if (rawAsName == null || rawAsName.isBlank()) {
-                    throw new XsltStaticError("XTSE0010", LoaderUtils.getSourceLocation(loaded.store(), elemId), "xsl:attribute-set must have a 'name' attribute");
+                    throw new StaticError("XTSE0010", LoaderUtils.getSourceLocation(loaded.store(), elemId), "xsl:attribute-set must have a 'name' attribute");
                 }
                 String asName = LoaderUtils.resolveQName(loaded.store(), elemId, rawAsName.trim());
                 if (st.overriddenAttributeSets.contains(asName)) {
-                    throw new XsltStaticError("XTSE3055", "Declared attribute-set collides with overridden attribute-set in xsl:override: " + asName);
+                    throw new StaticError("XTSE3055", "Declared attribute-set collides with overridden attribute-set in xsl:override: " + asName);
                 }
                 if (st.acceptedAttributeSets.contains(asName)) {
-                    throw new XsltStaticError("XTSE3050", "Declared attribute-set collides with accepted attribute-set from used package: " + asName);
+                    throw new StaticError("XTSE3050", "Declared attribute-set collides with accepted attribute-set from used package: " + asName);
                 }
                 st.declaredAttributeSets.add(asName);
                 AttributeSetDefinition parsedAsd = modelBuilder.parseAttributeSet(loaded.store(), elemId, precedence, context);
@@ -570,20 +569,20 @@ public final class PrecedenceResolver {
             case "variable", "param" -> {
                 String rawVName = context.getAttribute(loaded.store(), elemId, "name");
                 if (rawVName == null || rawVName.isBlank()) {
-                    throw new XsltStaticError("XTSE0010", LoaderUtils.getSourceLocation(loaded.store(), elemId), "xsl:" + localName + " must have a 'name' attribute");
+                    throw new StaticError("XTSE0010", LoaderUtils.getSourceLocation(loaded.store(), elemId), "xsl:" + localName + " must have a 'name' attribute");
                 }
                 String vName = LoaderUtils.resolveQName(loaded.store(), elemId, rawVName.trim());
                 if ("param".equals(localName)) {
                     st.declaredParamNames.add(vName);
                 }
                 if (st.overriddenVariables.contains(vName)) {
-                    throw new XsltStaticError("XTSE3055", "Declared variable collides with overridden variable in xsl:override: " + vName);
+                    throw new StaticError("XTSE3055", "Declared variable collides with overridden variable in xsl:override: " + vName);
                 }
                 if (st.acceptedVariables.contains(vName)) {
-                    throw new XsltStaticError("XTSE3050", "Declared variable collides with accepted variable from used package: " + vName);
+                    throw new StaticError("XTSE3050", "Declared variable collides with accepted variable from used package: " + vName);
                 }
                 if (!st.declaredVariables.add(vName)) {
-                    throw new XsltStaticError("XTSE0630", LoaderUtils.getSourceLocation(loaded.store(), elemId), "Duplicate global variable or parameter declaration with same name and precedence: " + vName);
+                    throw new StaticError("XTSE0630", LoaderUtils.getSourceLocation(loaded.store(), elemId), "Duplicate global variable or parameter declaration with same name and precedence: " + vName);
                 }
                 VariableInstruction parsedVi = modelBuilder.parseVariable(loaded.store(), elemId, context);
                 st.globalVariables.removeIf(g -> "private".equals(g.visibility()) && g.name().equals(vName));
@@ -597,14 +596,14 @@ public final class PrecedenceResolver {
                 String fEq = (!fUri.isEmpty() ? "Q{" + fUri + "}" : "") + fLocal;
                 String fKey = fEq + "#" + func.arity();
                 if (st.overriddenFunctions.contains(fKey) || st.overriddenFunctions.contains(func.name() + "#" + func.arity())) {
-                    throw new XsltStaticError("XTSE3050", "Declared function collides with overridden function in xsl:override: " + fKey);
+                    throw new StaticError("XTSE3050", "Declared function collides with overridden function in xsl:override: " + fKey);
                 }
                 if (st.acceptedFunctions.contains(fKey)) {
-                    throw new XsltStaticError("XTSE3050", "Declared function collides with accepted function from used package: " + fKey);
+                    throw new StaticError("XTSE3050", "Declared function collides with accepted function from used package: " + fKey);
                 }
                 st.declaredFunctions.add(fKey);
                 if (!st.declaredFunctionKeys.add(fKey)) {
-                    throw new XsltStaticError("XTSE0770", "Duplicate function declaration with same name and arity: " + fKey);
+                    throw new StaticError("XTSE0770", "Duplicate function declaration with same name and arity: " + fKey);
                 }
                 st.functions.add(func);
                 st.localModuleInstructions.addAll(func.body());
@@ -624,11 +623,11 @@ public final class PrecedenceResolver {
                     throw new StaticError("XTSE1650", LoaderUtils.getSourceLocation(loaded.store(), elemId), "A non-schema-aware processor does not support xsl:import-schema");
                 }
             }
-            case "stylesheet", "transform", "package" -> throw new XsltStaticError("XTSE0010", LoaderUtils.getSourceLocation(loaded.store(), elemId),
+            case "stylesheet", "transform", "package" -> throw new StaticError("XTSE0010", LoaderUtils.getSourceLocation(loaded.store(), elemId),
                     "xsl:" + localName + " is not allowed inside xsl:" + (loaded.isPackage() ? "package" : "stylesheet"));
             default -> {
                 if (!LoaderUtils.isForwardsCompatible(loaded.store(), elemId, loaded.version(), loaded.attributeOverrides())) {
-                    throw new XsltStaticError("XTSE0010", "Unknown top-level declaration: <xsl:" + localName + ">");
+                    throw new StaticError("XTSE0010", "Unknown top-level declaration: <xsl:" + localName + ">");
                 }
             }
         }
@@ -714,7 +713,7 @@ public final class PrecedenceResolver {
             staticChecker.validateDecimalFormats(st.decimalFormats);
         }
         if (!st.reservedExtensionNamespaces.isEmpty()) {
-            throw new XsltStaticError("XTSE0085", LoaderUtils.getSourceLocation(loaded.store(), loaded.rootId()),
+            throw new StaticError("XTSE0085", LoaderUtils.getSourceLocation(loaded.store(), loaded.rootId()),
                     "Reserved namespace cannot be used in extension-element-prefixes: " + st.reservedExtensionNamespaces.iterator().next());
         }
     }

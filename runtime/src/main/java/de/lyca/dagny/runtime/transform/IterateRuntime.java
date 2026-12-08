@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.type.SequenceType;
@@ -150,7 +150,7 @@ public final class IterateRuntime {
         Sequence seq;
         if (selectAst == null) {
             if (contextNode < 0) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent");
+                throw new DynamicError("XPDY0002", "Context item is absent");
             }
             int count = 0;
             for (int c = store.getFirstChild(contextNode); c != -1; c = store.getNextSibling(c)) {

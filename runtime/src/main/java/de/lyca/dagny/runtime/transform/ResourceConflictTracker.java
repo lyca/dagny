@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 
 import java.net.URI;
 import java.nio.file.Path;
@@ -21,7 +21,7 @@ final class ResourceConflictTracker {
     void checkReadAllowed(String uri) {
         String key = normalize(uri);
         if (key != null && writeUris.contains(key)) {
-            throw new XsltDynamicError("XTDE1500", "Cannot read from a URI already written by xsl:result-document: " + uri);
+            throw new DynamicError("XTDE1500", "Cannot read from a URI already written by xsl:result-document: " + uri);
         }
     }
 
@@ -29,7 +29,7 @@ final class ResourceConflictTracker {
         String key = normalize(uri);
         if (key == null) return;
         if (writeUris.contains(key)) {
-            throw new XsltDynamicError("XTDE1500", "Cannot read from a URI already written by xsl:result-document: " + uri);
+            throw new DynamicError("XTDE1500", "Cannot read from a URI already written by xsl:result-document: " + uri);
         }
         readUris.add(key);
     }
@@ -38,7 +38,7 @@ final class ResourceConflictTracker {
         String key = normalize(uri);
         if (key == null) return;
         if (readUris.contains(key)) {
-            throw new XsltDynamicError("XTDE1500", "Cannot write to a URI already read during transformation: " + uri);
+            throw new DynamicError("XTDE1500", "Cannot write to a URI already read during transformation: " + uri);
         }
         writeUris.add(key);
     }

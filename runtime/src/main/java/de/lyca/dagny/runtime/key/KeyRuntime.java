@@ -6,7 +6,7 @@ package de.lyca.dagny.runtime.key;
 import de.lyca.dagny.runtime.collation.Collation;
 import de.lyca.dagny.runtime.collation.CollationKeyWrapper;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
@@ -142,7 +142,7 @@ public final class KeyRuntime {
         }
         String rawKeyName = keyNameSeq.head().stringValue().trim();
         if (!isValidQName(rawKeyName)) {
-            throw new XsltDynamicError("XTDE1260", "Invalid QName in key() function: " + rawKeyName);
+            throw new DynamicError("XTDE1260", "Invalid QName in key() function: " + rawKeyName);
         }
         Map<String, String> nsMap = namespaces != null ? namespaces : (ctrl != null && ctrl.stylesheetNamespaces() != null ? ctrl.stylesheetNamespaces() : Map.of());
         if (nsMap == null) {
@@ -156,7 +156,7 @@ public final class KeyRuntime {
             String local = rawKeyName.substring(rawKeyName.indexOf(':') + 1);
             String uri = nsMap.get(prefix);
             if (uri == null) {
-                throw new XsltDynamicError("XTDE1260", "Undeclared prefix in key() function: " + prefix);
+                throw new DynamicError("XTDE1260", "Undeclared prefix in key() function: " + prefix);
             }
             resolvedKeyName = "Q{" + uri + "}" + local;
         } else {
@@ -172,7 +172,7 @@ public final class KeyRuntime {
             }
         }
         if (matchingDefs.isEmpty()) {
-            throw new XsltDynamicError("XTDE1260", "Key '" + rawKeyName + "' has not been declared in xsl:key");
+            throw new DynamicError("XTDE1260", "Key '" + rawKeyName + "' has not been declared in xsl:key");
         }
         if (keyValSeq == null || keyValSeq.isEmpty()) {
             return Sequence.empty();
@@ -190,14 +190,14 @@ public final class KeyRuntime {
                 targetStore = snap.nodeStore();
                 rootNode = snap.nodeId();
             } else {
-                throw new XsltDynamicError("XPTY0004", "Third argument to key() must be a node, found: " + topHead);
+                throw new DynamicError("XPTY0004", "Third argument to key() must be a node, found: " + topHead);
             }
             int curr = rootNode;
             while (curr != NodeStore.NULL_NODE && targetStore.getParent(curr) != NodeStore.NULL_NODE) {
                 curr = targetStore.getParent(curr);
             }
             if (curr == NodeStore.NULL_NODE || targetStore.getNodeKind(curr) != NodeKind.DOCUMENT) {
-                throw new XsltDynamicError("XTDE1270", "The root of the tree containing the $top node is not a document node");
+                throw new DynamicError("XTDE1270", "The root of the tree containing the $top node is not a document node");
             }
         } else {
             if (targetStore == null && ctrl != null && ctrl.hasStreamContext() && ctrl.currentStreamedNode() != null) {
@@ -207,7 +207,7 @@ public final class KeyRuntime {
                 rootNode = snap.nodeId();
             }
             if (targetStore == null || contextNode < 0) {
-                throw new XsltDynamicError("XTDE1270", "Context item is absent for key() function");
+                throw new DynamicError("XTDE1270", "Context item is absent for key() function");
             }
             int rawNode = ctrl != null ? ctrl.resolveNodeId(contextNode) : contextNode;
             int curr = rawNode;
@@ -216,14 +216,14 @@ public final class KeyRuntime {
             }
             rootNode = curr != NodeStore.NULL_NODE ? curr : targetStore.getDocumentNode();
             if (rootNode == NodeStore.NULL_NODE || targetStore.getNodeKind(rootNode) != NodeKind.DOCUMENT) {
-                throw new XsltDynamicError("XTDE1270", "The root of the tree containing the context node is not a document node");
+                throw new DynamicError("XTDE1270", "The root of the tree containing the context node is not a document node");
             }
         }
 
         Object activePkg = ctrl != null ? ctrl.currentPackageStylesheet() : null;
         String keyEvalId = (activePkg != null ? System.identityHashCode(activePkg) + "#" : "") + resolvedKeyName;
         if (ctrl != null && ctrl.isKeyEvaluating(keyEvalId)) {
-            throw new XsltDynamicError("XTDE0640", "Circular dependency detected for key: " + rawKeyName);
+            throw new DynamicError("XTDE0640", "Circular dependency detected for key: " + rawKeyName);
         }
         if (ctrl != null) {
             ctrl.startEvaluatingKey(keyEvalId);
@@ -479,11 +479,11 @@ public final class KeyRuntime {
         if (topSeq != null) {
             SequenceIterator topIt = topSeq.iterate();
             if (!topIt.hasNext()) {
-                throw new XsltDynamicError("XPTY0004", "Second argument to " + fnName + "() must be a single node");
+                throw new DynamicError("XPTY0004", "Second argument to " + fnName + "() must be a single node");
             }
             Item topHead = topIt.next();
             if (topIt.hasNext()) {
-                throw new XsltDynamicError("XPTY0004", "Second argument to " + fnName + "() must be a single node");
+                throw new DynamicError("XPTY0004", "Second argument to " + fnName + "() must be a single node");
             }
             if (topHead instanceof NodeItem ni) {
                 targetStore = ni.nodeStore();
@@ -493,7 +493,7 @@ public final class KeyRuntime {
                 targetStore = snap.nodeStore();
                 startNode = snap.nodeId();
             } else {
-                throw new XsltDynamicError("XPTY0004", "Second argument to " + fnName + "() must be a node, found: " + topHead);
+                throw new DynamicError("XPTY0004", "Second argument to " + fnName + "() must be a node, found: " + topHead);
             }
         } else {
             if (targetStore == null && ctrl != null && ctrl.hasStreamContext() && ctrl.currentStreamedNode() != null) {
@@ -502,7 +502,7 @@ public final class KeyRuntime {
                 startNode = snap.nodeId();
             } else {
                 if (targetStore == null) {
-                    throw new XsltDynamicError("XPDY0002", "Context item is absent for " + fnName + "() function");
+                    throw new DynamicError("XPDY0002", "Context item is absent for " + fnName + "() function");
                 }
                 int rawNode = ctrl != null ? ctrl.resolveNodeId(contextNode) : contextNode;
                 startNode = rawNode != NodeStore.NULL_NODE ? rawNode : targetStore.getDocumentNode();
@@ -513,7 +513,7 @@ public final class KeyRuntime {
             rootNode = targetStore.getParent(rootNode);
         }
         if (rootNode == NodeStore.NULL_NODE || targetStore.getNodeKind(rootNode) != NodeKind.DOCUMENT) {
-            throw new XsltDynamicError("FODC0001", "Root node of tree passed to " + fnName + "() is not a document node");
+            throw new DynamicError("FODC0001", "Root node of tree passed to " + fnName + "() is not a document node");
         }
         return new TargetRoot(targetStore, rootNode);
     }

@@ -7,7 +7,7 @@ import de.lyca.dagny.compiler.xpath.ast.BinaryOp;
 import de.lyca.dagny.compiler.xpath.ast.KindTest;
 import de.lyca.dagny.compiler.xpath.parser.XPath31Lexer;
 import de.lyca.dagny.compiler.xpath.parser.XPath31Parser;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
@@ -123,7 +123,7 @@ final class XPathSyntaxValidator {
             }
         }
         if (commentDepth > 0) {
-            throw new XsltStaticError("XPST0003", "Unclosed comment in XPath expression: " + xpathExpr);
+            throw new StaticError("XPST0003", "Unclosed comment in XPath expression: " + xpathExpr);
         }
         return sb.toString();
     }
@@ -142,7 +142,7 @@ final class XPathSyntaxValidator {
                 Token next = tokens.get(i + 1);
                 if (curr.getStopIndex() + 1 == next.getStartIndex()
                         && !DELIMITING_TOKENS.contains(next.getType())) {
-                    throw new XsltStaticError("XPST0003",
+                    throw new StaticError("XPST0003",
                             "Numeric literal '" + curr.getText() + "' must be separated from '" + next.getText() + "' by a delimiter or whitespace");
                 }
             }
@@ -155,7 +155,7 @@ final class XPathSyntaxValidator {
         if (eqName.qName() != null && eqName.qName().unprefixedName() != null) {
             String unprefixed = eqName.qName().unprefixedName().getText();
             if (RESERVED_FUNCTION_NAMES.contains(unprefixed)) {
-                throw new XsltStaticError("XPST0003",
+                throw new StaticError("XPST0003",
                         "Reserved function name cannot be used unprefixed in named function reference: " + unprefixed);
             }
         }
@@ -187,7 +187,7 @@ final class XPathSyntaxValidator {
         Token stop = ctx.getStop();
         String text = ctx.getText();
         if (start != null && stop != null && (stop.getStopIndex() - start.getStartIndex() + 1) != text.length()) {
-            throw new XsltStaticError("XPST0003",
+            throw new StaticError("XPST0003",
                     "Whitespace or comments are not permitted within a " + kind + ": " + text);
         }
         return text;
@@ -197,7 +197,7 @@ final class XPathSyntaxValidator {
         if (op == BinaryOp.MULTIPLY && leftCtx != null) {
             Token stop = leftCtx.getStop();
             if (stop != null && stop.getType() == XPath31Lexer.SLASH) {
-                throw new XsltStaticError("XPST0003",
+                throw new StaticError("XPST0003",
                         "Leading '/' cannot be immediately followed by '*': use '(/) * ...'");
             }
         }
@@ -213,7 +213,7 @@ final class XPathSyntaxValidator {
         }
         Token next = tokens.get(nextIdx);
         if (!NON_RELATIVE_PATH_START_TOKENS.contains(next.getType())) {
-            throw new XsltStaticError("XPST0003",
+            throw new StaticError("XPST0003",
                     "Leading '/' cannot be immediately followed by '" + next.getText() + "' (xgc: leading-lone-slash)");
         }
     }
@@ -223,7 +223,7 @@ final class XPathSyntaxValidator {
         Token stop = wc.getStop();
         String text = wc.getText();
         if (start != null && stop != null && (stop.getStopIndex() - start.getStartIndex() + 1) != text.length()) {
-            throw new XsltStaticError("XPST0003",
+            throw new StaticError("XPST0003",
                     "Whitespace or comments are not permitted within a wildcard name test: " + text);
         }
         return text;

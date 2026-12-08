@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.serializer.CaptureSerializer;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -34,7 +34,7 @@ public final class RuntimeTemplateHelper {
     public static void enterTemplate(Controller controller, int contextNode, int precedence, int minPrecedence, int ruleRank, int declId, double priority, SequenceType asType) {
         Controller ctrl = controller != null ? controller : getController();
         if (ctrl.frameCount() > 5000) {
-            throw new XsltDynamicError("XTDE0640", "Exceeded maximum template recursion depth (circular dependency detected)");
+            throw new DynamicError("XTDE0640", "Exceeded maximum template recursion depth (circular dependency detected)");
         }
         int effPrec = !ctrl.precedenceStack().isEmpty() ? ctrl.precedenceStack().peek() : precedence;
         int effMinPrec = !ctrl.minPrecedenceStack().isEmpty() ? ctrl.minPrecedenceStack().peek() : minPrecedence;
@@ -68,30 +68,30 @@ public final class RuntimeTemplateHelper {
     public static void validateApplyImportsContext(Controller controller, int contextNode) {
         Controller ctrl = controller != null ? controller : getController();
         if (ctrl.isFocusReset()) {
-            throw new XsltDynamicError("XTDE0560", "Context item is absent for xsl:apply-imports");
+            throw new DynamicError("XTDE0560", "Context item is absent for xsl:apply-imports");
         }
         int currentRank = !ctrl.ruleRankStack().isEmpty() ? ctrl.ruleRankStack().peek() : -1;
         if (currentRank < 0) {
-            throw new XsltDynamicError("XTDE0560", "No current template rule found for xsl:apply-imports");
+            throw new DynamicError("XTDE0560", "No current template rule found for xsl:apply-imports");
         }
         int expectedNode = !ctrl.templateContextNodeStack().isEmpty() ? ctrl.templateContextNodeStack().peek() : -1;
         if (expectedNode != -1 && contextNode != expectedNode) {
-            throw new XsltDynamicError("XTDE0560", "Context item for xsl:apply-imports (" + contextNode + ") is not the same as the context item for current template rule (" + expectedNode + ")");
+            throw new DynamicError("XTDE0560", "Context item for xsl:apply-imports (" + contextNode + ") is not the same as the context item for current template rule (" + expectedNode + ")");
         }
     }
 
     public static void validateNextMatchContext(Controller controller, int contextNode) {
         Controller ctrl = controller != null ? controller : getController();
         if (ctrl.isFocusReset()) {
-            throw new XsltDynamicError("XTDE0560", "Context item is absent for xsl:next-match");
+            throw new DynamicError("XTDE0560", "Context item is absent for xsl:next-match");
         }
         int currentRank = !ctrl.ruleRankStack().isEmpty() ? ctrl.ruleRankStack().peek() : -1;
         if (currentRank < 0) {
-            throw new XsltDynamicError("XTDE0560", "No current template rule found for xsl:next-match");
+            throw new DynamicError("XTDE0560", "No current template rule found for xsl:next-match");
         }
         int expectedNode = !ctrl.templateContextNodeStack().isEmpty() ? ctrl.templateContextNodeStack().peek() : -1;
         if (expectedNode != -1 && contextNode != expectedNode) {
-            throw new XsltDynamicError("XTDE0560", "Context item for xsl:next-match (" + contextNode + ") is not the same as the context item for current template rule (" + expectedNode + ")");
+            throw new DynamicError("XTDE0560", "Context item for xsl:next-match (" + contextNode + ") is not the same as the context item for current template rule (" + expectedNode + ")");
         }
     }
 
@@ -188,15 +188,15 @@ public final class RuntimeTemplateHelper {
     }
 
     public static void raiseMultipleMatchError(String mode, int contextNode) {
-        throw new XsltDynamicError("XTDE0540", "Multiple matching template rules with equal priority and precedence in mode " + (mode != null ? mode : "#default"));
+        throw new DynamicError("XTDE0540", "Multiple matching template rules with equal priority and precedence in mode " + (mode != null ? mode : "#default"));
     }
 
     public static void raiseNoMatchError(String mode, int contextNode) {
-        throw new XsltDynamicError("XTDE0555", "No matching template rule found for mode " + (mode != null ? mode : "#default") + " and on-no-match='fail'");
+        throw new DynamicError("XTDE0555", "No matching template rule found for mode " + (mode != null ? mode : "#default") + " and on-no-match='fail'");
     }
 
     public static void raiseNoCurrentTemplateRuleError() {
-        throw new XsltDynamicError("XTDE0560", "No current template rule found for xsl:next-match or xsl:apply-imports");
+        throw new DynamicError("XTDE0560", "No current template rule found for xsl:next-match or xsl:apply-imports");
     }
 
     public static int getCurrentPrecedence() {

@@ -7,7 +7,7 @@ import de.lyca.dagny.runtime.axis.AxisKind;
 import de.lyca.dagny.runtime.axis.AxisNavigator;
 import de.lyca.dagny.runtime.axis.NodeFilter;
 import de.lyca.dagny.runtime.axis.NodeFilters;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -52,7 +52,7 @@ public final class PathRuntimeHelper {
                 curr = p;
             }
             if (curr < 0 || s.getNodeKind(curr) != NodeKind.DOCUMENT) {
-                throw new XsltDynamicError("XPDY0050", "The root of the tree containing the context node is not a document node");
+                throw new DynamicError("XPDY0050", "The root of the tree containing the context node is not a document node");
             }
             docNode = curr;
         }
@@ -72,7 +72,7 @@ public final class PathRuntimeHelper {
                 return ni;
             }
             if (synth != null) {
-                throw new XsltDynamicError("XPTY0020", "Context item is not a node for path expression: " + synth);
+                throw new DynamicError("XPTY0020", "Context item is not a node for path expression: " + synth);
             }
         }
         if (contextNode < 0 && effective != null) {
@@ -81,13 +81,13 @@ public final class PathRuntimeHelper {
                 return ni;
             }
             if (iterItem != null) {
-                throw new XsltDynamicError("XPTY0020", "Context item is not a node for path expression: " + iterItem);
+                throw new DynamicError("XPTY0020", "Context item is not a node for path expression: " + iterItem);
             }
         }
         if (store != null && contextNode >= 0) {
             return NodeItem.of(store, contextNode);
         }
-        throw new XsltDynamicError("XPDY0002", isAbsolute
+        throw new DynamicError("XPDY0002", isAbsolute
                 ? "Context item / root document is absent"
                 : "Context item is absent for relative path expression");
     }
@@ -116,7 +116,7 @@ public final class PathRuntimeHelper {
                     sameStore = false;
                 }
             } else if (item != null) {
-                throw new XsltDynamicError("XPTY0019", "Path step requires node, found: " + item);
+                throw new DynamicError("XPTY0019", "Path step requires node, found: " + item);
             }
         }
         if (list.isEmpty()) {
@@ -179,7 +179,7 @@ public final class PathRuntimeHelper {
         while (it.hasNext()) {
             Item item = it.next();
             if (!(item instanceof NodeItem ni)) {
-                throw new XsltDynamicError("XPTY0019", "Path step requires node, found: " + item);
+                throw new DynamicError("XPTY0019", "Path step requires node, found: " + item);
             }
             NodeStore store = ni.nodeStore();
             NodeFilter filter = filterResolver.apply(store);
@@ -228,7 +228,7 @@ public final class PathRuntimeHelper {
         while (it.hasNext()) {
             Item item = it.next();
             if (!(item instanceof NodeItem ni)) {
-                throw new XsltDynamicError("XPTY0019", "Path step requires node, found: " + item);
+                throw new DynamicError("XPTY0019", "Path step requires node, found: " + item);
             }
             nodes.add(ni);
             if (firstStore == null) {

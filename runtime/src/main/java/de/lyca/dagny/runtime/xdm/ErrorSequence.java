@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.xdm;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 
 import java.util.Objects;
 
@@ -14,9 +14,9 @@ import java.util.Objects;
 public final class ErrorSequence implements Sequence {
 
     private final String name;
-    private final XsltDynamicError error;
+    private final DynamicError error;
 
-    public ErrorSequence(String name, XsltDynamicError error) {
+    public ErrorSequence(String name, DynamicError error) {
         this.name = name;
         this.error = Objects.requireNonNull(error, "error must not be null");
     }
@@ -25,7 +25,7 @@ public final class ErrorSequence implements Sequence {
         return name;
     }
 
-    public XsltDynamicError error() {
+    public DynamicError error() {
         return error;
     }
 

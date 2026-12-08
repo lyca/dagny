@@ -46,7 +46,7 @@ import de.lyca.dagny.compiler.xpath.parser.XPath31BaseVisitor;
 import de.lyca.dagny.compiler.xpath.parser.XPath31Lexer;
 import de.lyca.dagny.compiler.xpath.parser.XPath31Parser;
 import de.lyca.dagny.runtime.error.SourceLocation;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.type.SequenceTypeParser;
@@ -92,7 +92,7 @@ public final class XPathParser {
         BaseErrorListener errListener = new BaseErrorListener() {
             @Override
             public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol, int line, int charPositionInLine, String msg, RecognitionException e) {
-                throw new XsltStaticError("XPST0003", "XPath syntax error at line " + line + ":" + charPositionInLine + " for expr [" + exprStr + "] - " + msg, e);
+                throw new StaticError("XPST0003", "XPath syntax error at line " + line + ":" + charPositionInLine + " for expr [" + exprStr + "] - " + msg, e);
             }
         };
         XPath31Lexer lexer = new XPath31Lexer(input);
@@ -120,7 +120,7 @@ public final class XPathParser {
             if ("xml".equals(prefix)) return "http://www.w3.org/XML/1998/namespace";
             if (namespaces == null) return null;
             if (namespaces.containsValue("http://www.w3.org/1999/XSL/Transform")) {
-                throw new XsltStaticError("XPST0081", "Prefix " + prefix + " has not been declared");
+                throw new StaticError("XPST0081", "Prefix " + prefix + " has not been declared");
             }
             return switch (prefix) {
                 case "xs", "xsd" -> "http://www.w3.org/2001/XMLSchema";
@@ -129,7 +129,7 @@ public final class XPathParser {
                 case "map" -> "http://www.w3.org/2005/xpath-functions/map";
                 case "array" -> "http://www.w3.org/2005/xpath-functions/array";
                 case "xsl" -> "http://www.w3.org/1999/XSL/Transform";
-                default -> throw new XsltStaticError("XPST0081", "Prefix " + prefix + " has not been declared");
+                default -> throw new StaticError("XPST0081", "Prefix " + prefix + " has not been declared");
             };
         }
 
@@ -274,7 +274,7 @@ public final class XPathParser {
             if ("xs:anyAtomicType".equals(checkName) || "anyAtomicType".equals(checkName)
                     || "xs:anySimpleType".equals(checkName) || "anySimpleType".equals(checkName)
                     || "xs:NOTATION".equals(checkName) || "NOTATION".equals(checkName)) {
-                throw new XsltStaticError("XPST0080", "Target type of cast or castable cannot be " + typeName);
+                throw new StaticError("XPST0080", "Target type of cast or castable cannot be " + typeName);
             }
             return new SingleType(typeName, ctx.QUESTION() != null);
         }

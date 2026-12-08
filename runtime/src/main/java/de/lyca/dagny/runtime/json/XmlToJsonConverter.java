@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.json;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
@@ -43,7 +43,7 @@ public final class XmlToJsonConverter {
         SequenceIterator nodeIt = nodeSeq.iterate();
         Item head = nodeIt.next();
         if (nodeIt.hasNext()) {
-            throw new XsltTypeError("XPTY0004", "First argument to xml-to-json() must not contain more than one item");
+            throw new TypeError("XPTY0004", "First argument to xml-to-json() must not contain more than one item");
         }
         NodeItem nodeItem;
         if (head instanceof NodeItem ni) {
@@ -51,13 +51,13 @@ public final class XmlToJsonConverter {
         } else if (head instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem sni) {
             nodeItem = sni.materializeSubtree();
         } else {
-            throw new XsltTypeError("XPTY0004", "Context item for xml-to-json must be a node, found: " + head);
+            throw new TypeError("XPTY0004", "Context item for xml-to-json must be a node, found: " + head);
         }
 
         boolean indent = false;
         if (optionsSeq != null) {
             if (optionsSeq.size() != 1 || !(optionsSeq.head() instanceof MapItem mapItem)) {
-                throw new XsltTypeError("XPTY0004", "Options parameter must be a map");
+                throw new TypeError("XPTY0004", "Options parameter must be a map");
             }
             for (var entry : mapItem.asMap().entrySet()) {
                 String key = entry.getKey().stringValue();
@@ -65,7 +65,7 @@ public final class XmlToJsonConverter {
                 switch (key) {
                     case "indent" -> {
                         if (val == null || val.size() != 1) {
-                            throw new XsltTypeError("XPTY0004", "Option 'indent' must be a single boolean value");
+                            throw new TypeError("XPTY0004", "Option 'indent' must be a single boolean value");
                         }
                         Item item = val.head();
                         if (item instanceof BooleanValue bv) {
@@ -74,17 +74,17 @@ public final class XmlToJsonConverter {
                             String s = uai.stringValue().trim();
                             if ("true".equals(s) || "1".equals(s)) indent = true;
                             else if ("false".equals(s) || "0".equals(s)) indent = false;
-                            else throw new XsltTypeError("XPTY0004", "Option 'indent' cannot be cast to boolean: " + s);
+                            else throw new TypeError("XPTY0004", "Option 'indent' cannot be cast to boolean: " + s);
                         } else {
-                            throw new XsltTypeError("XPTY0004", "Option 'indent' must be xs:boolean");
+                            throw new TypeError("XPTY0004", "Option 'indent' must be xs:boolean");
                         }
                     }
                     case "fallback" -> {
                         if (val == null || val.size() != 1 || !(val.head() instanceof FunctionItem fi) || fi.arity() != 1) {
-                            throw new XsltTypeError("XPTY0004", "Option 'fallback' must be a function of arity 1");
+                            throw new TypeError("XPTY0004", "Option 'fallback' must be a function of arity 1");
                         }
                     }
-                    default -> throw new XsltDynamicError("FOJS0005", "Unknown option: " + key);
+                    default -> throw new DynamicError("FOJS0005", "Unknown option: " + key);
                 }
             }
         }
@@ -100,24 +100,24 @@ public final class XmlToJsonConverter {
                 byte childKind = store.getNodeKind(child);
                 if (childKind == NodeKind.ELEMENT) {
                     if (rootElem != NodeStore.NULL_NODE) {
-                        throw new XsltDynamicError("FOJS0006", "Document node contains multiple element children");
+                        throw new DynamicError("FOJS0006", "Document node contains multiple element children");
                     }
                     rootElem = child;
                 } else if (childKind == NodeKind.TEXT) {
                     String text = store.getStringValue(child);
                     if (!text.isBlank()) {
-                        throw new XsltDynamicError("FOJS0006", "Document node contains non-whitespace text");
+                        throw new DynamicError("FOJS0006", "Document node contains non-whitespace text");
                     }
                 }
                 child = store.getNextSibling(child);
             }
             if (rootElem == NodeStore.NULL_NODE) {
-                throw new XsltDynamicError("FOJS0006", "Document node contains no element child");
+                throw new DynamicError("FOJS0006", "Document node contains no element child");
             }
         } else if (kind == NodeKind.ELEMENT) {
             rootElem = nodeId;
         } else {
-            throw new XsltDynamicError("FOJS0006", "Input to xml-to-json is not document or element node");
+            throw new DynamicError("FOJS0006", "Input to xml-to-json is not document or element node");
         }
 
         StringBuilder sb = new StringBuilder();
@@ -128,7 +128,7 @@ public final class XmlToJsonConverter {
     private static void serializeElement(NodeStore store, int elemId, StringBuilder sb, boolean indent, int level) {
         String uri = store.getUri(elemId);
         if (!FN_URI.equals(uri)) {
-            throw new XsltDynamicError("FOJS0006", "Element namespace is not " + FN_URI + ": " + uri);
+            throw new DynamicError("FOJS0006", "Element namespace is not " + FN_URI + ": " + uri);
         }
         String local = store.getLocalName(elemId);
         validateAttributes(store, elemId, local);
@@ -138,7 +138,7 @@ public final class XmlToJsonConverter {
                 validateNoChildElements(store, elemId, "null");
                 String text = getConcatenatedText(store, elemId);
                 if (!text.isBlank()) {
-                    throw new XsltDynamicError("FOJS0006", "<null> element contains non-whitespace text: " + text);
+                    throw new DynamicError("FOJS0006", "<null> element contains non-whitespace text: " + text);
                 }
                 sb.append("null");
             }
@@ -150,20 +150,20 @@ public final class XmlToJsonConverter {
                 } else if ("false".equals(text) || "0".equals(text)) {
                     sb.append("false");
                 } else {
-                    throw new XsltDynamicError("FOJS0006", "Invalid boolean value in <boolean>: " + text);
+                    throw new DynamicError("FOJS0006", "Invalid boolean value in <boolean>: " + text);
                 }
             }
             case "number" -> {
                 validateNoChildElements(store, elemId, "number");
                 String text = getConcatenatedText(store, elemId).trim();
                 if (text.isEmpty() || "NaN".equals(text) || "INF".equals(text) || "-INF".equals(text) || "+INF".equals(text)) {
-                    throw new XsltDynamicError("FOJS0006", "Invalid number value in <number>: " + text);
+                    throw new DynamicError("FOJS0006", "Invalid number value in <number>: " + text);
                 }
                 double d;
                 try {
                     d = Double.parseDouble(text);
                 } catch (NumberFormatException e) {
-                    throw new XsltDynamicError("FOJS0006", "Invalid number syntax in <number>: " + text);
+                    throw new DynamicError("FOJS0006", "Invalid number syntax in <number>: " + text);
                 }
                 sb.append(formatDoubleForJson(d, text));
             }
@@ -206,12 +206,12 @@ public final class XmlToJsonConverter {
                     for (int child : children) {
                         String key = getAttribute(store, child, "key");
                         if (key == null) {
-                            throw new XsltDynamicError("FOJS0006", "Child of <map> missing 'key' attribute");
+                            throw new DynamicError("FOJS0006", "Child of <map> missing 'key' attribute");
                         }
                         boolean escapedKey = isAttributeTrue(store, child, "escaped-key");
                         String decodedKey = decodeJsonEscapes(key, escapedKey);
                         if (!seenKeys.add(decodedKey)) {
-                            throw new XsltDynamicError("FOJS0006", "Duplicate key in <map>: " + decodedKey);
+                            throw new DynamicError("FOJS0006", "Duplicate key in <map>: " + decodedKey);
                         }
                     }
 
@@ -236,7 +236,7 @@ public final class XmlToJsonConverter {
                     sb.append('}');
                 }
             }
-            default -> throw new XsltDynamicError("FOJS0006", "Unknown element in JSON representation: " + local);
+            default -> throw new DynamicError("FOJS0006", "Unknown element in JSON representation: " + local);
         }
     }
 
@@ -249,19 +249,19 @@ public final class XmlToJsonConverter {
 
             if (aUri == null || aUri.isEmpty() || FN_URI.equals(aUri)) {
                 if (!"key".equals(aLocal) && !"escaped".equals(aLocal) && !"escaped-key".equals(aLocal)) {
-                    throw new XsltDynamicError("FOJS0006", "Invalid attribute on <" + elemLocal + ">: " + aLocal);
+                    throw new DynamicError("FOJS0006", "Invalid attribute on <" + elemLocal + ">: " + aLocal);
                 }
                 if ("escaped".equals(aLocal)) {
                     if (!"string".equals(elemLocal)) {
-                        throw new XsltDynamicError("FOJS0006", "Attribute 'escaped' not permitted on <" + elemLocal + ">");
+                        throw new DynamicError("FOJS0006", "Attribute 'escaped' not permitted on <" + elemLocal + ">");
                     }
                     if (!aVal.equals("true") && !aVal.equals("false") && !aVal.equals("1") && !aVal.equals("0")) {
-                        throw new XsltDynamicError("FOJS0006", "Invalid boolean value for 'escaped': " + aVal);
+                        throw new DynamicError("FOJS0006", "Invalid boolean value for 'escaped': " + aVal);
                     }
                 }
                 if ("escaped-key".equals(aLocal)) {
                     if (!aVal.equals("true") && !aVal.equals("false") && !aVal.equals("1") && !aVal.equals("0")) {
-                        throw new XsltDynamicError("FOJS0006", "Invalid boolean value for 'escaped-key': " + aVal);
+                        throw new DynamicError("FOJS0006", "Invalid boolean value for 'escaped-key': " + aVal);
                     }
                 }
             }
@@ -273,7 +273,7 @@ public final class XmlToJsonConverter {
         int child = store.getFirstChild(elemId);
         while (child != NodeStore.NULL_NODE) {
             if (store.getNodeKind(child) == NodeKind.ELEMENT) {
-                throw new XsltDynamicError("FOJS0006", "<" + elemLocal + "> must not have element children, found <" + store.getLocalName(child) + ">");
+                throw new DynamicError("FOJS0006", "<" + elemLocal + "> must not have element children, found <" + store.getLocalName(child) + ">");
             }
             child = store.getNextSibling(child);
         }
@@ -302,7 +302,7 @@ public final class XmlToJsonConverter {
             } else if (k == NodeKind.TEXT) {
                 String text = store.getStringValue(child);
                 if (!text.isBlank()) {
-                    throw new XsltDynamicError("FOJS0006", "Unexpected non-whitespace text in container: " + text);
+                    throw new DynamicError("FOJS0006", "Unexpected non-whitespace text in container: " + text);
                 }
             }
             child = store.getNextSibling(child);
@@ -333,7 +333,7 @@ public final class XmlToJsonConverter {
 
     private static String formatDoubleForJson(double val, String originalText) {
         if (Double.isNaN(val) || Double.isInfinite(val)) {
-            throw new XsltDynamicError("FOJS0006", "Invalid number in JSON: " + val);
+            throw new DynamicError("FOJS0006", "Invalid number in JSON: " + val);
         }
         if (val == 0.0) {
             if (originalText != null && originalText.trim().startsWith("-")) {
@@ -370,7 +370,7 @@ public final class XmlToJsonConverter {
             if (isEscaped) {
                 if (c == '\\') {
                     if (i >= len) {
-                        throw new XsltDynamicError("FOJS0007", "Trailing backslash in escaped string");
+                        throw new DynamicError("FOJS0007", "Trailing backslash in escaped string");
                     }
                     char next = str.charAt(i++);
                     switch (next) {
@@ -384,19 +384,19 @@ public final class XmlToJsonConverter {
                         case 't' -> sb.append("\\t");
                         case 'u' -> {
                             if (i + 4 > len) {
-                                throw new XsltDynamicError("FOJS0007", "Short unicode escape sequence in escaped string");
+                                throw new DynamicError("FOJS0007", "Short unicode escape sequence in escaped string");
                             }
                             String hex = str.substring(i, i + 4);
                             int cp;
                             try {
                                 cp = Integer.parseInt(hex, 16);
                             } catch (NumberFormatException e) {
-                                throw new XsltDynamicError("FOJS0007", "Invalid hex in unicode escape: " + hex);
+                                throw new DynamicError("FOJS0007", "Invalid hex in unicode escape: " + hex);
                             }
                             i += 4;
                             sb.append("\\u").append(hex);
                         }
-                        default -> throw new XsltDynamicError("FOJS0007", "Invalid escape sequence in escaped string: \\" + next);
+                        default -> throw new DynamicError("FOJS0007", "Invalid escape sequence in escaped string: \\" + next);
                     }
                 } else if (c == '"') {
                     sb.append("\\\"");
@@ -454,7 +454,7 @@ public final class XmlToJsonConverter {
             char c = str.charAt(i++);
             if (c == '\\') {
                 if (i >= len) {
-                    throw new XsltDynamicError("FOJS0007", "Trailing backslash in key");
+                    throw new DynamicError("FOJS0007", "Trailing backslash in key");
                 }
                 char next = str.charAt(i++);
                 switch (next) {
@@ -468,14 +468,14 @@ public final class XmlToJsonConverter {
                     case 't' -> sb.append('\t');
                     case 'u' -> {
                         if (i + 4 > len) {
-                            throw new XsltDynamicError("FOJS0007", "Short unicode escape sequence in key");
+                            throw new DynamicError("FOJS0007", "Short unicode escape sequence in key");
                         }
                         String hex = str.substring(i, i + 4);
                         int cp;
                         try {
                             cp = Integer.parseInt(hex, 16);
                         } catch (NumberFormatException e) {
-                            throw new XsltDynamicError("FOJS0007", "Invalid hex in unicode escape in key: " + hex);
+                            throw new DynamicError("FOJS0007", "Invalid hex in unicode escape in key: " + hex);
                         }
                         i += 4;
                         if (Character.isHighSurrogate((char) cp)) {
@@ -493,7 +493,7 @@ public final class XmlToJsonConverter {
                         }
                         sb.appendCodePoint(cp);
                     }
-                    default -> throw new XsltDynamicError("FOJS0007", "Invalid escape sequence in key: \\" + next);
+                    default -> throw new DynamicError("FOJS0007", "Invalid escape sequence in key: \\" + next);
                 }
             } else {
                 sb.append(c);

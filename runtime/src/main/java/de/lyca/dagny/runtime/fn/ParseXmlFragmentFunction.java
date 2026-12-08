@@ -5,8 +5,8 @@ package de.lyca.dagny.runtime.fn;
 
 import com.ctc.wstx.api.WstxInputProperties;
 import com.ctc.wstx.stax.WstxInputFactory;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.transform.Controller;
@@ -50,7 +50,7 @@ public final class ParseXmlFragmentFunction {
             return Sequence.empty();
         }
         if (arg.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "fn:parse-xml-fragment() argument cannot contain more than one item");
+            throw new TypeError("XPTY0004", "fn:parse-xml-fragment() argument cannot contain more than one item");
         }
         String xml = BuiltInFunctions.requireStringOrUntyped(arg);
         String body = stripAndValidateTextDecl(xml);
@@ -73,10 +73,10 @@ public final class ParseXmlFragmentFunction {
         try {
             XMLStreamReader reader = FRAGMENT_FACTORY.createXMLStreamReader(new StringReader(body));
             readFragmentEvents(reader, builder, pool);
-        } catch (XsltDynamicError e) {
+        } catch (DynamicError e) {
             throw e;
         } catch (Exception e) {
-            throw new XsltDynamicError("FODC0006", "Invalid XML fragment in fn:parse-xml-fragment(): " + e.getMessage(), e);
+            throw new DynamicError("FODC0006", "Invalid XML fragment in fn:parse-xml-fragment(): " + e.getMessage(), e);
         }
 
         return NodeItem.of(builder.build(), 0);
@@ -87,27 +87,27 @@ public final class ParseXmlFragmentFunction {
             return xml;
         }
         if (xml.length() == 5) {
-            throw new XsltDynamicError("FODC0006", "Malformed XML text declaration");
+            throw new DynamicError("FODC0006", "Malformed XML text declaration");
         }
         char after = xml.charAt(5);
         if (!isXmlWhitespace(after)) {
             if (after == '?') {
-                throw new XsltDynamicError("FODC0006", "Processing instruction target 'xml' is not allowed");
+                throw new DynamicError("FODC0006", "Processing instruction target 'xml' is not allowed");
             }
             // Could be a PI like <?xml-stylesheet ...?>
             return xml;
         }
         if (!xml.startsWith("<?xml")) {
-            throw new XsltDynamicError("FODC0006", "XML text declaration must use lowercase '<?xml'");
+            throw new DynamicError("FODC0006", "XML text declaration must use lowercase '<?xml'");
         }
         int endIdx = xml.indexOf("?>", 5);
         if (endIdx < 0) {
-            throw new XsltDynamicError("FODC0006", "Unclosed XML text declaration");
+            throw new DynamicError("FODC0006", "Unclosed XML text declaration");
         }
         String declContent = xml.substring(5, endIdx);
         Matcher m = TEXT_DECL_BODY.matcher(declContent);
         if (!m.matches()) {
-            throw new XsltDynamicError("FODC0006", "Invalid XML text declaration in fn:parse-xml-fragment(): <?" + "xml" + declContent + "?>");
+            throw new DynamicError("FODC0006", "Invalid XML text declaration in fn:parse-xml-fragment(): <?" + "xml" + declContent + "?>");
         }
         return xml.substring(endIdx + 2);
     }
@@ -157,7 +157,7 @@ public final class ParseXmlFragmentFunction {
                         hasRegularText = false;
                         hasCdata = false;
                         if (depth <= 0) {
-                            throw new XsltDynamicError("FODC0006", "Unexpected closing element in fn:parse-xml-fragment()");
+                            throw new DynamicError("FODC0006", "Unexpected closing element in fn:parse-xml-fragment()");
                         }
                         depth--;
                         builder.endElement();
@@ -185,21 +185,21 @@ public final class ParseXmlFragmentFunction {
                     case XMLStreamConstants.PROCESSING_INSTRUCTION -> {
                         String target = reader.getPITarget();
                         if ("xml".equalsIgnoreCase(target)) {
-                            throw new XsltDynamicError("FODC0006", "Processing instruction target 'xml' is not allowed in XML fragment");
+                            throw new DynamicError("FODC0006", "Processing instruction target 'xml' is not allowed in XML fragment");
                         }
                         flushText(builder, textBuffer, hasCdata && !hasRegularText);
                         hasRegularText = false;
                         hasCdata = false;
                         builder.addProcessingInstruction(target, reader.getPIData());
                     }
-                    case XMLStreamConstants.DTD -> throw new XsltDynamicError("FODC0006", "DOCTYPE declaration is not allowed in fn:parse-xml-fragment()");
-                    case XMLStreamConstants.ENTITY_REFERENCE -> throw new XsltDynamicError("FODC0006", "Undeclared entity reference in fn:parse-xml-fragment(): " + reader.getLocalName());
+                    case XMLStreamConstants.DTD -> throw new DynamicError("FODC0006", "DOCTYPE declaration is not allowed in fn:parse-xml-fragment()");
+                    case XMLStreamConstants.ENTITY_REFERENCE -> throw new DynamicError("FODC0006", "Undeclared entity reference in fn:parse-xml-fragment(): " + reader.getLocalName());
                     case XMLStreamConstants.END_DOCUMENT -> {
                         flushText(builder, textBuffer, hasCdata && !hasRegularText);
                         hasRegularText = false;
                         hasCdata = false;
                         if (depth != 0) {
-                            throw new XsltDynamicError("FODC0006", "Unclosed element in fn:parse-xml-fragment()");
+                            throw new DynamicError("FODC0006", "Unclosed element in fn:parse-xml-fragment()");
                         }
                         builder.endDocument();
                     }
@@ -207,7 +207,7 @@ public final class ParseXmlFragmentFunction {
                 }
             }
             if (depth != 0) {
-                throw new XsltDynamicError("FODC0006", "Unclosed element in fn:parse-xml-fragment()");
+                throw new DynamicError("FODC0006", "Unclosed element in fn:parse-xml-fragment()");
             }
         } finally {
             try {

@@ -6,8 +6,8 @@ package de.lyca.dagny.runtime.transform;
 import de.lyca.dagny.runtime.collation.Collation;
 import de.lyca.dagny.runtime.collation.CollationContext;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 import de.lyca.dagny.runtime.transform.TransformExpressionHelper.CompareOp;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
@@ -136,7 +136,7 @@ public final class TransformComparisonHelper {
 
         if (isValueComp) {
             if (atomLeft.size() > 1 || atomRight.size() > 1) {
-                throw new XsltTypeError("XPTY0004", "Value comparison operand cannot be a sequence of length greater than one");
+                throw new TypeError("XPTY0004", "Value comparison operand cannot be a sequence of length greater than one");
             }
             return BooleanValue.of(compareAtomicPair(atomLeft.head(), atomRight.head(), op, true, false, defaultCollation, null, inScopeNamespaces));
         }
@@ -265,7 +265,7 @@ public final class TransformComparisonHelper {
             try {
                 v = Double.parseDouble(item.stringValue());
             } catch (NumberFormatException e) {
-                throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to double: " + item.stringValue(), e);
+                throw new DynamicError("FORG0001", "Cannot cast xs:untypedAtomic to double: " + item.stringValue(), e);
             }
         } else {
             return null;
@@ -369,7 +369,7 @@ public final class TransformComparisonHelper {
             } else if (op == CompareOp.NE) {
                 return !q1.equals(q2);
             }
-            throw new XsltTypeError("XPTY0004", "xs:QName values cannot be compared using ordering operators");
+            throw new TypeError("XPTY0004", "xs:QName values cannot be compared using ordering operators");
         }
 
         if (effectiveBc) {
@@ -414,7 +414,7 @@ public final class TransformComparisonHelper {
         }
         if (l instanceof GregorianValue g1 && r instanceof GregorianValue g2 && g1.type() == g2.type()) {
             if (op != CompareOp.EQ && op != CompareOp.NE) {
-                throw new XsltTypeError("XPTY0004", g1.type() + " values cannot be compared using ordering operators");
+                throw new TypeError("XPTY0004", g1.type() + " values cannot be compared using ordering operators");
             }
             return testInt(op, compareGregorianEqual(g1, g2) ? 0 : 1, 0);
         }
@@ -431,20 +431,20 @@ public final class TransformComparisonHelper {
             try {
                 return testDouble(op, ((AtomicItem) l).asDouble(), Double.parseDouble(r.stringValue()));
             } catch (NumberFormatException e) {
-                throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to double: " + r.stringValue(), e);
+                throw new DynamicError("FORG0001", "Cannot cast xs:untypedAtomic to double: " + r.stringValue(), e);
             }
         }
         if (rIsNum && l instanceof UntypedAtomic) {
             try {
                 return testDouble(op, Double.parseDouble(l.stringValue()), ((AtomicItem) r).asDouble());
             } catch (NumberFormatException e) {
-                throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to double: " + l.stringValue(), e);
+                throw new DynamicError("FORG0001", "Cannot cast xs:untypedAtomic to double: " + l.stringValue(), e);
             }
         }
 
         if (!effectiveBc) {
             if (!isStringCompatible(l) || !isStringCompatible(r)) {
-                throw new XsltTypeError("XPTY0004", "Cannot compare incompatible atomic types: "
+                throw new TypeError("XPTY0004", "Cannot compare incompatible atomic types: "
                         + l.getClass().getSimpleName() + " and " + r.getClass().getSimpleName() + " in XPath 2.0+ mode");
             }
         }
@@ -459,7 +459,7 @@ public final class TransformComparisonHelper {
                 try {
                     yield XdmCoercion.castAs(ua, AtomicType.BOOLEAN);
                 } catch (Exception e) {
-                    throw new XsltDynamicError("FORG0001", "Cannot cast xs:untypedAtomic to xs:boolean: " + ua.stringValue(), e);
+                    throw new DynamicError("FORG0001", "Cannot cast xs:untypedAtomic to xs:boolean: " + ua.stringValue(), e);
                 }
             }
             case DateTimeValue _ -> castTemporal(ua, () -> DateTimeValue.of(ua.stringValue()));
@@ -477,7 +477,7 @@ public final class TransformComparisonHelper {
         try {
             return parser.get();
         } catch (Exception e) {
-            throw new XsltDynamicError("FORG0001",
+            throw new DynamicError("FORG0001",
                     "Cannot cast xs:untypedAtomic to target temporal/duration type: " + ua.stringValue(), e);
         }
     }
@@ -551,7 +551,7 @@ public final class TransformComparisonHelper {
         if (op == CompareOp.EQ || op == CompareOp.NE) {
             return compareDurationEqual(dur1, dur2) ? 0 : 1;
         }
-        throw new XsltTypeError("XPTY0004", "xs:duration values can only be compared for equality, not ordering: " + dur1 + " vs " + dur2);
+        throw new TypeError("XPTY0004", "xs:duration values can only be compared for equality, not ordering: " + dur1 + " vs " + dur2);
     }
 
     public static int compareDateTime(DateTimeValue dt1, DateTimeValue dt2) {

@@ -32,7 +32,7 @@ import de.lyca.dagny.compiler.xpath.ast.VariableRefExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.type.AtomicItemType;
 import de.lyca.dagny.runtime.type.DocumentTest;
@@ -88,7 +88,7 @@ final class XPathStreamabilityAnalyzer {
                 if (!opType.isGrounded() && instOf.sequenceType() != null
                         && instOf.sequenceType().itemType() instanceof DocumentTest dt && dt.elementTest() != null) {
                     if (inStreamableContext || inStreamableMode) {
-                        throw new XsltStaticError("XTSE3430", "instance of document-node(element(...)) is not motionless on streamed document node");
+                        throw new StaticError("XTSE3430", "instance of document-node(element(...)) is not motionless on streamed document node");
                     }
                     yield StreamabilityType.ROAMING;
                 }
@@ -99,7 +99,7 @@ final class XPathStreamabilityAnalyzer {
                 if (!opType.isGrounded() && treat.sequenceType() != null
                         && treat.sequenceType().itemType() instanceof DocumentTest dt && dt.elementTest() != null) {
                     if (inStreamableContext || inStreamableMode) {
-                        throw new XsltStaticError("XTSE3430", "treat as document-node(element(...)) is not motionless on streamed document node");
+                        throw new StaticError("XTSE3430", "treat as document-node(element(...)) is not motionless on streamed document node");
                     }
                     yield StreamabilityType.ROAMING;
                 }
@@ -138,17 +138,17 @@ final class XPathStreamabilityAnalyzer {
         for (MapEntry entry : mapExpr.entries()) {
             StreamabilityType kType = analyzeExpr(entry.key(), contextType, inStreamableContext, inStreamableMode, postDescent);
             if ((inStreamableContext || inStreamableMode) && (kType.isCrawling() || kType.isRoaming())) {
-                throw new XsltStaticError("XTSE3430", "Map constructor key cannot have crawling or roaming posture on streamed input");
+                throw new StaticError("XTSE3430", "Map constructor key cannot have crawling or roaming posture on streamed input");
             }
             boolean kConsuming = kType.isConsuming() || kType.isStriding() || kType.isCrawling();
 
             StreamabilityType vType = analyzeExpr(entry.value(), contextType, inStreamableContext, inStreamableMode, postDescent);
             if ((inStreamableContext || inStreamableMode) && !vType.isGrounded()) {
-                throw new XsltStaticError("XTSE3430", "Map constructor value cannot return streamed node with posture " + vType.posture());
+                throw new StaticError("XTSE3430", "Map constructor value cannot return streamed node with posture " + vType.posture());
             }
             boolean vConsuming = vType.isConsuming();
             if ((inStreamableContext || inStreamableMode) && kConsuming && vConsuming) {
-                throw new XsltStaticError("XTSE3430", "Map constructor entry cannot have both consuming key and consuming value on streamed input");
+                throw new StaticError("XTSE3430", "Map constructor entry cannot have both consuming key and consuming value on streamed input");
             }
             if (kConsuming || vConsuming) anyConsuming = true;
         }
@@ -162,12 +162,12 @@ final class XPathStreamabilityAnalyzer {
         for (XPathNode item : arrExpr.items()) {
             StreamabilityType iType = analyzeExpr(item, contextType, inStreamableContext, inStreamableMode, postDescent);
             if ((inStreamableContext || inStreamableMode) && !iType.isGrounded()) {
-                throw new XsltStaticError("XTSE3430", "Array constructor member cannot have ungrounded posture " + iType.posture());
+                throw new StaticError("XTSE3430", "Array constructor member cannot have ungrounded posture " + iType.posture());
             }
             if (iType.isConsuming()) consumingCount++;
         }
         if ((inStreamableContext || inStreamableMode) && consumingCount > 1) {
-            throw new XsltStaticError("XTSE3430", "Array constructor cannot have multiple consuming operands on streamed input");
+            throw new StaticError("XTSE3430", "Array constructor cannot have multiple consuming operands on streamed input");
         }
         return new StreamabilityType(StreamingPosture.GROUNDED,
                 consumingCount > 0 ? StreamingSweep.CONSUMING : StreamingSweep.MOTIONLESS);
@@ -182,7 +182,7 @@ final class XPathStreamabilityAnalyzer {
                 ? analyzeExpr(lookup.keySpecifier(), contextType, inStreamableContext, inStreamableMode, postDescent)
                 : StreamabilityType.GROUNDED_MOTIONLESS;
         if ((inStreamableContext || inStreamableMode) && tType.isConsuming() && kType.isConsuming()) {
-            throw new XsltStaticError("XTSE3430", "Lookup expression cannot have multiple consuming operands on streamed input");
+            throw new StaticError("XTSE3430", "Lookup expression cannot have multiple consuming operands on streamed input");
         }
         StreamingSweep sw = (tType.isConsuming() || kType.isConsuming()) ? StreamingSweep.CONSUMING : StreamingSweep.MOTIONLESS;
         return new StreamabilityType(tType.posture(), sw);
@@ -209,7 +209,7 @@ final class XPathStreamabilityAnalyzer {
             for (var binding : forExpr.bindings()) {
                 StreamabilityType inType = analyzeExpr(binding.inExpr(), currentCtx, inStreamableContext, inStreamableMode, postDescent);
                 if ((inStreamableContext || inStreamableMode) && (inType.isCrawling() || inType.isRoaming())) {
-                    throw new XsltStaticError("XTSE3430", "for-expression cannot iterate over crawling or roaming sequence on streamed input");
+                    throw new StaticError("XTSE3430", "for-expression cannot iterate over crawling or roaming sequence on streamed input");
                 }
                 if (inType.isConsuming()) {
                     anyConsuming = true;
@@ -221,7 +221,7 @@ final class XPathStreamabilityAnalyzer {
             }
             StreamabilityType retType = analyzeExpr(forExpr.returnExpr(), currentCtx, inStreamableContext, inStreamableMode, postDescent);
             if (anyConsuming && retType.isConsuming()) {
-                throw new XsltStaticError("XTSE3430", "for-expression has multiple consuming operands on streamed input");
+                throw new StaticError("XTSE3430", "for-expression has multiple consuming operands on streamed input");
             }
             StreamingSweep sw = (anyConsuming || retType.isConsuming()) ? StreamingSweep.CONSUMING : StreamingSweep.MOTIONLESS;
             return new StreamabilityType(retType.posture(), sw);
@@ -303,7 +303,7 @@ final class XPathStreamabilityAnalyzer {
         for (XPathNode pred : filter.predicates()) {
             StreamabilityType pType = analyzeExpr(pred, predCtx, inStreamableContext, inStreamableMode, postDescent);
             if (inStreamableContext && primary.isStriding() && !pType.isMotionless()) {
-                throw new XsltStaticError("XTSE3430", "Predicate on streamed node must be motionless: " + pred);
+                throw new StaticError("XTSE3430", "Predicate on streamed node must be motionless: " + pred);
             }
         }
         return primary;
@@ -317,7 +317,7 @@ final class XPathStreamabilityAnalyzer {
         }
         if ("accumulator-after".equals(name)) {
             if ((inStreamableMode || inStreamableContext) && (contextType.isRoaming() || contextType.isClimbing())) {
-                throw new XsltStaticError("XTSE3430", "accumulator-after cannot be used on roaming/climbing node in streamed mode");
+                throw new StaticError("XTSE3430", "accumulator-after cannot be used on roaming/climbing node in streamed mode");
             }
             if ((inStreamableMode || inStreamableContext) && (contextType.isStriding() || contextType.isCrawling())) {
                 return postDescent ? StreamabilityType.GROUNDED_MOTIONLESS : StreamabilityType.GROUNDED_CONSUMING;
@@ -348,12 +348,12 @@ final class XPathStreamabilityAnalyzer {
                                     (argT.isConsuming() || wasUngrounded) ? StreamingSweep.CONSUMING : argT.sweep());
                         }
                         if ((inStreamableContext || inStreamableMode) && !argT.isGrounded()) {
-                            throw new XsltStaticError("XTSE3430", "Cannot pass streamed node to non-streamable function " + name);
+                            throw new StaticError("XTSE3430", "Cannot pass streamed node to non-streamable function " + name);
                         }
                         if (argT.isConsuming()) cArgs++;
                     }
                     if (inStreamableContext && cArgs > 1) {
-                        throw new XsltStaticError("XTSE3430", "Function " + name + " cannot have multiple consuming arguments on streamed input");
+                        throw new StaticError("XTSE3430", "Function " + name + " cannot have multiple consuming arguments on streamed input");
                     }
                     return cArgs > 0 ? StreamabilityType.GROUNDED_CONSUMING : StreamabilityType.GROUNDED_MOTIONLESS;
                 }
@@ -377,7 +377,7 @@ final class XPathStreamabilityAnalyzer {
             StreamabilityType aType = analyzeExpr(fn.arguments().get(0), contextType, inStreamableContext, inStreamableMode, postDescent);
             if (!aType.isGrounded()) {
                 if (inStreamableContext || inStreamableMode) {
-                    throw new XsltStaticError("XTSE3430", "fn:" + name + "() requires grounded operand in streaming context");
+                    throw new StaticError("XTSE3430", "fn:" + name + "() requires grounded operand in streaming context");
                 }
                 return StreamabilityType.ROAMING;
             }
@@ -388,7 +388,7 @@ final class XPathStreamabilityAnalyzer {
             StreamabilityType fType = analyzeExpr(fn.arguments().get(1), contextType, inStreamableContext, inStreamableMode, postDescent);
             if (!aType.isGrounded()) {
                 if (inStreamableContext || inStreamableMode) {
-                    throw new XsltStaticError("XTSE3430", "fn:filter() requires grounded sequence in streaming context");
+                    throw new StaticError("XTSE3430", "fn:filter() requires grounded sequence in streaming context");
                 }
                 return StreamabilityType.ROAMING;
             }
@@ -414,7 +414,7 @@ final class XPathStreamabilityAnalyzer {
                     : analyzeExpr(fn.arguments().get(0), contextType, inStreamableContext, inStreamableMode, postDescent);
             if (!target.isGrounded()) {
                 if (inStreamableContext || inStreamableMode) {
-                    throw new XsltStaticError("XTSE3430", "fn:path() is not streamable on non-grounded node");
+                    throw new StaticError("XTSE3430", "fn:path() is not streamable on non-grounded node");
                 }
                 return StreamabilityType.ROAMING;
             }
@@ -431,7 +431,7 @@ final class XPathStreamabilityAnalyzer {
         if ("current-group".equals(name) && fn.arguments().isEmpty()) {
             if (!this.insideForEachGroup) {
                 if (inStreamableMode || inStreamableContext) {
-                    throw new XsltStaticError("XTSE3430", "fn:current-group() used outside xsl:for-each-group in streamable mode has free-ranging sweep");
+                    throw new StaticError("XTSE3430", "fn:current-group() used outside xsl:for-each-group in streamable mode has free-ranging sweep");
                 }
                 return StreamabilityType.ROAMING;
             }
@@ -464,7 +464,7 @@ final class XPathStreamabilityAnalyzer {
             }
         }
         if (inStreamableContext && consumingArgs > 1) {
-            throw new XsltStaticError("XTSE3430", "Function " + name + " cannot have multiple consuming arguments on streamed input");
+            throw new StaticError("XTSE3430", "Function " + name + " cannot have multiple consuming arguments on streamed input");
         }
         if (freeRangingArg) {
             return new StreamabilityType(StreamingPosture.GROUNDED, StreamingSweep.FREE_RANGING);
@@ -477,15 +477,15 @@ final class XPathStreamabilityAnalyzer {
         String name = fn.localName();
         String sKind = ufn.streamability();
         if (fn.arguments().isEmpty()) {
-            throw new XsltStaticError("XTSE3430", "Function with declared streamability cannot have arity 0: " + name);
+            throw new StaticError("XTSE3430", "Function with declared streamability cannot have arity 0: " + name);
         }
         StreamabilityType arg0 = analyzeExpr(fn.arguments().get(0), contextType, inStreamableContext, inStreamableMode, postDescent);
         if (("absorbing".equals(sKind) || "filter".equals(sKind) || "shallow-descent".equals(sKind))
                 && (arg0.isCrawling() || arg0.isRoaming() || arg0.isClimbing())) {
-            throw new XsltStaticError("XTSE3430", "First argument to " + sKind + " function cannot be climbing, crawling, or roaming: " + name);
+            throw new StaticError("XTSE3430", "First argument to " + sKind + " function cannot be climbing, crawling, or roaming: " + name);
         }
         if (("inspection".equals(sKind) || "ascent".equals(sKind)) && arg0.isRoaming()) {
-            throw new XsltStaticError("XTSE3430", "First argument to " + sKind + " function cannot be roaming: " + name);
+            throw new StaticError("XTSE3430", "First argument to " + sKind + " function cannot be roaming: " + name);
         }
         int consumingCount = (arg0.isConsuming() || ("absorbing".equals(sKind) && arg0.isStriding())) ? 1 : 0;
         for (int i = 1; i < fn.arguments().size(); i++) {
@@ -502,14 +502,14 @@ final class XPathStreamabilityAnalyzer {
                 other = new StreamabilityType(StreamingPosture.GROUNDED, other.sweep());
             }
             if (!other.isGrounded()) {
-                throw new XsltStaticError("XTSE3430", "Subsequent argument to " + sKind + " function must be grounded: " + name);
+                throw new StaticError("XTSE3430", "Subsequent argument to " + sKind + " function must be grounded: " + name);
             }
             if (other.isConsuming()) {
                 consumingCount++;
             }
         }
         if (inStreamableContext && consumingCount > 1) {
-            throw new XsltStaticError("XTSE3430", "Function " + name + " cannot have multiple consuming arguments on streamed input");
+            throw new StaticError("XTSE3430", "Function " + name + " cannot have multiple consuming arguments on streamed input");
         }
         boolean anyConsuming = consumingCount > 0;
         return switch (sKind) {
@@ -542,7 +542,7 @@ final class XPathStreamabilityAnalyzer {
             }
         }
         if (inStreamableContext && !isSetOp && left.isConsuming() && right.isConsuming()) {
-            throw new XsltStaticError("XTSE3430", "Binary expression has multiple consuming operands on streamed input");
+            throw new StaticError("XTSE3430", "Binary expression has multiple consuming operands on streamed input");
         }
         StreamingSweep sweep;
         if (!isSetOp && (isNonCrawlingFreeRanging(left) || isNonCrawlingFreeRanging(right))) {
@@ -580,7 +580,7 @@ final class XPathStreamabilityAnalyzer {
             else if (itemType.isRoaming()) anyRoaming = true;
         }
         if (inStreamableContext && consuming > 1) {
-            throw new XsltStaticError("XTSE3430", "Sequence constructor contains multiple consuming operands on streamed input");
+            throw new StaticError("XTSE3430", "Sequence constructor contains multiple consuming operands on streamed input");
         }
         StreamingPosture posture;
         if (anyRoaming) {
@@ -599,7 +599,7 @@ final class XPathStreamabilityAnalyzer {
         Axis axis = step.axis();
         if ((inStreamableContext || inStreamableMode) && (current.isStriding() || current.isCrawling())) {
             if (MULTI_PASS_AXES.contains(axis)) {
-                throw new XsltStaticError("XTSE3430", "Multi-pass axis " + axis + " is not allowed on streamed input");
+                throw new StaticError("XTSE3430", "Multi-pass axis " + axis + " is not allowed on streamed input");
             }
             if (axis == Axis.DESCENDANT || axis == Axis.DESCENDANT_OR_SELF) {
                 return checkStepPredicates(step, StreamabilityType.CRAWLING, inStreamableContext, inStreamableMode, "descendant");
@@ -642,7 +642,7 @@ final class XPathStreamabilityAnalyzer {
         for (XPathNode pred : step.predicates()) {
             StreamabilityType pType = analyzeExpr(pred, predCtx, inStreamableContext, inStreamableMode, false);
             if (inStreamableContext && !pType.isMotionless()) {
-                throw new XsltStaticError("XTSE3430", "Predicate on streamed " + axisLabel + " node must be motionless: " + pred);
+                throw new StaticError("XTSE3430", "Predicate on streamed " + axisLabel + " node must be motionless: " + pred);
             }
         }
         return type;
@@ -693,7 +693,7 @@ final class XPathStreamabilityAnalyzer {
 
     private static void checkStepStreamability(StepExpr step) {
         if (MULTI_PASS_AXES.contains(step.axis())) {
-            throw new XsltStaticError("XTSE3430", "Multi-pass axis " + step.axis() + " not allowed in streamed template match pattern");
+            throw new StaticError("XTSE3430", "Multi-pass axis " + step.axis() + " not allowed in streamed template match pattern");
         }
         boolean isLeaf = isLeafStep(step);
         for (XPathNode pred : step.predicates()) {
@@ -704,7 +704,7 @@ final class XPathStreamabilityAnalyzer {
     private static void checkMotionlessPredicateOnStreamedNode(XPathNode pred) {
         if (pred == null) return;
         if (pred instanceof LiteralExpr lit && NumericOperations.isNumeric(lit.value())) {
-            throw new XsltStaticError("XTSE3430", "Positional predicate [" + pred + "] is not motionless in streamed template match pattern");
+            throw new StaticError("XTSE3430", "Positional predicate [" + pred + "] is not motionless in streamed template match pattern");
         }
         checkMotionlessPredicateSubExpr(pred);
     }
@@ -714,25 +714,25 @@ final class XPathStreamabilityAnalyzer {
         if (node instanceof StepExpr step) {
             if (step.axis() == Axis.CHILD || step.axis() == Axis.DESCENDANT || step.axis() == Axis.DESCENDANT_OR_SELF
                     || MULTI_PASS_AXES.contains(step.axis())) {
-                throw new XsltStaticError("XTSE3430", "Cannot access non-motionless axis " + step.axis() + " in streamed pattern predicate: " + step);
+                throw new StaticError("XTSE3430", "Cannot access non-motionless axis " + step.axis() + " in streamed pattern predicate: " + step);
             }
             for (XPathNode p : step.predicates()) checkMotionlessPredicateOnStreamedNode(p);
         } else if (node instanceof PathExpr path) {
             for (StepExpr s : path.steps()) checkMotionlessPredicateSubExpr(s);
         } else if (node instanceof SimpleMapExpr sme) {
             if (sme.right() instanceof FunctionCallExpr fn && Set.of("data", "string", "number", "boolean").contains(fn.localName())) {
-                throw new XsltStaticError("XTSE3430", "Cannot atomize streamed node in pattern predicate: " + sme);
+                throw new StaticError("XTSE3430", "Cannot atomize streamed node in pattern predicate: " + sme);
             }
             checkMotionlessPredicateSubExpr(sme.left());
             checkMotionlessPredicateSubExpr(sme.right());
         } else if (node instanceof FunctionCallExpr fn) {
             if ("last".equals(fn.localName()) || "position".equals(fn.localName())) {
-                throw new XsltStaticError("XTSE3430", "Positional function " + fn.localName() + "() is not motionless in streamed template match pattern");
+                throw new StaticError("XTSE3430", "Positional function " + fn.localName() + "() is not motionless in streamed template match pattern");
             }
             if (ATOMIZING_FUNCTIONS.contains(fn.localName())) {
                 for (XPathNode arg : fn.arguments()) {
                     if (isStreamedElementRef(arg)) {
-                        throw new XsltStaticError("XTSE3430", "Cannot atomize streamed node in pattern predicate: " + fn);
+                        throw new StaticError("XTSE3430", "Cannot atomize streamed node in pattern predicate: " + fn);
                     }
                 }
             }
@@ -743,7 +743,7 @@ final class XPathStreamabilityAnalyzer {
             if (bin.op() == BinaryOp.EQ || bin.op() == BinaryOp.NE || bin.op() == BinaryOp.LT
                     || bin.op() == BinaryOp.LE || bin.op() == BinaryOp.GT || bin.op() == BinaryOp.GE) {
                 if (isStreamedElementRef(bin.left()) || isStreamedElementRef(bin.right())) {
-                    throw new XsltStaticError("XTSE3430", "Cannot atomize streamed node in pattern predicate: " + bin);
+                    throw new StaticError("XTSE3430", "Cannot atomize streamed node in pattern predicate: " + bin);
                 }
             }
             checkMotionlessPredicateSubExpr(bin.left());

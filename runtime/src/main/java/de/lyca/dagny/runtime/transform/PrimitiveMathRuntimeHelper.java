@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.fn.MathFunctions;
 import de.lyca.dagny.runtime.xdm.BigIntegerValue;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
@@ -29,7 +29,7 @@ public final class PrimitiveMathRuntimeHelper {
         try {
             return Math.addExact(a, b);
         } catch (ArithmeticException e) {
-            throw new XsltDynamicError("FOAR0002", "Integer addition overflow: " + a + " + " + b, e);
+            throw new DynamicError("FOAR0002", "Integer addition overflow: " + a + " + " + b, e);
         }
     }
 
@@ -45,7 +45,7 @@ public final class PrimitiveMathRuntimeHelper {
         try {
             return Math.subtractExact(a, b);
         } catch (ArithmeticException e) {
-            throw new XsltDynamicError("FOAR0002", "Integer subtraction overflow: " + a + " - " + b, e);
+            throw new DynamicError("FOAR0002", "Integer subtraction overflow: " + a + " - " + b, e);
         }
     }
 
@@ -61,7 +61,7 @@ public final class PrimitiveMathRuntimeHelper {
         try {
             return Math.multiplyExact(a, b);
         } catch (ArithmeticException e) {
-            throw new XsltDynamicError("FOAR0002", "Integer multiplication overflow: " + a + " * " + b, e);
+            throw new DynamicError("FOAR0002", "Integer multiplication overflow: " + a + " * " + b, e);
         }
     }
 
@@ -75,7 +75,7 @@ public final class PrimitiveMathRuntimeHelper {
 
     public static long negLong(long a) {
         if (a == Long.MIN_VALUE) {
-            throw new XsltDynamicError("FOAR0002", "Integer negation overflow: -" + a);
+            throw new DynamicError("FOAR0002", "Integer negation overflow: -" + a);
         }
         return -a;
     }
@@ -89,17 +89,17 @@ public final class PrimitiveMathRuntimeHelper {
 
     public static long idivLong(long a, long b) {
         if (b == 0L) {
-            throw new XsltDynamicError("FOAR0001", "Division by zero");
+            throw new DynamicError("FOAR0001", "Division by zero");
         }
         if (a == Long.MIN_VALUE && b == -1L) {
-            throw new XsltDynamicError("FOAR0002", "Integer division overflow: " + a + " idiv " + b);
+            throw new DynamicError("FOAR0002", "Integer division overflow: " + a + " idiv " + b);
         }
         return a / b;
     }
 
     public static IntegerItem idivLongOrBig(long a, long b) {
         if (b == 0L) {
-            throw new XsltDynamicError("FOAR0001", "Division by zero");
+            throw new DynamicError("FOAR0001", "Division by zero");
         }
         if (a == Long.MIN_VALUE && b == -1L) {
             return BigIntegerValue.of(NumericOperations.BIG_LONG_MIN.negate());
@@ -109,7 +109,7 @@ public final class PrimitiveMathRuntimeHelper {
 
     public static long modLong(long a, long b) {
         if (b == 0L) {
-            throw new XsltDynamicError("FOAR0001", "Division by zero");
+            throw new DynamicError("FOAR0001", "Division by zero");
         }
         if (a == Long.MIN_VALUE && b == -1L) {
             return 0L;
@@ -128,7 +128,7 @@ public final class PrimitiveMathRuntimeHelper {
             return curPos;
         }
         if (contextNode < 0 && (eff == null || (eff.currentIterationItem() == null && !eff.hasStreamContext()))) {
-            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:position()");
+            throw new DynamicError("XPDY0002", "Context item is absent for fn:position()");
         }
         return 1L;
     }
@@ -144,7 +144,7 @@ public final class PrimitiveMathRuntimeHelper {
             return curSize;
         }
         if (contextNode < 0 && (eff == null || (eff.currentIterationItem() == null && !eff.hasStreamContext()))) {
-            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:last()");
+            throw new DynamicError("XPDY0002", "Context item is absent for fn:last()");
         }
         return 1L;
     }
@@ -158,7 +158,7 @@ public final class PrimitiveMathRuntimeHelper {
             try {
                 return c.longValueExact();
             } catch (ArithmeticException e) {
-                throw new XsltDynamicError("FOAR0002", "Sequence count overflows xs:long: " + c, e);
+                throw new DynamicError("FOAR0002", "Sequence count overflows xs:long: " + c, e);
             }
         }
         return seq.size();
@@ -181,11 +181,11 @@ public final class PrimitiveMathRuntimeHelper {
                 try {
                     return bv.asBigInteger().longValueExact();
                 } catch (ArithmeticException e) {
-                    throw new XsltDynamicError("FOAR0002", "Integer value overflows xs:long: " + bv, e);
+                    throw new DynamicError("FOAR0002", "Integer value overflows xs:long: " + bv, e);
                 }
             }
         }
-        throw new XsltDynamicError("XPTY0004", "Expected single xs:long-compatible integer value, found: " + seq);
+        throw new DynamicError("XPTY0004", "Expected single xs:long-compatible integer value, found: " + seq);
     }
 
     public static double unboxDouble(Sequence seq) {
@@ -195,6 +195,6 @@ public final class PrimitiveMathRuntimeHelper {
         if (seq != null && seq.size() == 1 && seq.head() instanceof DoubleValue dv) {
             return dv.asDouble();
         }
-        throw new XsltDynamicError("XPTY0004", "Expected single xs:double value, found: " + seq);
+        throw new DynamicError("XPTY0004", "Expected single xs:double value, found: " + seq);
     }
 }

@@ -8,9 +8,9 @@ import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltStaticError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.StaticError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
@@ -121,7 +121,7 @@ class EvaluateInstructionTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> new XsltLoader().load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0020");
     }
 
@@ -137,7 +137,7 @@ class EvaluateInstructionTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> transform(xml, xslt))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XTDE0030");
     }
 
@@ -186,7 +186,7 @@ class EvaluateInstructionTest {
 
         assertThatThrownBy(() -> ScopedValue.where(Controller.CURRENT, controller)
                 .run(() -> compiled.transform(xmlStore, serializer)))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XTDE3175");
     }
 
@@ -215,7 +215,7 @@ class EvaluateInstructionTest {
                     """.formatted(expr);
             assertThatThrownBy(() -> transform(xml, xslt))
                     .as("Expected XTDE3160 for expression: " + expr)
-                    .isInstanceOf(XsltDynamicError.class)
+                    .isInstanceOf(DynamicError.class)
                     .hasMessageContaining("XTDE3160");
         }
     }
@@ -264,7 +264,7 @@ class EvaluateInstructionTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> transform(xml, xslt))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XPTY0004");
     }
 

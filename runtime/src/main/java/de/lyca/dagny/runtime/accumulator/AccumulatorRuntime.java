@@ -5,7 +5,7 @@ package de.lyca.dagny.runtime.accumulator;
 
 import de.lyca.dagny.runtime.transform.TransientNodeRegistry;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.AccumulatorDefinition;
@@ -69,7 +69,7 @@ public final class AccumulatorRuntime {
         if (contextItem instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem || (controller != null && controller.hasStreamContext())) {
             return controller != null && controller.hasStreamContext() ? controller.streamContext().getAccumulatorValue(accName, isAfter) : Sequence.empty();
         }
-        throw new XsltDynamicError("XTTE3360", "Context item is not a node for accumulator lookup");
+        throw new DynamicError("XTTE3360", "Context item is not a node for accumulator lookup");
     }
 
     public static Sequence getAccumulatorValue(Controller controller, NodeStore store, int contextNode, String accName, boolean isAfter) {
@@ -87,16 +87,16 @@ public final class AccumulatorRuntime {
             return controller.streamContext().getAccumulatorValue(accName, isAfter);
         }
         if (store == null || contextNode < 0) {
-            throw new XsltDynamicError("XPDY0002", "Context item is absent for accumulator lookup");
+            throw new DynamicError("XPDY0002", "Context item is absent for accumulator lookup");
         }
         byte kind = store.getNodeKind(contextNode);
         if (kind == NodeKind.ATTRIBUTE || kind == NodeKind.NAMESPACE) {
-            throw new XsltDynamicError("XTTE3360", "Context item must not be an attribute or namespace node for accumulator lookup");
+            throw new DynamicError("XTTE3360", "Context item must not be an attribute or namespace node for accumulator lookup");
         }
 
         List<AccumulatorDefinition> accList = controller != null ? controller.currentAccumulators() : List.of();
         if (accList.isEmpty()) {
-            throw new XsltDynamicError("XTDE3340", "No accumulators declared in stylesheet");
+            throw new DynamicError("XTDE3340", "No accumulators declared in stylesheet");
         }
 
         AccumulatorDefinition matchedDef = null;
@@ -111,7 +111,7 @@ public final class AccumulatorRuntime {
         }
 
         if (matchedDef == null) {
-            throw new XsltDynamicError("XTDE3340", "Accumulator '" + accName + "' not found");
+            throw new DynamicError("XTDE3340", "Accumulator '" + accName + "' not found");
         }
 
         if (controller != null && controller.hasApplicableAccumulators(store)) {
@@ -124,7 +124,7 @@ public final class AccumulatorRuntime {
                 }
             }
             if (!isApplicable) {
-                throw new XsltDynamicError("XTDE3362", "Accumulator '" + accName + "' is not applicable to this tree");
+                throw new DynamicError("XTDE3362", "Accumulator '" + accName + "' is not applicable to this tree");
             }
         }
 
@@ -132,7 +132,7 @@ public final class AccumulatorRuntime {
         if (controller != null) {
             String postDescentAcc = controller.currentlyEvaluatingPostDescentAccumulator();
             if (isAfter && postDescentAcc != null && (postDescentAcc.equals(accCacheKey) || postDescentAcc.equals(matchedDef.name()) || postDescentAcc.equals(matchedDef.qnameKey()))) {
-                throw new XsltDynamicError("XTDE3400", "Accumulator cannot invoke accumulator-after for itself during its own post-descent evaluation: " + accName);
+                throw new DynamicError("XTDE3400", "Accumulator cannot invoke accumulator-after for itself during its own post-descent evaluation: " + accName);
             }
 
             AccumulatorValues cached = controller.getAccumulatorValues(store, accCacheKey);
@@ -146,7 +146,7 @@ public final class AccumulatorRuntime {
             }
 
             if (controller.currentlyEvaluatingAccumulators().contains(accCacheKey)) {
-                throw new XsltDynamicError("XTDE3400", "Circular dependency detected for accumulator: " + accName);
+                throw new DynamicError("XTDE3400", "Circular dependency detected for accumulator: " + accName);
             }
 
             controller.currentlyEvaluatingAccumulators().add(accCacheKey);

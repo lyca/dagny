@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.collation;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.transform.Controller;
 import org.junit.jupiter.api.Test;
 
@@ -49,7 +49,7 @@ class CollationRegistryTest {
     void qtFotsCaseblindIsNotBuiltInToProductionRegistry() {
         assertThat(CollationRegistry.isRecognized(QT_FOTS_CASEBLIND_URI)).isFalse();
         assertThatThrownBy(() -> CollationRegistry.getCollation(QT_FOTS_CASEBLIND_URI))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FOCH0002");
     }
 
@@ -72,7 +72,7 @@ class CollationRegistryTest {
         // Outside the controller scope, custom collation must not be cached or recognized
         assertThat(CollationRegistry.isRecognized(customUri)).isFalse();
         assertThatThrownBy(() -> CollationRegistry.getCollation(customUri))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FOCH0002");
     }
 

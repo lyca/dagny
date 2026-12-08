@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.fn;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.xdm.DateTimeValue;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
@@ -77,11 +77,11 @@ public final class IetfDateParser {
             return Sequence.empty();
         }
         if (arg.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "fn:parse-ietf-date() argument cannot contain more than one item");
+            throw new TypeError("XPTY0004", "fn:parse-ietf-date() argument cannot contain more than one item");
         }
         String input = BuiltInFunctions.requireStringOrUntyped(arg);
         if (input.isBlank()) {
-            throw new XsltDynamicError("FORG0010", "Invalid IETF date: empty string");
+            throw new DynamicError("FORG0010", "Invalid IETF date: empty string");
         }
 
         Matcher m = DATESPEC_PATTERN.matcher(input);
@@ -104,7 +104,7 @@ public final class IetfDateParser {
             );
         }
 
-        throw new XsltDynamicError("FORG0010", "Invalid IETF date format: '" + input + "'");
+        throw new DynamicError("FORG0010", "Invalid IETF date format: '" + input + "'");
     }
 
     private static DateTimeValue buildDateTime(
@@ -115,7 +115,7 @@ public final class IetfDateParser {
         int day = Integer.parseInt(dayStr);
         Integer monthObj = MONTHS.get(monthStr.toLowerCase(Locale.ROOT));
         if (monthObj == null) {
-            throw new XsltDynamicError("FORG0010", "Invalid month in IETF date: '" + monthStr + "'");
+            throw new DynamicError("FORG0010", "Invalid month in IETF date: '" + monthStr + "'");
         }
         int month = monthObj;
 
@@ -128,7 +128,7 @@ public final class IetfDateParser {
         try {
             date = LocalDate.of(year, month, day);
         } catch (DateTimeException e) {
-            throw new XsltDynamicError("FORG0010", "Invalid calendar date in IETF date: '" + rawInput + "'", e);
+            throw new DynamicError("FORG0010", "Invalid calendar date in IETF date: '" + rawInput + "'", e);
         }
 
         int hour = Integer.parseInt(hourStr);
@@ -139,12 +139,12 @@ public final class IetfDateParser {
         LocalDateTime ldt;
         if (hour == 24) {
             if (minute != 0 || second != 0 || nano != 0) {
-                throw new XsltDynamicError("FORG0010", "Invalid time with hour 24 in IETF date: '" + rawInput + "'");
+                throw new DynamicError("FORG0010", "Invalid time with hour 24 in IETF date: '" + rawInput + "'");
             }
             ldt = date.plusDays(1).atStartOfDay();
         } else {
             if (hour > 23 || minute > 59 || second > 59) {
-                throw new XsltDynamicError("FORG0010", "Invalid time in IETF date: '" + rawInput + "'");
+                throw new DynamicError("FORG0010", "Invalid time in IETF date: '" + rawInput + "'");
             }
             ldt = LocalDateTime.of(date, LocalTime.of(hour, minute, second, nano));
         }
@@ -169,7 +169,7 @@ public final class IetfDateParser {
         if (tzName != null) {
             ZoneOffset z = NAMED_ZONES.get(tzName.toLowerCase(Locale.ROOT));
             if (z == null) {
-                throw new XsltDynamicError("FORG0010", "Unknown timezone in IETF date: '" + tzName + "'");
+                throw new DynamicError("FORG0010", "Unknown timezone in IETF date: '" + tzName + "'");
             }
             return z;
         }
@@ -178,7 +178,7 @@ public final class IetfDateParser {
             String tzMinStr = tzMinCompact != null ? tzMinCompact : tzMinColon;
             int tzMin = tzMinStr != null ? Integer.parseInt(tzMinStr) : 0;
             if (tzHour > 14 || tzMin > 59 || (tzHour == 14 && tzMin != 0)) {
-                throw new XsltDynamicError("FORG0010", "Timezone offset out of range in IETF date: '" + rawInput + "'");
+                throw new DynamicError("FORG0010", "Timezone offset out of range in IETF date: '" + rawInput + "'");
             }
             if (tzHour == 0 && tzMin == 0) {
                 return ZoneOffset.UTC;

@@ -219,7 +219,7 @@ public class KeyTest {
                 """;
         Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> runTransform(stylesheet, xml))
-                .isInstanceOf(de.lyca.dagny.runtime.error.XsltDynamicError.class)
+                .isInstanceOf(de.lyca.dagny.runtime.error.DynamicError.class)
                 .hasMessageContaining("XTDE0640");
     }
 

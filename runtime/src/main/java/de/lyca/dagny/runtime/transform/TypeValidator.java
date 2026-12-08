@@ -3,9 +3,9 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.type.AnyItemType;
 import de.lyca.dagny.runtime.type.AtomicItemType;
 import de.lyca.dagny.runtime.type.FunctionTest;
@@ -64,7 +64,7 @@ public final class TypeValidator {
     public static Sequence treatAs(Controller ctrl, Sequence seq, SequenceType sequenceType) {
         Sequence val = seq != null ? seq : Sequence.empty();
         if (sequenceType != null && !sequenceType.matches(val)) {
-            throw new XsltDynamicError("XPDY0050", "Value (" + val + ") does not match treat as type " + sequenceType);
+            throw new DynamicError("XPDY0050", "Value (" + val + ") does not match treat as type " + sequenceType);
         }
         return val;
     }
@@ -83,7 +83,7 @@ public final class TypeValidator {
     public static AtomicType resolveCastAtomicType(String typeStr) {
         String s = XsCastHelper.stripXsPrefix(typeStr);
         if (XsCastHelper.isAbstractTargetType(s)) {
-            throw new XsltStaticError("XPST0080", "Target type of cast cannot be " + typeStr);
+            throw new StaticError("XPST0080", "Target type of cast cannot be " + typeStr);
         }
         AtomicType primitive = XsCastHelper.toPrimitiveAtomicType(s);
         if (primitive != null) {
@@ -95,7 +95,7 @@ public final class TypeValidator {
                     ? AtomicType.INTEGER
                     : AtomicType.STRING;
         }
-        throw new XsltStaticError("XPST0051", "Unknown atomic type: " + typeStr);
+        throw new StaticError("XPST0051", "Unknown atomic type: " + typeStr);
     }
 
     public static Sequence castAs(Controller ctrl, Sequence seq, String targetType, boolean allowsEmpty) {
@@ -148,7 +148,7 @@ public final class TypeValidator {
                 return Sequence.empty();
             }
             String code = desc.startsWith("with-param") ? "XTTE0590" : "XPTY0004";
-            throw new XsltTypeError(code, "Argument for " + desc + " () does not match declared type " + asType);
+            throw new TypeError(code, "Argument for " + desc + " () does not match declared type " + asType);
         }
         if (asType.itemType() instanceof TypedFunctionTest) {
             return coerceFunctionSequence(val, asType, desc, false);
@@ -160,9 +160,9 @@ public final class TypeValidator {
         Sequence coerced;
         try {
             coerced = coerceFunctionParamToType(val, asType);
-        } catch (XsltDynamicError de) {
+        } catch (DynamicError de) {
             if (isCastError(de)) {
-                throw new XsltTypeError(code, "Argument for " + desc + " (" + val + ") does not match declared type " + asType, de);
+                throw new TypeError(code, "Argument for " + desc + " (" + val + ") does not match declared type " + asType, de);
             }
             throw de;
         }
@@ -170,13 +170,13 @@ public final class TypeValidator {
             if (allowsEmpty) {
                 return Sequence.empty();
             }
-            throw new XsltTypeError(code, "Argument for " + desc + " () does not match declared type " + asType);
+            throw new TypeError(code, "Argument for " + desc + " () does not match declared type " + asType);
         }
         if (!asType.matches(coerced)) {
             if (asType.itemType() instanceof FunctionTest || (val != null && !val.isEmpty() && val.head() instanceof FunctionItem)) {
-                throw new XsltTypeError("XPTY0004", "Argument for " + desc + " (" + val + ") does not match declared type " + asType);
+                throw new TypeError("XPTY0004", "Argument for " + desc + " (" + val + ") does not match declared type " + asType);
             }
-            throw new XsltTypeError(code, "Argument for " + desc + " (" + val + ") does not match declared type " + asType);
+            throw new TypeError(code, "Argument for " + desc + " (" + val + ") does not match declared type " + asType);
         }
         return coerced;
     }
@@ -191,7 +191,7 @@ public final class TypeValidator {
                 return Sequence.empty();
             }
             String code = desc.startsWith("xsl:evaluate") ? "XPTY0004" : "XTTE0780";
-            throw new XsltTypeError(code, "Result of " + desc + " () does not match declared return type " + asType);
+            throw new TypeError(code, "Result of " + desc + " () does not match declared return type " + asType);
         }
         if (asType.itemType() instanceof TypedFunctionTest) {
             return coerceFunctionSequence(val, asType, desc, true);
@@ -203,9 +203,9 @@ public final class TypeValidator {
         Sequence coerced;
         try {
             coerced = coerceToType(val, asType);
-        } catch (XsltDynamicError de) {
+        } catch (DynamicError de) {
             if (isCastError(de)) {
-                throw new XsltTypeError(code, "Result of " + desc + " (" + val + ") does not match declared return type " + asType, de);
+                throw new TypeError(code, "Result of " + desc + " (" + val + ") does not match declared return type " + asType, de);
             }
             throw de;
         }
@@ -213,13 +213,13 @@ public final class TypeValidator {
             if (allowsEmpty) {
                 return Sequence.empty();
             }
-            throw new XsltTypeError(code, "Result of " + desc + " () does not match declared return type " + asType);
+            throw new TypeError(code, "Result of " + desc + " () does not match declared return type " + asType);
         }
         if (!asType.matches(coerced)) {
             if (asType.itemType() instanceof FunctionTest || (val != null && !val.isEmpty() && val.head() instanceof FunctionItem)) {
-                throw new XsltTypeError("XPTY0004", "Result of " + desc + " (" + val + ") does not match declared return type " + asType);
+                throw new TypeError("XPTY0004", "Result of " + desc + " (" + val + ") does not match declared return type " + asType);
             }
-            throw new XsltTypeError(code, "Result of " + desc + " (" + val + ") does not match declared return type " + asType);
+            throw new TypeError(code, "Result of " + desc + " (" + val + ") does not match declared return type " + asType);
         }
         return coerced;
     }
@@ -232,11 +232,11 @@ public final class TypeValidator {
             if (asType.occurrence() == Occurrence.ZERO_OR_ONE || asType.occurrence() == Occurrence.ZERO_OR_MORE) {
                 return val;
             }
-            throw new XsltTypeError("XPTY0004", (isReturn ? "Result of " : "Argument for ") + desc + " is empty sequence, expected " + asType);
+            throw new TypeError("XPTY0004", (isReturn ? "Result of " : "Argument for ") + desc + " is empty sequence, expected " + asType);
         }
         if (asType.occurrence() == Occurrence.EXACTLY_ONE || asType.occurrence() == Occurrence.ZERO_OR_ONE) {
             if (val.size() > 1) {
-                throw new XsltTypeError("XPTY0004", (isReturn ? "Result of " : "Argument for ") + desc + " has " + val.size() + " items, expected at most one");
+                throw new TypeError("XPTY0004", (isReturn ? "Result of " : "Argument for ") + desc + " has " + val.size() + " items, expected at most one");
             }
         }
         List<Item> coercedItems = new ArrayList<>();
@@ -244,10 +244,10 @@ public final class TypeValidator {
         while (it.hasNext()) {
             Item itm = it.next();
             if (!(itm instanceof FunctionItem fn)) {
-                throw new XsltTypeError("XPTY0004", (isReturn ? "Result of " : "Argument for ") + desc + " item " + itm + " is not a function item");
+                throw new TypeError("XPTY0004", (isReturn ? "Result of " : "Argument for ") + desc + " item " + itm + " is not a function item");
             }
             if (fn.arity() != -1 && fn.arity() != tft.paramTypes().size()) {
-                throw new XsltTypeError("XPTY0004", "Function arity " + fn.arity() + " does not match expected arity " + tft.paramTypes().size());
+                throw new TypeError("XPTY0004", "Function arity " + fn.arity() + " does not match expected arity " + tft.paramTypes().size());
             }
 
             FunctionItem coercedFn = new FunctionItem() {
@@ -291,14 +291,14 @@ public final class TypeValidator {
                                 Sequence coercedArg;
                                 try {
                                     coercedArg = coerceFunctionParamToType(a, wrapperType);
-                                } catch (XsltDynamicError de) {
+                                } catch (DynamicError de) {
                                     if (isCastError(de)) {
-                                        throw new XsltTypeError("XPTY0004", "Argument " + (i + 1) + " (" + a + ") cannot be converted to wrapper type " + wrapperType, de);
+                                        throw new TypeError("XPTY0004", "Argument " + (i + 1) + " (" + a + ") cannot be converted to wrapper type " + wrapperType, de);
                                     }
                                     throw de;
                                 }
                                 if (!wrapperType.matches(coercedArg)) {
-                                    throw new XsltTypeError("XPTY0004", "Argument " + (i + 1) + " (" + a + ") cannot be converted to wrapper type " + wrapperType);
+                                    throw new TypeError("XPTY0004", "Argument " + (i + 1) + " (" + a + ") cannot be converted to wrapper type " + wrapperType);
                                 }
                                 a = coercedArg;
                             }
@@ -309,14 +309,14 @@ public final class TypeValidator {
                                 Sequence coercedArg;
                                 try {
                                     coercedArg = coerceFunctionParamToType(a, fnType);
-                                } catch (XsltDynamicError de) {
+                                } catch (DynamicError de) {
                                     if (isCastError(de)) {
-                                        throw new XsltTypeError("XPTY0004", "Argument " + (i + 1) + " (" + a + ") cannot be converted to function parameter type " + fnType, de);
+                                        throw new TypeError("XPTY0004", "Argument " + (i + 1) + " (" + a + ") cannot be converted to function parameter type " + fnType, de);
                                     }
                                     throw de;
                                 }
                                 if (!fnType.matches(coercedArg)) {
-                                    throw new XsltTypeError("XPTY0004", "Argument " + (i + 1) + " (" + a + ") cannot be converted to function parameter type " + fnType);
+                                    throw new TypeError("XPTY0004", "Argument " + (i + 1) + " (" + a + ") cannot be converted to function parameter type " + fnType);
                                 }
                                 a = coercedArg;
                             }
@@ -330,14 +330,14 @@ public final class TypeValidator {
                         Sequence coercedRes;
                         try {
                             coercedRes = coerceToType(res, tft.returnType());
-                        } catch (XsltDynamicError de) {
+                        } catch (DynamicError de) {
                             if (isCastError(de)) {
-                                throw new XsltTypeError("XPTY0004", "Return value (" + res + ") cannot be converted to " + tft.returnType(), de);
+                                throw new TypeError("XPTY0004", "Return value (" + res + ") cannot be converted to " + tft.returnType(), de);
                             }
                             throw de;
                         }
                         if (!tft.returnType().matches(coercedRes)) {
-                            throw new XsltTypeError("XPTY0004", "Return value (" + res + ") cannot be converted to " + tft.returnType());
+                            throw new TypeError("XPTY0004", "Return value (" + res + ") cannot be converted to " + tft.returnType());
                         }
                         res = coercedRes;
                     }
@@ -354,7 +354,7 @@ public final class TypeValidator {
         Sequence seq = result != null ? result : Sequence.empty();
         if (seq.isEmpty()) {
             if (expectedType.allowsEmpty()) return Sequence.empty();
-            throw new XsltDynamicError("XTTE0505", "Template result must not be empty");
+            throw new DynamicError("XTTE0505", "Template result must not be empty");
         }
         if (expectedType.matches(seq)) return seq;
         if (expectedType.itemType() instanceof TextTest) {
@@ -427,7 +427,7 @@ public final class TypeValidator {
         Sequence coerced;
         try {
             coerced = coerceToType(val, st);
-        } catch (XsltDynamicError de) {
+        } catch (DynamicError de) {
             if (isCastError(de)) {
                 throwTypeOrDynamicError(code, "Value for " + name + " (" + val + ") does not match declared type " + st);
                 return Sequence.empty();
@@ -440,16 +440,16 @@ public final class TypeValidator {
         return coerced;
     }
 
-    private static boolean isCastError(XsltDynamicError de) {
+    private static boolean isCastError(DynamicError de) {
         String code = de.errorCode();
         return "FORG0001".equals(code) || "FODT0001".equals(code);
     }
 
     private static void throwTypeOrDynamicError(String code, String message) {
         if ("XTTE0505".equals(code) || (code != null && code.startsWith("XTDE"))) {
-            throw new XsltDynamicError(code, message);
+            throw new DynamicError(code, message);
         }
-        throw new XsltTypeError(code, message);
+        throw new TypeError(code, message);
     }
 
     private static Sequence coerceFunctionParamToType(Sequence seq, SequenceType asType) {

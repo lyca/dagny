@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
@@ -46,7 +46,7 @@ public final class TransformNodeSetAndTypeHelper {
     private static String evalConcatOperand(Sequence seq) {
         Sequence atomized = XdmCoercion.atomize(seq);
         if (atomized.size() > 1) {
-            throw new XsltTypeError("XPTY0004",
+            throw new TypeError("XPTY0004",
                     "Operands to '||' must not contain more than one item (got " + atomized.size() + ")");
         }
         return atomized.isEmpty() ? "" : atomized.head().stringValue();
@@ -80,7 +80,7 @@ public final class TransformNodeSetAndTypeHelper {
                 try {
                     yield RangeSequence.of(startBi.longValueExact(), endBi.longValueExact());
                 } catch (ArithmeticException e) {
-                    throw new XsltDynamicError("FOAR0002",
+                    throw new DynamicError("FOAR0002",
                             "Range bounds overflow 64-bit integer: " + startBi + " to " + endBi, e);
                 }
             }
@@ -93,7 +93,7 @@ public final class TransformNodeSetAndTypeHelper {
             return null;
         }
         if (atomized.size() > 1 && !backwardsCompatible) {
-            throw new XsltTypeError("XPTY0004",
+            throw new TypeError("XPTY0004",
                     "Operands to 'to' must contain at most one item (got " + atomized.size() + ")");
         }
         Item item = atomized.head();
@@ -103,7 +103,7 @@ public final class TransformNodeSetAndTypeHelper {
         if (item instanceof IntegerItem ii) {
             return ii;
         }
-        throw new XsltTypeError("XPTY0004",
+        throw new TypeError("XPTY0004",
                 "Operands to 'to' must be xs:integer?, got: " + item.getClass().getSimpleName());
     }
 
@@ -186,12 +186,12 @@ public final class TransformNodeSetAndTypeHelper {
     public static Sequence nodeIs(Controller ctrl, Sequence left, Sequence right) {
         if (left == null || right == null || left.isEmpty() || right.isEmpty()) return Sequence.empty();
         if (left.size() != 1 || right.size() != 1) {
-            throw new XsltDynamicError("XPTY0004", "Operands to 'is' must be single nodes");
+            throw new DynamicError("XPTY0004", "Operands to 'is' must be single nodes");
         }
         Item li = left.head();
         Item ri = right.head();
         if (!(li instanceof XdmNode ln) || !(ri instanceof XdmNode rn)) {
-            throw new XsltDynamicError("XPTY0004", "Operands to 'is' must be nodes");
+            throw new DynamicError("XPTY0004", "Operands to 'is' must be nodes");
         }
         if (ln instanceof NodeItem lni && rn instanceof NodeItem rni) {
             return BooleanValue.of(lni.nodeStore() == rni.nodeStore() && lni.nodeId() == rni.nodeId());
@@ -202,12 +202,12 @@ public final class TransformNodeSetAndTypeHelper {
     public static Sequence nodeBefore(Controller ctrl, Sequence left, Sequence right) {
         if (left == null || right == null || left.isEmpty() || right.isEmpty()) return Sequence.empty();
         if (left.size() != 1 || right.size() != 1) {
-            throw new XsltDynamicError("XPTY0004", "Operands to '<<' must be single nodes");
+            throw new DynamicError("XPTY0004", "Operands to '<<' must be single nodes");
         }
         Item li = left.head();
         Item ri = right.head();
         if (!(li instanceof XdmNode ln) || !(ri instanceof XdmNode rn)) {
-            throw new XsltDynamicError("XPTY0004", "Operands to '<<' must be nodes");
+            throw new DynamicError("XPTY0004", "Operands to '<<' must be nodes");
         }
         if (ln instanceof NodeItem lni && rn instanceof NodeItem rni) {
             if (lni.nodeStore() != rni.nodeStore()) {
@@ -224,12 +224,12 @@ public final class TransformNodeSetAndTypeHelper {
     public static Sequence nodeAfter(Controller ctrl, Sequence left, Sequence right) {
         if (left == null || right == null || left.isEmpty() || right.isEmpty()) return Sequence.empty();
         if (left.size() != 1 || right.size() != 1) {
-            throw new XsltDynamicError("XPTY0004", "Operands to '>>' must be single nodes");
+            throw new DynamicError("XPTY0004", "Operands to '>>' must be single nodes");
         }
         Item li = left.head();
         Item ri = right.head();
         if (!(li instanceof XdmNode ln) || !(ri instanceof XdmNode rn)) {
-            throw new XsltDynamicError("XPTY0004", "Operands to '>>' must be nodes");
+            throw new DynamicError("XPTY0004", "Operands to '>>' must be nodes");
         }
         if (ln instanceof NodeItem lni && rn instanceof NodeItem rni) {
             if (lni.nodeStore() != rni.nodeStore()) {
@@ -390,7 +390,7 @@ public final class TransformNodeSetAndTypeHelper {
                 if (item instanceof XdmNode xn) {
                     list.add(xn);
                 } else {
-                    throw new XsltDynamicError("XPTY0004", "Sequence operand of set operation contains non-node item: " + item);
+                    throw new DynamicError("XPTY0004", "Sequence operand of set operation contains non-node item: " + item);
                 }
             }
         }

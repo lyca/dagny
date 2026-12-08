@@ -7,9 +7,9 @@ import de.lyca.dagny.compiler.xslt.loader.PackageRegistry;
 import de.lyca.dagny.jaxp.DagnyTransformer;
 import de.lyca.dagny.jaxp.DagnyTransformerFactory;
 import de.lyca.dagny.jaxp.TransformOptions;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltException;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.XPathException;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.fn.NodePathFunctions;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
@@ -61,7 +61,7 @@ public final class TransformFunctionRuntime {
 
     public static Sequence transform(Controller ctrl, Item opt, String staticBaseUri) {
         if (!(opt instanceof MapItem map)) {
-            throw new XsltTypeError("XPTY0004", "Option argument for fn:transform must be a map");
+            throw new TypeError("XPTY0004", "Option argument for fn:transform must be a map");
         }
         String effectiveBaseUri = (staticBaseUri != null && !staticBaseUri.isEmpty())
                 ? staticBaseUri
@@ -70,7 +70,7 @@ public final class TransformFunctionRuntime {
         String deliveryFormat = optString(map, "delivery-format");
         if (deliveryFormat == null) deliveryFormat = "document";
         else if (!VALID_DELIVERY_FORMATS.contains(deliveryFormat)) {
-            throw new XsltDynamicError("FOXT0002", "Unsupported delivery-format in fn:transform: " + deliveryFormat);
+            throw new DynamicError("FOXT0002", "Unsupported delivery-format in fn:transform: " + deliveryFormat);
         }
 
         String baseOutputUri = optString(map, "base-output-uri");
@@ -84,7 +84,7 @@ public final class TransformFunctionRuntime {
                 URI u = URI.create(stylesheetBaseUri);
                 if (!u.isAbsolute()) stylesheetBaseUri = URI.create(effectiveBaseUri).resolve(u).toString();
             } catch (Exception e) {
-                throw new XsltDynamicError("FOXT0002", "Invalid stylesheet-base-uri: " + stylesheetBaseUri, e);
+                throw new DynamicError("FOXT0002", "Invalid stylesheet-base-uri: " + stylesheetBaseUri, e);
             }
         }
 
@@ -92,7 +92,7 @@ public final class TransformFunctionRuntime {
         NodeItem sourceNode = optNode(map, "source-node");
         String sourceLoc = optString(map, "source-location");
         if (sourceNode != null && sourceLoc != null) {
-            throw new XsltDynamicError("FOXT0002", "Cannot specify both source-node and source-location");
+            throw new DynamicError("FOXT0002", "Cannot specify both source-node and source-location");
         }
         Source xmlSource = sourceLoc != null ? resolveStreamSource(ctrl, sourceLoc, effectiveBaseUri, "FOXT0002") : null;
         Sequence imsSeq = map.get(StringValue.of("initial-match-selection"));
@@ -104,14 +104,14 @@ public final class TransformFunctionRuntime {
         Transformer trans;
         try {
             trans = factory.newTransformer(xslSource);
-        } catch (XsltException e) {
+        } catch (XPathException e) {
             throw e;
         } catch (Exception e) {
-            if (e.getCause() instanceof XsltException xe) throw xe;
-            throw new XsltDynamicError("FOXT0002", "Failed to compile stylesheet: " + e.getMessage(), e);
+            if (e.getCause() instanceof XPathException xe) throw xe;
+            throw new DynamicError("FOXT0002", "Failed to compile stylesheet: " + e.getMessage(), e);
         }
         if (!(trans instanceof DagnyTransformer dt)) {
-            throw new XsltDynamicError("FOXT0001", "Expected DagnyTransformer");
+            throw new DynamicError("FOXT0001", "Expected DagnyTransformer");
         }
 
         copyEnvironmentToController(ctrl, dt.controller());
@@ -123,11 +123,11 @@ public final class TransformFunctionRuntime {
         if (baseOutputUri != null) res.setSystemId(baseOutputUri);
         try {
             dt.transform(xmlSource, res);
-        } catch (XsltException e) {
+        } catch (XPathException e) {
             throw e;
         } catch (Exception e) {
-            if (e.getCause() instanceof XsltException xe) throw xe;
-            throw new XsltDynamicError("FOXT0001", "Transformation failed: " + e.getMessage(), e);
+            if (e.getCause() instanceof XPathException xe) throw xe;
+            throw new DynamicError("FOXT0001", "Transformation failed: " + e.getMessage(), e);
         }
         return buildResultMap(dt, sw.toString(), secHandler, baseOutputUri, deliveryFormat);
     }
@@ -151,7 +151,7 @@ public final class TransformFunctionRuntime {
         Sequence spSeq = map.get(StringValue.of("static-params"));
         if (spSeq == null || spSeq.isEmpty()) return;
         if (!(spSeq.head() instanceof MapItem spMap)) {
-            throw new XsltTypeError("XPTY0004", "static-params option must be a map");
+            throw new TypeError("XPTY0004", "static-params option must be a map");
         }
         Map<String, Sequence> staticParams = new HashMap<>();
         for (var entry : spMap.asMap().entrySet()) {
@@ -172,8 +172,8 @@ public final class TransformFunctionRuntime {
 
         int count = (loc != null ? 1 : 0) + (text != null ? 1 : 0) + (node != null ? 1 : 0)
                 + (pkgLoc != null ? 1 : 0) + (pkgText != null ? 1 : 0) + (pkgNode != null ? 1 : 0) + (pkgName != null ? 1 : 0);
-        if (count == 0) throw new XsltDynamicError("FOXT0002", "No stylesheet or package specified in fn:transform");
-        if (count > 1) throw new XsltDynamicError("FOXT0002", "Multiple mutually exclusive stylesheet or package options specified in fn:transform");
+        if (count == 0) throw new DynamicError("FOXT0002", "No stylesheet or package specified in fn:transform");
+        if (count > 1) throw new DynamicError("FOXT0002", "Multiple mutually exclusive stylesheet or package options specified in fn:transform");
 
         if (pkgName != null) {
             return resolvePackageSource(pkgName, pkgVer, effectiveBaseUri, stylesheetBaseUri);
@@ -209,7 +209,7 @@ public final class TransformFunctionRuntime {
 
     private static Source resolvePackageSource(String pkgName, String pkgVer, String effectiveBaseUri, String stylesheetBaseUri) {
         PackageRegistry.Entry entry = PackageRegistry.getDefault().find(pkgName, pkgVer);
-        if (entry == null) throw new XsltDynamicError("FOXT0002", "Package not found: " + pkgName);
+        if (entry == null) throw new DynamicError("FOXT0002", "Package not found: " + pkgName);
         Object src = entry.source();
         String fallbackSysId = stylesheetBaseUri != null ? stylesheetBaseUri : entry.systemId();
         if (src instanceof File f) {
@@ -221,7 +221,7 @@ public final class TransformFunctionRuntime {
             return new StreamSource(new StringReader(s), fallbackSysId != null ? fallbackSysId : effectiveBaseUri);
         }
         if (src instanceof Source s) return s;
-        throw new XsltDynamicError("FOXT0002", "Unsupported package source: " + src);
+        throw new DynamicError("FOXT0002", "Unsupported package source: " + src);
     }
 
     private static StreamSource resolveStreamSource(Controller ctrl, String href, String baseUri, String errCode) {
@@ -235,19 +235,19 @@ public final class TransformFunctionRuntime {
             }
             if ("file".equalsIgnoreCase(resolved.getScheme())) {
                 Path p = Path.of(resolved);
-                if (!Files.exists(p)) throw new XsltDynamicError(errCode, "File does not exist: " + href);
+                if (!Files.exists(p)) throw new DynamicError(errCode, "File does not exist: " + href);
                 return new StreamSource(Files.newInputStream(p), logicalSysId);
             }
             if (!resolved.isAbsolute()) {
                 File f = new File(href);
-                if (!f.exists()) throw new XsltDynamicError(errCode, "File does not exist: " + href);
+                if (!f.exists()) throw new DynamicError(errCode, "File does not exist: " + href);
                 return new StreamSource(Files.newInputStream(f.toPath()), f.toURI().toString());
             }
             return new StreamSource(logicalSysId);
-        } catch (XsltDynamicError e) {
+        } catch (DynamicError e) {
             throw e;
         } catch (Exception e) {
-            throw new XsltDynamicError(errCode, "Invalid URI or unreadable resource: " + href, e);
+            throw new DynamicError(errCode, "Invalid URI or unreadable resource: " + href, e);
         }
     }
 
@@ -304,7 +304,7 @@ public final class TransformFunctionRuntime {
             Sequence fpSeq = map.get(StringValue.of("function-params"));
             if (fpSeq != null && !fpSeq.isEmpty()) {
                 if (!(fpSeq.head() instanceof ArrayItem arr)) {
-                    throw new XsltTypeError("XPTY0004", "function-params option must be an array");
+                    throw new TypeError("XPTY0004", "function-params option must be an array");
                 }
                 List<Sequence> args = new ArrayList<>(arr.arrayLength());
                 for (int i = 1; i <= arr.arrayLength(); i++) args.add(arr.get(i));
@@ -349,7 +349,7 @@ public final class TransformFunctionRuntime {
                 case "raw" -> mb.put(StringValue.of(primaryKey), dt.getLastRawResult() != null ? dt.getLastRawResult() : Sequence.empty());
                 case "serialized" -> mb.put(StringValue.of(primaryKey), StringValue.of(primaryText));
                 case "saved" -> {
-                    if (baseOutputUri == null) throw new XsltDynamicError("FOXT0002", "base-output-uri is required for delivery-format 'saved'");
+                    if (baseOutputUri == null) throw new DynamicError("FOXT0002", "base-output-uri is required for delivery-format 'saved'");
                     saveToFileUri(baseOutputUri, primaryText, outCharset);
                     mb.put(StringValue.of(baseOutputUri), StringValue.of(baseOutputUri));
                 }
@@ -394,17 +394,17 @@ public final class TransformFunctionRuntime {
         try {
             URI u = URI.create(uriStr);
             if (!u.isAbsolute() || !"file".equalsIgnoreCase(u.getScheme())) {
-                throw new XsltDynamicError("FOXT0002", "Cannot save result document to non-file URI: " + uriStr);
+                throw new DynamicError("FOXT0002", "Cannot save result document to non-file URI: " + uriStr);
             }
             Path p = Path.of(u);
             if (p.getParent() != null) Files.createDirectories(p.getParent());
             Files.writeString(p, content != null ? content : "", charset);
-        } catch (XsltDynamicError e) {
+        } catch (DynamicError e) {
             throw e;
         } catch (IOException e) {
-            throw new XsltDynamicError("FOXT0003", "Failed to save result document to " + uriStr + ": " + e.getMessage(), e);
+            throw new DynamicError("FOXT0003", "Failed to save result document to " + uriStr + ": " + e.getMessage(), e);
         } catch (Exception e) {
-            throw new XsltDynamicError("FOXT0002", "Invalid output URI: " + uriStr, e);
+            throw new DynamicError("FOXT0002", "Invalid output URI: " + uriStr, e);
         }
     }
 
@@ -425,7 +425,7 @@ public final class TransformFunctionRuntime {
         Sequence seq = map.get(StringValue.of(key));
         if (seq == null || seq.isEmpty()) return null;
         if (seq.head() instanceof NodeItem ni) return ni;
-        throw new XsltTypeError("XPTY0004", "Option '" + key + "' must be a node");
+        throw new TypeError("XPTY0004", "Option '" + key + "' must be a node");
     }
 
     private static String keyToEQName(Item key) {
@@ -464,12 +464,12 @@ public final class TransformFunctionRuntime {
     private static String resolveAbsoluteUriOrThrow(String uriStr) {
         try {
             URI u = URI.create(uriStr.trim());
-            if (!u.isAbsolute()) throw new XsltDynamicError("FOXT0002", "base-output-uri must be an absolute URI: " + uriStr);
+            if (!u.isAbsolute()) throw new DynamicError("FOXT0002", "base-output-uri must be an absolute URI: " + uriStr);
             return u.toString();
-        } catch (XsltDynamicError e) {
+        } catch (DynamicError e) {
             throw e;
         } catch (Exception e) {
-            throw new XsltDynamicError("FOXT0002", "Invalid URI: " + uriStr, e);
+            throw new DynamicError("FOXT0002", "Invalid URI: " + uriStr, e);
         }
     }
 

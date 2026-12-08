@@ -6,7 +6,7 @@ package de.lyca.dagny.compiler.xslt.loader;
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.compiler.xslt.model.TemplateRule;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -92,9 +92,9 @@ class XsltLoaderEdgeCasesTest {
                 """;
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .satisfies(e -> {
-                    XsltStaticError err = (XsltStaticError) e;
+                    StaticError err = (StaticError) e;
                     assertThat(err.getErrorCode()).isEqualTo("XTSE0150");
                     assertThat(err.location().line()).isEqualTo(1);
                 });
@@ -133,8 +133,8 @@ class XsltLoaderEdgeCasesTest {
         assertThat(runTransform(stylesheet, "<doc/>")).contains("<html>");
 
         assertThatThrownBy(() -> loader.load(new StringReader(badXslt)))
-                .isInstanceOf(XsltStaticError.class)
-                .satisfies(e -> assertThat(((XsltStaticError) e).getErrorCode()).isEqualTo("XTSE0165"));
+                .isInstanceOf(StaticError.class)
+                .satisfies(e -> assertThat(((StaticError) e).getErrorCode()).isEqualTo("XTSE0165"));
     }
 
     @Test
@@ -170,8 +170,8 @@ class XsltLoaderEdgeCasesTest {
         assertThat(runTransform(stylesheet, "<doc/>")).contains("<html>");
 
         assertThatThrownBy(() -> loader.load(new StringReader(badXslt)))
-                .isInstanceOf(XsltStaticError.class)
-                .satisfies(e -> assertThat(((XsltStaticError) e).getErrorCode()).isEqualTo("XTSE0165"));
+                .isInstanceOf(StaticError.class)
+                .satisfies(e -> assertThat(((StaticError) e).getErrorCode()).isEqualTo("XTSE0165"));
     }
 
     @Test
@@ -269,9 +269,9 @@ class XsltLoaderEdgeCasesTest {
                 """;
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .satisfies(e -> {
-                    XsltStaticError err = (XsltStaticError) e;
+                    StaticError err = (StaticError) e;
                     assertThat(err.getErrorCode()).isEqualTo("XTSE0090");
                     assertThat(err.location().line()).isEqualTo(2);
                 });
@@ -288,9 +288,9 @@ class XsltLoaderEdgeCasesTest {
                 """;
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .satisfies(e -> {
-                    XsltStaticError err = (XsltStaticError) e;
+                    StaticError err = (StaticError) e;
                     assertThat(err.getErrorCode()).isEqualTo("XPST0003");
                     assertThat(err.location().line()).isEqualTo(2);
                 });
@@ -308,9 +308,9 @@ class XsltLoaderEdgeCasesTest {
                 """;
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .satisfies(e -> {
-                    XsltStaticError err = (XsltStaticError) e;
+                    StaticError err = (StaticError) e;
                     assertThat(err.getErrorCode()).isEqualTo("FORG0001");
                     assertThat(err.location().line()).isEqualTo(3);
                 });
@@ -390,9 +390,9 @@ class XsltLoaderEdgeCasesTest {
                 """;
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .satisfies(e -> {
-                    XsltStaticError err = (XsltStaticError) e;
+                    StaticError err = (StaticError) e;
                     assertThat(err.getErrorCode()).isEqualTo("XTSE0805");
                     assertThat(err.location().line()).isEqualTo(3);
                 });
@@ -505,9 +505,9 @@ class XsltLoaderEdgeCasesTest {
         });
 
         assertThatThrownBy(() -> loader.load(new StringReader(modules.get("cycle.xsl")), "cycle.xsl"))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .satisfies(e -> {
-                    XsltStaticError err = (XsltStaticError) e;
+                    StaticError err = (StaticError) e;
                     assertThat(err.getErrorCode()).isIn("XTSE0180", "XTSE0210");
                 });
     }
@@ -529,9 +529,9 @@ class XsltLoaderEdgeCasesTest {
         });
 
         assertThatThrownBy(() -> loader.load(new StringReader(modules.get("cycle_import.xsl")), "cycle_import.xsl"))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .satisfies(e -> {
-                    XsltStaticError err = (XsltStaticError) e;
+                    StaticError err = (StaticError) e;
                     assertThat(err.getErrorCode()).isEqualTo("XTSE0210");
                 });
     }
@@ -570,8 +570,8 @@ class XsltLoaderEdgeCasesTest {
         });
 
         assertThatThrownBy(() -> loader.load(new StringReader(mainXslt), "main.xsl"))
-                .isInstanceOf(XsltStaticError.class)
-                .satisfies(e -> assertThat(((XsltStaticError) e).getErrorCode()).isEqualTo("XTSE3450"));
+                .isInstanceOf(StaticError.class)
+                .satisfies(e -> assertThat(((StaticError) e).getErrorCode()).isEqualTo("XTSE3450"));
     }
 
     // =========================================================================
@@ -587,9 +587,9 @@ class XsltLoaderEdgeCasesTest {
                 """;
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt), "file:///test.xsl"))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .satisfies(e -> {
-                    XsltStaticError err = (XsltStaticError) e;
+                    StaticError err = (StaticError) e;
                     assertThat(err.getErrorCode()).isEqualTo("XTSE0010");
                     assertThat(err.location().isKnown()).isTrue();
                     assertThat(err.location().line()).isEqualTo(1);
@@ -611,9 +611,9 @@ class XsltLoaderEdgeCasesTest {
                 """;
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt), "file:///my_sheet.xsl"))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .satisfies(e -> {
-                    XsltStaticError err = (XsltStaticError) e;
+                    StaticError err = (StaticError) e;
                     assertThat(err.getErrorCode()).isEqualTo("XTSE0090");
                     assertThat(err.location().isKnown()).isTrue();
                     assertThat(err.location().line()).isEqualTo(7);
@@ -635,9 +635,9 @@ class XsltLoaderEdgeCasesTest {
                 """;
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt), "file:///shadow.xsl"))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .satisfies(e -> {
-                    XsltStaticError err = (XsltStaticError) e;
+                    StaticError err = (StaticError) e;
                     assertThat(err.getErrorCode()).isEqualTo("XTSE0805");
                     assertThat(err.location().isKnown()).isTrue();
                     assertThat(err.location().line()).isEqualTo(5);

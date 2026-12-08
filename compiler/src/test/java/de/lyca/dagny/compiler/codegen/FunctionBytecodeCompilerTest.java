@@ -5,7 +5,7 @@ package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -214,7 +214,7 @@ class FunctionBytecodeCompilerTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> transform("<r/>", focusLeakXslt))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XPDY0002");
 
         String callerPreservedXslt = """
@@ -255,7 +255,7 @@ class FunctionBytecodeCompilerTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> transform("<r xmlns:f='urn:t'/>", evalPrivateXslt))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XTDE3160");
 
         String abstractXslt = """
@@ -269,7 +269,7 @@ class FunctionBytecodeCompilerTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> transform("<r/>", abstractXslt))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XTDE3052");
 
         String dynamicLookupXslt = """

@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.xdm;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.type.AnyItemType;
 import de.lyca.dagny.runtime.type.AnyNodeType;
 import de.lyca.dagny.runtime.type.AtomicItemType;
@@ -487,7 +487,7 @@ public final class NodeSequence implements Sequence {
             if (targetType.allowsEmpty()) {
                 return Sequence.empty();
             }
-            throw new XsltTypeError(errorCode != null ? errorCode : "XTTE0570",
+            throw new TypeError(errorCode != null ? errorCode : "XTTE0570",
                     "Empty sequence () does not match required type " + targetType);
         }
         ItemType itemType = targetType.itemType();
@@ -496,7 +496,7 @@ public final class NodeSequence implements Sequence {
             if (itemType instanceof TextTest) {
                 return atomized;
             }
-            throw new XsltTypeError(errorCode != null ? errorCode : "XTTE0570",
+            throw new TypeError(errorCode != null ? errorCode : "XTTE0570",
                     "Sequence (" + atomized + ") does not match required type " + targetType);
         }
         return atomized;
@@ -570,14 +570,14 @@ public final class NodeSequence implements Sequence {
                 }
                 default -> UntypedAtomic.of(raw);
             };
-        } catch (XsltDynamicError de) {
+        } catch (DynamicError de) {
             throw de;
         } catch (Exception e) {
             if ("date".equals(type) || "dateTime".equals(type) || "duration".equals(type)
                     || "dayTimeDuration".equals(type) || "yearMonthDuration".equals(type) || "time".equals(type)) {
-                throw new XsltDynamicError("FODT0001", "Invalid " + type + ": " + raw, e);
+                throw new DynamicError("FODT0001", "Invalid " + type + ": " + raw, e);
             }
-            throw new XsltDynamicError("FORG0001", "Invalid lexical value '" + raw + "' for type " + displayType, e);
+            throw new DynamicError("FORG0001", "Invalid lexical value '" + raw + "' for type " + displayType, e);
         }
     }
 }

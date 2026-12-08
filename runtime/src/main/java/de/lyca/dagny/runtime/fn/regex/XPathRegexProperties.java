@@ -5,7 +5,7 @@ package de.lyca.dagny.runtime.fn.regex;
 
 import java.lang.Character.UnicodeBlock;
 import java.util.Set;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 
 /**
  * Property tables, character class constants, quantifier helpers, and comment-mode whitespace
@@ -92,7 +92,7 @@ public final class XPathRegexProperties {
 
     public static String translateProperty(String prop, boolean negated, boolean insideCharClass, boolean caseInsensitive) {
         if (prop == null || prop.isEmpty()) {
-            throw new XsltDynamicError("FORX0002", "Empty Unicode property escape in XPath regex");
+            throw new DynamicError("FORX0002", "Empty Unicode property escape in XPath regex");
         }
         if ("IsPrivateUse".equals(prop)) {
             if (insideCharClass) {
@@ -106,15 +106,15 @@ public final class XPathRegexProperties {
         if (prop.startsWith("Is")) {
             String blockCandidate = prop.substring(2);
             if (!isValidBlockToken(blockCandidate)) {
-                throw new XsltDynamicError("FORX0002", "Invalid Unicode block name in XPath regex: " + prop);
+                throw new DynamicError("FORX0002", "Invalid Unicode block name in XPath regex: " + prop);
             }
             UnicodeBlock ub = resolveUnicodeBlock(blockCandidate);
             if (ub == null) {
-                throw new XsltDynamicError("FORX0002", "Unknown Unicode block name in XPath regex: " + prop);
+                throw new DynamicError("FORX0002", "Unknown Unicode block name in XPath regex: " + prop);
             }
             return "\\" + (negated ? 'P' : 'p') + "{In" + ub + "}";
         }
-        throw new XsltDynamicError("FORX0002", "Invalid or unsupported property escape '\\" + (negated ? 'P' : 'p') + "{" + prop + "}'");
+        throw new DynamicError("FORX0002", "Invalid or unsupported property escape '\\" + (negated ? 'P' : 'p') + "{" + prop + "}'");
     }
 
     private static boolean isValidBlockToken(String s) {

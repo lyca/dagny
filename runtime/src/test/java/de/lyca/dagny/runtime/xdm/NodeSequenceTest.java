@@ -6,7 +6,7 @@ package de.lyca.dagny.runtime.xdm;
 import de.lyca.dagny.runtime.axis.AxisKind;
 import de.lyca.dagny.runtime.axis.AxisNavigator;
 import de.lyca.dagny.runtime.axis.NodeFilters;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
@@ -75,43 +75,43 @@ class NodeSequenceTest {
         for (String s : invalidIntegers) {
             assertThatThrownBy(() -> NodeSequence.castStringToTargetType(s, "xs:integer"))
                     .as("Expected FORG0001 for '" + s + "' as xs:integer")
-                    .isInstanceOf(XsltDynamicError.class)
+                    .isInstanceOf(DynamicError.class)
                     .hasMessageContaining("FORG0001");
         }
 
         // Subtype range violations
         assertThatThrownBy(() -> NodeSequence.castStringToTargetType("2147483648", "xs:int"))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
         assertThatThrownBy(() -> NodeSequence.castStringToTargetType("32768", "xs:short"))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
         assertThatThrownBy(() -> NodeSequence.castStringToTargetType("128", "xs:byte"))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
         assertThatThrownBy(() -> NodeSequence.castStringToTargetType("-1", "xs:nonNegativeInteger"))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
         assertThatThrownBy(() -> NodeSequence.castStringToTargetType("0", "xs:positiveInteger"))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
         assertThatThrownBy(() -> NodeSequence.castStringToTargetType("1", "xs:nonPositiveInteger"))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
         assertThatThrownBy(() -> NodeSequence.castStringToTargetType("0", "xs:negativeInteger"))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
         assertThatThrownBy(() -> NodeSequence.castStringToTargetType("18446744073709551616", "xs:unsignedLong"))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
         assertThatThrownBy(() -> NodeSequence.castStringToTargetType("9223372036854775808", "xs:long"))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
         assertThatThrownBy(() -> NodeSequence.castStringToTargetType("4294967296", "xs:unsignedInt"))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
         assertThatThrownBy(() -> NodeSequence.castStringToTargetType("65536", "xs:unsignedShort"))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
         assertThatThrownBy(() -> NodeSequence.castStringToTargetType("256", "xs:unsignedByte"))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
 
         // Other invalid lexical values must propagate FORG0001 instead of falling back to UntypedAtomic
         assertThatThrownBy(() -> NodeSequence.castStringToTargetType("not-a-decimal", "xs:decimal"))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
         assertThatThrownBy(() -> NodeSequence.castStringToTargetType("not-a-double", "xs:double"))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
         assertThatThrownBy(() -> NodeSequence.castStringToTargetType("not-a-float", "xs:float"))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
     }
 
     @Test

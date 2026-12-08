@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.collation;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import org.junit.jupiter.api.Test;
 
 import java.util.Arrays;
@@ -95,7 +95,7 @@ class UcaCollationTest {
                 "fallback=no;reorder=Z,digit"
         }) {
             assertThatThrownBy(() -> uca(query))
-                    .isInstanceOf(XsltDynamicError.class)
+                    .isInstanceOf(DynamicError.class)
                     .hasMessageContaining("FOCH0002");
         }
 

@@ -54,8 +54,7 @@ import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
 import de.lyca.dagny.compiler.xslt.model.WithParamInstruction;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 import de.lyca.dagny.runtime.error.StaticError;
-import de.lyca.dagny.runtime.error.XsltStaticError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
 import de.lyca.dagny.runtime.transform.StaticContext;
 import de.lyca.dagny.runtime.transform.TypeValidator;
@@ -98,7 +97,7 @@ final class TemplateAndFunctionStaticChecker {
                         continue;
                     }
                     String errCode = isPackage ? "XTSE3050" : "XTSE0660";
-                    throw new XsltStaticError(errCode, "Duplicate named template '" + tr.name() + "' with the same import precedence");
+                    throw new StaticError(errCode, "Duplicate named template '" + tr.name() + "' with the same import precedence");
                 }
                 if (prev == null || tr.importPrecedence() > prev.importPrecedence()) {
                     namedTemplates.put(tr.name(), tr);
@@ -127,10 +126,10 @@ final class TemplateAndFunctionStaticChecker {
                     target = allTemplates.get(call.name());
                 }
                 if (target == null) {
-                    throw new XsltStaticError("XTSE0650", "Named template '" + call.name() + "' does not exist");
+                    throw new StaticError("XTSE0650", "Named template '" + call.name() + "' does not exist");
                 }
                 if (isTopLevelRule && "abstract".equals(target.visibility()) && (target.body() == null || target.body().isEmpty())) {
-                    throw new XsltStaticError("XTSE3080", "Cannot call abstract template from top-level package: " + call.name());
+                    throw new StaticError("XTSE3080", "Cannot call abstract template from top-level package: " + call.name());
                 }
                 Map<String, ParamInstruction> declaredNonTunnelParams = new HashMap<>();
                 for (XsltInstruction child : target.body()) {
@@ -158,21 +157,21 @@ final class TemplateAndFunctionStaticChecker {
                                 if (backwardsCompatible || target.backwardsCompatible()) {
                                     continue;
                                 }
-                                throw new XsltStaticError("XTSE0680", "xsl:call-template to '" + call.name() + "' passes non-tunnel parameter '" + wp.name() + "' which is not declared by the target template");
+                                throw new StaticError("XTSE0680", "xsl:call-template to '" + call.name() + "' passes non-tunnel parameter '" + wp.name() + "' which is not declared by the target template");
                             }
                             if (targetParam.asType() != null && wp.selectAst() != null) {
                                 Sequence staticVal = LoaderUtils.inferStaticSequence(wp.selectAst());
                                 if (staticVal != null) {
                                     if (staticVal.isEmpty()) {
                                         if (!targetParam.asType().allowsEmpty()) {
-                                            throw new XsltTypeError("XTTE0590",
+                                            throw new TypeError("XTTE0590",
                                                     "Static value () of with-param $" + wp.name() + " does not match declared type " + targetParam.asType());
                                         }
                                     } else if (!targetParam.asType().matches(staticVal)) {
                                         try {
                                             TypeValidator.validateAndCoerce(wp.name(), staticVal, targetParam.asType(), "XTTE0590");
                                         } catch (Exception e) {
-                                            throw new XsltTypeError("XTTE0590",
+                                            throw new TypeError("XTTE0590",
                                                     "Static value (" + staticVal + ") of with-param $" + wp.name() + " does not match declared type " + targetParam.asType());
                                         }
                                     }
@@ -203,7 +202,7 @@ final class TemplateAndFunctionStaticChecker {
                             }
                         }
                         if (!supplied) {
-                            throw new XsltStaticError("XTSE0690", "xsl:call-template to '" + call.name() + "' does not supply required parameter '" + p.name() + "'");
+                            throw new StaticError("XTSE0690", "xsl:call-template to '" + call.name() + "' does not supply required parameter '" + p.name() + "'");
                         }
                     }
                 }

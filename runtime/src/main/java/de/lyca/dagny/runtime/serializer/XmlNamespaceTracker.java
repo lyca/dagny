@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.serializer;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -174,7 +174,7 @@ final class XmlNamespaceTracker {
 
         if (p.isEmpty() && !u.isEmpty() && !elementPrefixStack.isEmpty()
                 && elementPrefixStack.peek().isEmpty() && !elementUriStack.isEmpty() && elementUriStack.peek().isEmpty()) {
-            throw new XsltDynamicError("XTDE0440", "Cannot add default namespace with non-empty URI to an element in no namespace");
+            throw new DynamicError("XTDE0440", "Cannot add default namespace with non-empty URI to an element in no namespace");
         }
 
         Map<String, String> currentScope = nsScopeStack.peek();
@@ -182,7 +182,7 @@ final class XmlNamespaceTracker {
         if (explicitNs != null && explicitNs.containsKey(p)) {
             String existingUri = explicitNs.get(p);
             if (!existingUri.equals(u)) {
-                throw new XsltDynamicError("XTDE0430",
+                throw new DynamicError("XTDE0430",
                         "Cannot add namespace with prefix '" + p + "' and URI '" + u
                                 + "' because prefix is already bound to '" + existingUri + "' on this element");
             }
@@ -220,7 +220,7 @@ final class XmlNamespaceTracker {
         if (currentScope != null && currentScope.containsKey(p)) {
             String existingUri = currentScope.get(p);
             if (!existingUri.equals(u)) {
-                throw new XsltDynamicError("XTDE0430",
+                throw new DynamicError("XTDE0430",
                         "Cannot add namespace with prefix '" + p + "' and URI '" + u
                                 + "' because prefix is already bound to '" + existingUri + "' on this element");
             }

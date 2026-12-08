@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.CaptureSerializer;
@@ -39,18 +39,18 @@ class DocumentUriHelperTest {
         assertThat(Path.of(resolved)).isEqualTo(docFile);
 
         assertThatThrownBy(() -> DocumentUriHelper.resolveDocumentUri(baseUri, "dir\\sample.xml"))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FODC0005");
     }
 
     @Test
     void enforcesStringTypeOnDocAndDocAvailable() {
         assertThatThrownBy(() -> ContextFunctionRuntimeHelper.fnDoc(null, null, IntegerValue.of(2)))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XPTY0004");
 
         assertThatThrownBy(() -> ContextFunctionRuntimeHelper.fnDocAvailable(null, null, IntegerValue.of(2)))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XPTY0004");
 
         assertThat(ContextFunctionRuntimeHelper.fnDoc(null, null, Sequence.empty())).isEqualTo(Sequence.empty());
@@ -86,7 +86,7 @@ class DocumentUriHelperTest {
         assertThat(both.size()).isEqualTo(2);
 
         assertThatThrownBy(() -> ContextFunctionRuntimeHelper.fnDocument2(ctrl, store, StringValue.of("#123456"), docRoot))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XTDE1160");
     }
 

@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.serializer;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
@@ -199,7 +199,7 @@ public class XmlSerializer {
 
     public void startElement(String prefix, String localName, String uri) {
         if (isClosed) {
-            throw new XsltDynamicError("XTDE1490", "Primary result document is already closed");
+            throw new DynamicError("XTDE1490", "Primary result document is already closed");
         }
         if (hasWrittenContent || topLevelItemCount > 0) {
             xmlDeclWritten = true;
@@ -233,7 +233,7 @@ public class XmlSerializer {
                 if (rootElementCount > 1 && isXmlOrXhtmlMethod()
                         && ((properties.standalone() != null && !"omit".equalsIgnoreCase(properties.standalone()))
                         || (properties.doctypeSystem() != null && !properties.doctypeSystem().isEmpty()))) {
-                    throw new XsltDynamicError("SEPM0004", "Cannot have multiple root elements when standalone or doctype-system is specified");
+                    throw new DynamicError("SEPM0004", "Cannot have multiple root elements when standalone or doctype-system is specified");
                 }
                 if (!doctypeWritten) {
                     doctypeWritten = true;
@@ -274,19 +274,19 @@ public class XmlSerializer {
 
     public void validateCanWriteAttributeOrNamespace(String kind) {
         if (!documentDepthStack.isEmpty() && nsTracker.elementStack.size() == documentDepthStack.peek()) {
-            throw new XsltDynamicError("XTDE0420", "Cannot write " + kind + " when no element is open");
+            throw new DynamicError("XTDE0420", "Cannot write " + kind + " when no element is open");
         }
         if (!insideTag) {
             if (nsTracker.elementStack.isEmpty()) {
-                throw new XsltDynamicError("XTDE0420", "Cannot write " + kind + " when no element is open");
+                throw new DynamicError("XTDE0420", "Cannot write " + kind + " when no element is open");
             }
-            throw new XsltDynamicError("XTDE0410", "Cannot write " + kind + " outside of start tag or after child nodes have been written");
+            throw new DynamicError("XTDE0410", "Cannot write " + kind + " outside of start tag or after child nodes have been written");
         }
     }
 
     public void attribute(String name, String value) {
         if (isClosed) {
-            throw new XsltDynamicError("XTDE1490", "Primary result document is already closed");
+            throw new DynamicError("XTDE1490", "Primary result document is already closed");
         }
         if ("text".equalsIgnoreCase(properties.method())) {
             return;
@@ -297,7 +297,7 @@ public class XmlSerializer {
         }
         validateCanWriteAttributeOrNamespace("attribute");
         if ("xmlns".equals(name) || name.startsWith("xmlns:")) {
-            throw new XsltDynamicError("XTDE0855", "Cannot create attribute named 'xmlns' or with prefix 'xmlns'");
+            throw new DynamicError("XTDE0855", "Cannot create attribute named 'xmlns' or with prefix 'xmlns'");
         }
         contentMutationCount++;
         boolean normalizeHtml5 = HtmlSerializationSupport.isHtmlOrXhtml(properties)
@@ -310,7 +310,7 @@ public class XmlSerializer {
 
     public void namespace(String prefix, String uri) {
         if (isClosed) {
-            throw new XsltDynamicError("XTDE1490", "Primary result document is already closed");
+            throw new DynamicError("XTDE1490", "Primary result document is already closed");
         }
         if ("text".equalsIgnoreCase(properties.method())) {
             return;
@@ -336,12 +336,12 @@ public class XmlSerializer {
         }
         boolean blank = text.toString().isBlank();
         if (isClosed && !blank) {
-            throw new XsltDynamicError("XTDE1490", "Primary result document is already closed");
+            throw new DynamicError("XTDE1490", "Primary result document is already closed");
         }
         if (nsTracker.elementStack.isEmpty() && !blank && isXmlOrXhtmlMethod()) {
             if ((properties.standalone() != null && !"omit".equalsIgnoreCase(properties.standalone()))
                     || (properties.doctypeSystem() != null && !properties.doctypeSystem().isEmpty())) {
-                throw new XsltDynamicError("SEPM0004", "Cannot have text node at root level when standalone or doctype-system is specified");
+                throw new DynamicError("SEPM0004", "Cannot have text node at root level when standalone or doctype-system is specified");
             }
         }
         try {
@@ -393,7 +393,7 @@ public class XmlSerializer {
 
     public void writeRawSerialized(String text) {
         if (isClosed) {
-            throw new XsltDynamicError("XTDE1490", "Primary result document is already closed");
+            throw new DynamicError("XTDE1490", "Primary result document is already closed");
         }
         if (text == null) return;
         hasWrittenContent = true;
@@ -437,16 +437,16 @@ public class XmlSerializer {
         }
         if (item instanceof MapItem || item instanceof FunctionItem) {
             if (isInsideElement()) {
-                throw new XsltDynamicError("XTDE0450", "Cannot copy a function or map item into an element or document");
+                throw new DynamicError("XTDE0450", "Cannot copy a function or map item into an element or document");
             }
-            throw new XsltDynamicError("SENR0001", "Cannot serialize function or map item with output method " + m);
+            throw new DynamicError("SENR0001", "Cannot serialize function or map item with output method " + m);
         }
         return false;
     }
 
     public void comment(CharSequence text) {
         if (isClosed) {
-            throw new XsltDynamicError("XTDE1490", "Primary result document is already closed");
+            throw new DynamicError("XTDE1490", "Primary result document is already closed");
         }
         contentMutationCount++;
         if ("text".equalsIgnoreCase(properties.method())) {
@@ -466,7 +466,7 @@ public class XmlSerializer {
 
     public void processingInstruction(String target, CharSequence data) {
         if (isClosed) {
-            throw new XsltDynamicError("XTDE1490", "Primary result document is already closed");
+            throw new DynamicError("XTDE1490", "Primary result document is already closed");
         }
         contentMutationCount++;
         if ("text".equalsIgnoreCase(properties.method())) {
@@ -592,7 +592,7 @@ public class XmlSerializer {
 
     public void atomicValue(String val) {
         if (isClosed && val != null && !val.isBlank()) {
-            throw new XsltDynamicError("XTDE1490", "Primary result document is already closed");
+            throw new DynamicError("XTDE1490", "Primary result document is already closed");
         }
         if (val != null && !val.isBlank()) {
             hasWrittenContent = true;

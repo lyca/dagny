@@ -5,7 +5,7 @@ package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.jaxp.DagnyTransformerFactory;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 import org.junit.jupiter.api.Test;
 import org.xml.sax.InputSource;
 
@@ -121,7 +121,7 @@ class ConditionalSequenceTest {
 
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new InputSource(new StringReader(xslt)), null))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0010");
     }
 
@@ -139,7 +139,7 @@ class ConditionalSequenceTest {
 
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new InputSource(new StringReader(xslt)), null))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0010");
     }
 
@@ -157,7 +157,7 @@ class ConditionalSequenceTest {
 
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new InputSource(new StringReader(xslt)), null))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0090");
     }
 }

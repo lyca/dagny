@@ -13,7 +13,7 @@ import de.lyca.dagny.compiler.xslt.model.MergeInstruction;
 import de.lyca.dagny.compiler.xslt.model.MergeSourceDefinition;
 import de.lyca.dagny.compiler.xslt.model.SortInstruction;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -112,7 +112,7 @@ class AuxExprPatternBytecodeTest {
                 """;
         CompiledStylesheet compiled = compile(xslt, new StylesheetConstantPool());
         assertThatThrownBy(() -> transform(compiled, "<doc><item><sub>a</sub><sub>b</sub></item><item><sub>c</sub></item></doc>"))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XTTE1020");
     }
 

@@ -6,7 +6,7 @@ package de.lyca.dagny.compiler.xpath;
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -53,7 +53,7 @@ class InlineFunctionFocusIsolationTest {
                 """;
 
         assertThatThrownBy(() -> transform(xml, xslt))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XPDY0002");
     }
 
@@ -73,7 +73,7 @@ class InlineFunctionFocusIsolationTest {
                 """;
 
         assertThatThrownBy(() -> transform(xml, xslt))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XPDY0002");
     }
 
@@ -91,7 +91,7 @@ class InlineFunctionFocusIsolationTest {
                 """;
 
         assertThatThrownBy(() -> transform(xml, xslt))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageMatching(".*(XPDY0002|XTDE1360).*");
     }
 
@@ -109,7 +109,7 @@ class InlineFunctionFocusIsolationTest {
                 """;
 
         assertThatThrownBy(() -> transform(xml, xslt))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XPDY0002");
     }
 
@@ -184,7 +184,7 @@ class InlineFunctionFocusIsolationTest {
                 """;
 
         assertThatThrownBy(() -> transform(xml, xsltFailure))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XPDY0002");
     }
 
@@ -224,7 +224,7 @@ class InlineFunctionFocusIsolationTest {
                 """;
 
         assertThatThrownBy(() -> transform(xml, xsltLookupInside))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XPDY0002");
     }
 

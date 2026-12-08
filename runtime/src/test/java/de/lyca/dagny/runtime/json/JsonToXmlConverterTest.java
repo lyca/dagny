@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.json;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.fn.NodePathFunctions;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
@@ -40,7 +40,7 @@ class JsonToXmlConverterTest {
                 .build();
 
         assertThatThrownBy(() -> JsonToXmlConverter.convert(StringValue.of("{\"a\":\"\\uDA00\"}"), options))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FOJS0005");
     }
 

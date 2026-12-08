@@ -6,8 +6,8 @@ package de.lyca.dagny.compiler.xslt.loader;
 import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
 import de.lyca.dagny.compiler.xslt.model.ResultDocumentInstruction;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 
@@ -32,7 +32,7 @@ final class ResultDocumentOptionParser {
             String name = attr.localName() != null ? attr.localName() : attr.qName();
             if (uri == null || uri.isEmpty() || LoaderUtils.XSLT_NS.equals(uri)) {
                 if (!LoaderUtils.ALLOWED_RESULT_DOC_ATTRS.contains(name)) {
-                    throw new XsltStaticError("XTSE0020", "xsl:result-document must not have a '" + name + "' attribute");
+                    throw new StaticError("XTSE0020", "xsl:result-document must not have a '" + name + "' attribute");
                 }
             }
         }
@@ -57,7 +57,7 @@ final class ResultDocumentOptionParser {
             if (!"NFC".equalsIgnoreCase(normalizationForm) && !"NFD".equalsIgnoreCase(normalizationForm)
                     && !"NFKC".equalsIgnoreCase(normalizationForm) && !"NFKD".equalsIgnoreCase(normalizationForm)
                     && !"none".equalsIgnoreCase(normalizationForm)) {
-                throw new XsltDynamicError("SESU0011", "Unsupported normalization-form: " + normalizationForm);
+                throw new DynamicError("SESU0011", "Unsupported normalization-form: " + normalizationForm);
             }
         }
         String htmlVersion = trimAttr(context, store, elemId, "html-version");
@@ -65,14 +65,14 @@ final class ResultDocumentOptionParser {
             try {
                 new BigDecimal(htmlVersion);
             } catch (NumberFormatException e) {
-                throw new XsltStaticError("XTSE0020", "Invalid html-version: " + htmlVersion);
+                throw new StaticError("XTSE0020", "Invalid html-version: " + htmlVersion);
             }
         }
         String allowDuplicateNames = trimBoolAttr(context, store, elemId, "allow-duplicate-names");
         String escapeUri = trimBoolAttr(context, store, elemId, "escape-uri-attributes");
         String includeContentType = trimBoolAttr(context, store, elemId, "include-content-type");
         if (doctypePublic != null && !doctypePublic.contains("{") && !XmlSerializer.isValidPubid(doctypePublic)) {
-            throw new XsltStaticError("XTSE0020", "Invalid doctype-public in xsl:result-document: " + doctypePublic);
+            throw new StaticError("XTSE0020", "Invalid doctype-public in xsl:result-document: " + doctypePublic);
         }
         if (cdataSectionElements != null && !cdataSectionElements.contains("{")) {
             for (String s : cdataSectionElements.trim().split("\\s+")) {

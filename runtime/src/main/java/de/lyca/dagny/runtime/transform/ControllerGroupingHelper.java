@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
@@ -25,11 +25,11 @@ public final class ControllerGroupingHelper {
             return ctrl.currentGroupSupplier().get();
         }
         if (ctrl.groupingStack().isEmpty()) {
-            throw new XsltDynamicError("XTDE1061", "current-group() called when no grouping context is active");
+            throw new DynamicError("XTDE1061", "current-group() called when no grouping context is active");
         }
         Controller.GroupingContext gc = ctrl.groupingStack().peek();
         if (gc == Controller.GroupingContext.ABSENT || gc.group() == null) {
-            throw new XsltDynamicError("XTDE1061", "current-group() called when no grouping context is active");
+            throw new DynamicError("XTDE1061", "current-group() called when no grouping context is active");
         }
         NodeStore s = store != null ? store : gc.store();
         int[] g = gc.group();
@@ -56,11 +56,11 @@ public final class ControllerGroupingHelper {
             return ctrl.currentGroupingKeySupplier().get();
         }
         if (ctrl.groupingStack().isEmpty() || ctrl.groupingStack().peek() == Controller.GroupingContext.ABSENT) {
-            throw new XsltDynamicError("XTDE1071", "current-grouping-key() called when no grouping context is active");
+            throw new DynamicError("XTDE1071", "current-grouping-key() called when no grouping context is active");
         }
         Sequence key = ctrl.groupingStack().peek().key();
         if (key == null) {
-            throw new XsltDynamicError("XTDE1071", "current-grouping-key() called when grouping without keys");
+            throw new DynamicError("XTDE1071", "current-grouping-key() called when grouping without keys");
         }
         return key;
     }
@@ -70,14 +70,14 @@ public final class ControllerGroupingHelper {
             return ctrl.currentMergeGroupResolver().apply(sourceName);
         }
         if (ctrl.mergeStack().isEmpty() || ctrl.mergeStack().peek() == Controller.MergeGroup.ABSENT || ctrl.mergeStack().peek().allItems() == null) {
-            throw new XsltDynamicError("XTDE3480", "current-merge-group() called when current merge group is absent");
+            throw new DynamicError("XTDE3480", "current-merge-group() called when current merge group is absent");
         }
         Controller.MergeGroup grp = ctrl.mergeStack().peek();
         if (sourceName == null) {
             return Sequence.of(grp.allItems().toArray(Item[]::new));
         }
         if (!grp.validSourceNames().contains(sourceName)) {
-            throw new XsltDynamicError("XTDE3490", "No xsl:merge-source with name '" + sourceName + "' in current merge");
+            throw new DynamicError("XTDE3490", "No xsl:merge-source with name '" + sourceName + "' in current merge");
         }
         List<Item> items = grp.sourceItems().get(sourceName);
         if (items == null || items.isEmpty()) {
@@ -91,7 +91,7 @@ public final class ControllerGroupingHelper {
             return ctrl.currentMergeKeySupplier().get();
         }
         if (ctrl.mergeStack().isEmpty() || ctrl.mergeStack().peek() == Controller.MergeGroup.ABSENT || ctrl.mergeStack().peek().compositeKey() == null) {
-            throw new XsltDynamicError("XTDE3510", "current-merge-key() called when current merge key is absent");
+            throw new DynamicError("XTDE3510", "current-merge-key() called when current merge key is absent");
         }
         return ctrl.mergeStack().peek().compositeKey();
     }

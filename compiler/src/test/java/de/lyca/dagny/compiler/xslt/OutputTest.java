@@ -270,7 +270,7 @@ public class OutputTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> new XsltLoader().load(new StringReader(invalidPrefixXslt)))
-                .isInstanceOf(de.lyca.dagny.runtime.error.XsltStaticError.class)
+                .isInstanceOf(de.lyca.dagny.runtime.error.StaticError.class)
                 .hasMessageContaining("XTSE0280");
 
         String invalidQNameXslt = """
@@ -279,7 +279,7 @@ public class OutputTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> new XsltLoader().load(new StringReader(invalidQNameXslt)))
-                .isInstanceOf(de.lyca.dagny.runtime.error.XsltStaticError.class)
+                .isInstanceOf(de.lyca.dagny.runtime.error.StaticError.class)
                 .hasMessageContaining("XTSE0020");
     }
 

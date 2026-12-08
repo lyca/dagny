@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.json;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.type.AnyItemType;
 import de.lyca.dagny.runtime.type.AnyNodeType;
@@ -70,19 +70,19 @@ public final class JsonParser {
             return null;
         }
         if (jsonSeq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "First argument to parse-json must be xs:string?");
+            throw new TypeError("XPTY0004", "First argument to parse-json must be xs:string?");
         }
         Item head = jsonSeq.head();
         if (head instanceof StringValue || head instanceof UntypedAtomic || head instanceof AnyUriValue
                 || head instanceof NodeItem || head instanceof StreamedNodeItem) {
             return head.stringValue();
         }
-        throw new XsltTypeError("XPTY0004", "First argument to parse-json must be xs:string?, found " + head.getClass().getSimpleName());
+        throw new TypeError("XPTY0004", "First argument to parse-json must be xs:string?, found " + head.getClass().getSimpleName());
     }
 
     private static ParseOptions parseOptions(Sequence optionsSeq) {
         if (optionsSeq == null || optionsSeq.size() != 1 || !(optionsSeq.head() instanceof MapItem mapItem)) {
-            throw new XsltTypeError("XPTY0004", "Options parameter must be a single map(*)");
+            throw new TypeError("XPTY0004", "Options parameter must be a single map(*)");
         }
         boolean liberal = false;
         String duplicates = "use-first";
@@ -102,7 +102,7 @@ public final class JsonParser {
                 case "duplicates" -> {
                     String d = extractStringOption(val, "duplicates");
                     if (!d.equals("reject") && !d.equals("use-first") && !d.equals("use-last")) {
-                        throw new XsltDynamicError("FOJS0005", "Invalid duplicates option value: " + d);
+                        throw new DynamicError("FOJS0005", "Invalid duplicates option value: " + d);
                     }
                     duplicates = d;
                 }
@@ -115,14 +115,14 @@ public final class JsonParser {
             }
         }
         if (escape && fallback != null) {
-            throw new XsltDynamicError("FOJS0005", "Options 'escape' and 'fallback' cannot both be specified");
+            throw new DynamicError("FOJS0005", "Options 'escape' and 'fallback' cannot both be specified");
         }
         return new ParseOptions(liberal, duplicates, escape, fallback, nullValue);
     }
 
     private static boolean extractBooleanOption(Sequence val, String name) {
         if (val == null || val.size() != 1) {
-            throw new XsltTypeError("XPTY0004", "Option '" + name + "' must be xs:boolean");
+            throw new TypeError("XPTY0004", "Option '" + name + "' must be xs:boolean");
         }
         Item head = val.head();
         if (head instanceof BooleanValue bv) {
@@ -133,37 +133,37 @@ public final class JsonParser {
             if ("true".equals(s) || "1".equals(s)) return true;
             if ("false".equals(s) || "0".equals(s)) return false;
         }
-        throw new XsltTypeError("XPTY0004", "Option '" + name + "' must be xs:boolean");
+        throw new TypeError("XPTY0004", "Option '" + name + "' must be xs:boolean");
     }
 
     private static String extractStringOption(Sequence val, String name) {
         if (val == null || val.size() != 1) {
-            throw new XsltTypeError("XPTY0004", "Option '" + name + "' must be xs:string");
+            throw new TypeError("XPTY0004", "Option '" + name + "' must be xs:string");
         }
         Item head = val.head();
         if (head instanceof StringValue || head instanceof UntypedAtomic || head instanceof AnyUriValue) {
             return head.stringValue();
         }
-        throw new XsltTypeError("XPTY0004", "Option '" + name + "' must be xs:string");
+        throw new TypeError("XPTY0004", "Option '" + name + "' must be xs:string");
     }
 
     private static FunctionItem extractFallbackOption(Sequence val) {
         if (val == null || val.size() != 1 || !(val.head() instanceof FunctionItem fi)
                 || fi instanceof MapItem || fi instanceof ArrayItem) {
-            throw new XsltTypeError("XPTY0004", "Option 'fallback' must match function(xs:string) as xs:string");
+            throw new TypeError("XPTY0004", "Option 'fallback' must match function(xs:string) as xs:string");
         }
         if (fi.arity() != -1 && fi.arity() != 1) {
-            throw new XsltTypeError("XPTY0004", "Option 'fallback' must have arity 1");
+            throw new TypeError("XPTY0004", "Option 'fallback' must have arity 1");
         }
         List<SequenceType> paramTypes = fi.parameterTypes();
         if (paramTypes != null) {
             if (paramTypes.size() != 1 || !SequenceType.STRING.isSubtypeOf(paramTypes.get(0))) {
-                throw new XsltTypeError("XPTY0004", "Option 'fallback' parameter must accept xs:string");
+                throw new TypeError("XPTY0004", "Option 'fallback' parameter must accept xs:string");
             }
         }
         SequenceType retType = fi.returnType();
         if (retType != null && !isCompatibleWithStringReturn(retType)) {
-            throw new XsltTypeError("XPTY0004", "Option 'fallback' return type must be compatible with xs:string");
+            throw new TypeError("XPTY0004", "Option 'fallback' return type must be compatible with xs:string");
         }
         return fi;
     }
@@ -208,12 +208,12 @@ public final class JsonParser {
         Sequence parse() {
             skipWhitespace();
             if (pos >= length) {
-                throw new XsltDynamicError("FOJS0001", "Empty or whitespace-only JSON input");
+                throw new DynamicError("FOJS0001", "Empty or whitespace-only JSON input");
             }
             Sequence result = parseValue();
             skipWhitespace();
             if (pos < length) {
-                throw new XsltDynamicError("FOJS0001", "Extra content after JSON value: " + input.substring(pos));
+                throw new DynamicError("FOJS0001", "Extra content after JSON value: " + input.substring(pos));
             }
             return result != null ? result : EmptySequence.INSTANCE;
         }
@@ -232,7 +232,7 @@ public final class JsonParser {
         private Sequence parseValue() {
             skipWhitespace();
             if (pos >= length) {
-                throw new XsltDynamicError("FOJS0001", "Unexpected end of JSON input");
+                throw new DynamicError("FOJS0001", "Unexpected end of JSON input");
             }
             char c = input.charAt(pos);
             if (c == '{') {
@@ -248,7 +248,7 @@ public final class JsonParser {
             } else if (c == 'n') {
                 return parseNull();
             } else {
-                throw new XsltDynamicError("FOJS0001", "Unexpected character in JSON: '" + c + "'");
+                throw new DynamicError("FOJS0001", "Unexpected character in JSON: '" + c + "'");
             }
         }
 
@@ -266,19 +266,19 @@ public final class JsonParser {
             while (true) {
                 skipWhitespace();
                 if (pos >= length || input.charAt(pos) != '"') {
-                    throw new XsltDynamicError("FOJS0001", "Expected string key in JSON object");
+                    throw new DynamicError("FOJS0001", "Expected string key in JSON object");
                 }
                 String keyStr = parseStringContent();
                 skipWhitespace();
                 if (pos >= length || input.charAt(pos) != ':') {
-                    throw new XsltDynamicError("FOJS0001", "Expected ':' after key in JSON object");
+                    throw new DynamicError("FOJS0001", "Expected ':' after key in JSON object");
                 }
                 pos++; // consume ':'
                 skipWhitespace();
 
                 boolean isDup = !seenKeys.add(keyStr);
                 if (isDup && duplicates.equals("reject")) {
-                    throw new XsltDynamicError("FOJS0003", "Duplicate key in JSON object: " + keyStr);
+                    throw new DynamicError("FOJS0003", "Duplicate key in JSON object: " + keyStr);
                 }
 
                 Sequence val = parseValue();
@@ -289,7 +289,7 @@ public final class JsonParser {
 
                 skipWhitespace();
                 if (pos >= length) {
-                    throw new XsltDynamicError("FOJS0001", "Unterminated JSON object");
+                    throw new DynamicError("FOJS0001", "Unterminated JSON object");
                 }
                 char next = input.charAt(pos);
                 if (next == ',') {
@@ -300,14 +300,14 @@ public final class JsonParser {
                             pos++;
                             break;
                         } else {
-                            throw new XsltDynamicError("FOJS0001", "Trailing comma in JSON object");
+                            throw new DynamicError("FOJS0001", "Trailing comma in JSON object");
                         }
                     }
                 } else if (next == '}') {
                     pos++;
                     break;
                 } else {
-                    throw new XsltDynamicError("FOJS0001", "Expected ',' or '}' in JSON object, found '" + next + "'");
+                    throw new DynamicError("FOJS0001", "Expected ',' or '}' in JSON object, found '" + next + "'");
                 }
             }
             return new MapItem(entries);
@@ -329,7 +329,7 @@ public final class JsonParser {
 
                 skipWhitespace();
                 if (pos >= length) {
-                    throw new XsltDynamicError("FOJS0001", "Unterminated JSON array");
+                    throw new DynamicError("FOJS0001", "Unterminated JSON array");
                 }
                 char next = input.charAt(pos);
                 if (next == ',') {
@@ -340,14 +340,14 @@ public final class JsonParser {
                             pos++;
                             break;
                         } else {
-                            throw new XsltDynamicError("FOJS0001", "Trailing comma in JSON array");
+                            throw new DynamicError("FOJS0001", "Trailing comma in JSON array");
                         }
                     }
                 } else if (next == ']') {
                     pos++;
                     break;
                 } else {
-                    throw new XsltDynamicError("FOJS0001", "Expected ',' or ']' in JSON array, found '" + next + "'");
+                    throw new DynamicError("FOJS0001", "Expected ',' or ']' in JSON array, found '" + next + "'");
                 }
             }
             return new ArrayItem(members);
@@ -355,7 +355,7 @@ public final class JsonParser {
 
         private String parseStringContent() {
             if (pos >= length || input.charAt(pos) != '"') {
-                throw new XsltDynamicError("FOJS0001", "Expected '\"' at start of string");
+                throw new DynamicError("FOJS0001", "Expected '\"' at start of string");
             }
             pos++; // consume '"'
             StringBuilder out = new StringBuilder();
@@ -366,11 +366,11 @@ public final class JsonParser {
                     return out.toString();
                 }
                 if (c < 0x20) {
-                    throw new XsltDynamicError("FOJS0001", "Unescaped control character in JSON string: " + (int) c);
+                    throw new DynamicError("FOJS0001", "Unescaped control character in JSON string: " + (int) c);
                 }
                 if (c == '\\') {
                     if (pos >= length) {
-                        throw new XsltDynamicError("FOJS0001", "Trailing backslash in JSON string");
+                        throw new DynamicError("FOJS0001", "Trailing backslash in JSON string");
                     }
                     char esc = input.charAt(pos++);
                     switch (esc) {
@@ -383,7 +383,7 @@ public final class JsonParser {
                         case 'r' -> out.append(escape ? "\\r" : "\r");
                         case 't' -> out.append(escape ? "\\t" : "\t");
                         case 'u' -> parseUnicodeEscape(out);
-                        default -> throw new XsltDynamicError("FOJS0001", "Invalid escape sequence: \\" + esc);
+                        default -> throw new DynamicError("FOJS0001", "Invalid escape sequence: \\" + esc);
                     }
                 } else if (Character.isHighSurrogate(c)) {
                     if (pos < length && Character.isLowSurrogate(input.charAt(pos))) {
@@ -397,19 +397,19 @@ public final class JsonParser {
                     out.append(c);
                 }
             }
-            throw new XsltDynamicError("FOJS0001", "Unclosed string in JSON");
+            throw new DynamicError("FOJS0001", "Unclosed string in JSON");
         }
 
         private void parseUnicodeEscape(StringBuilder out) {
             if (pos + 4 > length) {
-                throw new XsltDynamicError("FOJS0001", "Short unicode escape sequence in JSON string");
+                throw new DynamicError("FOJS0001", "Short unicode escape sequence in JSON string");
             }
             String hex = input.substring(pos, pos + 4);
             int cp;
             try {
                 cp = Integer.parseInt(hex, 16);
             } catch (NumberFormatException e) {
-                throw new XsltDynamicError("FOJS0001", "Invalid hex digits in unicode escape: " + hex);
+                throw new DynamicError("FOJS0001", "Invalid hex digits in unicode escape: " + hex);
             }
             pos += 4;
 
@@ -467,14 +467,14 @@ public final class JsonParser {
         private String callFallback(String esc) {
             Sequence res = fallback.invoke(List.of(StringValue.of(esc)));
             if (res == null || res.size() != 1) {
-                throw new XsltTypeError("XPTY0004", "Fallback function must return a single xs:string");
+                throw new TypeError("XPTY0004", "Fallback function must return a single xs:string");
             }
             Item head = res.head();
             if (head instanceof StringValue || head instanceof UntypedAtomic || head instanceof AnyUriValue
                     || head instanceof NodeItem || head instanceof StreamedNodeItem) {
                 return head.stringValue();
             }
-            throw new XsltTypeError("XPTY0004", "Fallback function must return xs:string, found " + head.getClass().getSimpleName());
+            throw new TypeError("XPTY0004", "Fallback function must return xs:string, found " + head.getClass().getSimpleName());
         }
 
         private static boolean isValidXml10(int cp) {
@@ -488,7 +488,7 @@ public final class JsonParser {
             int start = pos;
             if (pos < length && input.charAt(pos) == '+') {
                 if (!liberal) {
-                    throw new XsltDynamicError("FOJS0001", "Leading '+' in JSON number not allowed");
+                    throw new DynamicError("FOJS0001", "Leading '+' in JSON number not allowed");
                 }
                 pos++;
             } else if (pos < length && input.charAt(pos) == '-') {
@@ -501,10 +501,10 @@ public final class JsonParser {
             }
             int intLen = pos - intStart;
             if (intLen == 0) {
-                throw new XsltDynamicError("FOJS0001", "Invalid JSON number: missing integer digits");
+                throw new DynamicError("FOJS0001", "Invalid JSON number: missing integer digits");
             }
             if (intLen > 1 && input.charAt(intStart) == '0' && !liberal) {
-                throw new XsltDynamicError("FOJS0001", "Leading zeroes in JSON number not allowed");
+                throw new DynamicError("FOJS0001", "Leading zeroes in JSON number not allowed");
             }
 
             if (pos < length && input.charAt(pos) == '.') {
@@ -514,7 +514,7 @@ public final class JsonParser {
                     pos++;
                 }
                 if (pos == fracStart) {
-                    throw new XsltDynamicError("FOJS0001", "Trailing decimal point in JSON number");
+                    throw new DynamicError("FOJS0001", "Trailing decimal point in JSON number");
                 }
             }
 
@@ -528,12 +528,12 @@ public final class JsonParser {
                     pos++;
                 }
                 if (pos == expStart) {
-                    throw new XsltDynamicError("FOJS0001", "Missing digits in exponent of JSON number");
+                    throw new DynamicError("FOJS0001", "Missing digits in exponent of JSON number");
                 }
             }
 
             if (pos < length && Character.isLetter(input.charAt(pos))) {
-                throw new XsltDynamicError("FOJS0001", "Invalid alphanumeric character in JSON number");
+                throw new DynamicError("FOJS0001", "Invalid alphanumeric character in JSON number");
             }
 
             String numStr = input.substring(start, pos);
@@ -543,7 +543,7 @@ public final class JsonParser {
             try {
                 return DoubleValue.of(Double.parseDouble(numStr));
             } catch (NumberFormatException e) {
-                throw new XsltDynamicError("FOJS0001", "Failed to parse JSON number: " + numStr);
+                throw new DynamicError("FOJS0001", "Failed to parse JSON number: " + numStr);
             }
         }
 
@@ -555,7 +555,7 @@ public final class JsonParser {
                 pos += 5;
                 return BooleanValue.FALSE;
             } else {
-                throw new XsltDynamicError("FOJS0001", "Unexpected token in JSON: " + input.substring(pos, Math.min(pos + 5, length)));
+                throw new DynamicError("FOJS0001", "Unexpected token in JSON: " + input.substring(pos, Math.min(pos + 5, length)));
             }
         }
 
@@ -567,7 +567,7 @@ public final class JsonParser {
                 }
                 return nullValue;
             } else {
-                throw new XsltDynamicError("FOJS0001", "Unexpected token in JSON: " + input.substring(pos, Math.min(pos + 5, length)));
+                throw new DynamicError("FOJS0001", "Unexpected token in JSON: " + input.substring(pos, Math.min(pos + 5, length)));
             }
         }
     }

@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.fn;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.json.JsonParser;
 import de.lyca.dagny.runtime.json.JsonToXmlConverter;
 import de.lyca.dagny.runtime.json.XmlToJsonConverter;
@@ -38,85 +38,85 @@ public final class MapArrayFunctions {
     // --- Map Functions ---
     public static Sequence mapEntry(Sequence key, Sequence value) {
         if (key == null || key.isEmpty()) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot be empty in map:entry");
+            throw new TypeError("XPTY0004", "Map key cannot be empty in map:entry");
         }
         if (key.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot contain multiple items in map:entry");
+            throw new TypeError("XPTY0004", "Map key cannot contain multiple items in map:entry");
         }
         if (key.head() instanceof FunctionItem) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot be a function item in map:entry");
+            throw new TypeError("XPTY0004", "Map key cannot be a function item in map:entry");
         }
         Sequence atomKey = XdmCoercion.atomize(key);
         if (atomKey.size() != 1) {
-            throw new XsltTypeError("XPTY0004", "Map key must atomize to a single atomic value in map:entry");
+            throw new TypeError("XPTY0004", "Map key must atomize to a single atomic value in map:entry");
         }
         Item keyItem = atomKey.head();
         if (!(keyItem instanceof AtomicItem) || keyItem instanceof FunctionItem) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot be a function or non-atomic item in map:entry");
+            throw new TypeError("XPTY0004", "Map key cannot be a function or non-atomic item in map:entry");
         }
         return MapItem.of(keyItem, value != null ? value : EmptySequence.INSTANCE);
     }
 
     public static Sequence mapGet(Sequence mapSeq, Sequence keySeq) {
         if (mapSeq == null || mapSeq.size() != 1 || !(mapSeq.head() instanceof MapItem mapItem)) {
-            throw new XsltTypeError("XPTY0004", "First argument to map:get must be a single map item");
+            throw new TypeError("XPTY0004", "First argument to map:get must be a single map item");
         }
         if (keySeq == null || keySeq.isEmpty()) {
-            throw new XsltTypeError("XPTY0004", "Key argument to map:get cannot be empty");
+            throw new TypeError("XPTY0004", "Key argument to map:get cannot be empty");
         }
         if (keySeq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Key argument to map:get cannot contain multiple items");
+            throw new TypeError("XPTY0004", "Key argument to map:get cannot contain multiple items");
         }
         if (keySeq.head() instanceof FunctionItem fi && !(fi instanceof ArrayItem)) {
-            throw new XsltTypeError("XPTY0004", "Key argument to map:get cannot be a function item");
+            throw new TypeError("XPTY0004", "Key argument to map:get cannot be a function item");
         }
         Sequence atomKey = XdmCoercion.atomize(keySeq);
         if (atomKey.size() != 1 || !(atomKey.head() instanceof AtomicItem)) {
-            throw new XsltTypeError("XPTY0004", "Key argument to map:get must atomize to a single atomic value");
+            throw new TypeError("XPTY0004", "Key argument to map:get must atomize to a single atomic value");
         }
         return mapItem.get(atomKey.head());
     }
 
     public static Sequence mapPut(Sequence mapSeq, Sequence keySeq, Sequence valueSeq) {
         if (mapSeq == null || mapSeq.isEmpty() || !(mapSeq.head() instanceof MapItem mapItem)) {
-            throw new XsltTypeError("XPTY0004", "Expected map item in map:put");
+            throw new TypeError("XPTY0004", "Expected map item in map:put");
         }
         if (keySeq == null || keySeq.isEmpty()) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot be empty in map:put");
+            throw new TypeError("XPTY0004", "Map key cannot be empty in map:put");
         }
         if (keySeq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot contain multiple items in map:put");
+            throw new TypeError("XPTY0004", "Map key cannot contain multiple items in map:put");
         }
         if (keySeq.head() instanceof FunctionItem) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot be a function item in map:put");
+            throw new TypeError("XPTY0004", "Map key cannot be a function item in map:put");
         }
         Sequence atomKey = XdmCoercion.atomize(keySeq);
         if (atomKey.size() != 1) {
-            throw new XsltTypeError("XPTY0004", "Map key must atomize to a single atomic value in map:put");
+            throw new TypeError("XPTY0004", "Map key must atomize to a single atomic value in map:put");
         }
         Item keyItem = atomKey.head();
         if (!(keyItem instanceof AtomicItem) || keyItem instanceof FunctionItem) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot be a function or non-atomic item in map:put");
+            throw new TypeError("XPTY0004", "Map key cannot be a function or non-atomic item in map:put");
         }
         return mapItem.put(keyItem, valueSeq != null ? valueSeq : EmptySequence.INSTANCE);
     }
 
     public static Sequence mapContains(Sequence mapSeq, Sequence keySeq) {
         if (mapSeq == null || mapSeq.size() != 1 || !(mapSeq.head() instanceof MapItem mapItem)) {
-            throw new XsltTypeError("XPTY0004", "First argument to map:contains must be a single map item");
+            throw new TypeError("XPTY0004", "First argument to map:contains must be a single map item");
         }
         if (keySeq == null || keySeq.isEmpty()) {
-            throw new XsltTypeError("XPTY0004", "Key argument to map:contains cannot be empty");
+            throw new TypeError("XPTY0004", "Key argument to map:contains cannot be empty");
         }
         if (keySeq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Key argument to map:contains cannot contain multiple items");
+            throw new TypeError("XPTY0004", "Key argument to map:contains cannot contain multiple items");
         }
         if (keySeq.head() instanceof FunctionItem fi && !(fi instanceof ArrayItem)) {
-            throw new XsltTypeError("XPTY0004", "Key argument to map:contains cannot be a function item");
+            throw new TypeError("XPTY0004", "Key argument to map:contains cannot be a function item");
         }
         Sequence atomKey = XdmCoercion.atomize(keySeq);
         if (atomKey.size() != 1 || !(atomKey.head() instanceof AtomicItem)) {
-            throw new XsltTypeError("XPTY0004", "Key argument to map:contains must atomize to a single atomic value");
+            throw new TypeError("XPTY0004", "Key argument to map:contains must atomize to a single atomic value");
         }
         return BooleanValue.of(mapItem.contains(atomKey.head()));
     }
@@ -133,7 +133,7 @@ public final class MapArrayFunctions {
         while (it.hasNext()) {
             Item key = it.next();
             if (key instanceof FunctionItem) {
-                throw new XsltTypeError("XPTY0004", "Key in map:remove cannot be a function item");
+                throw new TypeError("XPTY0004", "Key in map:remove cannot be a function item");
             }
             Sequence atomKey = XdmCoercion.atomize(Sequence.of(key));
             if (atomKey.size() == 1) {
@@ -181,7 +181,7 @@ public final class MapArrayFunctions {
         while (it.hasNext()) {
             Item item = it.next();
             if (!(item instanceof MapItem mapItem)) {
-                throw new XsltTypeError("XPTY0004", "Operand in map:merge must be a map, found: " + item);
+                throw new TypeError("XPTY0004", "Operand in map:merge must be a map, found: " + item);
             }
             for (var entry : mapItem.getEntries().entrySet()) {
                 if ("use-last".equals(duplicates)) {
@@ -191,7 +191,7 @@ public final class MapArrayFunctions {
                     builder.put(entry.getKey(), existing == null ? entry.getValue() : Sequence.concat(existing, entry.getValue()));
                 } else if ("reject".equals(duplicates)) {
                     if (builder.containsKey(entry.getKey())) {
-                        throw new XsltDynamicError("FOJS0003", "Duplicate key found in map:merge: " + entry.getKey().item());
+                        throw new DynamicError("FOJS0003", "Duplicate key found in map:merge: " + entry.getKey().item());
                     }
                     builder.put(entry.getKey(), entry.getValue());
                 } else { // "use-first" (default)
@@ -210,11 +210,11 @@ public final class MapArrayFunctions {
         }
         Item mapItem = mapSeq.head();
         if (!(mapItem instanceof MapItem mi)) {
-            throw new XsltTypeError("XPTY0004", "First argument to map:for-each must be a map, found: " + mapItem);
+            throw new TypeError("XPTY0004", "First argument to map:for-each must be a map, found: " + mapItem);
         }
         Item actionItem = actionSeq.head();
         if (!(actionItem instanceof FunctionItem fi)) {
-            throw new XsltTypeError("XPTY0004", "Second argument to map:for-each must be a function, found: " + actionItem);
+            throw new TypeError("XPTY0004", "Second argument to map:for-each must be a function, found: " + actionItem);
         }
         List<Item> result = new ArrayList<>();
         for (java.util.Map.Entry<Item, Sequence> entry : mi.asMap().entrySet()) {
@@ -265,14 +265,14 @@ public final class MapArrayFunctions {
 
     public static Sequence arrayGet(Sequence arraySeq, Sequence posSeq) {
         if (arraySeq == null || arraySeq.size() != 1 || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
-            throw new XsltTypeError("XPTY0004", "First argument to array:get must be a single array");
+            throw new TypeError("XPTY0004", "First argument to array:get must be a single array");
         }
         return arrayItem.invoke(List.of(posSeq != null ? posSeq : Sequence.empty()));
     }
 
     public static Sequence arrayPut(Sequence arraySeq, Sequence posSeq, Sequence member) {
         if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
-            throw new XsltTypeError("XPTY0004", "Expected array in array:put");
+            throw new TypeError("XPTY0004", "Expected array in array:put");
         }
         int pos = (int) Math.round(toDouble(posSeq));
         return arrayItem.put(pos, member != null ? member : Sequence.empty());
@@ -280,14 +280,14 @@ public final class MapArrayFunctions {
 
     public static Sequence arrayAppend(Sequence arraySeq, Sequence member) {
         if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
-            throw new XsltTypeError("XPTY0004", "Expected array in array:append");
+            throw new TypeError("XPTY0004", "Expected array in array:append");
         }
         return arrayItem.append(member != null ? member : Sequence.empty());
     }
 
     public static Sequence arrayInsertBefore(Sequence arraySeq, Sequence posSeq, Sequence member) {
         if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
-            throw new XsltTypeError("XPTY0004", "Expected array in array:insert-before");
+            throw new TypeError("XPTY0004", "Expected array in array:insert-before");
         }
         int pos = (int) Math.round(Double.parseDouble(posSeq.head().stringValue()));
         return arrayItem.insertBefore(pos, member != null ? member : Sequence.empty());
@@ -295,7 +295,7 @@ public final class MapArrayFunctions {
 
     public static Sequence arrayRemove(Sequence arraySeq, Sequence posSeq) {
         if (arraySeq == null || arraySeq.isEmpty() || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
-            throw new XsltTypeError("XPTY0004", "Expected array in array:remove");
+            throw new TypeError("XPTY0004", "Expected array in array:remove");
         }
         List<Integer> positions = new ArrayList<>();
         SequenceIterator it = posSeq.iterate();
@@ -336,10 +336,10 @@ public final class MapArrayFunctions {
 
     public static Sequence arrayTail(Sequence arraySeq) {
         if (arraySeq == null || arraySeq.size() != 1 || !(arraySeq.head() instanceof ArrayItem arrayItem)) {
-            throw new XsltTypeError("XPTY0004", "Argument to array:tail must be a single array");
+            throw new TypeError("XPTY0004", "Argument to array:tail must be a single array");
         }
         if (arrayItem.isEmptyArray()) {
-            throw new XsltDynamicError("FOAY0001", "array:tail called on empty array");
+            throw new DynamicError("FOAY0001", "array:tail called on empty array");
         }
         if (arrayItem.arrayLength() == 1) return ArrayItem.EMPTY;
         return arrayItem.subarray(2, arrayItem.arrayLength() - 1);
@@ -432,16 +432,16 @@ public final class MapArrayFunctions {
                 item = XdmCoercion.castAs(ua, AtomicType.INTEGER);
             }
             if (!(item instanceof IntegerItem ii)) {
-                throw new XsltTypeError("XPTY0004",
+                throw new TypeError("XPTY0004",
                         "Arguments to fn:codepoints-to-string must be xs:integer, got " + item.getClass().getSimpleName());
             }
             BigInteger bi = ii.asBigInteger();
             if (bi.compareTo(BigInteger.ONE) < 0 || bi.compareTo(BigInteger.valueOf(0x10FFFFL)) > 0) {
-                throw new XsltDynamicError("FOCH0001", "Invalid XML code point in codepoints-to-string: " + bi);
+                throw new DynamicError("FOCH0001", "Invalid XML code point in codepoints-to-string: " + bi);
             }
             int cp = bi.intValueExact();
             if (!isValidXmlCodePoint(cp)) {
-                throw new XsltDynamicError("FOCH0001", "Invalid XML code point in codepoints-to-string: " + cp);
+                throw new DynamicError("FOCH0001", "Invalid XML code point in codepoints-to-string: " + cp);
             }
             sb.appendCodePoint(cp);
         }
@@ -456,7 +456,7 @@ public final class MapArrayFunctions {
 
     public static Sequence stringJoin(Sequence seq, Sequence sepSeq) {
         if (sepSeq == null || sepSeq.isEmpty()) {
-            throw new XsltTypeError("XPTY0004", "Separator argument to fn:string-join must be a single xs:string");
+            throw new TypeError("XPTY0004", "Separator argument to fn:string-join must be a single xs:string");
         }
         String sep = requireStringOrUntyped(sepSeq);
         if (seq == null || seq.isEmpty()) {

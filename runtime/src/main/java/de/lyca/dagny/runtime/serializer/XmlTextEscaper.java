@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.serializer;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 
 import java.io.IOException;
 import java.nio.charset.Charset;
@@ -165,7 +165,7 @@ final class XmlTextEscaper {
             int cp = Character.codePointAt(repl, i);
             if (!canEncode(cp)) {
                 if (strictTextMethod) {
-                    throw new XsltDynamicError("SERE0008", "Character in character-map replacement cannot be encoded: 0x" + Integer.toHexString(cp));
+                    throw new DynamicError("SERE0008", "Character in character-map replacement cannot be encoded: 0x" + Integer.toHexString(cp));
                 }
                 out.append("&#x").append(Integer.toHexString(cp).toUpperCase()).append(';');
             } else {
@@ -193,7 +193,7 @@ final class XmlTextEscaper {
         for (int i = 0; i < s.length(); ) {
             int cp = Character.codePointAt(s, i);
             if (!canEncode(cp)) {
-                throw new XsltDynamicError("SERE0008", "Character cannot be encoded in text output method: 0x" + Integer.toHexString(cp));
+                throw new DynamicError("SERE0008", "Character cannot be encoded in text output method: 0x" + Integer.toHexString(cp));
             }
             i += Character.charCount(cp);
         }
@@ -212,7 +212,7 @@ final class XmlTextEscaper {
 
             if (isHtml && cp >= 0x7F && cp <= 0x9F) {
                 if (!HtmlSerializationSupport.isHtml5(properties)) {
-                    throw new XsltDynamicError("SERE0014", "HTML output method does not allow characters in range 0x7F-0x9F: 0x" + Integer.toHexString(cp));
+                    throw new DynamicError("SERE0014", "HTML output method does not allow characters in range 0x7F-0x9F: 0x" + Integer.toHexString(cp));
                 }
                 out.append("&#x").append(Integer.toHexString(cp).toUpperCase()).append(';');
                 i += charCount;
@@ -281,7 +281,7 @@ final class XmlTextEscaper {
     private static boolean emitXmlControlCharIfHandled(Appendable out, int cp, boolean isXml11) throws IOException {
         if (!isXml11) {
             if (cp < 0x20 && cp != 9 && cp != 10 && cp != 13) {
-                throw new XsltDynamicError("SERE0006", "Character 0x" + Integer.toHexString(cp) + " is not allowed in XML 1.0");
+                throw new DynamicError("SERE0006", "Character 0x" + Integer.toHexString(cp) + " is not allowed in XML 1.0");
             }
             return false;
         }

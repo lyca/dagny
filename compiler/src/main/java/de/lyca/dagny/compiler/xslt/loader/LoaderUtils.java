@@ -11,8 +11,8 @@ import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.error.SourceLocation;
-import de.lyca.dagny.runtime.error.XsltException;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.XPathException;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 
 import de.lyca.dagny.runtime.type.SequenceTypeParser;
@@ -23,7 +23,7 @@ import de.lyca.dagny.compiler.xpath.ast.FilterExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.type.SequenceType;
 import org.xml.sax.InputSource;
 
@@ -143,7 +143,7 @@ public final class LoaderUtils {
                 String uri = attr.uri();
                 String local = attr.localName() != null ? attr.localName() : name;
                 if (XSLT_NS.equals(uri) || name.startsWith("xsl:")) {
-                    throw new XsltStaticError("XTSE0090", getSourceLocation(store, elemId), "Attribute '" + name + "' in XSLT namespace is not allowed on element <" + elemName + ">");
+                    throw new StaticError("XTSE0090", getSourceLocation(store, elemId), "Attribute '" + name + "' in XSLT namespace is not allowed on element <" + elemName + ">");
                 }
                 if (uri == null || uri.isEmpty()) {
                     String targetLocal = local;
@@ -152,7 +152,7 @@ public final class LoaderUtils {
                     }
                     if (!allowedAttrs.contains(targetLocal) && !STANDARD_ATTRIBUTES.contains(targetLocal)) {
                         if (!isForwardsCompatible(store, elemId, currentVersion)) {
-                            throw new XsltStaticError("XTSE0090", getSourceLocation(store, elemId), "Attribute '" + local + "' is not permitted on element <" + elemName + ">");
+                            throw new StaticError("XTSE0090", getSourceLocation(store, elemId), "Attribute '" + local + "' is not permitted on element <" + elemName + ">");
                         }
                     }
                 }
@@ -335,7 +335,7 @@ public final class LoaderUtils {
             String uri = store.getUri(a);
             String local = store.getLocalName(a) != null ? store.getLocalName(a) : name;
             if (XSLT_NS.equals(uri) || name.startsWith("xsl:")) {
-                throw new XsltStaticError("XTSE0090", getSourceLocation(store, elemId), "Attribute '" + name + "' in XSLT namespace is not allowed on element <" + elemName + ">");
+                throw new StaticError("XTSE0090", getSourceLocation(store, elemId), "Attribute '" + name + "' in XSLT namespace is not allowed on element <" + elemName + ">");
             }
             if (uri == null || uri.isEmpty()) {
                 String targetLocal = local;
@@ -344,7 +344,7 @@ public final class LoaderUtils {
                 }
                 if (!allowedAttrs.contains(targetLocal) && !STANDARD_ATTRIBUTES.contains(targetLocal)) {
                     if (!isForwardsCompatible(store, elemId, currentVersion)) {
-                        throw new XsltStaticError("XTSE0090", getSourceLocation(store, elemId), "Attribute '" + local + "' is not permitted on element <" + elemName + ">");
+                        throw new StaticError("XTSE0090", getSourceLocation(store, elemId), "Attribute '" + local + "' is not permitted on element <" + elemName + ">");
                     }
                 }
             }
@@ -448,7 +448,7 @@ public final class LoaderUtils {
                 String uri = qname.substring(2, close);
                 String local = qname.substring(close + 1).trim();
                 if (!isValidNCName(local)) {
-                    throw new XsltStaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid local name in EQName: '" + local + "'");
+                    throw new StaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid local name in EQName: '" + local + "'");
                 }
                 if (uri.isEmpty()) {
                     return local;
@@ -462,17 +462,17 @@ public final class LoaderUtils {
             String prefix = qname.substring(0, colon);
             String local = qname.substring(colon + 1);
             if (!isValidNCName(prefix) || !isValidNCName(local) || local.contains(":")) {
-                throw new XsltStaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid QName: '" + qname + "'");
+                throw new StaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid QName: '" + qname + "'");
             }
             String uri = (store != null && elemId >= 0) ? lookupNamespaceUri(store, elemId, prefix) : null;
             if (uri != null) {
                 return "Q{" + uri + "}" + local;
             } else {
-                throw new XsltStaticError("XTSE0280", getSourceLocation(store, elemId), "Undeclared prefix '" + prefix + "' in QName '" + qname + "'");
+                throw new StaticError("XTSE0280", getSourceLocation(store, elemId), "Undeclared prefix '" + prefix + "' in QName '" + qname + "'");
             }
         }
         if (colon == 0 || !isValidNCName(qname)) {
-            throw new XsltStaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid NCName/QName: '" + qname + "'");
+            throw new StaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid NCName/QName: '" + qname + "'");
         }
         return qname;
     }
@@ -486,31 +486,31 @@ public final class LoaderUtils {
                 String uri = qname.substring(2, close);
                 String local = qname.substring(close + 1).trim();
                 if (!isValidNCName(local)) {
-                    throw new XsltStaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid local name in EQName: '" + local + "'");
+                    throw new StaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid local name in EQName: '" + local + "'");
                 }
                 if (uri.isEmpty()) {
                     return local;
                 }
                 return "Q{" + uri + "}" + local;
             }
-            throw new XsltStaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid EQName: '" + qname + "'");
+            throw new StaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid EQName: '" + qname + "'");
         }
         int colon = qname.indexOf(':');
         if (colon > 0) {
             String prefix = qname.substring(0, colon);
             String local = qname.substring(colon + 1);
             if (!isValidNCName(prefix) || !isValidNCName(local) || local.contains(":")) {
-                throw new XsltStaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid QName: '" + qname + "'");
+                throw new StaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid QName: '" + qname + "'");
             }
             String uri = (store != null && elemId >= 0) ? lookupNamespaceUri(store, elemId, prefix) : null;
             if (uri != null) {
                 return "Q{" + uri + "}" + local;
             } else {
-                throw new XsltStaticError("XTSE0280", getSourceLocation(store, elemId), "Undeclared prefix '" + prefix + "' in QName '" + qname + "'");
+                throw new StaticError("XTSE0280", getSourceLocation(store, elemId), "Undeclared prefix '" + prefix + "' in QName '" + qname + "'");
             }
         }
         if (colon == 0 || !isValidNCName(qname)) {
-            throw new XsltStaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid NCName/QName: '" + qname + "'");
+            throw new StaticError("XTSE0020", getSourceLocation(store, elemId), "Invalid NCName/QName: '" + qname + "'");
         }
         String defaultNs = (store != null && elemId >= 0) ? lookupNamespaceUri(store, elemId, "") : null;
         if (defaultNs != null && !defaultNs.isEmpty()) {
@@ -543,10 +543,10 @@ public final class LoaderUtils {
                 uri = lookupNamespaceUri(store, elemId, prefix);
             }
             if (uri == null) {
-                throw new XsltStaticError("XTSE1430", getSourceLocation(store, elemId), "Undeclared prefix in extension-element-prefixes: " + prefix);
+                throw new StaticError("XTSE1430", getSourceLocation(store, elemId), "Undeclared prefix in extension-element-prefixes: " + prefix);
             }
             if (RESERVED_EXTENSION_NAMESPACES.contains(uri)) {
-                throw new XsltStaticError("XTSE0800", getSourceLocation(store, elemId), "Reserved namespace cannot be used as an extension namespace: " + uri);
+                throw new StaticError("XTSE0800", getSourceLocation(store, elemId), "Reserved namespace cannot be used as an extension namespace: " + uri);
             }
             next.add(uri);
         }
@@ -647,7 +647,7 @@ public final class LoaderUtils {
         }
         String uri = (store != null && elemId >= 0) ? lookupNamespaceUri(store, elemId, prefix) : null;
         if (uri == null) {
-            throw new XsltStaticError("XTSE0280", getSourceLocation(store, elemId), "Undeclared prefix in strip-space/preserve-space: " + prefix);
+            throw new StaticError("XTSE0280", getSourceLocation(store, elemId), "Undeclared prefix in strip-space/preserve-space: " + prefix);
         }
         return uri;
     }
@@ -707,7 +707,7 @@ public final class LoaderUtils {
         } else if ("no".equals(val) || "false".equals(val) || "0".equals(val)) {
             return false;
         } else {
-            throw new XsltStaticError("XTSE0020", "Invalid value for [xsl:]expand-text: " + val);
+            throw new StaticError("XTSE0020", "Invalid value for [xsl:]expand-text: " + val);
         }
     }
 
@@ -867,7 +867,7 @@ public final class LoaderUtils {
         } else if ("no".equals(val) || "false".equals(val) || "0".equals(val)) {
             return false;
         } else {
-            throw new XsltStaticError("XTSE0020", "Invalid value for disable-output-escaping: " + val);
+            throw new StaticError("XTSE0020", "Invalid value for disable-output-escaping: " + val);
         }
     }
 
@@ -879,7 +879,7 @@ public final class LoaderUtils {
         } else if ("no".equals(trimmed) || "false".equals(trimmed) || "0".equals(trimmed)) {
             return false;
         } else {
-            throw new XsltStaticError("XTSE0020", "Invalid boolean value for " + attrName + ": '" + val + "'");
+            throw new StaticError("XTSE0020", "Invalid boolean value for " + attrName + ": '" + val + "'");
         }
     }
 
@@ -887,9 +887,9 @@ public final class LoaderUtils {
         if (rawVal == null) return;
         String val = rawVal.trim();
         if ("strict".equals(val)) {
-            throw new XsltStaticError("XTSE1660", "Schema-aware validation='" + val + "' on " + elemName + " is not supported");
+            throw new StaticError("XTSE1660", "Schema-aware validation='" + val + "' on " + elemName + " is not supported");
         } else if (!"preserve".equals(val) && !"strip".equals(val) && !"lax".equals(val)) {
-            throw new XsltStaticError("XTSE0020", "Invalid value for validation attribute on " + elemName + ": '" + rawVal + "'");
+            throw new StaticError("XTSE0020", "Invalid value for validation attribute on " + elemName + ": '" + rawVal + "'");
         }
     }
 
@@ -957,7 +957,7 @@ public final class LoaderUtils {
         String[] tokens = collationList.split("\\s+");
         for (String tok : tokens) {
             if (!isValidURI(tok)) {
-                throw new XsltStaticError("XTSE0020", "Invalid URI in default-collation: " + tok);
+                throw new StaticError("XTSE0020", "Invalid URI in default-collation: " + tok);
             }
         }
         return de.lyca.dagny.runtime.collation.CollationRegistry.resolveFirstRecognized(collationList);
@@ -979,7 +979,7 @@ public final class LoaderUtils {
         if ("no".equals(trimmed) || "false".equals(trimmed) || "0".equals(trimmed)) {
             return "no";
         }
-        throw new XsltStaticError("XTSE0020", "Invalid " + attrName + " value: " + val);
+        throw new StaticError("XTSE0020", "Invalid " + attrName + " value: " + val);
     }
 
     public static String normalizeOutputStandalone(String val) {
@@ -992,7 +992,7 @@ public final class LoaderUtils {
         if ("no".equals(trimmed) || "false".equals(trimmed) || "0".equals(trimmed)) {
             return "no";
         }
-        throw new XsltStaticError("XTSE0020", "Invalid standalone value: " + val);
+        throw new StaticError("XTSE0020", "Invalid standalone value: " + val);
     }
 
     public static void validateStaticSequenceType(String name, SequenceType asType, String select, XPathNode selectAst, List<XsltInstruction> body, boolean isParam) {
@@ -1006,7 +1006,7 @@ public final class LoaderUtils {
 
         if (select == null && (body == null || body.isEmpty())) {
             if ("XTTE0570".equals(errCode) && !asType.allowsEmpty()) {
-                throw new XsltTypeError("XTTE0570",
+                throw new TypeError("XTTE0570",
                         "Default value () of variable $" + name + " does not match declared type " + asType);
             }
             return;
@@ -1019,14 +1019,14 @@ public final class LoaderUtils {
                     if (asType.allowsEmpty()) {
                         return;
                     }
-                    throw new XsltTypeError(errCode,
+                    throw new TypeError(errCode,
                             "Static value () of $" + name + " does not match declared type " + asType);
                 }
                 if (!asType.matches(staticVal)) {
                     try {
                         TypeValidator.validateAndCoerce(name, staticVal, asType, errCode);
                     } catch (Exception e) {
-                        throw new XsltTypeError(errCode,
+                        throw new TypeError(errCode,
                                 "Static value (" + staticVal + ") of $" + name + " does not match declared type " + asType);
                     }
                 }
@@ -1096,8 +1096,8 @@ public final class LoaderUtils {
                         first = false;
                     }
                 } catch (Exception e) {
-                    if (e instanceof XsltException xe) throw xe;
-                    throw new XsltStaticError("XTSE0350", "Error evaluating shadow attribute AVT '{" + exp.expr() + "}': " + e.getMessage(), e);
+                    if (e instanceof XPathException xe) throw xe;
+                    throw new StaticError("XTSE0350", "Error evaluating shadow attribute AVT '{" + exp.expr() + "}': " + e.getMessage(), e);
                 }
             }
         }
@@ -1124,11 +1124,11 @@ public final class LoaderUtils {
             if ("#default".equals(token)) {
                 String defNs = inScope != null ? inScope.get("") : null;
                 if (defNs == null || defNs.isEmpty()) {
-                    throw new XsltStaticError("XTSE0809", getSourceLocation(store, elemId), "#default used in exclude-result-prefixes but no default namespace in scope");
+                    throw new StaticError("XTSE0809", getSourceLocation(store, elemId), "#default used in exclude-result-prefixes but no default namespace in scope");
                 }
             } else {
                 if (!"xml".equals(token) && (inScope == null || !inScope.containsKey(token) || inScope.get(token) == null)) {
-                    throw new XsltStaticError("XTSE0808", getSourceLocation(store, elemId), "Prefix '" + token + "' in exclude-result-prefixes is not declared in scope");
+                    throw new StaticError("XTSE0808", getSourceLocation(store, elemId), "Prefix '" + token + "' in exclude-result-prefixes is not declared in scope");
                 }
             }
         }
@@ -1143,11 +1143,11 @@ public final class LoaderUtils {
                 if (text == null || text.isEmpty()) continue;
                 boolean isWs = text.chars().allMatch(c -> c == ' ' || c == '\t' || c == '\r' || c == '\n');
                 if (!isWs || isXmlSpacePreserve(store, elemId)) {
-                    throw new XsltStaticError("XTSE0260", getSourceLocation(store, elemId), "<" + elementName + "> element must be empty");
+                    throw new StaticError("XTSE0260", getSourceLocation(store, elemId), "<" + elementName + "> element must be empty");
                 }
                 continue;
             }
-            throw new XsltStaticError("XTSE0260", getSourceLocation(store, elemId), "<" + elementName + "> element must be empty");
+            throw new StaticError("XTSE0260", getSourceLocation(store, elemId), "<" + elementName + "> element must be empty");
         }
     }
 }

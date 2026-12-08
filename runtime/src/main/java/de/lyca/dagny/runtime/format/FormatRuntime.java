@@ -5,7 +5,7 @@ package de.lyca.dagny.runtime.format;
 
 import de.lyca.dagny.runtime.transform.TransientNodeRegistry;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -105,14 +105,14 @@ public final class FormatRuntime {
                                         boolean backwardsCompatible) {
         if (lang != null && lang.isBlank()) lang = null;
         if (lang != null && !lang.isEmpty() && !lang.matches("^[a-zA-Z]{1,8}(-[a-zA-Z0-9]{1,8})*$")) {
-            throw new XsltDynamicError("XTDE0030", "Attribute 'lang' on <xsl:number> must be a valid language code: " + lang);
+            throw new DynamicError("XTDE0030", "Attribute 'lang' on <xsl:number> must be a valid language code: " + lang);
         }
         if (startAt != null && startAt.isBlank()) startAt = null;
         if (startAt != null) {
             String[] tokens = startAt.trim().split("\\s+");
             for (String tok : tokens) {
                 if (!tok.matches("^[+-]?\\d+$")) {
-                    throw new XsltDynamicError("XTDE0030", "Attribute 'start-at' on <xsl:number> must be a whitespace-separated list of integers: " + startAt);
+                    throw new DynamicError("XTDE0030", "Attribute 'start-at' on <xsl:number> must be a whitespace-separated list of integers: " + startAt);
                 }
             }
         }
@@ -149,11 +149,11 @@ public final class FormatRuntime {
                         BigDecimal bd = new BigDecimal(s);
                         BigInteger bi = bd.setScale(0, RoundingMode.HALF_UP).toBigInteger();
                         if (bi.compareTo(BigInteger.ZERO) < 0) {
-                            throw new XsltDynamicError("XTDE0980", "Number in xsl:number value must not be negative, found: " + s);
+                            throw new DynamicError("XTDE0980", "Number in xsl:number value must not be negative, found: " + s);
                         }
                         numbers.add(bi);
                     } catch (NumberFormatException e) {
-                        throw new XsltDynamicError("XTDE0980", "Cannot convert value to number in xsl:number: " + s);
+                        throw new DynamicError("XTDE0980", "Cannot convert value to number in xsl:number: " + s);
                     }
                 }
             }
@@ -162,18 +162,18 @@ public final class FormatRuntime {
             if (selectAst != null) {
                 Sequence seq = ctrl != null ? ctrl.evalSequence(store, contextNode, selectAst) : Sequence.empty();
                 if (seq.size() != 1 || !(seq.head() instanceof NodeItem ni)) {
-                    throw new XsltDynamicError("XTTE1000", "Select expression in xsl:number must evaluate to a single node, found: " + (seq.isEmpty() ? "empty" : seq.size() + " items"));
+                    throw new DynamicError("XTTE1000", "Select expression in xsl:number must evaluate to a single node, found: " + (seq.isEmpty() ? "empty" : seq.size() + " items"));
                 }
                 store = ni.nodeStore();
                 targetNode = ni.nodeId();
             } else {
                 if (contextNode < 0 || store == null) {
-                    throw new XsltDynamicError("XTTE0990", "Context item is absent or not a node for xsl:number");
+                    throw new DynamicError("XTTE0990", "Context item is absent or not a node for xsl:number");
                 }
                 if (ctrl != null && TransientNodeRegistry.isSyntheticId(contextNode)) {
                     Item synth = ctrl.getSyntheticItem(contextNode);
                     if (!(synth instanceof NodeItem ni)) {
-                        throw new XsltDynamicError("XTTE0990", "Context item is not a node for xsl:number: " + synth);
+                        throw new DynamicError("XTTE0990", "Context item is not a node for xsl:number: " + synth);
                     }
                     store = ni.nodeStore();
                     targetNode = ni.nodeId();
@@ -184,7 +184,7 @@ public final class FormatRuntime {
                 }
             }
             if (targetNode == NodeStore.NULL_NODE || targetNode < 0 || TransientNodeRegistry.isSyntheticId(targetNode)) {
-                throw new XsltDynamicError("XTTE0990", "Context item is not a node for xsl:number");
+                throw new DynamicError("XTTE0990", "Context item is not a node for xsl:number");
             }
 
             String lvl = (level != null && !level.isBlank()) ? level : "single";

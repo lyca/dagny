@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.fn;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.format.NumberFormatter;
 import de.lyca.dagny.runtime.xdm.IntegerItem;
 import de.lyca.dagny.runtime.xdm.Item;
@@ -44,7 +44,7 @@ public final class IntegerFormatter {
             return StringValue.EMPTY;
         }
         if (valueSeq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "First argument of fn:format-integer() cannot contain more than one item");
+            throw new TypeError("XPTY0004", "First argument of fn:format-integer() cannot contain more than one item");
         }
         BigInteger value = extractInteger(valueSeq.head());
         return StringValue.of(format(value, picture, lang));
@@ -52,7 +52,7 @@ public final class IntegerFormatter {
 
     public static String format(BigInteger value, String picture, String lang) {
         if (picture == null || picture.isEmpty()) {
-            throw new XsltDynamicError("FODF1310", "Picture string in fn:format-integer() must not be empty");
+            throw new DynamicError("FODF1310", "Picture string in fn:format-integer() must not be empty");
         }
 
         String primary = picture;
@@ -65,7 +65,7 @@ public final class IntegerFormatter {
             if (!mod.isEmpty()) {
                 Matcher mm = MODIFIER_PATTERN.matcher(mod);
                 if (!mm.matches()) {
-                    throw new XsltDynamicError("FODF1310", "Invalid format modifier in fn:format-integer(): '" + mod + "'");
+                    throw new DynamicError("FODF1310", "Invalid format modifier in fn:format-integer(): '" + mod + "'");
                 }
                 if ("o".equals(mm.group(1))) {
                     ordinal = true;
@@ -75,14 +75,14 @@ public final class IntegerFormatter {
         }
 
         if (primary.isEmpty()) {
-            throw new XsltDynamicError("FODF1310", "Primary format token in fn:format-integer() must not be empty");
+            throw new DynamicError("FODF1310", "Primary format token in fn:format-integer() must not be empty");
         }
 
         Matcher rm = RADIX_PATTERN.matcher(primary);
         if (rm.matches()) {
             int radix = Integer.parseInt(rm.group(1));
             if (radix < 2 || radix > 36) {
-                throw new XsltDynamicError("FODF1310", "Invalid radix in fn:format-integer(): " + radix);
+                throw new DynamicError("FODF1310", "Invalid radix in fn:format-integer(): " + radix);
             }
             return formatRadix(value, radix, rm.group(2));
         }
@@ -97,7 +97,7 @@ public final class IntegerFormatter {
 
     private static String formatRadix(BigInteger value, int radix, String token) {
         if (token.isEmpty()) {
-            throw new XsltDynamicError("FODF1310", "Missing format token after radix prefix");
+            throw new DynamicError("FODF1310", "Missing format token after radix prefix");
         }
         boolean negative = value.signum() < 0;
         BigInteger abs = value.abs();
@@ -127,13 +127,13 @@ public final class IntegerFormatter {
                 digitsFromRight++;
             } else if (Character.getType(cp) == Character.DECIMAL_DIGIT_NUMBER) {
                 if (seenDigit) {
-                    throw new XsltDynamicError("FODF1310", "Optional digit '#' cannot appear after mandatory digit");
+                    throw new DynamicError("FODF1310", "Optional digit '#' cannot appear after mandatory digit");
                 }
                 minDigits++;
                 digitsFromRight++;
             } else {
                 if (i == 0 || i == cps.length - 1 || !isDigitOrHash(cps[i - 1])) {
-                    throw new XsltDynamicError("FODF1310", "Invalid grouping separator in radix pattern: " + token);
+                    throw new DynamicError("FODF1310", "Invalid grouping separator in radix pattern: " + token);
                 }
                 sepPositions.add(digitsFromRight);
                 sepChars.add(cp);
@@ -166,7 +166,7 @@ public final class IntegerFormatter {
             int cp = cps[i];
             if (cp == '#') {
                 if (seenMandatory) {
-                    throw new XsltDynamicError("FODF1310", "Optional digit '#' cannot follow mandatory digit in '" + pattern + "'");
+                    throw new DynamicError("FODF1310", "Optional digit '#' cannot follow mandatory digit in '" + pattern + "'");
                 }
             } else if (Character.getType(cp) == Character.DECIMAL_DIGIT_NUMBER) {
                 seenMandatory = true;
@@ -174,17 +174,17 @@ public final class IntegerFormatter {
                 if (zeroDigit == -1) {
                     zeroDigit = familyZero;
                 } else if (zeroDigit != familyZero) {
-                    throw new XsltDynamicError("FODF1310", "Mixed decimal digit families in '" + pattern + "'");
+                    throw new DynamicError("FODF1310", "Mixed decimal digit families in '" + pattern + "'");
                 }
                 minDigits++;
             } else {
                 if (i == 0 || i == cps.length - 1) {
-                    throw new XsltDynamicError("FODF1310", "Leading or trailing grouping separator in '" + pattern + "'");
+                    throw new DynamicError("FODF1310", "Leading or trailing grouping separator in '" + pattern + "'");
                 }
                 int prev = cps[i - 1];
                 int next = cps[i + 1];
                 if (!isDigitOrHash(prev) || !isDigitOrHash(next)) {
-                    throw new XsltDynamicError("FODF1310", "Consecutive grouping separators in '" + pattern + "'");
+                    throw new DynamicError("FODF1310", "Consecutive grouping separators in '" + pattern + "'");
                 }
             }
         }
@@ -436,7 +436,7 @@ public final class IntegerFormatter {
     }
 
     private static String extractPicture(Sequence seq) {
-        if (seq == null || seq.isEmpty() || seq.size() > 1) throw new XsltTypeError("XPTY0004", "Picture argument of fn:format-integer() must be a single xs:string");
+        if (seq == null || seq.isEmpty() || seq.size() > 1) throw new TypeError("XPTY0004", "Picture argument of fn:format-integer() must be a single xs:string");
         return BuiltInFunctions.requireStringOrUntyped(seq);
     }
 
@@ -445,7 +445,7 @@ public final class IntegerFormatter {
             return null;
         }
         if (seq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Language argument of fn:format-integer() cannot contain more than one item");
+            throw new TypeError("XPTY0004", "Language argument of fn:format-integer() cannot contain more than one item");
         }
         String raw = BuiltInFunctions.requireStringOrUntyped(seq).trim();
         if (!LANG_PATTERN.matcher(raw).matches()) {
@@ -461,9 +461,9 @@ public final class IntegerFormatter {
             try {
                 return new BigInteger(item.stringValue().trim());
             } catch (NumberFormatException e) {
-                throw new XsltDynamicError("FORG0001", "Cannot convert value to xs:integer: '" + item.stringValue() + "'", e);
+                throw new DynamicError("FORG0001", "Cannot convert value to xs:integer: '" + item.stringValue() + "'", e);
             }
         }
-        throw new XsltTypeError("XPTY0004", "Expected xs:integer in fn:format-integer(), got " + item.getClass().getSimpleName());
+        throw new TypeError("XPTY0004", "Expected xs:integer in fn:format-integer(), got " + item.getClass().getSimpleName());
     }
 }

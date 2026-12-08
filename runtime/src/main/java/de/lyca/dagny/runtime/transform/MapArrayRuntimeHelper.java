@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.xdm.ArrayItem;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
@@ -35,25 +35,25 @@ public final class MapArrayRuntimeHelper {
 
     public static void putMapConstructorEntry(MapItem.Builder builder, Sequence keySeq, Sequence valSeq) {
         if (keySeq == null || keySeq.isEmpty()) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot be empty in map constructor");
+            throw new TypeError("XPTY0004", "Map key cannot be empty in map constructor");
         }
         if (keySeq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot contain multiple items in map constructor");
+            throw new TypeError("XPTY0004", "Map key cannot contain multiple items in map constructor");
         }
         if (keySeq.head() instanceof FunctionItem) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot be a function item in map constructor");
+            throw new TypeError("XPTY0004", "Map key cannot be a function item in map constructor");
         }
         Sequence atomKey = XdmCoercion.atomize(keySeq);
         if (atomKey.size() != 1) {
-            throw new XsltTypeError("XPTY0004", "Map key must atomize to a single atomic value in map constructor");
+            throw new TypeError("XPTY0004", "Map key must atomize to a single atomic value in map constructor");
         }
         Item keyItem = atomKey.head();
         if (!(keyItem instanceof AtomicItem) || keyItem instanceof FunctionItem) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot be a function or non-atomic item in map constructor");
+            throw new TypeError("XPTY0004", "Map key cannot be a function or non-atomic item in map constructor");
         }
         MapItem.ItemKey ik = new MapItem.ItemKey(keyItem);
         if (builder.containsKey(ik)) {
-            throw new XsltDynamicError("XQDY0137", "Duplicate key in map constructor: " + keyItem);
+            throw new DynamicError("XQDY0137", "Duplicate key in map constructor: " + keyItem);
         }
         builder.put(ik, valSeq != null ? valSeq : Sequence.empty());
     }
@@ -88,7 +88,7 @@ public final class MapArrayRuntimeHelper {
             } else if (item instanceof ArrayItem arrayItem) {
                 lookupInArray(arrayItem, effectiveKeySeq, isWildcard, builder);
             } else {
-                throw new XsltTypeError("XPTY0004",
+                throw new TypeError("XPTY0004",
                         "Lookup target must be a map or an array, got: " + item.getClass().getSimpleName());
             }
         }
@@ -122,20 +122,20 @@ public final class MapArrayRuntimeHelper {
                     k = de.lyca.dagny.runtime.xdm.NodeSequence.castStringToTargetType(ua.stringValue(), "xs:integer");
                 }
                 if (!(k instanceof IntegerItem)) {
-                    throw new XsltTypeError("XPTY0004",
+                    throw new TypeError("XPTY0004",
                             "Array lookup index must be an integer, got: " + k.getClass().getSimpleName());
                 }
                 if (k instanceof IntegerValue iv) {
                     long idx = iv.asLong();
                     if (idx < 1 || idx > arrayItem.arrayLength()) {
-                        throw new XsltDynamicError("FOAY0001",
+                        throw new DynamicError("FOAY0001",
                                 "Array index out of bounds: " + idx + " (size: " + arrayItem.arrayLength() + ")");
                     }
                     builder.addSequence(arrayItem.get((int) idx));
                 } else if (k instanceof BigIntegerValue biv) {
                     BigInteger bi = biv.asBigInteger();
                     if (bi.compareTo(BigInteger.ONE) < 0 || bi.compareTo(BigInteger.valueOf(arrayItem.arrayLength())) > 0) {
-                        throw new XsltDynamicError("FOAY0001", "Array index out of bounds: " + k.stringValue());
+                        throw new DynamicError("FOAY0001", "Array index out of bounds: " + k.stringValue());
                     }
                     builder.addSequence(arrayItem.get(bi.intValueExact()));
                 }
@@ -187,7 +187,7 @@ public final class MapArrayRuntimeHelper {
         public NodeStore itemStore(int index, NodeStore outerStore) {
             Item item = items[index];
             if (isSlash && !(item instanceof XdmNode)) {
-                throw new XsltTypeError("XPTY0019", "Context item for / must be a node");
+                throw new TypeError("XPTY0019", "Context item for / must be a node");
             }
             return item instanceof NodeItem ni ? ni.nodeStore() : outerStore;
         }
@@ -226,7 +226,7 @@ public final class MapArrayRuntimeHelper {
                         hasNonNodes = true;
                     }
                     if (hasNodes && hasNonNodes) {
-                        throw new XsltTypeError("XPTY0018", "The result of a / step cannot contain both nodes and non-nodes");
+                        throw new TypeError("XPTY0018", "The result of a / step cannot contain both nodes and non-nodes");
                     }
                 }
                 builder.add(rItem);

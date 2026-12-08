@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.compiler.codegen;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.xdm.MapItem;
@@ -53,7 +53,7 @@ class TransformFunctionRuntimeTest {
                 .put(StringValue.of("delivery-format"), StringValue.of("saved"))
                 .build();
         assertThatThrownBy(() -> TransformFunctionRuntime.transform(null, savedOpts, null))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FOXT0002");
     }
 }

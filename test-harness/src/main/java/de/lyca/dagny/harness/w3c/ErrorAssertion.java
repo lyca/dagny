@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.harness.w3c;
 
-import de.lyca.dagny.runtime.error.XsltException;
+import de.lyca.dagny.runtime.error.XPathException;
 
 record ErrorAssertion(String expectedErrorCode) implements ResultAssertion {
 
@@ -17,7 +17,7 @@ record ErrorAssertion(String expectedErrorCode) implements ResultAssertion {
         if (expectedErrorCode == null || "*".equals(expectedErrorCode)) return true;
         String effectiveCode = (errorCode != null && !errorCode.isBlank())
                 ? errorCode
-                : (exception instanceof XsltException xe ? xe.errorCode() : null);
+                : (exception instanceof XPathException xe ? xe.errorCode() : null);
         if (effectiveCode != null && !effectiveCode.isBlank()) {
             String normActual = effectiveCode.startsWith("Q{") ? effectiveCode.substring(effectiveCode.indexOf('}') + 1) : (effectiveCode.contains(":") ? effectiveCode.substring(effectiveCode.indexOf(':') + 1) : effectiveCode);
             String normExp = expectedErrorCode.startsWith("Q{") ? expectedErrorCode.substring(expectedErrorCode.indexOf('}') + 1) : (expectedErrorCode.contains(":") ? expectedErrorCode.substring(expectedErrorCode.indexOf(':') + 1) : expectedErrorCode);
@@ -26,7 +26,7 @@ record ErrorAssertion(String expectedErrorCode) implements ResultAssertion {
             if ("XTDE3365".equals(normExp) && "XQDY0137".equals(normActual)) return true; // Draft MapExpr XTDE3365 -> XQDY0137
             return false;
         }
-        if (exception instanceof XsltException) {
+        if (exception instanceof XPathException) {
             return false;
         }
         if (exception != null) {

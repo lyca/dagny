@@ -537,12 +537,12 @@ public record Stylesheet(
     private void collectCharacterMaps(String mapName, Map<String, String> acc, Set<String> visiting) {
         if (mapName.isEmpty()) return;
         if (!visiting.add(mapName)) {
-            throw new de.lyca.dagny.runtime.error.XsltStaticError("XTSE1600", "Circular character-map reference detected: " + mapName);
+            throw new de.lyca.dagny.runtime.error.StaticError("XTSE1600", "Circular character-map reference detected: " + mapName);
         }
 
         CharacterMapDefinition cmd = findCharacterMap(mapName);
         if (cmd == null) {
-            throw new de.lyca.dagny.runtime.error.XsltStaticError("XTSE1590", "Character map not found: " + mapName);
+            throw new de.lyca.dagny.runtime.error.StaticError("XTSE1590", "Character map not found: " + mapName);
         }
 
         if (cmd.useCharacterMaps() != null) {

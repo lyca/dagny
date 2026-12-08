@@ -9,7 +9,7 @@ import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.compiler.xslt.model.ModeDeclaration;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.compiler.xslt.model.TemplateRule;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.nodestore.NamePool;
@@ -260,7 +260,7 @@ public final class TemplateDispatcher {
                     && Double.compare(cand.priority(), winningEntry.priority()) == 0
                     && !winningEntry.isSameDeclaration(cand)) {
                 String errCode = "fail".equals(onMultipleMatch) ? "XTDE0540" : "XTRE0540";
-                throw new XsltDynamicError(errCode,
+                throw new DynamicError(errCode,
                         "More than one template rule matches " + targetDescription + " in mode " + mode + " with the same highest priority");
             }
         }
@@ -571,7 +571,7 @@ public final class TemplateDispatcher {
                 if (kind == NodeKind.DOCUMENT) {
                     yield BUILTIN_APPLY_TEMPLATES_CHILDREN;
                 } else {
-                    throw new XsltDynamicError("XTDE0555",
+                    throw new DynamicError("XTDE0555",
                             "No template rule matches node " + nodeId + " in mode " + modeConfig.mode() + " with on-no-match=fail");
                 }
             }

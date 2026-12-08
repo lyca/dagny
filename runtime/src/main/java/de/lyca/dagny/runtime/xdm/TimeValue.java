@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.xdm;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 
 import java.time.LocalTime;
 import java.time.ZoneOffset;
@@ -46,7 +46,7 @@ public record TimeValue(LocalTime asLocalTime, ZoneOffset offset, String rawStri
 
     public static TimeValue of(String isoTime) {
         if (isoTime == null || isoTime.isBlank()) {
-            throw new XsltDynamicError("FORG0001", "Invalid xs:time: '" + isoTime + "'");
+            throw new DynamicError("FORG0001", "Invalid xs:time: '" + isoTime + "'");
         }
         String s = isoTime.trim();
         Matcher m24 = TIME_24_PATTERN.matcher(s);
@@ -59,7 +59,7 @@ public record TimeValue(LocalTime asLocalTime, ZoneOffset offset, String rawStri
 
         Matcher m = TIME_PATTERN.matcher(s);
         if (!m.matches()) {
-            throw new XsltDynamicError("FORG0001", "Invalid xs:time: '" + isoTime + "'");
+            throw new DynamicError("FORG0001", "Invalid xs:time: '" + isoTime + "'");
         }
         try {
             int hour = Integer.parseInt(m.group(1));
@@ -77,7 +77,7 @@ public record TimeValue(LocalTime asLocalTime, ZoneOffset offset, String rawStri
             ZoneOffset offset = DateValue.parseOffset(tzStr);
             return new TimeValue(time, offset, s);
         } catch (Exception e) {
-            throw new XsltDynamicError("FORG0001", "Invalid xs:time: '" + isoTime + "'", e);
+            throw new DynamicError("FORG0001", "Invalid xs:time: '" + isoTime + "'", e);
         }
     }
 

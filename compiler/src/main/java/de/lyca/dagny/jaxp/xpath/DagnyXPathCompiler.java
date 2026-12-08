@@ -150,7 +150,7 @@ public final class DagnyXPathCompiler {
                     Object res = fn.evaluate(javaArgs);
                     return DagnyXPathResultConverter.toSequence(res, namePool);
                 } catch (XPathExpressionException e) {
-                    throw new de.lyca.dagny.runtime.error.XsltDynamicError("FOER0000", e.getMessage(), e);
+                    throw new de.lyca.dagny.runtime.error.DynamicError("FOER0000", e.getMessage(), e);
                 }
             }
         };

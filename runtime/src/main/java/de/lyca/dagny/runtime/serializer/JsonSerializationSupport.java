@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.serializer;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.transform.CopyRuntime;
 import de.lyca.dagny.runtime.xdm.ArrayItem;
@@ -41,7 +41,7 @@ public final class JsonSerializationSupport {
             return "null";
         }
         if (seq.size() > 1) {
-            throw new XsltDynamicError("SERE0023",
+            throw new DynamicError("SERE0023",
                     "Cannot serialize a sequence of length > 1 with JSON output method");
         }
         OutputProperties props = properties != null ? properties : OutputProperties.DEFAULT;
@@ -110,7 +110,7 @@ public final class JsonSerializationSupport {
             for (Map.Entry<Item, Sequence> entry : map.asMap().entrySet()) {
                 String keyStr = entry.getKey().stringValue();
                 if (seenKeys != null && !seenKeys.add(keyStr)) {
-                    throw new XsltDynamicError("SERE0022", "Duplicate key in JSON map serialization: " + keyStr);
+                    throw new DynamicError("SERE0022", "Duplicate key in JSON map serialization: " + keyStr);
                 }
                 if (!first) sb.append(',');
                 first = false;
@@ -131,13 +131,13 @@ public final class JsonSerializationSupport {
         } else if (item instanceof DoubleValue dv) {
             double d = dv.asDouble();
             if (Double.isNaN(d) || Double.isInfinite(d)) {
-                throw new XsltDynamicError("SERE0020", "Cannot serialize " + dv.stringValue() + " with JSON output method");
+                throw new DynamicError("SERE0020", "Cannot serialize " + dv.stringValue() + " with JSON output method");
             }
             sb.append(dv.stringValue());
         } else if (item instanceof FloatValue fv) {
             float f = fv.asFloat();
             if (Float.isNaN(f) || Float.isInfinite(f)) {
-                throw new XsltDynamicError("SERE0020", "Cannot serialize " + fv.stringValue() + " with JSON output method");
+                throw new DynamicError("SERE0020", "Cannot serialize " + fv.stringValue() + " with JSON output method");
             }
             sb.append(fv.stringValue());
         } else if (item instanceof IntegerItem || item instanceof DecimalValue) {
@@ -146,7 +146,7 @@ public final class JsonSerializationSupport {
             String serializedNode = serializeNodeForJson(item, props);
             escapeJsonString(serializedNode, sb, charMaps, escapeSlash, encoder);
         } else if (item instanceof FunctionItem) {
-            throw new XsltDynamicError("SERE0021", "Cannot serialize function item with JSON output method");
+            throw new DynamicError("SERE0021", "Cannot serialize function item with JSON output method");
         } else {
             escapeJsonString(item.stringValue(), sb, charMaps, escapeSlash, encoder);
         }
@@ -181,7 +181,7 @@ public final class JsonSerializationSupport {
         } else if (val.size() == 1) {
             appendJson(val.head(), allowDuplicateNames, checkDuplicates, escapeSlash, props, encoder, sb);
         } else {
-            throw new XsltDynamicError("SERE0023",
+            throw new DynamicError("SERE0023",
                     "Cannot serialize a sequence of length > 1 with JSON output method");
         }
     }

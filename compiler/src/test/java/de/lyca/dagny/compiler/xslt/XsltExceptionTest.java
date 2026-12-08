@@ -9,10 +9,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltException;
-import de.lyca.dagny.runtime.error.XsltStaticError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.XPathException;
+import de.lyca.dagny.runtime.error.StaticError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -20,10 +20,6 @@ import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import java.io.StringReader;
 import java.io.StringWriter;
 import org.junit.jupiter.api.Test;
-import de.lyca.dagny.runtime.error.XPathException;
-import de.lyca.dagny.runtime.error.StaticError;
-import de.lyca.dagny.runtime.error.DynamicError;
-import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.error.StructuredQName;
 import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.xdm.QNameValue;
@@ -35,8 +31,8 @@ public class XsltExceptionTest {
 
     @Test
     void testStaticErrorHierarchyAndCodes() {
-        XsltStaticError error = new XsltStaticError("XTSE0210", "Circular xsl:include detected");
-        assertThat(error).isInstanceOf(XsltException.class);
+        StaticError error = new StaticError("XTSE0210", "Circular xsl:include detected");
+        assertThat(error).isInstanceOf(XPathException.class);
         assertThat(error.errorCode()).isEqualTo("XTSE0210");
         assertThat(error.getErrorCode()).isEqualTo("XTSE0210");
         assertThat(error.getMessage()).contains("[XTSE0210]");
@@ -45,16 +41,16 @@ public class XsltExceptionTest {
 
     @Test
     void testDynamicErrorHierarchyAndCodes() {
-        XsltDynamicError error = new XsltDynamicError("XTDE0540", "Ambiguous template match");
-        assertThat(error).isInstanceOf(XsltException.class);
+        DynamicError error = new DynamicError("XTDE0540", "Ambiguous template match");
+        assertThat(error).isInstanceOf(XPathException.class);
         assertThat(error.errorCode()).isEqualTo("XTDE0540");
         assertThat(error.getMessage()).contains("[XTDE0540]");
     }
 
     @Test
     void testTypeErrorHierarchyAndCodes() {
-        XsltTypeError error = new XsltTypeError("XPTY0004", "Type mismatch");
-        assertThat(error).isInstanceOf(XsltException.class);
+        TypeError error = new TypeError("XPTY0004", "Type mismatch");
+        assertThat(error).isInstanceOf(XPathException.class);
         assertThat(error.errorCode()).isEqualTo("XPTY0004");
         assertThat(error.getMessage()).contains("[XPTY0004]");
     }
@@ -70,9 +66,9 @@ public class XsltExceptionTest {
                 """;
 
         assertThatThrownBy(() -> new XsltLoader().load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .satisfies(e -> {
-                    XsltStaticError se = (XsltStaticError) e;
+                    StaticError se = (StaticError) e;
                     assertThat(se.errorCode()).isEqualTo("XTSE0550");
                 });
     }
@@ -88,9 +84,9 @@ public class XsltExceptionTest {
                 """;
 
         assertThatThrownBy(() -> new XsltLoader().load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .satisfies(e -> {
-                    XsltStaticError se = (XsltStaticError) e;
+                    StaticError se = (StaticError) e;
                     assertThat(se.errorCode()).isEqualTo("XTSE0740");
                 });
     }
@@ -114,9 +110,9 @@ public class XsltExceptionTest {
         CompiledStylesheet compiled = compiler.compile(stylesheet);
 
         assertThatThrownBy(() -> compiled.transform(store, serializer))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .satisfies(e -> {
-                    XsltDynamicError de = (XsltDynamicError) e;
+                    DynamicError de = (DynamicError) e;
                     assertThat(de.errorCode()).contains("ERR001");
                 });
     }

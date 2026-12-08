@@ -6,7 +6,7 @@ package de.lyca.dagny.compiler.xslt.model;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.dispatch.PatternMatcher;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
@@ -85,7 +85,7 @@ public record AccumulatorDefinition(
         String evalKey = System.identityHashCode(this) + "#" + qnameKey;
         if (effCtrl != null) {
             if (effCtrl.currentlyEvaluatingAccumulators().contains(evalKey)) {
-                throw new XsltDynamicError("XTDE0640", "Circular dependency detected for accumulator: " + name);
+                throw new DynamicError("XTDE0640", "Circular dependency detected for accumulator: " + name);
             }
             effCtrl.currentlyEvaluatingAccumulators().add(evalKey);
         }
@@ -237,10 +237,10 @@ public record AccumulatorDefinition(
         if (ctrl != null) {
             String postDescentAcc = ctrl.currentlyEvaluatingPostDescentAccumulator();
             if (isEndTag && postDescentAcc != null && (postDescentAcc.equals(evalKey) || postDescentAcc.equals(name) || postDescentAcc.equals(qnameKey))) {
-                throw new XsltDynamicError("XTDE3400", "Accumulator cannot invoke accumulator-after for itself during its own post-descent evaluation: " + name);
+                throw new DynamicError("XTDE3400", "Accumulator cannot invoke accumulator-after for itself during its own post-descent evaluation: " + name);
             }
             if (ctrl.currentlyEvaluatingAccumulators().contains(evalKey)) {
-                throw new XsltDynamicError("XTDE0640", "Circular dependency detected for accumulator: " + name);
+                throw new DynamicError("XTDE0640", "Circular dependency detected for accumulator: " + name);
             }
             ctrl.currentlyEvaluatingAccumulators().add(evalKey);
             if (isEndTag) {

@@ -22,7 +22,7 @@ import de.lyca.dagny.compiler.xslt.model.TryCatchInstruction;
 import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
 import de.lyca.dagny.compiler.xslt.model.WhitespaceRule;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -43,7 +43,7 @@ final class DeclarationStaticChecker {
     static void validateDeclaredModes(boolean isDeclaredModesRequired, String defaultMode, Set<String> declaredModeNames) {
         if (isDeclaredModesRequired && defaultMode != null && !"#default".equals(defaultMode)) {
             if (!declaredModeNames.contains(defaultMode)) {
-                throw new XsltStaticError("XTSE3085", "Default mode '" + defaultMode + "' is not declared in an xsl:mode declaration");
+                throw new StaticError("XTSE3085", "Default mode '" + defaultMode + "' is not declared in an xsl:mode declaration");
             }
         }
     }
@@ -64,7 +64,7 @@ final class DeclarationStaticChecker {
                         String l = token.substring(token.indexOf(':') + 1);
                         String u = rmd.inScopeNamespaces() != null ? rmd.inScopeNamespaces().get(p) : null;
                         if (u == null) {
-                            throw new XsltStaticError("XTSE0280", "Undeclared prefix in use-accumulators: " + p);
+                            throw new StaticError("XTSE0280", "Undeclared prefix in use-accumulators: " + p);
                         }
                         qnameKey = "Q{" + u + "}" + l;
                     } else {
@@ -79,7 +79,7 @@ final class DeclarationStaticChecker {
                             }
                         }
                         if (!found) {
-                            throw new XsltStaticError("XTSE0130", "Accumulator '" + token + "' in use-accumulators is not declared in the package");
+                            throw new StaticError("XTSE0130", "Accumulator '" + token + "' in use-accumulators is not declared in the package");
                         }
                     }
                 }
@@ -97,7 +97,7 @@ final class DeclarationStaticChecker {
                 int maxPrec = group.stream().mapToInt(AccumulatorDefinition::importPrecedence).max().orElse(0);
                 long countAtMax = group.stream().filter(ad -> ad.importPrecedence() == maxPrec).count();
                 if (countAtMax > 1) {
-                    throw new XsltStaticError("XTSE3350", "Duplicate xsl:accumulator declaration: " + group.get(0).name());
+                    throw new StaticError("XTSE3350", "Duplicate xsl:accumulator declaration: " + group.get(0).name());
                 }
             }
         }
@@ -116,7 +116,7 @@ final class DeclarationStaticChecker {
         Set<String> recStack = new HashSet<>();
         for (String name : adj.keySet()) {
             if (hasCircularCharMap(name, adj, visited, recStack)) {
-                throw new XsltStaticError("XTSE1600", "Circular character-map reference detected involving " + name);
+                throw new StaticError("XTSE1600", "Circular character-map reference detected involving " + name);
             }
         }
     }
@@ -147,7 +147,7 @@ final class DeclarationStaticChecker {
                 int maxPrec = group.stream().mapToInt(CharacterMapDefinition::importPrecedence).max().orElse(0);
                 long countAtMax = group.stream().filter(m -> m.importPrecedence() == maxPrec).count();
                 if (countAtMax > 1) {
-                    throw new XsltStaticError("XTSE1580", "Duplicate xsl:character-map declaration with same import precedence: " + group.get(0).name());
+                    throw new StaticError("XTSE1580", "Duplicate xsl:character-map declaration with same import precedence: " + group.get(0).name());
                 }
             }
         }
@@ -169,7 +169,7 @@ final class DeclarationStaticChecker {
                 if (cmd.useCharacterMaps() != null) {
                     for (String use : cmd.useCharacterMaps()) {
                         if (!isCharMapDeclared(use, declared)) {
-                            throw new XsltStaticError("XTSE1590", "Unresolved character-map reference in xsl:character-map: " + use);
+                            throw new StaticError("XTSE1590", "Unresolved character-map reference in xsl:character-map: " + use);
                         }
                     }
                 }
@@ -180,7 +180,7 @@ final class DeclarationStaticChecker {
                 if (outDef.useCharacterMaps() != null) {
                     for (String use : outDef.useCharacterMaps()) {
                         if (!isCharMapDeclared(use, declared)) {
-                            throw new XsltStaticError("XTSE1590", "Unresolved character-map reference in xsl:output: " + use);
+                            throw new StaticError("XTSE1590", "Unresolved character-map reference in xsl:output: " + use);
                         }
                     }
                 }
@@ -232,7 +232,7 @@ final class DeclarationStaticChecker {
                             if (val == null) {
                                 val = v;
                             } else if (!val.equals(v)) {
-                                throw new XsltStaticError("XTSE1560", "Conflicting values for attribute in xsl:output at same import precedence: '" + val + "' vs '" + v + "'");
+                                throw new StaticError("XTSE1560", "Conflicting values for attribute in xsl:output at same import precedence: '" + val + "' vs '" + v + "'");
                             }
                         }
                     }
@@ -250,7 +250,7 @@ final class DeclarationStaticChecker {
                         && r1.strip() != r2.strip()
                         && Objects.equals(r1.namespaceUri(), r2.namespaceUri())
                         && Objects.equals(r1.localName(), r2.localName())) {
-                    throw new XsltStaticError("XTSE0270", "Conflicting xsl:strip-space and xsl:preserve-space declarations for "
+                    throw new StaticError("XTSE0270", "Conflicting xsl:strip-space and xsl:preserve-space declarations for "
                             + (r1.localName() == null ? "*" : r1.localName()) + " at import precedence " + r1.importPrecedence());
                 }
             }
@@ -277,13 +277,13 @@ final class DeclarationStaticChecker {
         for (AttributeSetDefinition asd : attributeSets) {
             for (String use : asd.useAttributeSets()) {
                 if (!isAttributeSetDefined(use, defined)) {
-                    throw new XsltStaticError("XTSE0710", "Attribute set not found: " + use);
+                    throw new StaticError("XTSE0710", "Attribute set not found: " + use);
                 }
                 if (asd.streamable()) {
                     String local = use.contains("}") ? use.substring(use.indexOf('}') + 1) : (use.contains(":") ? use.substring(use.indexOf(':') + 1) : use);
                     Boolean targetStreamable = streamableByName.containsKey(use) ? streamableByName.get(use) : streamableByName.get(local);
                     if (Boolean.FALSE.equals(targetStreamable)) {
-                        throw new XsltStaticError("XTSE0730", "Streamable attribute set '" + asd.name() + "' cannot reference non-streamable attribute set '" + use + "'");
+                        throw new StaticError("XTSE0730", "Streamable attribute set '" + asd.name() + "' cannot reference non-streamable attribute set '" + use + "'");
                     }
                 }
             }
@@ -312,7 +312,7 @@ final class DeclarationStaticChecker {
                 if (el.useAttributeSets() != null) {
                     for (String use : el.useAttributeSets()) {
                         if (!isAttributeSetDefined(use, defined)) {
-                            throw new XsltStaticError("XTSE0710", "Attribute set not found: " + use);
+                            throw new StaticError("XTSE0710", "Attribute set not found: " + use);
                         }
                     }
                 }
@@ -321,7 +321,7 @@ final class DeclarationStaticChecker {
                 if (lre.useAttributeSets() != null) {
                     for (String use : lre.useAttributeSets()) {
                         if (!isAttributeSetDefined(use, defined)) {
-                            throw new XsltStaticError("XTSE0710", "Attribute set not found: " + use);
+                            throw new StaticError("XTSE0710", "Attribute set not found: " + use);
                         }
                     }
                 }
@@ -330,7 +330,7 @@ final class DeclarationStaticChecker {
                 if (cp.useAttributeSets() != null) {
                     for (String use : cp.useAttributeSets()) {
                         if (!isAttributeSetDefined(use, defined)) {
-                            throw new XsltStaticError("XTSE0710", "Attribute set not found: " + use);
+                            throw new StaticError("XTSE0710", "Attribute set not found: " + use);
                         }
                     }
                 }
@@ -369,7 +369,7 @@ final class DeclarationStaticChecker {
 
         for (String node : graph.keySet()) {
             if (hasCycle(node, graph, visited, stack)) {
-                throw new XsltStaticError("XTSE0720", "Circular reference in xsl:attribute-set: " + node);
+                throw new StaticError("XTSE0720", "Circular reference in xsl:attribute-set: " + node);
             }
         }
     }
@@ -425,7 +425,7 @@ final class DeclarationStaticChecker {
                             hasConflict(a.digit(), b.digit(), "#") ||
                             hasConflict(a.patternSeparator(), b.patternSeparator(), ";") ||
                             hasConflict(a.exponentSeparator(), b.exponentSeparator(), "e")) {
-                            throw new XsltStaticError("XTSE1290", "Duplicate xsl:decimal-format declaration with conflicting attributes at same precedence: " + a.name());
+                            throw new StaticError("XTSE1290", "Duplicate xsl:decimal-format declaration with conflicting attributes at same precedence: " + a.name());
                         }
                     }
                 }
@@ -457,7 +457,7 @@ final class DeclarationStaticChecker {
             for (int i = 0; i < chars.length; i++) {
                 for (int j = i + 1; j < chars.length; j++) {
                     if (chars[i].equals(chars[j])) {
-                        throw new XsltStaticError("XTSE1300", "Conflicting decimal-format characters in format '" + group.get(0).name() + "': '" + chars[i] + "'");
+                        throw new StaticError("XTSE1300", "Conflicting decimal-format characters in format '" + group.get(0).name() + "': '" + chars[i] + "'");
                     }
                 }
             }

@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.nodestore.DtdMetadata;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -48,7 +48,7 @@ public final class SourceDocumentFragmentHelper {
 
     private static void validateFragment(String href, String fragment) {
         if (fragment.isEmpty() || !TypeValidator.isValidNCName(fragment)) {
-            throw new XsltDynamicError("FODC0005", "Invalid fragment identifier in URI: " + href);
+            throw new DynamicError("FODC0005", "Invalid fragment identifier in URI: " + href);
         }
     }
 
@@ -93,7 +93,7 @@ public final class SourceDocumentFragmentHelper {
         }
         int found = findElementById(store, docNode >= 0 ? docNode : 0, fragment, store.getDtdMetadata());
         if (found == NodeStore.NULL_NODE) {
-            throw new XsltDynamicError("FODC0002", "Fragment identifier #" + fragment + " not found in document: " + href);
+            throw new DynamicError("FODC0002", "Fragment identifier #" + fragment + " not found in document: " + href);
         }
         return found;
     }
@@ -143,7 +143,7 @@ public final class SourceDocumentFragmentHelper {
                 return;
             }
         }
-        throw new XsltDynamicError("FODC0002", "Fragment identifier #" + fragment + " not found in streamed document");
+        throw new DynamicError("FODC0002", "Fragment identifier #" + fragment + " not found in streamed document");
     }
 
     private static boolean matchesStartElementId(XMLStreamReader reader, String id) {

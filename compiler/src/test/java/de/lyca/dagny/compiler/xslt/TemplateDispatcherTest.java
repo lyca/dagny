@@ -8,7 +8,7 @@ import de.lyca.dagny.compiler.xslt.dispatch.TemplateDispatcher;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.compiler.xslt.model.TemplateRule;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import org.junit.jupiter.api.BeforeEach;
@@ -345,7 +345,7 @@ class TemplateDispatcherTest {
         TemplateDispatcher dispatcher = new TemplateDispatcher(stylesheet);
 
         assertThatThrownBy(() -> dispatcher.dispatch(xmlStore, bookId, null))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XTDE0540");
     }
 
@@ -366,7 +366,7 @@ class TemplateDispatcherTest {
 
         // Element node with no match fails with XTDE0555
         assertThatThrownBy(() -> dispatcher.dispatch(xmlStore, bookId, null))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XTDE0555");
     }
 

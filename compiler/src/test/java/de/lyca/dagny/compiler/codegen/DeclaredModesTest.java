@@ -4,7 +4,7 @@
 package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 import org.junit.jupiter.api.Test;
 
 import java.io.StringReader;
@@ -23,7 +23,7 @@ public class DeclaredModesTest {
                 </xsl:stylesheet>
                 """;
         XsltLoader loader = new XsltLoader();
-        XsltStaticError err = assertThrows(XsltStaticError.class, () -> loader.load(new StringReader(xslt)));
+        StaticError err = assertThrows(StaticError.class, () -> loader.load(new StringReader(xslt)));
         assertEquals("XTSE0020", err.errorCode());
     }
 
@@ -37,7 +37,7 @@ public class DeclaredModesTest {
                 </xsl:stylesheet>
                 """;
         XsltLoader loader = new XsltLoader();
-        XsltStaticError err = assertThrows(XsltStaticError.class, () -> loader.load(new StringReader(xslt)));
+        StaticError err = assertThrows(StaticError.class, () -> loader.load(new StringReader(xslt)));
         assertEquals("XTSE3085", err.errorCode());
     }
 
@@ -51,7 +51,7 @@ public class DeclaredModesTest {
                 </xsl:stylesheet>
                 """;
         XsltLoader loader = new XsltLoader();
-        XsltStaticError err = assertThrows(XsltStaticError.class, () -> loader.load(new StringReader(xslt)));
+        StaticError err = assertThrows(StaticError.class, () -> loader.load(new StringReader(xslt)));
         assertEquals("XTSE3085", err.errorCode());
     }
 
@@ -65,7 +65,7 @@ public class DeclaredModesTest {
                 </xsl:package>
                 """;
         XsltLoader loader = new XsltLoader();
-        XsltStaticError err = assertThrows(XsltStaticError.class, () -> loader.load(new StringReader(xslt)));
+        StaticError err = assertThrows(StaticError.class, () -> loader.load(new StringReader(xslt)));
         assertEquals("XTSE3085", err.errorCode());
     }
 

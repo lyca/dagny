@@ -3,9 +3,9 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.accumulator.AccumulatorRuntime;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -187,7 +187,7 @@ public final class CopyRuntime {
             SequenceIterator it = seq.iterate();
             Item first = it.next();
             if (it.hasNext()) {
-                throw new XsltTypeError("XTTE3180", "xsl:copy select expression evaluated to a sequence of more than one item");
+                throw new TypeError("XTTE3180", "xsl:copy select expression evaluated to a sequence of more than one item");
             }
             if (first instanceof AtomicItem ai) {
                 serializer.atomicValue(ai.stringValue());
@@ -246,7 +246,7 @@ public final class CopyRuntime {
             SequenceIterator it = seq.iterate();
             Item first = it.next();
             if (it.hasNext()) {
-                throw new XsltTypeError("XTTE3180", "xsl:copy select expression evaluated to a sequence of more than one item");
+                throw new TypeError("XTTE3180", "xsl:copy select expression evaluated to a sequence of more than one item");
             }
             if (first instanceof AtomicItem ai) {
                 serializer.atomicValue(ai.stringValue());
@@ -280,7 +280,7 @@ public final class CopyRuntime {
                     return false;
                 }
                 if (!(ctrl.currentIterationItem() instanceof NodeItem)) {
-                    throw new XsltTypeError("XTTE0950", "Cannot copy an atomic value with xsl:copy: " + ctrl.currentIterationItem());
+                    throw new TypeError("XTTE0950", "Cannot copy an atomic value with xsl:copy: " + ctrl.currentIterationItem());
                 }
             }
             if (ctrl != null && ctrl.hasStreamContext()) {
@@ -289,7 +289,7 @@ public final class CopyRuntime {
                     return copyStartStreamed(ctrl, sni, copyNamespaces, serializer);
                 }
             }
-            throw new XsltTypeError("XTTE0945", "Context item is absent in xsl:copy");
+            throw new TypeError("XTTE0945", "Context item is absent in xsl:copy");
         }
         return copyStartNode(ctrl, store, contextNode, copyNamespaces, serializer);
     }
@@ -530,7 +530,7 @@ public final class CopyRuntime {
             if (serializer.hasAsType()) {
                 serializer.recordItem(item);
             } else if (serializer instanceof CaptureSerializer || serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer) {
-                throw new XsltDynamicError("XTDE0450", "Cannot copy a function or map item to serializer");
+                throw new DynamicError("XTDE0450", "Cannot copy a function or map item to serializer");
             } else {
                 serializer.writeTypedItemIfSpecial(item);
             }
@@ -609,7 +609,7 @@ public final class CopyRuntime {
             if (serializer.hasAsType()) {
                 serializer.recordItem(item);
             } else if (serializer instanceof CaptureSerializer || serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer) {
-                throw new XsltDynamicError("XTDE0450", "Cannot copy a function or map item to serializer");
+                throw new DynamicError("XTDE0450", "Cannot copy a function or map item to serializer");
             } else {
                 serializer.writeTypedItemIfSpecial(item);
             }
@@ -676,7 +676,7 @@ public final class CopyRuntime {
                     try {
                         sni.streamContext().cursor().streamSubtreeToSerializer(serializer, copyNamespaces);
                     } catch (javax.xml.stream.XMLStreamException e) {
-                        throw new XsltDynamicError("XTDE0450", "Failed to stream element subtree", e);
+                        throw new DynamicError("XTDE0450", "Failed to stream element subtree", e);
                     }
                 } else {
                     serializer.atomicValue(sni.stringValue());
@@ -700,7 +700,7 @@ public final class CopyRuntime {
                         serializer.propagateUnparsedEntities(sni.streamContext().cursor().getDtdMetadata());
                         sni.streamContext().cursor().streamDocumentToSerializer(serializer, copyNamespaces);
                     } catch (javax.xml.stream.XMLStreamException e) {
-                        throw new XsltDynamicError("XTDE0450", "Failed to stream document", e);
+                        throw new DynamicError("XTDE0450", "Failed to stream document", e);
                     }
                 }
             }

@@ -174,7 +174,7 @@ public class ResultDocumentTest {
         assertThatThrownBy(() -> {
             Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
             runTransform(stylesheet, xml);
-        }).isInstanceOf(de.lyca.dagny.runtime.error.XsltDynamicError.class)
+        }).isInstanceOf(de.lyca.dagny.runtime.error.DynamicError.class)
           .hasMessageContaining("SEPM0016");
     }
 
@@ -191,7 +191,7 @@ public class ResultDocumentTest {
                 """;
 
         assertThatThrownBy(() -> new XsltLoader().load(new StringReader(xslt)))
-                .isInstanceOf(de.lyca.dagny.runtime.error.XsltStaticError.class)
+                .isInstanceOf(de.lyca.dagny.runtime.error.StaticError.class)
                 .hasMessageContaining("XTSE0280");
     }
 }

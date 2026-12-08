@@ -5,7 +5,7 @@ package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -47,7 +47,7 @@ class ForwardsCompatibleTest {
                     </xsl:template>
                 </xsl:stylesheet>
                 """;
-        XsltStaticError err = assertThrows(XsltStaticError.class, () -> {
+        StaticError err = assertThrows(StaticError.class, () -> {
             new XsltLoader().load(new StringReader(xslt));
         });
         assertEquals("XTSE0010", err.getErrorCode());
@@ -60,7 +60,7 @@ class ForwardsCompatibleTest {
                     test
                 </out>
                 """;
-        XsltStaticError err = assertThrows(XsltStaticError.class, () -> {
+        StaticError err = assertThrows(StaticError.class, () -> {
             new XsltLoader().load(new StringReader(xslt));
         });
         assertEquals("XTSE0150", err.getErrorCode());
@@ -79,7 +79,7 @@ class ForwardsCompatibleTest {
                     </xsl:template>
                 </xsl:stylesheet>
                 """;
-        XsltStaticError err = assertThrows(XsltStaticError.class, () -> {
+        StaticError err = assertThrows(StaticError.class, () -> {
             new XsltLoader().load(new StringReader(xslt));
         });
         assertEquals("XTSE0010", err.getErrorCode());
@@ -95,7 +95,7 @@ class ForwardsCompatibleTest {
                     </xsl:template>
                 </xsl:stylesheet>
                 """;
-        XsltStaticError err = assertThrows(XsltStaticError.class, () -> {
+        StaticError err = assertThrows(StaticError.class, () -> {
             new XsltLoader().load(new StringReader(xslt));
         });
         assertEquals("XTSE0010", err.getErrorCode());
@@ -147,7 +147,7 @@ class ForwardsCompatibleTest {
                     </xsl:template>
                 </xsl:stylesheet>
                 """;
-        XsltStaticError err = assertThrows(XsltStaticError.class, () -> {
+        StaticError err = assertThrows(StaticError.class, () -> {
             new XsltLoader().load(new StringReader(xslt));
         });
         assertEquals("XTSE0010", err.getErrorCode());

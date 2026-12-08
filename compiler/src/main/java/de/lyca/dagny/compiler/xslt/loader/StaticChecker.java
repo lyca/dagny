@@ -44,7 +44,6 @@ import de.lyca.dagny.compiler.xslt.model.WhitespaceRule;
 import de.lyca.dagny.compiler.xslt.model.WithParamInstruction;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 import de.lyca.dagny.runtime.error.StaticError;
-import de.lyca.dagny.runtime.error.XsltStaticError;
 
 import java.util.List;
 import java.util.Map;
@@ -156,7 +155,7 @@ public final class StaticChecker {
                     if ((eq != null && context.usedPackagePrivateTemplates().contains(eq)) ||
                         context.usedPackagePrivateTemplates().contains(ct.name()) ||
                         (uri == null && context.usedPackagePrivateTemplates().contains(local))) {
-                        throw new XsltStaticError("XTSE0650", "Cannot call private template of used package: " + ct.name());
+                        throw new StaticError("XTSE0650", "Cannot call private template of used package: " + ct.name());
                     }
                 }
                 if (ct.withParams() != null) {
@@ -212,7 +211,7 @@ public final class StaticChecker {
                 if ((eq != null && context.usedPackagePrivateAttributeSets().contains(eq)) ||
                     context.usedPackagePrivateAttributeSets().contains(use) ||
                     (uri == null && context.usedPackagePrivateAttributeSets().contains(local))) {
-                    throw new XsltStaticError("XTSE0710", "Cannot use private attribute-set of used package: " + use);
+                    throw new StaticError("XTSE0710", "Cannot use private attribute-set of used package: " + use);
                 }
             }
         }
@@ -232,10 +231,10 @@ public final class StaticChecker {
             boolean isLocalFn = (eq != null && localFunctions.contains(eq)) || (uri == null && localFunctions.contains(fn.localName() + "#" + arity));
             if (!isLocalFn) {
                 if (eq != null && context.usedPackagePrivateFunctions().contains(eq)) {
-                    throw new XsltStaticError("XPST0017", "Cannot call private function of used package: " + fn.prefix() + ":" + fn.localName() + "#" + arity);
+                    throw new StaticError("XPST0017", "Cannot call private function of used package: " + fn.prefix() + ":" + fn.localName() + "#" + arity);
                 }
                 if (uri == null && context.usedPackagePrivateFunctions().contains(fn.localName() + "#" + arity)) {
-                    throw new XsltStaticError("XPST0017", "Cannot call private function of used package: " + fn.localName() + "#" + arity);
+                    throw new StaticError("XPST0017", "Cannot call private function of used package: " + fn.localName() + "#" + arity);
                 }
             }
             for (XPathNode arg : fn.arguments()) {
@@ -251,10 +250,10 @@ public final class StaticChecker {
             String local = colon > 0 ? fName.substring(colon + 1) : fName;
             String eq = (uri != null && !uri.isEmpty()) ? "Q{" + uri + "}" + local + "#" + arity : null;
             if (eq != null && context.usedPackagePrivateFunctions().contains(eq)) {
-                throw new XsltStaticError("XPST0017", "Cannot reference private function of used package: " + fName + "#" + arity);
+                throw new StaticError("XPST0017", "Cannot reference private function of used package: " + fName + "#" + arity);
             }
             if (uri == null && context.usedPackagePrivateFunctions().contains(local + "#" + arity)) {
-                throw new XsltStaticError("XPST0017", "Cannot reference private function of used package: " + local + "#" + arity);
+                throw new StaticError("XPST0017", "Cannot reference private function of used package: " + local + "#" + arity);
             }
             return;
         }

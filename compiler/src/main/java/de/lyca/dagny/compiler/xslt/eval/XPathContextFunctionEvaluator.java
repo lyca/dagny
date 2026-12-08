@@ -5,8 +5,8 @@ package de.lyca.dagny.compiler.xslt.eval;
 
 import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator.DynamicContext;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
@@ -103,7 +103,7 @@ final class XPathContextFunctionEvaluator {
             case "document-uri", "nilled", "root" -> {
                 if ((isFnOrXpath && !"root".equals(name)) || (isFn && "root".equals(name))) {
                     if (arity > 1) {
-                        throw new XsltStaticError("XPST0017", "fn:" + name + "() takes 0 or 1 arguments");
+                        throw new StaticError("XPST0017", "fn:" + name + "() takes 0 or 1 arguments");
                     }
                 }
                 yield null;
@@ -113,7 +113,7 @@ final class XPathContextFunctionEvaluator {
             case "regex-group" -> isFn ? evalRegexGroup(fn, ctx) : null;
             case "current" -> {
                 if (isFnOrXsl && arity != 0) {
-                    throw new XsltStaticError("XPST0017", "current() takes 0 arguments");
+                    throw new StaticError("XPST0017", "current() takes 0 arguments");
                 }
                 yield null;
             }
@@ -129,7 +129,7 @@ final class XPathContextFunctionEvaluator {
             case "transform" -> {
                 if (!isFn || arity != 1) yield null;
                 Sequence arg0 = evalArg(fn, 0, ctx);
-                if (arg0 == null || arg0.isEmpty()) throw new de.lyca.dagny.runtime.error.XsltTypeError("XPTY0004", "Options parameter for fn:transform cannot be empty");
+                if (arg0 == null || arg0.isEmpty()) throw new de.lyca.dagny.runtime.error.TypeError("XPTY0004", "Options parameter for fn:transform cannot be empty");
                 yield de.lyca.dagny.compiler.codegen.TransformFunctionRuntime.transform(ctx.controller(), arg0.head(), ctx.baseUri());
             }
             case "key" -> isFn ? evalKey(fn, ctx) : null;
@@ -168,39 +168,39 @@ final class XPathContextFunctionEvaluator {
     }
 
     private static Sequence throwDynamicForbidden(String fnName) {
-        throw new XsltDynamicError("XTDE3160", fnName + " is not allowed in dynamic XPath evaluation");
+        throw new DynamicError("XTDE3160", fnName + " is not allowed in dynamic XPath evaluation");
     }
 
     private static NodeItem requireFocusNode(DynamicContext ctx, String fnName, String absentCode) {
         if (ctx.isFocusAbsent()) {
-            throw new XsltDynamicError(absentCode, "Context item is absent for " + fnName);
+            throw new DynamicError(absentCode, "Context item is absent for " + fnName);
         }
         Item ci = ctx.contextItem();
         if (ci instanceof NodeItem ni) return ni;
         if (ci instanceof StreamedNodeItem sni) return sni.snapshot();
         if (ci != null) {
-            throw new XsltDynamicError("XPTY0004", "Context item for " + fnName + " is not a node");
+            throw new DynamicError("XPTY0004", "Context item for " + fnName + " is not a node");
         }
         if (ctx.contextNode() >= 0 && ctx.store() != null) {
             return NodeItem.of(ctx.store(), ctx.contextNode());
         }
-        throw new XsltDynamicError(absentCode, "Context item is absent for " + fnName);
+        throw new DynamicError(absentCode, "Context item is absent for " + fnName);
     }
 
     private static Sequence evalCurrent(DynamicContext ctx) {
         if (ctx.isStaticContext()) {
-            throw new XsltStaticError("XPST0017", "fn:current() is not allowed in a static expression");
+            throw new StaticError("XPST0017", "fn:current() is not allowed in a static expression");
         }
         if (ctx.isDynamicEvaluation()) {
             throwDynamicForbidden("fn:current()");
         }
         if (ctx.isFocusAbsent()) {
-            throw new XsltDynamicError("XTDE1360", "Context item is absent for fn:current()");
+            throw new DynamicError("XTDE1360", "Context item is absent for fn:current()");
         }
         Controller c = ctx.controller() != null ? ctx.controller() : Controller.current();
         if (c != null) {
             if (c.hasPinnedCurrentBarrier()) {
-                throw new XsltDynamicError("XTDE1360", "Context item is absent for fn:current()");
+                throw new DynamicError("XTDE1360", "Context item is absent for fn:current()");
             }
             Item pinned = c.pinnedCurrentItem();
             if (pinned != null) {
@@ -213,12 +213,12 @@ final class XPathContextFunctionEvaluator {
         if (ctx.currentNode() != NodeStore.NULL_NODE && ctx.store() != null) {
             return NodeItem.of(ctx.store(), ctx.currentNode());
         }
-        throw new XsltDynamicError("XTDE1360", "Context item is absent for fn:current()");
+        throw new DynamicError("XTDE1360", "Context item is absent for fn:current()");
     }
 
     private static Sequence evalDoc(FunctionCallExpr fn, DynamicContext ctx, boolean availableOnly) {
         if (fn.arguments().size() != 1) {
-            throw new XsltStaticError("XPST0017", (availableOnly ? "doc-available()" : "doc()") + " takes exactly 1 argument");
+            throw new StaticError("XPST0017", (availableOnly ? "doc-available()" : "doc()") + " takes exactly 1 argument");
         }
         Sequence arg = evalArg(fn, 0, ctx);
         return availableOnly
@@ -232,7 +232,7 @@ final class XPathContextFunctionEvaluator {
         }
         int arity = fn.arguments().size();
         if (arity == 0 || arity > 2) {
-            throw new XsltStaticError("XPST0017", "fn:document() takes 1 or 2 arguments");
+            throw new StaticError("XPST0017", "fn:document() takes 1 or 2 arguments");
         }
         Sequence uriSeq = evalArg(fn, 0, ctx);
         Sequence baseSeq = arity == 2 ? evalArg(fn, 1, ctx) : null;
@@ -241,10 +241,10 @@ final class XPathContextFunctionEvaluator {
 
     private static Sequence evalCurrentOutputUri(String name, int arity, DynamicContext ctx) {
         if (ctx.isStaticContext()) {
-            throw new XsltStaticError("XPST0017", "fn:" + name + "() is not allowed in a static expression");
+            throw new StaticError("XPST0017", "fn:" + name + "() is not allowed in a static expression");
         }
         if (arity != 0) {
-            throw new XsltStaticError("XPST0017", "fn:" + name + "() takes 0 arguments");
+            throw new StaticError("XPST0017", "fn:" + name + "() takes 0 arguments");
         }
         if (ctx.isDynamicEvaluation()) {
             throwDynamicForbidden("fn:" + name + "()");
@@ -264,7 +264,7 @@ final class XPathContextFunctionEvaluator {
         if (arity == 2) {
             return ContextFunctionRuntimeHelper.fnSerialize2(arg0, evalArg(fn, 1, ctx));
         }
-        throw new XsltStaticError("XPST0017", "fn:serialize() takes 1 or 2 arguments");
+        throw new StaticError("XPST0017", "fn:serialize() takes 1 or 2 arguments");
     }
 
     private static Sequence evalAccumulator(FunctionCallExpr fn, String name, DynamicContext ctx) {
@@ -272,10 +272,10 @@ final class XPathContextFunctionEvaluator {
             throwDynamicForbidden("fn:" + name + "()");
         }
         if (fn.arguments().size() != 1) {
-            throw new XsltStaticError("XPST0017", name + "() takes exactly 1 argument");
+            throw new StaticError("XPST0017", name + "() takes exactly 1 argument");
         }
         if (ctx.isFocusAbsent()) {
-            throw new XsltDynamicError("XTTE3360", "Context item is absent for " + name + "()");
+            throw new DynamicError("XTTE3360", "Context item is absent for " + name + "()");
         }
         boolean isAfter = "accumulator-after".equals(name);
         Sequence nameSeq = evalArg(fn, 0, ctx);
@@ -286,7 +286,7 @@ final class XPathContextFunctionEvaluator {
         }
         if (ctx.contextItem() instanceof StreamedNodeItem) {
             if (nameSeq == null || nameSeq.isEmpty()) {
-                throw new XsltDynamicError("XTDE3340", "Accumulator name cannot be empty sequence");
+                throw new DynamicError("XTDE3340", "Accumulator name cannot be empty sequence");
             }
             return Sequence.empty();
         }
@@ -296,7 +296,7 @@ final class XPathContextFunctionEvaluator {
             store = ni.nodeStore();
             nodeId = ni.nodeId();
         } else if (ctx.contextItem() != null || nodeId < 0 || store == null) {
-            throw new XsltDynamicError("XTTE3360", "Context item is not a node for " + name + "()");
+            throw new DynamicError("XTTE3360", "Context item is not a node for " + name + "()");
         }
         return isAfter
                 ? ContextFunctionRuntimeHelper.fnAccumulatorAfter(ctx.controller(), store, nodeId, nameSeq)
@@ -312,7 +312,7 @@ final class XPathContextFunctionEvaluator {
         if (arity == 1) {
             String errCode = publicId ? "XTDE1380" : "XTDE1370";
             if (ctx.isFocusAbsent()) {
-                throw new XsltDynamicError(errCode, "Context item is absent for " + fnLabel);
+                throw new DynamicError(errCode, "Context item is absent for " + fnLabel);
             }
             Item ci = ctx.contextItem();
             if (ci instanceof StreamedNodeItem sni) {
@@ -334,18 +334,18 @@ final class XPathContextFunctionEvaluator {
                     ? ContextFunctionRuntimeHelper.fnUnparsedEntityPublicId2(ctx.controller(), nameSeq, nodeSeq)
                     : ContextFunctionRuntimeHelper.fnUnparsedEntityUri2(ctx.controller(), nameSeq, nodeSeq);
         }
-        throw new XsltStaticError("XPST0017", fnLabel + " takes 1 or 2 arguments");
+        throw new StaticError("XPST0017", fnLabel + " takes 1 or 2 arguments");
     }
 
     private static Sequence evalRegexGroup(FunctionCallExpr fn, DynamicContext ctx) {
         if (ctx.isStaticContext()) {
-            throw new XsltStaticError("XPST0017", "fn:regex-group() is not allowed in a static expression");
+            throw new StaticError("XPST0017", "fn:regex-group() is not allowed in a static expression");
         }
         if (ctx.isDynamicEvaluation()) {
             throwDynamicForbidden("fn:regex-group()");
         }
         if (fn.arguments().size() != 1) {
-            throw new XsltStaticError("XPST0017", "fn:regex-group() takes exactly 1 argument");
+            throw new StaticError("XPST0017", "fn:regex-group() takes exactly 1 argument");
         }
         return ContextFunctionRuntimeHelper.fnRegexGroup(ctx.controller(), evalArg(fn, 0, ctx));
     }
@@ -369,7 +369,7 @@ final class XPathContextFunctionEvaluator {
     private static Sequence evalTextDoc(FunctionCallExpr fn, DynamicContext ctx, int kind) {
         int arity = fn.arguments().size();
         if (arity == 0 || arity > 2) {
-            throw new XsltStaticError("XPST0017", "fn:" + fn.localName() + "() takes 1 or 2 arguments");
+            throw new StaticError("XPST0017", "fn:" + fn.localName() + "() takes 1 or 2 arguments");
         }
         Sequence hrefSeq = evalArg(fn, 0, ctx);
         if (arity == 1) {
@@ -391,7 +391,7 @@ final class XPathContextFunctionEvaluator {
 
     private static Sequence evalStreamAvailable(FunctionCallExpr fn, DynamicContext ctx) {
         if (fn.arguments().size() != 1) {
-            throw new XsltStaticError("XPST0017", "fn:stream-available() takes 1 argument");
+            throw new StaticError("XPST0017", "fn:stream-available() takes 1 argument");
         }
         return ContextFunctionRuntimeHelper.fnStreamAvailable(ctx.controller(), evalArg(fn, 0, ctx));
     }
@@ -399,7 +399,7 @@ final class XPathContextFunctionEvaluator {
     private static Sequence evalKey(FunctionCallExpr fn, DynamicContext ctx) {
         int arity = fn.arguments().size();
         if (arity < 2 || arity > 3) {
-            throw new XsltStaticError("XPST0017", "key() expects 2 or 3 arguments");
+            throw new StaticError("XPST0017", "key() expects 2 or 3 arguments");
         }
         if (arity == 2 && ctx.isDynamicEvaluation()) {
             throwDynamicForbidden("2-argument key()");
@@ -419,7 +419,7 @@ final class XPathContextFunctionEvaluator {
         String label = fn.localName() + "()";
         int arity = fn.arguments().size();
         if (arity < 1 || arity > 2) {
-            throw new XsltStaticError("XPST0017", label + " expects 1 or 2 arguments");
+            throw new StaticError("XPST0017", label + " expects 1 or 2 arguments");
         }
         Sequence refs = evalArg(fn, 0, ctx);
         if (arity == 2) {

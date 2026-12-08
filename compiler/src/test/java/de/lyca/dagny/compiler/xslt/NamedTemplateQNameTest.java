@@ -6,7 +6,7 @@ package de.lyca.dagny.compiler.xslt;
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -95,7 +95,7 @@ class NamedTemplateQNameTest {
                 """;
 
         assertThatThrownBy(() -> new XsltLoader().load(new StringReader(xsltTemplate)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0080");
 
         String xsltCall = """
@@ -108,7 +108,7 @@ class NamedTemplateQNameTest {
                 """;
 
         assertThatThrownBy(() -> new XsltLoader().load(new StringReader(xsltCall)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0080");
     }
 
@@ -124,7 +124,7 @@ class NamedTemplateQNameTest {
                 """;
 
         assertThatThrownBy(() -> new XsltLoader().load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0280");
     }
 
@@ -143,7 +143,7 @@ class NamedTemplateQNameTest {
                 """;
 
         assertThatThrownBy(() -> new XsltLoader().load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0660");
     }
 }

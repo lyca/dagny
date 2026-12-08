@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
@@ -50,7 +50,7 @@ public final class MessageRuntime {
         if (!trimmedTerm.isEmpty() && !trimmedTerm.equalsIgnoreCase("yes") && !trimmedTerm.equalsIgnoreCase("no")
                 && !trimmedTerm.equalsIgnoreCase("true") && !trimmedTerm.equalsIgnoreCase("false")
                 && !trimmedTerm.equals("1") && !trimmedTerm.equals("0")) {
-            throw new XsltDynamicError("XTDE0030", "Invalid boolean value for terminate attribute on xsl:message: " + terminate);
+            throw new DynamicError("XTDE0030", "Invalid boolean value for terminate attribute on xsl:message: " + terminate);
         }
         boolean term = "yes".equalsIgnoreCase(trimmedTerm) || "true".equalsIgnoreCase(trimmedTerm) || "1".equals(trimmedTerm);
         MessageListener listener = controller != null ? controller.messageListener() : null;
@@ -62,7 +62,7 @@ public final class MessageRuntime {
             if (!isValidQNameOrEQName(code)) {
                 code = "XTMM9000";
             }
-            throw new XsltDynamicError(code, message != null ? message : "Transformation terminated by xsl:message");
+            throw new DynamicError(code, message != null ? message : "Transformation terminated by xsl:message");
         }
     }
 
@@ -73,7 +73,7 @@ public final class MessageRuntime {
             if (!isValidQNameOrEQName(code)) {
                 code = "XTMM9001";
             }
-            throw new XsltDynamicError(code, message != null ? message : "Assertion failed");
+            throw new DynamicError(code, message != null ? message : "Assertion failed");
         }
     }
 

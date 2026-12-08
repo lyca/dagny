@@ -449,7 +449,7 @@ final class InstructionAvtCompiler {
                     contentTry.invokestatic(ctx.cdHelper(), "combineMessage",
                             MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
                     contentTry.astore(msgContentSlot);
-                }, contentCatches -> contentCatches.catching(ClassDesc.of("de.lyca.dagny.runtime.error.XsltException"), contentCatch -> {
+                }, contentCatches -> contentCatches.catching(ClassDesc.of("de.lyca.dagny.runtime.error.XPathException"), contentCatch -> {
                     contentCatch.pop();
                     contentCatch.aload(savedSerSlot);
                     contentCatch.astore(4);

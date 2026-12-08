@@ -21,8 +21,7 @@ import de.lyca.dagny.runtime.xdm.XsCastHelper;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.error.StructuredQName;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.TypeError;
 
 import de.lyca.dagny.runtime.type.AtomicItemType;
 import de.lyca.dagny.runtime.type.Occurrence;
@@ -274,10 +273,10 @@ public final class FunctionRegistry {
 
         // Accumulator functions
         register(FN_URI, "accumulator-before", 1, args -> {
-            throw new de.lyca.dagny.runtime.error.XsltDynamicError("XPDY0002", "Context item is absent for accumulator-before()");
+            throw new de.lyca.dagny.runtime.error.DynamicError("XPDY0002", "Context item is absent for accumulator-before()");
         });
         register(FN_URI, "accumulator-after", 1, args -> {
-            throw new de.lyca.dagny.runtime.error.XsltDynamicError("XPDY0002", "Context item is absent for accumulator-after()");
+            throw new de.lyca.dagny.runtime.error.DynamicError("XPDY0002", "Context item is absent for accumulator-after()");
         });
 
         // Node / Identifier functions
@@ -395,19 +394,19 @@ public final class FunctionRegistry {
         register(FN_URI, "deep-equal", 3, args -> BuiltInFunctions.deepEqual(args[0], args[1], args[2]));
 
         // Node / Tree Navigation and Copying
-        register(FN_URI, "copy-of", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
+        register(FN_URI, "copy-of", 0, args -> { throw new DynamicError("XPDY0002", "Context item is absent"); });
         register(FN_URI, "copy-of", 1, args -> BuiltInFunctions.copyOf(args[0]));
-        register(FN_URI, "snapshot", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
+        register(FN_URI, "snapshot", 0, args -> { throw new DynamicError("XPDY0002", "Context item is absent"); });
         register(FN_URI, "snapshot", 1, args -> BuiltInFunctions.snapshot(args[0]));
         register(FN_URI, "outermost", 1, args -> BuiltInFunctions.outermost(args[0]));
         register(FN_URI, "innermost", 1, args -> BuiltInFunctions.innermost(args[0]));
-        register(FN_URI, "has-children", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
+        register(FN_URI, "has-children", 0, args -> { throw new DynamicError("XPDY0002", "Context item is absent"); });
         register(FN_URI, "has-children", 1, args -> BuiltInFunctions.hasChildren(args[0]));
-        register(FN_URI, "path", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
+        register(FN_URI, "path", 0, args -> { throw new DynamicError("XPDY0002", "Context item is absent"); });
         register(FN_URI, "path", 1, args -> BuiltInFunctions.path(args[0]));
-        register(FN_URI, "root", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
+        register(FN_URI, "root", 0, args -> { throw new DynamicError("XPDY0002", "Context item is absent"); });
         register(FN_URI, "root", 1, args -> BuiltInFunctions.root(args[0]));
-        register(FN_URI, "base-uri", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
+        register(FN_URI, "base-uri", 0, args -> { throw new DynamicError("XPDY0002", "Context item is absent"); });
         register(FN_URI, "base-uri", 1, args -> BuiltInFunctions.baseUri(args[0]));
         register(FN_URI, "static-base-uri", 0, args -> {
             Controller c = Controller.current();
@@ -417,7 +416,7 @@ public final class FunctionRegistry {
         register(FN_URI, "resolve-uri", 1, args -> {
             Controller c = Controller.current();
             String base = c != null ? c.baseUri() : null;
-            if (base == null) throw new XsltDynamicError("FONS0005", "Base URI is absent in static context");
+            if (base == null) throw new DynamicError("FONS0005", "Base URI is absent in static context");
             return BuiltInFunctions.resolveUri(args[0], StringValue.of(base));
         });
         register(FN_URI, "resolve-uri", 2, args -> BuiltInFunctions.resolveUri(args[0], args[1]));
@@ -430,13 +429,13 @@ public final class FunctionRegistry {
         register(FN_URI, "current-merge-group", 0, args -> BuiltInFunctions.currentMergeGroup());
         register(FN_URI, "current-merge-group", 1, args -> BuiltInFunctions.currentMergeGroup(args[0]));
         register(FN_URI, "current-merge-key", 0, args -> BuiltInFunctions.currentMergeKey());
-        register(FN_URI, "node-name", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
+        register(FN_URI, "node-name", 0, args -> { throw new DynamicError("XPDY0002", "Context item is absent"); });
         register(FN_URI, "node-name", 1, args -> BuiltInFunctions.nodeName(args[0]));
-        register(FN_URI, "name", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
+        register(FN_URI, "name", 0, args -> { throw new DynamicError("XPDY0002", "Context item is absent"); });
         register(FN_URI, "name", 1, args -> BuiltInFunctions.name(args[0]));
-        register(FN_URI, "local-name", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
+        register(FN_URI, "local-name", 0, args -> { throw new DynamicError("XPDY0002", "Context item is absent"); });
         register(FN_URI, "local-name", 1, args -> BuiltInFunctions.localName(args[0]));
-        register(FN_URI, "namespace-uri", 0, args -> { throw new XsltDynamicError("XPDY0002", "Context item is absent"); });
+        register(FN_URI, "namespace-uri", 0, args -> { throw new DynamicError("XPDY0002", "Context item is absent"); });
         register(FN_URI, "namespace-uri", 1, args -> BuiltInFunctions.namespaceUri(args[0]));
         register(FN_URI, "in-scope-prefixes", 1, args -> BuiltInFunctions.inScopePrefixes(args[0]));
         register(FN_URI, "namespace-uri-for-prefix", 2, args -> BuiltInFunctions.namespaceUriForPrefix(args[0], args[1]));
@@ -454,8 +453,8 @@ public final class FunctionRegistry {
         register(FN_URI, "random-number-generator", 1, args -> UriCollectionAndMiscFunctions.randomNumberGenerator(args[0]));
         register(FN_URI, "environment-variable", 1, args -> UriCollectionAndMiscFunctions.environmentVariable(args[0]));
         register(FN_URI, "available-environment-variables", 0, args -> UriCollectionAndMiscFunctions.availableEnvironmentVariables());
-        register(FN_URI, "load-xquery-module", 1, args -> { throw new XsltDynamicError("FOQM0006", "No XQuery processor is available"); });
-        register(FN_URI, "load-xquery-module", 2, args -> { throw new XsltDynamicError("FOQM0006", "No XQuery processor is available"); });
+        register(FN_URI, "load-xquery-module", 1, args -> { throw new DynamicError("FOQM0006", "No XQuery processor is available"); });
+        register(FN_URI, "load-xquery-module", 2, args -> { throw new DynamicError("FOQM0006", "No XQuery processor is available"); });
         register(FN_URI, "collection", 0, args -> BuiltInFunctions.collection());
         register(FN_URI, "collection", 1, args -> BuiltInFunctions.collection(args[0]));
         register(FN_URI, "uri-collection", 0, args -> BuiltInFunctions.uriCollection());
@@ -476,28 +475,28 @@ public final class FunctionRegistry {
 
         // Accessor / Node functions
         register(FN_URI, "document-uri", 0, args -> {
-            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:document-uri#0");
+            throw new DynamicError("XPDY0002", "Context item is absent for fn:document-uri#0");
         });
         register(FN_URI, "document-uri", 1, args -> BuiltInFunctions.documentUri(args[0]));
         register(FN_URI, "nilled", 0, args -> {
-            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:nilled#0");
+            throw new DynamicError("XPDY0002", "Context item is absent for fn:nilled#0");
         });
         register(FN_URI, "nilled", 1, args -> BuiltInFunctions.nilled(args[0]));
 
         // Introspection / Static context functions
         register("", "current", 0, args -> {
-            throw new XsltDynamicError("XTDE1360", "Context item is absent for current()");
+            throw new DynamicError("XTDE1360", "Context item is absent for current()");
         });
         register(FN_URI, "current", 0, args -> {
-            throw new XsltDynamicError("XTDE1360", "Context item is absent for fn:current()");
+            throw new DynamicError("XTDE1360", "Context item is absent for fn:current()");
         });
         register(FN_URI, "available-system-properties", 0, args -> BuiltInFunctions.availableSystemProperties());
         register(FN_URI, "unparsed-entity-uri", 1, args -> {
-            throw new XsltDynamicError("XTDE1370", "Context item is absent for fn:unparsed-entity-uri#1");
+            throw new DynamicError("XTDE1370", "Context item is absent for fn:unparsed-entity-uri#1");
         });
         register(FN_URI, "unparsed-entity-uri", 2, args -> BuiltInFunctions.unparsedEntityUri(args[0], args[1]));
         register(FN_URI, "unparsed-entity-public-id", 1, args -> {
-            throw new XsltDynamicError("XTDE1380", "Context item is absent for fn:unparsed-entity-public-id#1");
+            throw new DynamicError("XTDE1380", "Context item is absent for fn:unparsed-entity-public-id#1");
         });
         register(FN_URI, "unparsed-entity-public-id", 2, args -> BuiltInFunctions.unparsedEntityPublicId(args[0], args[1]));
         register(FN_URI, "system-property", 1, args -> BuiltInFunctions.systemProperty(args[0]));
@@ -662,21 +661,21 @@ public final class FunctionRegistry {
         String uri = "";
         if (!uriAtom.isEmpty()) {
             if (uriAtom.size() != 1) {
-                throw new XsltTypeError("XPTY0004", "First argument to fn:QName must be zero or one xs:string");
+                throw new TypeError("XPTY0004", "First argument to fn:QName must be zero or one xs:string");
             }
             Item uHead = uriAtom.head();
             if (!(uHead instanceof StringValue || uHead instanceof UntypedAtomic || uHead instanceof AnyUriValue)) {
-                throw new XsltTypeError("XPTY0004", "First argument to fn:QName must be xs:string?, found: " + uHead);
+                throw new TypeError("XPTY0004", "First argument to fn:QName must be xs:string?, found: " + uHead);
             }
             uri = uHead.stringValue();
         }
         Sequence qAtom = qnameArg != null ? XdmCoercion.atomize(qnameArg) : Sequence.empty();
         if (qAtom.size() != 1) {
-            throw new XsltTypeError("XPTY0004", "Second argument to fn:QName must be a single xs:string");
+            throw new TypeError("XPTY0004", "Second argument to fn:QName must be a single xs:string");
         }
         Item qHead = qAtom.head();
         if (!(qHead instanceof StringValue || qHead instanceof UntypedAtomic || qHead instanceof AnyUriValue)) {
-            throw new XsltTypeError("XPTY0004", "Second argument to fn:QName must be xs:string, found: " + qHead);
+            throw new TypeError("XPTY0004", "Second argument to fn:QName must be xs:string, found: " + qHead);
         }
         String qname = qHead.stringValue();
         int colon = qname.indexOf(':');
@@ -686,13 +685,13 @@ public final class FunctionRegistry {
             prefix = qname.substring(0, colon);
             local = qname.substring(colon + 1);
             if (!TypeValidator.isValidNCName(prefix) || !TypeValidator.isValidNCName(local)) {
-                throw new XsltDynamicError("FOCA0002", "Invalid lexical QName: '" + qname + "'");
+                throw new DynamicError("FOCA0002", "Invalid lexical QName: '" + qname + "'");
             }
             if (uri.isEmpty()) {
-                throw new XsltDynamicError("FOCA0002", "Prefixed QName requires non-empty namespace URI: '" + qname + "'");
+                throw new DynamicError("FOCA0002", "Prefixed QName requires non-empty namespace URI: '" + qname + "'");
             }
         } else if (!TypeValidator.isValidNCName(local)) {
-            throw new XsltDynamicError("FOCA0002", "Invalid lexical QName: '" + qname + "'");
+            throw new DynamicError("FOCA0002", "Invalid lexical QName: '" + qname + "'");
         }
         return QNameValue.of(prefix, uri, local);
     }
@@ -705,7 +704,7 @@ public final class FunctionRegistry {
         if (head instanceof QNameValue qv) {
             return StructuredQName.fromQName(qv);
         }
-        throw new XsltTypeError("XPTY0004", "First argument to fn:error must be an xs:QName, found: " + head);
+        throw new TypeError("XPTY0004", "First argument to fn:error must be an xs:QName, found: " + head);
     }
 
     private record FunctionKey(String uri, String localName, int arity) {

@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.collation;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 
 import java.lang.Character.UnicodeScript;
 import java.util.ArrayList;
@@ -104,7 +104,7 @@ final class UcaCollationParams {
         }
 
         if (invalidReason != null && !fallback) {
-            throw new XsltDynamicError("FOCH0002", invalidReason + " in collation URI: " + uri);
+            throw new DynamicError("FOCH0002", invalidReason + " in collation URI: " + uri);
         }
 
         Locale locale = Locale.ROOT;
@@ -240,7 +240,7 @@ final class UcaCollationParams {
 
     private static void rejectIfStrict(boolean fallback, String uri, String message) {
         if (!fallback) {
-            throw new XsltDynamicError("FOCH0002", message + " in collation URI: " + uri);
+            throw new DynamicError("FOCH0002", message + " in collation URI: " + uri);
         }
     }
 

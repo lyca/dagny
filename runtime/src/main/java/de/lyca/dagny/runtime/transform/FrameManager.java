@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.AbstractVariableSequence;
@@ -132,7 +132,7 @@ public final class FrameManager {
         if (val == null) return Sequence.empty();
         if (val instanceof ErrorSequence es) throw es.error();
         if (val instanceof AbstractVariableSequence avs) {
-            throw new XsltDynamicError("XTDE3052", "Cannot evaluate abstract variable: " + avs.name());
+            throw new DynamicError("XTDE3052", "Cannot evaluate abstract variable: " + avs.name());
         }
         return val;
     }

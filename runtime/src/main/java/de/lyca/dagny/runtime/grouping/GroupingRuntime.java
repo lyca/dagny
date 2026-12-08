@@ -5,8 +5,8 @@ package de.lyca.dagny.runtime.grouping;
 
 import de.lyca.dagny.runtime.collation.Collation;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 import de.lyca.dagny.runtime.fn.regex.XPathRegexTranslator;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -78,7 +78,7 @@ public final class GroupingRuntime {
         }
         if (ast == null) {
             if (contextNode < 0) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent");
+                throw new DynamicError("XPDY0002", "Context item is absent");
             }
             int[] buf = new int[16];
             int count = 0;
@@ -237,7 +237,7 @@ public final class GroupingRuntime {
             collation = CollationRegistry.getCollation(collationUri != null ? collationUri : defaultCollation);
         } catch (de.lyca.dagny.runtime.error.XPathException e) {
             if ("FOCH0002".equals(e.getErrorCode())) {
-                throw new XsltDynamicError("XTDE1110", e.getMessage(), e);
+                throw new DynamicError("XTDE1110", e.getMessage(), e);
             }
             throw e;
         }
@@ -453,7 +453,7 @@ public final class GroupingRuntime {
             return Collections.emptyList();
         }
         if (seq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "select expression in xsl:analyze-string evaluated to a sequence of more than one item");
+            throw new TypeError("XPTY0004", "select expression in xsl:analyze-string evaluated to a sequence of more than one item");
         }
         String inputStr = BuiltInFunctions.requireStringOrUntyped(seq);
 
@@ -477,7 +477,7 @@ public final class GroupingRuntime {
                 }
                 case 'x' -> patternFlags |= Pattern.COMMENTS;
                 case 'q' -> quote = true;
-                default -> throw new XsltDynamicError("XTDE1145", "Invalid regex flag: '" + f + "'");
+                default -> throw new DynamicError("XTDE1145", "Invalid regex flag: '" + f + "'");
             }
         }
 
@@ -490,7 +490,7 @@ public final class GroupingRuntime {
                 pattern = Pattern.compile(translated, (patternFlags & ~Pattern.COMMENTS) | Pattern.UNIX_LINES);
             }
         } catch (Exception e) {
-            throw new XsltDynamicError("XTDE1140", "Invalid regular expression: " + regexStr, e);
+            throw new DynamicError("XTDE1140", "Invalid regular expression: " + regexStr, e);
         }
 
         Matcher m = pattern.matcher(inputStr);
@@ -588,6 +588,6 @@ public final class GroupingRuntime {
         if (d1.durationType() == AtomicType.DAY_TIME_DURATION && d2.durationType() == AtomicType.DAY_TIME_DURATION) {
             return d1.totalSecondsBigDecimal().compareTo(d2.totalSecondsBigDecimal());
         }
-        throw new XsltDynamicError("XTDE1030", "Cannot compare duration types: " + d1.durationType() + " vs " + d2.durationType());
+        throw new DynamicError("XTDE1030", "Cannot compare duration types: " + d1.durationType() + " vs " + d2.durationType());
     }
 }

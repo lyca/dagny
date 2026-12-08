@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.serializer;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 
 import java.io.IOException;
 import java.io.StringWriter;
@@ -21,7 +21,7 @@ public class InMemoryResultDocumentHandler implements ResultDocumentHandler {
     @Override
     public synchronized XmlSerializer openResultDocument(String href, OutputProperties properties) throws IOException {
         if (!openedHrefs.add(href)) {
-            throw new XsltDynamicError("XTDE1490", "Cannot write more than one result document to the same URI: " + href);
+            throw new DynamicError("XTDE1490", "Cannot write more than one result document to the same URI: " + href);
         }
         StringWriter writer = new StringWriter();
         writers.put(href, writer);

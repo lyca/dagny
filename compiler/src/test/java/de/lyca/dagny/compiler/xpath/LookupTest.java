@@ -7,10 +7,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
-import de.lyca.dagny.runtime.error.XsltException;
+import de.lyca.dagny.runtime.error.XPathException;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -384,10 +384,10 @@ public class LookupTest {
     private static Throwable findCauseWithErrorCode(Throwable t, String code) {
         Throwable curr = t;
         while (curr != null) {
-            if (curr instanceof XsltException xe && code.equals(xe.errorCode())) {
+            if (curr instanceof XPathException xe && code.equals(xe.errorCode())) {
                 return curr;
             }
-            if (curr instanceof XsltDynamicError de && code.equals(de.errorCode())) {
+            if (curr instanceof DynamicError de && code.equals(de.errorCode())) {
                 return curr;
             }
             if (curr.getMessage() != null && curr.getMessage().contains(code)) {

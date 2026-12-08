@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.fn;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.xdm.DateTimeValue;
 import de.lyca.dagny.runtime.xdm.DateValue;
 import de.lyca.dagny.runtime.xdm.Item;
@@ -62,7 +62,7 @@ final class DateTimePictureFormatter {
             return Sequence.empty();
         }
         if (pictureSeq == null || pictureSeq.isEmpty()) {
-            throw new XsltDynamicError("FOFD1340", "Empty picture string");
+            throw new DynamicError("FOFD1340", "Empty picture string");
         }
         String picture = pictureSeq.head().stringValue();
         String lang = (langSeq != null && !langSeq.isEmpty()) ? langSeq.head().stringValue().trim() : null;
@@ -103,14 +103,14 @@ final class DateTimePictureFormatter {
 
         if (head instanceof DateValue dv) {
             if (kind == TemporalKind.TIME) {
-                throw new XsltDynamicError("FOFD1350", "Cannot format xs:date as time");
+                throw new DynamicError("FOFD1350", "Cannot format xs:date as time");
             }
             date = dv.asLocalDate();
             offset = dv.offset();
             raw = dv.rawString();
         } else if (head instanceof TimeValue tv) {
             if (kind == TemporalKind.DATE) {
-                throw new XsltDynamicError("FOFD1350", "Cannot format xs:time as date");
+                throw new DynamicError("FOFD1350", "Cannot format xs:time as date");
             }
             time = tv.asLocalTime();
             offset = tv.offset();
@@ -135,7 +135,7 @@ final class DateTimePictureFormatter {
                     time = ldt.toLocalTime();
                 }
             } catch (Exception e) {
-                throw new XsltDynamicError("FORG0001", "Invalid temporal value: " + str);
+                throw new DynamicError("FORG0001", "Invalid temporal value: " + str);
             }
         }
 
@@ -192,27 +192,27 @@ final class DateTimePictureFormatter {
             uri = eq.group(1);
             local = eq.group(2);
             if (!isValidNCName(local)) {
-                throw new XsltDynamicError("FOFD1340", "Invalid calendar EQName: " + calRaw);
+                throw new DynamicError("FOFD1340", "Invalid calendar EQName: " + calRaw);
             }
         } else if (calRaw.contains("{") || calRaw.contains("}")) {
-            throw new XsltDynamicError("FOFD1340", "Malformed calendar EQName: " + calRaw);
+            throw new DynamicError("FOFD1340", "Malformed calendar EQName: " + calRaw);
         } else {
             int colon = calRaw.indexOf(':');
             if (colon >= 0) {
                 String prefix = calRaw.substring(0, colon);
                 String name = calRaw.substring(colon + 1);
                 if (!isValidNCName(prefix) || !isValidNCName(name)) {
-                    throw new XsltDynamicError("FOFD1340", "Invalid calendar QName: " + calRaw);
+                    throw new DynamicError("FOFD1340", "Invalid calendar QName: " + calRaw);
                 }
                 local = name;
             } else if (!isValidNCName(calRaw)) {
-                throw new XsltDynamicError("FOFD1340", "Invalid calendar NCName: " + calRaw);
+                throw new DynamicError("FOFD1340", "Invalid calendar NCName: " + calRaw);
             }
         }
 
         if (uri.isEmpty()) {
             if (!KNOWN_FO_CALENDARS.contains(local)) {
-                throw new XsltDynamicError("FOFD1340", "Unknown calendar designator: " + calRaw);
+                throw new DynamicError("FOFD1340", "Unknown calendar designator: " + calRaw);
             }
             if ("AD".equals(local) || "ISO".equals(local)) {
                 return new CalendarResolution(local, false);
@@ -263,7 +263,7 @@ final class DateTimePictureFormatter {
                 }
                 int close = picture.indexOf(']', i);
                 if (close < 0) {
-                    throw new XsltDynamicError("FOFD1340", "Unclosed variable marker '[' in picture: " + picture);
+                    throw new DynamicError("FOFD1340", "Unclosed variable marker '[' in picture: " + picture);
                 }
                 String rawMarker = stripXmlWhitespace(picture.substring(i + 1, close));
                 sb.append(evaluateComponent(date, time, offset, zoneId, rawMarker, kind, calendar, hasEra));
@@ -274,7 +274,7 @@ final class DateTimePictureFormatter {
                     i += 2;
                     continue;
                 }
-                throw new XsltDynamicError("FOFD1340", "Unescaped ']' in picture: " + picture);
+                throw new DynamicError("FOFD1340", "Unescaped ']' in picture: " + picture);
             } else {
                 sb.append(c);
                 i++;
@@ -305,7 +305,7 @@ final class DateTimePictureFormatter {
             boolean hasEra
     ) {
         if (marker.isEmpty()) {
-            throw new XsltDynamicError("FOFD1340", "Empty variable marker '[]'");
+            throw new DynamicError("FOFD1340", "Empty variable marker '[]'");
         }
         char comp = marker.charAt(0);
         String formatMod = marker.length() > 1 ? marker.substring(1) : "";
@@ -329,12 +329,12 @@ final class DateTimePictureFormatter {
 
         return switch (comp) {
             case 'Y' -> {
-                if (date == null) throw new XsltDynamicError("FOFD1350", "Date component 'Y' not available");
+                if (date == null) throw new DynamicError("FOFD1350", "Date component 'Y' not available");
                 int year = hasEra ? Math.abs(date.getYear()) : date.getYear();
                 yield DateTimeDecimalFormatter.formatNumericComponent(year, formatToken, minWidth, maxWidth, 1);
             }
             case 'M' -> {
-                if (date == null) throw new XsltDynamicError("FOFD1350", "Date component 'M' not available");
+                if (date == null) throw new DynamicError("FOFD1350", "Date component 'M' not available");
                 int month = date.getMonthValue();
                 if (formatToken.startsWith("N") || formatToken.startsWith("n")) {
                     yield formatNamedComponent(MONTH_NAMES[month - 1], formatToken, minWidth, maxWidth, false);
@@ -342,15 +342,15 @@ final class DateTimePictureFormatter {
                 yield DateTimeDecimalFormatter.formatNumericComponent(month, formatToken, minWidth, maxWidth, 1);
             }
             case 'D' -> {
-                if (date == null) throw new XsltDynamicError("FOFD1350", "Date component 'D' not available");
+                if (date == null) throw new DynamicError("FOFD1350", "Date component 'D' not available");
                 yield DateTimeDecimalFormatter.formatNumericComponent(date.getDayOfMonth(), formatToken, minWidth, maxWidth, 1);
             }
             case 'd' -> {
-                if (date == null) throw new XsltDynamicError("FOFD1350", "Date component 'd' not available");
+                if (date == null) throw new DynamicError("FOFD1350", "Date component 'd' not available");
                 yield DateTimeDecimalFormatter.formatNumericComponent(date.getDayOfYear(), formatToken, minWidth, maxWidth, 1);
             }
             case 'F' -> {
-                if (date == null) throw new XsltDynamicError("FOFD1350", "Date component 'F' not available");
+                if (date == null) throw new DynamicError("FOFD1350", "Date component 'F' not available");
                 DayOfWeek dow = date.getDayOfWeek();
                 if (formatToken.isEmpty() || formatToken.startsWith("N") || formatToken.startsWith("n")) {
                     String effectiveTok = formatToken.isEmpty() ? "Nn" : formatToken;
@@ -359,26 +359,26 @@ final class DateTimePictureFormatter {
                 yield DateTimeDecimalFormatter.formatNumericComponent(dow.getValue(), formatToken, minWidth, maxWidth, 1);
             }
             case 'W' -> {
-                if (date == null) throw new XsltDynamicError("FOFD1350", "Date component 'W' not available");
+                if (date == null) throw new DynamicError("FOFD1350", "Date component 'W' not available");
                 yield DateTimeDecimalFormatter.formatNumericComponent(
                         date.get(WeekFields.ISO.weekOfWeekBasedYear()), formatToken, minWidth, maxWidth, 1);
             }
             case 'w' -> {
-                if (date == null) throw new XsltDynamicError("FOFD1350", "Date component 'w' not available");
+                if (date == null) throw new DynamicError("FOFD1350", "Date component 'w' not available");
                 yield DateTimeDecimalFormatter.formatNumericComponent(
                         computeIsoWeekOfMonth(date), formatToken, minWidth, maxWidth, 1);
             }
             case 'H' -> {
-                if (time == null) throw new XsltDynamicError("FOFD1350", "Time component 'H' not available");
+                if (time == null) throw new DynamicError("FOFD1350", "Time component 'H' not available");
                 yield DateTimeDecimalFormatter.formatNumericComponent(time.getHour(), formatToken, minWidth, maxWidth, 1);
             }
             case 'h' -> {
-                if (time == null) throw new XsltDynamicError("FOFD1350", "Time component 'h' not available");
+                if (time == null) throw new DynamicError("FOFD1350", "Time component 'h' not available");
                 int h = time.getHour() % 12;
                 yield DateTimeDecimalFormatter.formatNumericComponent(h == 0 ? 12 : h, formatToken, minWidth, maxWidth, 1);
             }
             case 'P' -> {
-                if (time == null) throw new XsltDynamicError("FOFD1350", "Time component 'P' not available");
+                if (time == null) throw new DynamicError("FOFD1350", "Time component 'P' not available");
                 boolean pm = time.getHour() >= 12;
                 String res = switch (formatToken) {
                     case "Nn" -> pm ? "Pm" : "Am";
@@ -392,22 +392,22 @@ final class DateTimePictureFormatter {
                 yield res;
             }
             case 'm' -> {
-                if (time == null) throw new XsltDynamicError("FOFD1350", "Time component 'm' not available");
+                if (time == null) throw new DynamicError("FOFD1350", "Time component 'm' not available");
                 yield DateTimeDecimalFormatter.formatNumericComponent(time.getMinute(), formatToken, minWidth, maxWidth, 2);
             }
             case 's' -> {
-                if (time == null) throw new XsltDynamicError("FOFD1350", "Time component 's' not available");
+                if (time == null) throw new DynamicError("FOFD1350", "Time component 's' not available");
                 yield DateTimeDecimalFormatter.formatNumericComponent(time.getSecond(), formatToken, minWidth, maxWidth, 2);
             }
             case 'f' -> {
-                if (time == null) throw new XsltDynamicError("FOFD1350", "Time component 'f' not available");
+                if (time == null) throw new DynamicError("FOFD1350", "Time component 'f' not available");
                 yield DateTimeDecimalFormatter.formatFractionalSeconds(time, formatToken, hasWidth, minWidth, maxWidth);
             }
             case 'Z', 'z' -> DateTimeTimezoneFormatter.formatTimezone(
                     comp, formatToken, minWidth, maxWidth, offset, zoneId, date, time);
             case 'C' -> calendar != null && !calendar.isEmpty() ? calendar : "ISO";
             case 'E' -> {
-                if (date == null) throw new XsltDynamicError("FOFD1350", "Date component 'E' not available");
+                if (date == null) throw new DynamicError("FOFD1350", "Date component 'E' not available");
                 boolean ad = date.getYear() > 0;
                 String res = formatToken.startsWith("n") ? (ad ? "ad" : "bc") : (ad ? "AD" : "BC");
                 if (maxWidth != Integer.MAX_VALUE && res.length() > maxWidth) {
@@ -415,7 +415,7 @@ final class DateTimePictureFormatter {
                 }
                 yield res;
             }
-            default -> throw new XsltDynamicError("FOFD1340", "Invalid component specifier: " + comp);
+            default -> throw new DynamicError("FOFD1340", "Invalid component specifier: " + comp);
         };
     }
 
@@ -432,33 +432,33 @@ final class DateTimePictureFormatter {
     private static void validateComponentKind(char comp, TemporalKind kind) {
         if (kind == TemporalKind.TIME) {
             if ("YMDdFWwE".indexOf(comp) >= 0) {
-                throw new XsltDynamicError("FOFD1350", "Date component '" + comp + "' not available for xs:time");
+                throw new DynamicError("FOFD1350", "Date component '" + comp + "' not available for xs:time");
             }
         } else if (kind == TemporalKind.DATE) {
             if ("HhmsfP".indexOf(comp) >= 0) {
-                throw new XsltDynamicError("FOFD1350", "Time component '" + comp + "' not available for xs:date");
+                throw new DynamicError("FOFD1350", "Time component '" + comp + "' not available for xs:date");
             }
         }
     }
 
     private static int[] parseWidthModifier(String widthMod) {
         if (widthMod.isEmpty()) {
-            throw new XsltDynamicError("FOFD1340", "Empty width modifier");
+            throw new DynamicError("FOFD1340", "Empty width modifier");
         }
         int dash = widthMod.indexOf('-');
         if (dash >= 0) {
             if (widthMod.indexOf('-', dash + 1) >= 0) {
-                throw new XsltDynamicError("FOFD1340", "Invalid width modifier: " + widthMod);
+                throw new DynamicError("FOFD1340", "Invalid width modifier: " + widthMod);
             }
             String minStr = widthMod.substring(0, dash);
             String maxStr = widthMod.substring(dash + 1);
             if (minStr.isEmpty() || maxStr.isEmpty()) {
-                throw new XsltDynamicError("FOFD1340", "Invalid width modifier: " + widthMod);
+                throw new DynamicError("FOFD1340", "Invalid width modifier: " + widthMod);
             }
             int min = "*".equals(minStr) ? 0 : parsePositiveWidth(minStr);
             int max = "*".equals(maxStr) ? Integer.MAX_VALUE : parsePositiveWidth(maxStr);
             if (min > 0 && max != Integer.MAX_VALUE && min > max) {
-                throw new XsltDynamicError("FOFD1340", "Minimum width exceeds maximum width: " + widthMod);
+                throw new DynamicError("FOFD1340", "Minimum width exceeds maximum width: " + widthMod);
             }
             return new int[]{min, max};
         }
@@ -472,11 +472,11 @@ final class DateTimePictureFormatter {
         try {
             int v = Integer.parseInt(s);
             if (v <= 0) {
-                throw new XsltDynamicError("FOFD1340", "Width must be positive: " + s);
+                throw new DynamicError("FOFD1340", "Width must be positive: " + s);
             }
             return v;
         } catch (NumberFormatException e) {
-            throw new XsltDynamicError("FOFD1340", "Invalid width integer: " + s);
+            throw new DynamicError("FOFD1340", "Invalid width integer: " + s);
         }
     }
 

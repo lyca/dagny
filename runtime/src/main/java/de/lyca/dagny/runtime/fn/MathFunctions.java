@@ -4,8 +4,8 @@
 package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.transform.Controller;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.AtomicType;
@@ -59,14 +59,14 @@ public final class MathFunctions {
             return Double.NaN;
         }
         if (seq.size() > 1 && !NumericOperations.isBackwardsCompatible()) {
-            throw new XsltTypeError("XPTY0004", "fn:number argument cannot contain more than one item");
+            throw new TypeError("XPTY0004", "fn:number argument cannot contain more than one item");
         }
         Sequence atom = XdmCoercion.atomize(seq);
         if (atom.isEmpty()) {
             return Double.NaN;
         }
         if (atom.size() > 1 && !NumericOperations.isBackwardsCompatible()) {
-            throw new XsltTypeError("XPTY0004", "fn:number argument cannot atomize to more than one item");
+            throw new TypeError("XPTY0004", "fn:number argument cannot atomize to more than one item");
         }
         Item item = atom.head();
         if (item instanceof NumericItem ni) return ni.asDouble();
@@ -86,7 +86,7 @@ public final class MathFunctions {
             return Sequence.empty();
         }
         if (atom.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "fn:abs argument cannot contain more than one item");
+            throw new TypeError("XPTY0004", "fn:abs argument cannot contain more than one item");
         }
         Item item = atom.head();
         if (item instanceof UntypedAtomic ua) {
@@ -111,7 +111,7 @@ public final class MathFunctions {
         if (item instanceof DoubleValue dv) {
             return DoubleValue.of(Math.abs(dv.value()));
         }
-        throw new XsltTypeError("XPTY0004", "fn:abs argument must be numeric, got " + item.getClass().getSimpleName());
+        throw new TypeError("XPTY0004", "fn:abs argument must be numeric, got " + item.getClass().getSimpleName());
     }
 
     public static Sequence pow(Sequence xSeq, Sequence ySeq) {
@@ -124,14 +124,14 @@ public final class MathFunctions {
             return Sequence.empty();
         }
         if (atomX.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "First argument of math:pow cannot contain more than one item");
+            throw new TypeError("XPTY0004", "First argument of math:pow cannot contain more than one item");
         }
         Item xItem = atomX.head();
         if (xItem instanceof UntypedAtomic ua) {
             xItem = XdmCoercion.castAs(ua, AtomicType.DOUBLE);
         }
         if (!(xItem instanceof NumericItem nx)) {
-            throw new XsltTypeError("XPTY0004", "First argument of math:pow must be numeric, got " + xItem.getClass().getSimpleName());
+            throw new TypeError("XPTY0004", "First argument of math:pow must be numeric, got " + xItem.getClass().getSimpleName());
         }
         double x = nx.asDouble();
         if (x == 1.0 || (x == -1.0 && Double.isInfinite(y))) {
@@ -142,11 +142,11 @@ public final class MathFunctions {
 
     private static double requireNumericAsDouble(Sequence seq, String fnName, int argPos) {
         if (seq == null || seq.isEmpty()) {
-            throw new XsltTypeError("XPTY0004", fnName + " argument " + argPos + " cannot be empty");
+            throw new TypeError("XPTY0004", fnName + " argument " + argPos + " cannot be empty");
         }
         Sequence atom = XdmCoercion.atomize(seq);
         if (atom.isEmpty() || atom.size() > 1) {
-            throw new XsltTypeError("XPTY0004", fnName + " argument " + argPos + " must be a single numeric item");
+            throw new TypeError("XPTY0004", fnName + " argument " + argPos + " must be a single numeric item");
         }
         Item item = atom.head();
         if (item instanceof UntypedAtomic ua) {
@@ -155,7 +155,7 @@ public final class MathFunctions {
         if (item instanceof NumericItem ni) {
             return ni.asDouble();
         }
-        throw new XsltTypeError("XPTY0004", fnName + " argument " + argPos + " must be numeric, got " + item.getClass().getSimpleName());
+        throw new TypeError("XPTY0004", fnName + " argument " + argPos + " must be numeric, got " + item.getClass().getSimpleName());
     }
 
     public static Sequence round(Sequence seq) {
@@ -183,7 +183,7 @@ public final class MathFunctions {
             return NumericOperations.isBackwardsCompatible() ? DoubleValue.NaN : Sequence.empty();
         }
         if (atom.size() > 1 && !NumericOperations.isBackwardsCompatible()) {
-            throw new XsltTypeError("XPTY0004", "fn:" + (isFloor ? "floor" : "ceiling") + " argument cannot contain more than one item");
+            throw new TypeError("XPTY0004", "fn:" + (isFloor ? "floor" : "ceiling") + " argument cannot contain more than one item");
         }
         Item head = atom.head();
         if (head instanceof UntypedAtomic ua) {
@@ -203,7 +203,7 @@ public final class MathFunctions {
             double d = toDouble(atom);
             return DoubleValue.of(isFloor ? Math.floor(d) : Math.ceil(d));
         }
-        throw new XsltTypeError("XPTY0004", "fn:" + (isFloor ? "floor" : "ceiling")
+        throw new TypeError("XPTY0004", "fn:" + (isFloor ? "floor" : "ceiling")
                 + " argument must be numeric, got " + head.getClass().getSimpleName());
     }
 
@@ -219,7 +219,7 @@ public final class MathFunctions {
         if (first instanceof DurationValue dvFirst) {
             if (dvFirst.durationType() != AtomicType.YEAR_MONTH_DURATION
                     && dvFirst.durationType() != AtomicType.DAY_TIME_DURATION) {
-                throw new XsltTypeError("FORG0006", "Cannot average xs:duration in fn:avg: " + dvFirst);
+                throw new TypeError("FORG0006", "Cannot average xs:duration in fn:avg: " + dvFirst);
             }
             boolean isYM = dvFirst.durationType() == AtomicType.YEAR_MONTH_DURATION;
             int totalM = 0;
@@ -232,7 +232,7 @@ public final class MathFunctions {
                     else totalS += dv.totalSeconds();
                     count++;
                 } else {
-                    throw new XsltTypeError("FORG0006", "Cannot average mixed or invalid duration types in fn:avg");
+                    throw new TypeError("FORG0006", "Cannot average mixed or invalid duration types in fn:avg");
                 }
             }
             if (count == 0) return Sequence.empty();
@@ -244,12 +244,12 @@ public final class MathFunctions {
             try {
                 acc = DoubleValue.of(Double.parseDouble(ua.stringValue().trim()));
             } catch (NumberFormatException e) {
-                throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double in fn:avg: " + ua.stringValue());
+                throw new DynamicError("FORG0001", "Cannot convert untypedAtomic to double in fn:avg: " + ua.stringValue());
             }
         } else if (first instanceof AtomicItem ai && NumericOperations.isNumeric(ai)) {
             acc = ai;
         } else {
-            throw new XsltTypeError("FORG0006", "Cannot average non-numeric item: " + first);
+            throw new TypeError("FORG0006", "Cannot average non-numeric item: " + first);
         }
 
         int count = atom.size();
@@ -260,12 +260,12 @@ public final class MathFunctions {
                 try {
                     next = DoubleValue.of(Double.parseDouble(ua.stringValue().trim()));
                 } catch (NumberFormatException e) {
-                    throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double in fn:avg: " + ua.stringValue());
+                    throw new DynamicError("FORG0001", "Cannot convert untypedAtomic to double in fn:avg: " + ua.stringValue());
                 }
             } else if (item instanceof AtomicItem ai && NumericOperations.isNumeric(ai)) {
                 next = ai;
             } else {
-                throw new XsltTypeError("FORG0006", "Cannot average non-numeric item: " + item);
+                throw new TypeError("FORG0006", "Cannot average non-numeric item: " + item);
             }
             acc = NumericOperations.add(acc, next);
         }
@@ -316,7 +316,7 @@ public final class MathFunctions {
             if (d1.durationType() == AtomicType.DAY_TIME_DURATION && d2.durationType() == AtomicType.DAY_TIME_DURATION) {
                 return Double.compare(d1.totalSeconds(), d2.totalSeconds());
             }
-            throw new XsltDynamicError("FORG0006", "Cannot compare duration values with fn:min/fn:max: " + d1.durationType() + " and " + d2.durationType());
+            throw new DynamicError("FORG0006", "Cannot compare duration values with fn:min/fn:max: " + d1.durationType() + " and " + d2.durationType());
         }
         return collation.compare(i1.stringValue(), i2.stringValue());
     }
@@ -351,7 +351,7 @@ public final class MathFunctions {
         if (item instanceof BinaryValue bv) {
             return bv.atomicType() == AtomicType.HEX_BINARY ? MinMaxFamily.HEX_BINARY : MinMaxFamily.BASE64_BINARY;
         }
-        throw new XsltDynamicError("FORG0006", "Item type is not ordered in fn:" + (findMax ? "max" : "min") + ": " + item);
+        throw new DynamicError("FORG0006", "Item type is not ordered in fn:" + (findMax ? "max" : "min") + ": " + item);
     }
 
     private static int numericRank(NumericItem ni) {
@@ -439,7 +439,7 @@ public final class MathFunctions {
                 }
             } else {
                 if (itemFamily != family) {
-                    throw new XsltDynamicError("FORG0006", "Incompatible types in fn:" + (findMax ? "max" : "min") + ": " + family + " and " + itemFamily);
+                    throw new DynamicError("FORG0006", "Incompatible types in fn:" + (findMax ? "max" : "min") + ": " + family + " and " + itemFamily);
                 }
                 if (family == MinMaxFamily.NUMERIC) {
                     NumericItem ni = (NumericItem) item;
@@ -505,7 +505,7 @@ public final class MathFunctions {
         if (first instanceof DurationValue dvFirst) {
             if (dvFirst.durationType() != AtomicType.YEAR_MONTH_DURATION
                     && dvFirst.durationType() != AtomicType.DAY_TIME_DURATION) {
-                throw new XsltTypeError("FORG0006", "Cannot sum xs:duration in fn:sum: " + dvFirst);
+                throw new TypeError("FORG0006", "Cannot sum xs:duration in fn:sum: " + dvFirst);
             }
             boolean isYM = dvFirst.durationType() == AtomicType.YEAR_MONTH_DURATION;
             int totalM = 0;
@@ -516,7 +516,7 @@ public final class MathFunctions {
                     if (isYM) totalM += dv.totalMonths();
                     else totalS += dv.totalSeconds();
                 } else {
-                    throw new XsltTypeError("FORG0006", "Cannot sum mixed or invalid duration types in fn:sum");
+                    throw new TypeError("FORG0006", "Cannot sum mixed or invalid duration types in fn:sum");
                 }
             }
             if (isYM) return DurationValue.ofMonths(totalM);
@@ -527,12 +527,12 @@ public final class MathFunctions {
             try {
                 acc = DoubleValue.of(Double.parseDouble(ua.stringValue().trim()));
             } catch (NumberFormatException e) {
-                throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double in fn:sum: " + ua.stringValue());
+                throw new DynamicError("FORG0001", "Cannot convert untypedAtomic to double in fn:sum: " + ua.stringValue());
             }
         } else if (first instanceof AtomicItem ai && NumericOperations.isNumeric(ai)) {
             acc = ai;
         } else {
-            throw new XsltTypeError("FORG0006", "Invalid item type in fn:sum: " + first);
+            throw new TypeError("FORG0006", "Invalid item type in fn:sum: " + first);
         }
 
         for (int i = 1; i < atom.size(); i++) {
@@ -542,12 +542,12 @@ public final class MathFunctions {
                 try {
                     next = DoubleValue.of(Double.parseDouble(ua.stringValue().trim()));
                 } catch (NumberFormatException e) {
-                    throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double in fn:sum: " + ua.stringValue());
+                    throw new DynamicError("FORG0001", "Cannot convert untypedAtomic to double in fn:sum: " + ua.stringValue());
                 }
             } else if (item instanceof AtomicItem ai && NumericOperations.isNumeric(ai)) {
                 next = ai;
             } else {
-                throw new XsltTypeError("FORG0006", "Invalid item type in fn:sum: " + item);
+                throw new TypeError("FORG0006", "Invalid item type in fn:sum: " + item);
             }
             acc = NumericOperations.add(acc, next);
         }
@@ -562,7 +562,7 @@ public final class MathFunctions {
             String name = formatName.head().stringValue().trim();
             symbols = resolver != null ? resolver.resolve(name) : null;
             if (symbols == null) {
-                throw new XsltDynamicError("FODF1280", "Decimal format not declared: " + name);
+                throw new DynamicError("FODF1280", "Decimal format not declared: " + name);
             }
         } else {
             if (resolver != null) {
@@ -575,15 +575,15 @@ public final class MathFunctions {
 
         Sequence picAtom = picture != null ? XdmCoercion.atomize(picture) : Sequence.empty();
         if (picAtom.isEmpty()) {
-            throw new XsltDynamicError("FODF1310", "Empty decimal format picture");
+            throw new DynamicError("FODF1310", "Empty decimal format picture");
         }
         if (picAtom.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Picture argument of fn:format-number must be a single xs:string");
+            throw new TypeError("XPTY0004", "Picture argument of fn:format-number must be a single xs:string");
         }
         Item picItem = picAtom.head();
         if (!NumericOperations.isBackwardsCompatible()
                 && !(picItem instanceof StringValue || picItem instanceof UntypedAtomic || picItem instanceof DoeStringValue)) {
-            throw new XsltTypeError("XPTY0004", "Picture argument of fn:format-number must be xs:string, got: " + picItem.getClass().getSimpleName());
+            throw new TypeError("XPTY0004", "Picture argument of fn:format-number must be xs:string, got: " + picItem.getClass().getSimpleName());
         }
         String pic = picItem.stringValue();
 
@@ -593,7 +593,7 @@ public final class MathFunctions {
             return StringValue.of(symbols.nan());
         }
         if (atom.size() > 1 && !NumericOperations.isBackwardsCompatible()) {
-            throw new XsltTypeError("XPTY0004", "First argument of fn:format-number cannot contain more than one item");
+            throw new TypeError("XPTY0004", "First argument of fn:format-number cannot contain more than one item");
         }
 
         Item item = atom.head();
@@ -610,7 +610,7 @@ public final class MathFunctions {
             double d;
             try {
                 d = XdmCoercion.castAs(ua, AtomicType.DOUBLE).asDouble();
-            } catch (XsltDynamicError e) {
+            } catch (DynamicError e) {
                 if (NumericOperations.isBackwardsCompatible()) {
                     return StringValue.of(symbols.nan());
                 }
@@ -621,7 +621,7 @@ public final class MathFunctions {
             double d = BuiltInFunctions.toDouble(Sequence.of(item));
             return StringValue.of(XsltDecimalFormatter.formatDouble(d, pic, symbols));
         } else {
-            throw new XsltTypeError("XPTY0004", "First argument of fn:format-number must be xs:numeric, got: " + item.getClass().getSimpleName());
+            throw new TypeError("XPTY0004", "First argument of fn:format-number must be xs:numeric, got: " + item.getClass().getSimpleName());
         }
     }
 

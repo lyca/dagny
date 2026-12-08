@@ -9,7 +9,7 @@ import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
 import de.lyca.dagny.compiler.xslt.model.ModeDeclaration;
 import de.lyca.dagny.compiler.xslt.model.TemplateRule;
 import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 
 import java.util.List;
 import java.util.Map;
@@ -158,7 +158,7 @@ final class PackageExposeValidator {
             for (String tok : exp.names()) {
                 if (tok.contains("*")) continue;
                 if ("function".equals(comp) && !tok.contains("#")) {
-                    throw new XsltStaticError("XTSE3020", "Function name in xsl:expose must specify arity: " + tok);
+                    throw new StaticError("XTSE3020", "Function name in xsl:expose must specify arity: " + tok);
                 }
                 boolean found = false;
                 if ("template".equals(comp) || "*".equals(comp)) {
@@ -223,7 +223,7 @@ final class PackageExposeValidator {
                     }
                 }
                 if (!found) {
-                    throw new XsltStaticError("XTSE3020", "No declaration of " + comp + " named '" + tok + "' found in package for xsl:expose");
+                    throw new StaticError("XTSE3020", "No declaration of " + comp + " named '" + tok + "' found in package for xsl:expose");
                 }
             }
         }
@@ -262,27 +262,27 @@ final class PackageExposeValidator {
         if (explicitExposeVis != null) {
             if (declaredVis != null) {
                 if ("abstract".equals(declaredVis) && !"abstract".equals(explicitExposeVis)) {
-                    throw new XsltStaticError("XTSE3010", "Cannot change visibility of abstract " + compKind + " '" + compName + "' to " + explicitExposeVis);
+                    throw new StaticError("XTSE3010", "Cannot change visibility of abstract " + compKind + " '" + compName + "' to " + explicitExposeVis);
                 }
                 if ("public".equals(declaredVis) && "abstract".equals(explicitExposeVis)) {
-                    throw new XsltStaticError("XTSE3010", "Cannot change visibility of public " + compKind + " '" + compName + "' to abstract");
+                    throw new StaticError("XTSE3010", "Cannot change visibility of public " + compKind + " '" + compName + "' to abstract");
                 }
                 if ("private".equals(declaredVis) && !"private".equals(explicitExposeVis) && !"hidden".equals(explicitExposeVis)) {
-                    throw new XsltStaticError("XTSE3010", "Cannot increase visibility of private " + compKind + " '" + compName + "' to " + explicitExposeVis);
+                    throw new StaticError("XTSE3010", "Cannot increase visibility of private " + compKind + " '" + compName + "' to " + explicitExposeVis);
                 }
                 if ("final".equals(declaredVis) && !"final".equals(explicitExposeVis) && !"hidden".equals(explicitExposeVis) && !"private".equals(explicitExposeVis)) {
-                    throw new XsltStaticError("XTSE3010", "Cannot increase visibility of final " + compKind + " '" + compName + "' to " + explicitExposeVis);
+                    throw new StaticError("XTSE3010", "Cannot increase visibility of final " + compKind + " '" + compName + "' to " + explicitExposeVis);
                 }
             }
             if ("abstract".equals(explicitExposeVis)) {
                 if ("mode".equals(compKind)) {
-                    throw new XsltStaticError("XTSE3025", "xsl:mode cannot be exposed as abstract: " + compName);
+                    throw new StaticError("XTSE3025", "xsl:mode cannot be exposed as abstract: " + compName);
                 }
                 if ("attribute-set".equals(compKind)) {
-                    throw new XsltStaticError("XTSE3025", "xsl:attribute-set cannot be exposed as abstract: " + compName);
+                    throw new StaticError("XTSE3025", "xsl:attribute-set cannot be exposed as abstract: " + compName);
                 }
                 if (!"abstract".equals(declaredVis)) {
-                    throw new XsltStaticError("XTSE3025", "Cannot expose component as abstract when it was not declared abstract: " + compName);
+                    throw new StaticError("XTSE3025", "Cannot expose component as abstract when it was not declared abstract: " + compName);
                 }
             }
             return explicitExposeVis;
@@ -290,7 +290,7 @@ final class PackageExposeValidator {
         if (declaredVis != null) return declaredVis;
         if (wildcardExposeVis != null) {
             if ("abstract".equals(wildcardExposeVis)) {
-                throw new XsltStaticError("XTSE3025", "Cannot expose component as abstract using wildcard match: " + compName);
+                throw new StaticError("XTSE3025", "Cannot expose component as abstract using wildcard match: " + compName);
             }
             return wildcardExposeVis;
         }

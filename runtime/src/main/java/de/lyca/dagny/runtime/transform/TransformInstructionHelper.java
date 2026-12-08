@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
@@ -52,10 +52,10 @@ public final class TransformInstructionHelper {
                                          String rawNamespaceUri, String value) {
         String name = rawName != null ? rawName.trim() : "";
         if (!TransformRuntime.isValidQName(name)) {
-            throw new XsltDynamicError("XTDE0850", "The evaluated name of xsl:attribute is not a valid QName: '" + name + "'");
+            throw new DynamicError("XTDE0850", "The evaluated name of xsl:attribute is not a valid QName: '" + name + "'");
         }
         if ("xmlns".equals(name) || (name.startsWith("xmlns:") && (rawNamespaceUri == null || rawNamespaceUri.trim().isEmpty()))) {
-            throw new XsltDynamicError("XTDE0855", "Attribute name cannot be 'xmlns' or start with 'xmlns:'");
+            throw new DynamicError("XTDE0855", "Attribute name cannot be 'xmlns' or start with 'xmlns:'");
         }
 
         String prefix = "";
@@ -77,10 +77,10 @@ public final class TransformInstructionHelper {
         if (rawNamespaceUri != null) {
             uri = rawNamespaceUri.trim();
             if ("http://www.w3.org/2000/xmlns/".equals(uri)) {
-                throw new XsltDynamicError("XTDE0865", "Attribute namespace URI cannot be 'http://www.w3.org/2000/xmlns/'");
+                throw new DynamicError("XTDE0865", "Attribute namespace URI cannot be 'http://www.w3.org/2000/xmlns/'");
             }
             if ("xml".equals(prefix) && !"http://www.w3.org/XML/1998/namespace".equals(uri)) {
-                throw new XsltDynamicError("XTDE0850", "Prefix 'xml' must be bound to XML namespace");
+                throw new DynamicError("XTDE0850", "Prefix 'xml' must be bound to XML namespace");
             }
             if ("http://www.w3.org/XML/1998/namespace".equals(uri) && prefix.isEmpty()) {
                 prefix = "xml";
@@ -109,7 +109,7 @@ public final class TransformInstructionHelper {
                 } else {
                     uri = inScopeNs.get(prefix);
                     if (uri == null) {
-                        throw new XsltDynamicError("XTDE0860", "Undeclared prefix in xsl:attribute name: " + prefix);
+                        throw new DynamicError("XTDE0860", "Undeclared prefix in xsl:attribute name: " + prefix);
                     }
                 }
             }
@@ -117,7 +117,7 @@ public final class TransformInstructionHelper {
 
         if (serializer instanceof CaptureSerializer cs && !cs.isInsideTag()) {
             if (cs.isInsideElement()) {
-                throw new XsltDynamicError("XTDE0410", "Cannot write attribute outside of start tag or after child nodes have been written");
+                throw new DynamicError("XTDE0410", "Cannot write attribute outside of start tag or after child nodes have been written");
             }
             if (!cs.hasAsType()) {
                 cs.validateCanWriteAttributeOrNamespace("attribute");
@@ -196,7 +196,7 @@ public final class TransformInstructionHelper {
                                               String rawTarget, String staticData, Object selectAst) {
         String target = rawTarget != null ? rawTarget.trim() : "";
         if (!TransformRuntime.isValidNCName(target) || "xml".equalsIgnoreCase(target)) {
-            throw new XsltDynamicError("XTDE0890", "Invalid processing instruction target: '" + target + "'");
+            throw new DynamicError("XTDE0890", "Invalid processing instruction target: '" + target + "'");
         }
 
         String data;
@@ -243,7 +243,7 @@ public final class TransformInstructionHelper {
             } else if (staticMsg != null && !staticMsg.isBlank()) {
                 message = staticMsg;
             }
-            throw new XsltDynamicError(code, message);
+            throw new DynamicError(code, message);
         }
     }
 
@@ -259,7 +259,7 @@ public final class TransformInstructionHelper {
             if (version != null && ("1.0".equals(version) || "2.0".equals(version))) {
                 errCode = "XTDE0050";
             }
-            throw new XsltDynamicError(errCode, "No value was supplied for required global parameter: " + name);
+            throw new DynamicError(errCode, "No value was supplied for required global parameter: " + name);
         }
     }
 
@@ -292,12 +292,12 @@ public final class TransformInstructionHelper {
         matching.sort(Comparator.comparingInt(AttributeSetDefinition::importPrecedence));
         String activeKey = matching.get(0).name();
         if (!activeSets.add(activeKey)) {
-            throw new XsltDynamicError("XTDE0640", "Circular reference in xsl:attribute-set: " + setName);
+            throw new DynamicError("XTDE0640", "Circular reference in xsl:attribute-set: " + setName);
         }
         try {
             for (AttributeSetDefinition def : matching) {
                 if ("abstract".equals(def.visibility())) {
-                    throw new XsltDynamicError("XTDE3052", "Cannot evaluate abstract attribute-set: " + setName);
+                    throw new DynamicError("XTDE3052", "Cannot evaluate abstract attribute-set: " + setName);
                 }
                 if (def.useAttributeSets() != null) {
                     for (String used : def.useAttributeSets()) {
@@ -315,10 +315,10 @@ public final class TransformInstructionHelper {
                                     String className, int elementId, Object nameAvt, Object namespaceAvt) {
         String name = TransformRuntime.evaluateAvt(store, contextNode, nameAvt).trim();
         if (!TransformRuntime.isValidQName(name)) {
-            throw new XsltDynamicError("XTDE0820", "The evaluated name of xsl:element is not a valid QName: '" + name + "'");
+            throw new DynamicError("XTDE0820", "The evaluated name of xsl:element is not a valid QName: '" + name + "'");
         }
         if (name.startsWith("xmlns:")) {
-            throw new XsltDynamicError("XTDE0830", "The name of xsl:element cannot start with 'xmlns:'");
+            throw new DynamicError("XTDE0830", "The name of xsl:element cannot start with 'xmlns:'");
         }
 
         String prefix = "";
@@ -342,10 +342,10 @@ public final class TransformInstructionHelper {
         if (namespaceAvt != null) {
             uri = TransformRuntime.evaluateAvt(store, contextNode, namespaceAvt).trim();
             if ("http://www.w3.org/2000/xmlns/".equals(uri)) {
-                throw new XsltDynamicError("XTDE0835", "Namespace URI cannot be 'http://www.w3.org/2000/xmlns/'");
+                throw new DynamicError("XTDE0835", "Namespace URI cannot be 'http://www.w3.org/2000/xmlns/'");
             }
             if ("xml".equals(prefix) && !"http://www.w3.org/XML/1998/namespace".equals(uri)) {
-                throw new XsltDynamicError("XTDE0830", "Prefix 'xml' must be bound to XML namespace URI");
+                throw new DynamicError("XTDE0830", "Prefix 'xml' must be bound to XML namespace URI");
             }
             if ("http://www.w3.org/XML/1998/namespace".equals(uri) && prefix.isEmpty()) {
                 prefix = "xml";
@@ -354,7 +354,7 @@ public final class TransformInstructionHelper {
             if (!prefix.isEmpty()) {
                 uri = inScopeNs.get(prefix);
                 if (uri == null) {
-                    throw new XsltDynamicError("XTDE0830", "Undeclared prefix in xsl:element name: " + prefix);
+                    throw new DynamicError("XTDE0830", "Undeclared prefix in xsl:element name: " + prefix);
                 }
             } else {
                 uri = defaultNs != null ? defaultNs : inScopeNs.get("");
@@ -519,7 +519,7 @@ public final class TransformInstructionHelper {
     }
 
     static void throwAbstractFunctionError(String name) {
-        throw new XsltDynamicError("XTDE3052", "Cannot invoke abstract function: " + name);
+        throw new DynamicError("XTDE3052", "Cannot invoke abstract function: " + name);
     }
 
     public static void validateContextItem(Controller ctrl, NodeStore store, int contextNode, SequenceType asType, String use) {
@@ -535,14 +535,14 @@ public final class TransformInstructionHelper {
         }
         if (contextItem == null) {
             if ("required".equals(use)) {
-                throw new XsltDynamicError("XTTE3090", "Context item is absent for template requiring context item");
+                throw new DynamicError("XTTE3090", "Context item is absent for template requiring context item");
             }
             return;
         }
         if (asType != null) {
             Sequence seq = Sequence.of(contextItem);
             if (!asType.matches(seq)) {
-                throw new XsltDynamicError("XTTE0590", "Context item does not match required type " + asType + ": " + contextItem);
+                throw new DynamicError("XTTE0590", "Context item does not match required type " + asType + ": " + contextItem);
             }
         }
     }
@@ -562,27 +562,27 @@ public final class TransformInstructionHelper {
     }
 
     static void throwAbstractTemplateError(String name) {
-        throw new XsltDynamicError("XTDE3052", "Cannot call abstract template: " + name);
+        throw new DynamicError("XTDE3052", "Cannot call abstract template: " + name);
     }
 
     static void throwInitialModePrivateOrNotFound(String name) {
-        throw new XsltDynamicError("XTDE0045", "Initial mode '" + name + "' is not declared public or does not exist");
+        throw new DynamicError("XTDE0045", "Initial mode '" + name + "' is not declared public or does not exist");
     }
 
     static void throwInitialTemplateNotFound(String name) {
-        throw new XsltDynamicError("XTDE0040", "Initial template not found: " + name);
+        throw new DynamicError("XTDE0040", "Initial template not found: " + name);
     }
 
     static void throwInitialTemplatePrivate(String name) {
-        throw new XsltDynamicError("XTDE0040", "Initial template must be public: " + name);
+        throw new DynamicError("XTDE0040", "Initial template must be public: " + name);
     }
 
     static void throwAbsentContextItem() {
-        throw new XsltDynamicError("XPDY0002", "Context item is absent");
+        throw new DynamicError("XPDY0002", "Context item is absent");
     }
 
     static void raiseUnsupportedInstruction(String name) {
-        throw new XsltDynamicError("XTDE1450", "Unsupported XSLT instruction: " + name);
+        throw new DynamicError("XTDE1450", "Unsupported XSLT instruction: " + name);
     }
 
     static Sequence executeFunction(Controller ctrl, NodeStore store, int contextNode, String name, List<Sequence> args) {
@@ -595,7 +595,7 @@ public final class TransformInstructionHelper {
             throw new IllegalArgumentException("Function not found: " + name + "#" + arity);
         }
         if ("abstract".equals(func.visibility())) {
-            throw new XsltDynamicError("XTDE3052", "Cannot invoke abstract function: " + name + "#" + arity);
+            throw new DynamicError("XTDE3052", "Cannot invoke abstract function: " + name + "#" + arity);
         }
         Controller eff = ctrl != null ? ctrl : Controller.current();
         if (eff != null) eff.pushCurrentItemBarrier();
@@ -611,7 +611,7 @@ public final class TransformInstructionHelper {
         Controller ctrl = TransformRuntime.getController();
         TransformRuntime.ModeConfig cfg = (ctrl != null && ctrl.getExecutable() != null) ? ctrl.getExecutable().modeConfig() : null;
         if (cfg != null && cfg.typedModes() != null && cfg.typedModes().contains(mode)) {
-            throw new XsltTypeError("XTTE3100", "Mode '" + mode + "' requires typed nodes (typed='yes|strict|lax'), but untyped nodes were found");
+            throw new TypeError("XTTE3100", "Mode '" + mode + "' requires typed nodes (typed='yes|strict|lax'), but untyped nodes were found");
         }
     }
 
@@ -671,25 +671,25 @@ public final class TransformInstructionHelper {
 
     public static void addMapEntry(MapItem.Builder builder, Sequence keySeq, Sequence valSeq) {
         if (keySeq == null || keySeq.isEmpty()) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot be empty in xsl:map-entry");
+            throw new TypeError("XPTY0004", "Map key cannot be empty in xsl:map-entry");
         }
         if (keySeq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot contain multiple items in xsl:map-entry");
+            throw new TypeError("XPTY0004", "Map key cannot contain multiple items in xsl:map-entry");
         }
         if (keySeq.head() instanceof FunctionItem) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot be a function item in xsl:map-entry");
+            throw new TypeError("XPTY0004", "Map key cannot be a function item in xsl:map-entry");
         }
         Sequence atomKey = XdmCoercion.atomize(keySeq);
         if (atomKey.size() != 1) {
-            throw new XsltTypeError("XPTY0004", "Map key must atomize to a single atomic value in xsl:map-entry");
+            throw new TypeError("XPTY0004", "Map key must atomize to a single atomic value in xsl:map-entry");
         }
         Item keyItem = atomKey.head();
         if (!(keyItem instanceof AtomicItem) || keyItem instanceof FunctionItem) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot be a function or non-atomic item in xsl:map-entry");
+            throw new TypeError("XPTY0004", "Map key cannot be a function or non-atomic item in xsl:map-entry");
         }
         MapItem.ItemKey ik = new MapItem.ItemKey(keyItem);
         if (builder.containsKey(ik)) {
-            throw new XsltDynamicError("XTDE3365", "Duplicate key in xsl:map: " + keyItem);
+            throw new DynamicError("XTDE3365", "Duplicate key in xsl:map: " + keyItem);
         }
         builder.put(ik, valSeq != null ? valSeq : Sequence.empty());
     }
@@ -698,7 +698,7 @@ public final class TransformInstructionHelper {
         if (map == null) return;
         for (var e : map.getEntries().entrySet()) {
             if (builder.containsKey(e.getKey())) {
-                throw new XsltDynamicError("XTDE3365", "Duplicate key in xsl:map: " + e.getKey().item());
+                throw new DynamicError("XTDE3365", "Duplicate key in xsl:map: " + e.getKey().item());
             }
             builder.put(e.getKey(), e.getValue());
         }
@@ -712,7 +712,7 @@ public final class TransformInstructionHelper {
             if (item instanceof MapItem m) {
                 mergeMap(builder, m);
             } else {
-                throw new XsltTypeError("XTTE3375", "Item in xsl:map sequence constructor is not a map: " + item);
+                throw new TypeError("XTTE3375", "Item in xsl:map sequence constructor is not a map: " + item);
             }
         }
     }
@@ -739,7 +739,7 @@ public final class TransformInstructionHelper {
     }
 
     public static void throwInvalidMapText(String text) {
-        throw new XsltTypeError("XTTE3375", "Text in xsl:map sequence constructor is not allowed: " + text);
+        throw new TypeError("XTTE3375", "Text in xsl:map sequence constructor is not allowed: " + text);
     }
 
     public static void emitMapItem(XmlSerializer serializer, MapItem map) {

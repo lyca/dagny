@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.xdm;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
@@ -61,7 +61,7 @@ public final class NumericOperations {
 
     public static void checkNumericOrUntyped(AtomicItem a, boolean bc) {
         if (!isNumericOrUntyped(a, bc)) {
-            throw new XsltTypeError("XPTY0004", "Arithmetic operand is not numeric: " + a);
+            throw new TypeError("XPTY0004", "Arithmetic operand is not numeric: " + a);
         }
     }
 
@@ -108,7 +108,7 @@ public final class NumericOperations {
                 if (bc) {
                     return Double.NaN;
                 }
-                throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double: " + ua.stringValue());
+                throw new DynamicError("FORG0001", "Cannot convert untypedAtomic to double: " + ua.stringValue());
             }
         }
         if ((item instanceof StringValue || item instanceof AnyUriValue) && bc) {
@@ -118,13 +118,13 @@ public final class NumericOperations {
                 return Double.NaN;
             }
         }
-        throw new XsltTypeError("XPTY0004", "Arithmetic operand is not numeric: " + item);
+        throw new TypeError("XPTY0004", "Arithmetic operand is not numeric: " + item);
     }
 
     public static float toPrecisionFloat(AtomicItem item) {
         if (item instanceof NumericItem ni) {
             if (ni instanceof DoubleValue) {
-                throw new XsltTypeError("XPTY0004", "Cannot demote xs:double to xs:float: " + item);
+                throw new TypeError("XPTY0004", "Cannot demote xs:double to xs:float: " + item);
             }
             return numericToFloat(ni);
         }
@@ -135,7 +135,7 @@ public final class NumericOperations {
                 if (isBackwardsCompatible()) {
                     return Float.NaN;
                 }
-                throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to float: " + ua.stringValue());
+                throw new DynamicError("FORG0001", "Cannot convert untypedAtomic to float: " + ua.stringValue());
             }
         }
         if ((item instanceof StringValue || item instanceof AnyUriValue) && isBackwardsCompatible()) {
@@ -145,7 +145,7 @@ public final class NumericOperations {
                 return Float.NaN;
             }
         }
-        throw new XsltTypeError("XPTY0004", "Arithmetic operand is not numeric: " + item);
+        throw new TypeError("XPTY0004", "Arithmetic operand is not numeric: " + item);
     }
 
     public static AtomicItem add(AtomicItem a, AtomicItem b) {
@@ -272,7 +272,7 @@ public final class NumericOperations {
         BigDecimal bd1 = a.asBigDecimal();
         BigDecimal bd2 = b.asBigDecimal();
         if (bd2.compareTo(BigDecimal.ZERO) == 0) {
-            throw new XsltDynamicError("FOAR0001", "Division by zero");
+            throw new DynamicError("FOAR0001", "Division by zero");
         }
         try {
             return DecimalValue.of(bd1.divide(bd2));
@@ -292,16 +292,16 @@ public final class NumericOperations {
             double d1 = toPrecisionDouble(a);
             double d2 = toPrecisionDouble(b);
             if (Double.isNaN(d1) || Double.isNaN(d2)) {
-                throw new XsltDynamicError("FOAR0002", "Numeric operation with NaN");
+                throw new DynamicError("FOAR0002", "Numeric operation with NaN");
             }
             if (Double.isInfinite(d1)) {
-                throw new XsltDynamicError("FOAR0001", "Cannot perform idiv on infinity");
+                throw new DynamicError("FOAR0001", "Cannot perform idiv on infinity");
             }
             if (Double.isInfinite(d2)) {
                 return IntegerValue.ZERO;
             }
             if (d2 == 0.0) {
-                throw new XsltDynamicError("FOAR0001", "Division by zero");
+                throw new DynamicError("FOAR0001", "Division by zero");
             }
             double quot = d1 / d2;
             double truncated = quot < 0 ? Math.ceil(quot) : Math.floor(quot);
@@ -314,7 +314,7 @@ public final class NumericOperations {
         BigDecimal bd1 = a.asBigDecimal();
         BigDecimal bd2 = b.asBigDecimal();
         if (bd2.compareTo(BigDecimal.ZERO) == 0) {
-            throw new XsltDynamicError("FOAR0001", "Division by zero");
+            throw new DynamicError("FOAR0001", "Division by zero");
         }
 
         if (a instanceof IntegerValue ix && b instanceof IntegerValue iy) {
@@ -352,21 +352,21 @@ public final class NumericOperations {
         if (a instanceof IntegerValue ix && b instanceof IntegerValue iy) {
             long y = iy.value();
             if (y == 0) {
-                throw new XsltDynamicError("FOAR0001", "Division by zero");
+                throw new DynamicError("FOAR0001", "Division by zero");
             }
             return IntegerValue.of(ix.value() % y);
         }
         if (a instanceof IntegerItem && b instanceof IntegerItem) {
             BigInteger b2 = b.asBigInteger();
             if (b2.equals(BigInteger.ZERO)) {
-                throw new XsltDynamicError("FOAR0001", "Division by zero");
+                throw new DynamicError("FOAR0001", "Division by zero");
             }
             return toIntegerItem(a.asBigInteger().remainder(b2));
         }
         BigDecimal bd1 = a.asBigDecimal();
         BigDecimal bd2 = b.asBigDecimal();
         if (bd2.compareTo(BigDecimal.ZERO) == 0) {
-            throw new XsltDynamicError("FOAR0001", "Division by zero");
+            throw new DynamicError("FOAR0001", "Division by zero");
         }
         return DecimalValue.of(bd1.remainder(bd2));
     }
@@ -401,10 +401,10 @@ public final class NumericOperations {
                 if (bc) {
                     return DoubleValue.NaN;
                 }
-                throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double: " + ua.stringValue());
+                throw new DynamicError("FORG0001", "Cannot convert untypedAtomic to double: " + ua.stringValue());
             }
         }
-        throw new XsltTypeError("XPTY0004", "Cannot negate non-numeric item: " + a);
+        throw new TypeError("XPTY0004", "Cannot negate non-numeric item: " + a);
     }
 
     public static boolean matchesPosition(AtomicItem ai, long pos) {

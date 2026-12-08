@@ -5,7 +5,7 @@ package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.jaxp.DagnyTransformerFactory;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 import org.junit.jupiter.api.Test;
 import org.xml.sax.InputSource;
 
@@ -99,7 +99,7 @@ class NumberTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new InputSource(new StringReader(xslt1)), null))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0090");
 
         // Value with level: XTSE0975
@@ -109,7 +109,7 @@ class NumberTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new InputSource(new StringReader(xslt2)), null))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0975");
 
         // Children inside xsl:number: XTSE0010
@@ -119,7 +119,7 @@ class NumberTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> loader.load(new InputSource(new StringReader(xslt3)), null))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0010");
     }
 }

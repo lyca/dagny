@@ -10,7 +10,7 @@ import de.lyca.dagny.compiler.xpath.analyzer.StaticVariableScope;
 import de.lyca.dagny.runtime.transform.StaticContext;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
@@ -169,7 +169,7 @@ class PatternBytecodeCompilerTest {
         CompiledStylesheet conflictCompiled = new BytecodeCompiler().compile(conflictSheet);
         FlatNodeStore bookStore = new XmlTreeLoader().load(new StringReader("<book/>"));
         assertThatThrownBy(() -> conflictCompiled.transform(bookStore, new XmlSerializer(new StringWriter())))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XTDE0540");
 
         String nodeXslt = """
@@ -491,7 +491,7 @@ class PatternBytecodeCompilerTest {
 
         FlatNodeStore conflictXml = new XmlTreeLoader().load(new StringReader("<root><e k='v_5' cls=' c_3 '/></root>"));
         assertThatThrownBy(() -> compiled.transform(conflictXml, new XmlSerializer(new StringWriter())))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XTDE0540");
     }
 

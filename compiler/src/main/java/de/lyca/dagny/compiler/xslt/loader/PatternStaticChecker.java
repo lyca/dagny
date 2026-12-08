@@ -31,7 +31,6 @@ import de.lyca.dagny.compiler.xpath.ast.UnaryExpr;
 import de.lyca.dagny.compiler.xpath.ast.VariableRefExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.runtime.error.StaticError;
-import de.lyca.dagny.runtime.error.XsltStaticError;
 
 import java.util.HashSet;
 import java.util.List;
@@ -78,24 +77,24 @@ final class PatternStaticChecker {
     static void validatePatternStaticWhole(String match, boolean isXslt30) {
         String uncommented = XPathParser.stripComments(match);
         if (containsUnquotedBrace(uncommented)) {
-            throw new XsltStaticError("XTSE0340", "Unquoted curly brace in match pattern: " + match);
+            throw new StaticError("XTSE0340", "Unquoted curly brace in match pattern: " + match);
         }
         String trimmed = uncommented.trim();
         if (trimmed.startsWith("/[") || trimmed.matches("^/\\s*\\[.*")) {
-            throw new XsltStaticError("XTSE0340", "/ followed by predicate is not allowed in match patterns: " + match);
+            throw new StaticError("XTSE0340", "/ followed by predicate is not allowed in match patterns: " + match);
         }
         if (trimmed.startsWith("/key(") || trimmed.matches("^/\\s*key\\s*\\(.*")
                 || trimmed.startsWith("/id(") || trimmed.matches("^/\\s*id\\s*\\(.*")
                 || trimmed.startsWith("/doc(") || trimmed.matches("^/\\s*doc\\s*\\(.*")
                 || trimmed.startsWith("/element-with-id(") || trimmed.matches("^/\\s*element-with-id\\s*\\(.*")) {
-            throw new XsltStaticError("XTSE0340", "/ followed by function is not allowed in match patterns: " + match);
+            throw new StaticError("XTSE0340", "/ followed by function is not allowed in match patterns: " + match);
         }
         String outsidePreds = stripPredicates(trimmed);
         if (outsidePreds.equals("/..") || outsidePreds.startsWith("/../") || outsidePreds.contains("/..") || outsidePreds.contains("..") || outsidePreds.contains("parent::")) {
-            throw new XsltStaticError("XTSE0340", "Parent axis '..' is not allowed in match patterns: " + match);
+            throw new StaticError("XTSE0340", "Parent axis '..' is not allowed in match patterns: " + match);
         }
         if (trimmed.matches("^\\(\\s*\\.\\[.*\\)\\s*$")) {
-            throw new XsltStaticError("XTSE0340", "Predicate pattern cannot be parenthesized: " + match);
+            throw new StaticError("XTSE0340", "Predicate pattern cannot be parenthesized: " + match);
         }
         if (trimmed.contains("|") || trimmed.contains("union")) {
             List<String> branches = LoaderUtils.splitUnionPatterns(match);
@@ -103,7 +102,7 @@ final class PatternStaticChecker {
                 for (String b : branches) {
                     String bt = b.trim();
                     if (bt.startsWith(".[") || bt.matches("^\\.\\s*\\[.*")) {
-                        throw new XsltStaticError("XTSE0340", "Predicate pattern cannot be combined with union operator: " + match);
+                        throw new StaticError("XTSE0340", "Predicate pattern cannot be combined with union operator: " + match);
                     }
                 }
             }
@@ -146,7 +145,7 @@ final class PatternStaticChecker {
                 || patternAst instanceof IfExpr || patternAst instanceof ForExpr || patternAst instanceof LetExpr
                 || patternAst instanceof QuantifiedExpr || patternAst instanceof MapConstructorExpr
                 || patternAst instanceof ArrayConstructorExpr || patternAst instanceof SequenceConstructorExpr) {
-            throw new XsltStaticError("XTSE0340", "Invalid expression in match pattern: " + patternAst);
+            throw new StaticError("XTSE0340", "Invalid expression in match pattern: " + patternAst);
         }
         if (patternAst instanceof SimpleMapExpr map) {
             validateMatchPatternAst(map.left(), isXslt30);
@@ -156,7 +155,7 @@ final class PatternStaticChecker {
         if (patternAst instanceof BinaryExpr bin) {
             boolean allowed = bin.op() == BinaryOp.UNION || (isXslt30 && (bin.op() == BinaryOp.INTERSECT || bin.op() == BinaryOp.EXCEPT));
             if (!allowed) {
-                throw new XsltStaticError("XTSE0340", "Operator " + bin.op() + " is not permitted in match pattern: " + patternAst);
+                throw new StaticError("XTSE0340", "Operator " + bin.op() + " is not permitted in match pattern: " + patternAst);
             }
             validateMatchPatternAst(bin.left(), isXslt30);
             validateMatchPatternAst(bin.right(), isXslt30);
@@ -171,7 +170,7 @@ final class PatternStaticChecker {
                 if (axis == Axis.PARENT || axis == Axis.ANCESTOR || axis == Axis.ANCESTOR_OR_SELF
                         || axis == Axis.FOLLOWING || axis == Axis.FOLLOWING_SIBLING
                         || axis == Axis.PRECEDING || axis == Axis.PRECEDING_SIBLING) {
-                    throw new XsltStaticError("XTSE0340", "Axis " + axis + " is not permitted in match pattern: " + patternAst);
+                    throw new StaticError("XTSE0340", "Axis " + axis + " is not permitted in match pattern: " + patternAst);
                 }
             }
         }
@@ -180,7 +179,7 @@ final class PatternStaticChecker {
             if (axis == Axis.PARENT || axis == Axis.ANCESTOR || axis == Axis.ANCESTOR_OR_SELF
                     || axis == Axis.FOLLOWING || axis == Axis.FOLLOWING_SIBLING
                     || axis == Axis.PRECEDING || axis == Axis.PRECEDING_SIBLING) {
-                throw new XsltStaticError("XTSE0340", "Axis " + axis + " is not permitted in match pattern: " + patternAst);
+                throw new StaticError("XTSE0340", "Axis " + axis + " is not permitted in match pattern: " + patternAst);
             }
         }
         FunctionCallExpr fnCall = null;
@@ -192,18 +191,18 @@ final class PatternStaticChecker {
         if (fnCall != null) {
             String name = fnCall.localName();
             if (!Set.of("doc", "id", "element-with-id", "key", "root").contains(name)) {
-                throw new XsltStaticError("XTSE0340", "Function " + name + "() is not permitted at the start of a pattern");
+                throw new StaticError("XTSE0340", "Function " + name + "() is not permitted at the start of a pattern");
             }
             if ("key".equals(name) && fnCall.arguments().size() >= 2) {
                 XPathNode arg2 = fnCall.arguments().get(1);
                 if (!(arg2 instanceof LiteralExpr || arg2 instanceof VariableRefExpr)) {
-                    throw new XsltStaticError("XTSE0340", "Second argument of key() in match pattern must be a literal or variable reference: " + patternAst);
+                    throw new StaticError("XTSE0340", "Second argument of key() in match pattern must be a literal or variable reference: " + patternAst);
                 }
             }
             if ("id".equals(name) && !fnCall.arguments().isEmpty()) {
                 XPathNode arg1 = fnCall.arguments().get(0);
                 if (!(arg1 instanceof LiteralExpr || arg1 instanceof VariableRefExpr)) {
-                    throw new XsltStaticError("XTSE0340", "First argument of id() in match pattern must be a literal or variable reference: " + patternAst);
+                    throw new StaticError("XTSE0340", "First argument of id() in match pattern must be a literal or variable reference: " + patternAst);
                 }
             }
         }
@@ -296,16 +295,16 @@ final class PatternStaticChecker {
         if (node instanceof FunctionCallExpr fn) {
             String fname = fn.localName();
             if ("current-merge-group".equals(fname)) {
-                throw new XsltStaticError("XTSE3470", "current-merge-group() cannot be used within a pattern");
+                throw new StaticError("XTSE3470", "current-merge-group() cannot be used within a pattern");
             }
             if ("current-merge-key".equals(fname)) {
-                throw new XsltStaticError("XTSE3500", "current-merge-key() cannot be used within a pattern");
+                throw new StaticError("XTSE3500", "current-merge-key() cannot be used within a pattern");
             }
             if ("current-group".equals(fname)) {
-                throw new XsltStaticError("XTSE1060", "current-group() cannot be used within a pattern");
+                throw new StaticError("XTSE1060", "current-group() cannot be used within a pattern");
             }
             if ("current-grouping-key".equals(fname)) {
-                throw new XsltStaticError("XTSE1070", "current-grouping-key() cannot be used within a pattern");
+                throw new StaticError("XTSE1070", "current-grouping-key() cannot be used within a pattern");
             }
             for (XPathNode arg : fn.arguments()) {
                 checkPatternVariables(arg, declaredGlobals, localScope, checkVariableRefs);

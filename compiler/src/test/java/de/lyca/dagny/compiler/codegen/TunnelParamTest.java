@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.jaxp.DagnyTransformerFactory;
 import java.io.StringReader;
 import java.io.StringWriter;
@@ -94,7 +94,7 @@ public class TunnelParamTest {
                 </xsl:stylesheet>
                 """;
         XsltLoader loader = new XsltLoader();
-        XsltStaticError err = assertThrows(XsltStaticError.class, () -> loader.load(new StringReader(xslt)));
+        StaticError err = assertThrows(StaticError.class, () -> loader.load(new StringReader(xslt)));
         assertEquals("XTSE0020", err.getErrorCode());
     }
 
@@ -114,7 +114,7 @@ public class TunnelParamTest {
                 </xsl:stylesheet>
                 """;
         XsltLoader loader = new XsltLoader();
-        XsltStaticError err = assertThrows(XsltStaticError.class, () -> loader.load(new StringReader(xslt)));
+        StaticError err = assertThrows(StaticError.class, () -> loader.load(new StringReader(xslt)));
         assertEquals("XTSE0680", err.getErrorCode());
     }
 }

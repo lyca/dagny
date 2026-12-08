@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
@@ -323,10 +323,10 @@ public final class PatternRuntimeHelper {
     }
 
     public static void rethrowIfFatalPatternError(Throwable t) {
-        if (t instanceof XsltStaticError se) {
+        if (t instanceof StaticError se) {
             throw se;
         }
-        if (t instanceof XsltDynamicError de && "XTDE0640".equals(de.errorCode())) {
+        if (t instanceof DynamicError de && "XTDE0640".equals(de.errorCode())) {
             throw de;
         }
         if (t instanceof Error err) {

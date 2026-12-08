@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.streaming;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.transform.AccumulatorDefinition;
 import de.lyca.dagny.runtime.transform.Controller;
@@ -53,7 +53,7 @@ public final class StreamContext implements AutoCloseable {
 
         public void onStartElement(StreamedNodeItem elem, Controller controller) {
             if (evaluatingStart) {
-                throw new XsltDynamicError("XTDE3400", "Circular dependency in streamable accumulator: " + def.name());
+                throw new DynamicError("XTDE3400", "Circular dependency in streamable accumulator: " + def.name());
             }
             evaluatingStart = true;
             try {
@@ -67,7 +67,7 @@ public final class StreamContext implements AutoCloseable {
 
         public void onLeaf(StreamedNodeItem leaf, Controller controller) {
             if (evaluatingLeaf) {
-                throw new XsltDynamicError("XTDE3400", "Circular dependency in streamable accumulator: " + def.name());
+                throw new DynamicError("XTDE3400", "Circular dependency in streamable accumulator: " + def.name());
             }
             evaluatingLeaf = true;
             try {
@@ -81,7 +81,7 @@ public final class StreamContext implements AutoCloseable {
         public void evaluateEndPhase(StreamedNodeItem elem, Controller controller) {
             if (endEvaluatedForCurrentElement) return;
             if (evaluatingEnd) {
-                throw new XsltDynamicError("XTDE3400", "Circular dependency in streamable accumulator: " + def.name());
+                throw new DynamicError("XTDE3400", "Circular dependency in streamable accumulator: " + def.name());
             }
             evaluatingEnd = true;
             try {
@@ -119,7 +119,7 @@ public final class StreamContext implements AutoCloseable {
                 return lastEndTagValue != null ? lastEndTagValue : (runningValue != null ? runningValue : Sequence.empty());
             } else {
                 if (!isAfter && finalAfterValue != null) {
-                    throw new XsltDynamicError("XTDE3400", "accumulator-before cannot be called post-descent on a streamed document");
+                    throw new DynamicError("XTDE3400", "accumulator-before cannot be called post-descent on a streamed document");
                 }
                 if (contextNode != null && contextNode.nodeKind() != NodeKind.ELEMENT) {
                     return runningValue != null ? runningValue : Sequence.empty();
@@ -383,7 +383,7 @@ public final class StreamContext implements AutoCloseable {
         }
         if (best != null) {
             if (best.evaluatingStart || best.evaluatingLeaf || (isAfter && best.evaluatingEnd)) {
-                throw new XsltDynamicError("XTDE3400", "Circular dependency in streamable accumulator: " + accName);
+                throw new DynamicError("XTDE3400", "Circular dependency in streamable accumulator: " + accName);
             }
             if (isAfter && inEndElementHook && !best.endEvaluatedForCurrentElement) {
                 best.evaluateEndPhase(currentNode, boundController);
@@ -408,9 +408,9 @@ public final class StreamContext implements AutoCloseable {
                 }
             }
             if (declared) {
-                throw new XsltDynamicError("XTDE3362", "Accumulator '" + accName + "' is not applicable to streamed document");
+                throw new DynamicError("XTDE3362", "Accumulator '" + accName + "' is not applicable to streamed document");
             }
-            throw new XsltDynamicError("XTDE3340", "Accumulator '" + accName + "' not found");
+            throw new DynamicError("XTDE3340", "Accumulator '" + accName + "' not found");
         }
 
         return Sequence.empty();

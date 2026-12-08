@@ -7,7 +7,7 @@ import de.lyca.dagny.compiler.xslt.dispatch.TemplateDispatcher;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.compiler.xslt.model.TemplateRule;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -45,7 +45,7 @@ class TemplateConflictTest {
                 """;
 
         assertThatThrownBy(() -> transformCompiled(xml, xslt))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XTDE0540");
     }
 
@@ -108,7 +108,7 @@ class TemplateConflictTest {
         TemplateRule specialRule = stylesheet.templates().get(1);
 
         assertThatThrownBy(() -> dispatcher.dispatchNextMatch(xmlStore, itemNode, null, specialRule))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XTDE0540");
     }
 

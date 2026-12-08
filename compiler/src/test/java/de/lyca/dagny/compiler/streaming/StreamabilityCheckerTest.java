@@ -8,7 +8,7 @@ import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.MergeInstruction;
 import de.lyca.dagny.compiler.xslt.model.SourceDocumentInstruction;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 import org.junit.jupiter.api.Test;
 import org.xml.sax.InputSource;
 
@@ -42,9 +42,9 @@ class StreamabilityCheckerTest {
                 """;
 
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .satisfies(e -> {
-                    XsltStaticError se = (XsltStaticError) e;
+                    StaticError se = (StaticError) e;
                     assertThat(se.getErrorCode()).isEqualTo("XTSE3430");
                 });
     }
@@ -67,9 +67,9 @@ class StreamabilityCheckerTest {
                 """;
 
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .satisfies(e -> {
-                    XsltStaticError se = (XsltStaticError) e;
+                    StaticError se = (StaticError) e;
                     assertThat(se.getErrorCode()).isEqualTo("XTSE3430");
                 });
     }
@@ -100,8 +100,8 @@ class StreamabilityCheckerTest {
                 """;
 
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
-                .satisfies(e -> assertThat(((XsltStaticError) e).getErrorCode()).isEqualTo("XTSE3430"));
+                .isInstanceOf(StaticError.class)
+                .satisfies(e -> assertThat(((StaticError) e).getErrorCode()).isEqualTo("XTSE3430"));
     }
 
     @Test
@@ -118,8 +118,8 @@ class StreamabilityCheckerTest {
                 """;
 
         assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
-                .satisfies(e -> assertThat(((XsltStaticError) e).getErrorCode()).isEqualTo("XTSE3430"));
+                .isInstanceOf(StaticError.class)
+                .satisfies(e -> assertThat(((StaticError) e).getErrorCode()).isEqualTo("XTSE3430"));
     }
 
     @Test
@@ -225,8 +225,8 @@ class StreamabilityCheckerTest {
                 """;
 
         assertThatThrownBy(() -> loadWithFallback(zeroArityStreamableFn))
-                .isInstanceOf(XsltStaticError.class)
-                .satisfies(e -> assertThat(((XsltStaticError) e).getErrorCode()).isEqualTo("XTSE3155"));
+                .isInstanceOf(StaticError.class)
+                .satisfies(e -> assertThat(((StaticError) e).getErrorCode()).isEqualTo("XTSE3155"));
 
         String unknownStreamability = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
@@ -239,8 +239,8 @@ class StreamabilityCheckerTest {
                 """;
 
         assertThatThrownBy(() -> loadWithFallback(unknownStreamability))
-                .isInstanceOf(XsltStaticError.class)
-                .satisfies(e -> assertThat(((XsltStaticError) e).getErrorCode()).isEqualTo("XTSE0020"));
+                .isInstanceOf(StaticError.class)
+                .satisfies(e -> assertThat(((StaticError) e).getErrorCode()).isEqualTo("XTSE0020"));
 
         String invalidXpath = """
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">

@@ -7,8 +7,8 @@ import java.util.Arrays;
 
 import de.lyca.dagny.runtime.collation.Collation;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 import de.lyca.dagny.runtime.xdm.NumericOperations;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -88,14 +88,14 @@ final class NodeSorter {
 
             if (lang != null && !lang.isBlank()) {
                 if (!lang.matches("^[a-zA-Z]{1,8}(-[a-zA-Z0-9]{1,8})*$")) {
-                    throw new XsltDynamicError("XTDE0030", "Invalid lang attribute: " + lang);
+                    throw new DynamicError("XTDE0030", "Invalid lang attribute: " + lang);
                 }
             }
             try {
                 collators[k] = CollationRegistry.createSortCollation(collationUri, lang, caseOrder, defaultCollation);
-            } catch (XsltDynamicError e) {
+            } catch (DynamicError e) {
                 if ("FOCH0002".equals(e.getErrorCode())) {
-                    throw new XsltDynamicError("XTDE1035", "Unrecognized collation: " + collationUri);
+                    throw new DynamicError("XTDE1035", "Unrecognized collation: " + collationUri);
                 }
                 throw e;
             }
@@ -157,7 +157,7 @@ final class NodeSorter {
                 } else {
                     Sequence atomized = XdmCoercion.atomize(seq);
                     if (atomized.size() > 1 && !NumericOperations.isBackwardsCompatible()) {
-                        throw new XsltTypeError("XTTE1020", "Sort key select expression evaluated to a sequence of more than one item");
+                        throw new TypeError("XTTE1020", "Sort key select expression evaluated to a sequence of more than one item");
                     }
                     head = atomized.head();
                     rawStr = head != null ? head.stringValue() : "";
@@ -203,13 +203,13 @@ final class NodeSorter {
                     boolean v1Date = v1 instanceof DateTimeValue || v1 instanceof DateValue || v1 instanceof TimeValue || v1 instanceof DurationValue;
                     boolean v2Date = v2 instanceof DateTimeValue || v2 instanceof DateValue || v2 instanceof TimeValue || v2 instanceof DurationValue;
                     if ((v1 instanceof Double && !(v2 instanceof Double)) || (v2 instanceof Double && !(v1 instanceof Double))) {
-                        throw new XsltDynamicError("XTDE1030", "Incomparable sort key types: number vs non-number");
+                        throw new DynamicError("XTDE1030", "Incomparable sort key types: number vs non-number");
                     }
                     if ((v1Date && !v2Date) || (!v1Date && v2Date)) {
-                        throw new XsltDynamicError("XTDE1030", "Incomparable sort key types: " + v1.getClass().getSimpleName() + " vs " + v2.getClass().getSimpleName());
+                        throw new DynamicError("XTDE1030", "Incomparable sort key types: " + v1.getClass().getSimpleName() + " vs " + v2.getClass().getSimpleName());
                     }
                     if (v1Date && v2Date && v1.getClass() != v2.getClass()) {
-                        throw new XsltDynamicError("XTDE1030", "Incomparable sort key types: " + v1.getClass().getSimpleName() + " vs " + v2.getClass().getSimpleName());
+                        throw new DynamicError("XTDE1030", "Incomparable sort key types: " + v1.getClass().getSimpleName() + " vs " + v2.getClass().getSimpleName());
                     }
 
                     if (v1 instanceof Double d1 && v2 instanceof Double d2) {
@@ -301,6 +301,6 @@ final class NodeSorter {
             double s2 = d2.sign() * (d2.days() * 86400.0 + d2.hours() * 3600.0 + d2.minutes() * 60.0 + d2.seconds());
             return Double.compare(s1, s2);
         }
-        throw new XsltDynamicError(errorCode != null ? errorCode : "XTDE1030", "Cannot compare duration types: " + d1.durationType() + " vs " + d2.durationType());
+        throw new DynamicError(errorCode != null ? errorCode : "XTDE1030", "Cannot compare duration types: " + d1.durationType() + " vs " + d2.durationType());
     }
 }

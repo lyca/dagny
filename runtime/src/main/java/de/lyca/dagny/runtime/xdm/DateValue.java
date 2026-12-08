@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.xdm;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -42,18 +42,18 @@ public record DateValue(LocalDate asLocalDate, ZoneOffset offset, String rawStri
 
     public static DateValue of(String isoDate) {
         if (isoDate == null || isoDate.isBlank()) {
-            throw new XsltDynamicError("FORG0001", "Invalid xs:date: '" + isoDate + "'");
+            throw new DynamicError("FORG0001", "Invalid xs:date: '" + isoDate + "'");
         }
         String s = isoDate.trim();
         Matcher m = DATE_PATTERN.matcher(s);
         if (!m.matches()) {
-            throw new XsltDynamicError("FORG0001", "Invalid xs:date does not match W3C lexical space: '" + isoDate + "'");
+            throw new DynamicError("FORG0001", "Invalid xs:date does not match W3C lexical space: '" + isoDate + "'");
         }
         String yStr = m.group(1);
         try {
             long longYear = Long.parseLong(yStr);
             if (longYear > 999_999_999L || longYear < -999_999_999L) {
-                throw new XsltDynamicError("FODT0001", "Year overflow/underflow in xs:date: " + yStr);
+                throw new DynamicError("FODT0001", "Year overflow/underflow in xs:date: " + yStr);
             }
             int year = (int) longYear;
             int month = Integer.parseInt(m.group(2));
@@ -61,12 +61,12 @@ public record DateValue(LocalDate asLocalDate, ZoneOffset offset, String rawStri
             LocalDate date = LocalDate.of(year, month, day);
             ZoneOffset offset = parseOffset(m.group(4));
             return new DateValue(date, offset, s);
-        } catch (XsltDynamicError e) {
+        } catch (DynamicError e) {
             throw e;
         } catch (NumberFormatException e) {
-            throw new XsltDynamicError("FODT0001", "Year overflow/underflow in xs:date: " + yStr, e);
+            throw new DynamicError("FODT0001", "Year overflow/underflow in xs:date: " + yStr, e);
         } catch (Exception e) {
-            throw new XsltDynamicError("FORG0001", "Invalid xs:date: '" + isoDate + "'", e);
+            throw new DynamicError("FORG0001", "Invalid xs:date: '" + isoDate + "'", e);
         }
     }
 

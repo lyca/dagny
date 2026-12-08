@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.fn;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.FunctionDefinition;
 import de.lyca.dagny.runtime.transform.TypeValidator;
@@ -111,13 +111,13 @@ public final class FunctionIntrospectionHelper {
         } else {
             String prop = head.stringValue().trim();
             if (!TypeValidator.isValidEQNameOrQName(prop)) {
-                throw new XsltDynamicError("XTDE1390", "Invalid QName or EQName for system-property: " + prop);
+                throw new DynamicError("XTDE1390", "Invalid QName or EQName for system-property: " + prop);
             }
             if (prop.startsWith("Q{") && prop.contains("}")) {
                 int end = prop.indexOf('}');
                 uri = prop.substring(2, end);
                 if (uri.contains("{")) {
-                    throw new XsltDynamicError("XTDE1390", "Invalid EQName for system-property: " + prop);
+                    throw new DynamicError("XTDE1390", "Invalid EQName for system-property: " + prop);
                 }
                 local = prop.substring(end + 1);
             } else if (prop.contains(":")) {
@@ -129,12 +129,12 @@ public final class FunctionIntrospectionHelper {
                 } else if (inScopeNamespaces != null) {
                     uri = inScopeNamespaces.get(prefix);
                     if (uri == null) {
-                        throw new XsltDynamicError("XTDE1390", "Prefix in system-property is not declared: " + prefix);
+                        throw new DynamicError("XTDE1390", "Prefix in system-property is not declared: " + prefix);
                     }
                 } else if ("xsl".equals(prefix)) {
                     uri = XSLT_NS;
                 } else {
-                    throw new XsltDynamicError("XTDE1390", "Prefix in system-property is not declared: " + prefix);
+                    throw new DynamicError("XTDE1390", "Prefix in system-property is not declared: " + prefix);
                 }
             } else {
                 local = prop;
@@ -176,7 +176,7 @@ public final class FunctionIntrospectionHelper {
         }
         String name = nameSeq.head().stringValue().trim();
         if (!TypeValidator.isValidEQNameOrQName(name)) {
-            throw new XsltDynamicError("XTDE1400", "Argument to function-available() is not a valid EQName or lexical QName: " + name);
+            throw new DynamicError("XTDE1400", "Argument to function-available() is not a valid EQName or lexical QName: " + name);
         }
         boolean hasArity = aritySeq != null && !aritySeq.isEmpty();
         int arity = hasArity ? (int) Math.round(BuiltInFunctions.toDouble(aritySeq)) : -1;
@@ -186,7 +186,7 @@ public final class FunctionIntrospectionHelper {
             int end = name.indexOf('}');
             uri = name.substring(2, end);
             if (uri.contains("{")) {
-                throw new XsltDynamicError("XTDE1400", "Argument to function-available() is not a valid EQName or lexical QName: " + name);
+                throw new DynamicError("XTDE1400", "Argument to function-available() is not a valid EQName or lexical QName: " + name);
             }
             local = name.substring(end + 1);
         } else if (name.contains(":")) {
@@ -198,7 +198,7 @@ public final class FunctionIntrospectionHelper {
             } else if (inScopeNamespaces != null) {
                 uri = inScopeNamespaces.get(prefix);
                 if (uri == null) {
-                    throw new XsltDynamicError("XTDE1400", "Prefix in function-available() is not declared: " + prefix);
+                    throw new DynamicError("XTDE1400", "Prefix in function-available() is not declared: " + prefix);
                 }
             } else if ("fn".equals(prefix) || "xpath".equals(prefix)) {
                 uri = FunctionRegistry.FN_URI;
@@ -211,7 +211,7 @@ public final class FunctionIntrospectionHelper {
             } else if ("xs".equals(prefix)) {
                 uri = FunctionRegistry.XS_URI;
             } else {
-                throw new XsltDynamicError("XTDE1400", "Prefix in function-available() is not declared: " + prefix);
+                throw new DynamicError("XTDE1400", "Prefix in function-available() is not declared: " + prefix);
             }
         } else {
             local = name;
@@ -291,7 +291,7 @@ public final class FunctionIntrospectionHelper {
         }
         String name = nameSeq.head().stringValue().trim();
         if (!TypeValidator.isValidEQNameOrQName(name)) {
-            throw new XsltDynamicError("XTDE1440", "Argument to element-available() is not a valid EQName or lexical QName: " + name);
+            throw new DynamicError("XTDE1440", "Argument to element-available() is not a valid EQName or lexical QName: " + name);
         }
         String uri;
         String local;
@@ -299,7 +299,7 @@ public final class FunctionIntrospectionHelper {
             int close = name.indexOf('}');
             uri = name.substring(2, close);
             if (uri.contains("{")) {
-                throw new XsltDynamicError("XTDE1440", "Argument to element-available() is not a valid EQName: " + name);
+                throw new DynamicError("XTDE1440", "Argument to element-available() is not a valid EQName: " + name);
             }
             local = name.substring(close + 1);
         } else if (name.contains(":")) {
@@ -311,12 +311,12 @@ public final class FunctionIntrospectionHelper {
             } else if (inScopeNamespaces != null) {
                 uri = inScopeNamespaces.get(prefix);
                 if (uri == null) {
-                    throw new XsltDynamicError("XTDE1440", "Prefix in element-available() is not declared: " + prefix);
+                    throw new DynamicError("XTDE1440", "Prefix in element-available() is not declared: " + prefix);
                 }
             } else if ("xsl".equals(prefix)) {
                 uri = XSLT_NS;
             } else {
-                throw new XsltDynamicError("XTDE1440", "Prefix in element-available() is not declared: " + prefix);
+                throw new DynamicError("XTDE1440", "Prefix in element-available() is not declared: " + prefix);
             }
         } else {
             uri = inScopeNamespaces != null ? inScopeNamespaces.getOrDefault("", "") : "";
@@ -336,7 +336,7 @@ public final class FunctionIntrospectionHelper {
         }
         String name = nameSeq.head().stringValue().trim();
         if (!TypeValidator.isValidEQNameOrQName(name)) {
-            throw new XsltDynamicError("XTDE1428", "Argument to type-available() is not a valid EQName or lexical QName: " + name);
+            throw new DynamicError("XTDE1428", "Argument to type-available() is not a valid EQName or lexical QName: " + name);
         }
         String uri;
         String local;
@@ -344,7 +344,7 @@ public final class FunctionIntrospectionHelper {
             int closeIdx = name.indexOf('}');
             uri = name.substring(2, closeIdx);
             if (uri.contains("{")) {
-                throw new XsltDynamicError("XTDE1428", "Argument to type-available() is not a valid EQName: " + name);
+                throw new DynamicError("XTDE1428", "Argument to type-available() is not a valid EQName: " + name);
             }
             local = name.substring(closeIdx + 1);
         } else if (name.contains(":")) {
@@ -356,12 +356,12 @@ public final class FunctionIntrospectionHelper {
             } else if (inScopeNamespaces != null) {
                 uri = inScopeNamespaces.get(prefix);
                 if (uri == null) {
-                    throw new XsltDynamicError("XTDE1428", "Prefix in type-available() is not declared: " + prefix);
+                    throw new DynamicError("XTDE1428", "Prefix in type-available() is not declared: " + prefix);
                 }
             } else if ("xs".equals(prefix) || "xsd".equals(prefix)) {
                 uri = XS_NS;
             } else {
-                throw new XsltDynamicError("XTDE1428", "Prefix in type-available() is not declared: " + prefix);
+                throw new DynamicError("XTDE1428", "Prefix in type-available() is not declared: " + prefix);
             }
         } else {
             uri = inScopeNamespaces != null ? inScopeNamespaces.getOrDefault("", "") : "";

@@ -6,8 +6,8 @@ package de.lyca.dagny.runtime.xdm;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 import java.math.BigInteger;
 import java.time.LocalDate;
@@ -264,7 +264,7 @@ public class MapItemTest {
     void functionItemAsKeyRejected() {
         MapItem dummyMap = MapItem.EMPTY;
         assertThatThrownBy(() -> new MapItem.ItemKey(dummyMap))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XPTY0004");
     }
 
@@ -272,15 +272,15 @@ public class MapItemTest {
     void builtInMapFunctionsValidation() {
         // map:entry with empty or multi or function key
         assertThatThrownBy(() -> BuiltInFunctions.mapEntry(EmptySequence.INSTANCE, IntegerValue.of(1)))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XPTY0004");
 
         assertThatThrownBy(() -> BuiltInFunctions.mapEntry(Sequence.of(StringValue.of("a"), StringValue.of("b")), IntegerValue.of(1)))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XPTY0004");
 
         assertThatThrownBy(() -> BuiltInFunctions.mapEntry(MapItem.EMPTY, IntegerValue.of(1)))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XPTY0004");
 
         // map:merge duplicates reject -> FOJS0003
@@ -288,12 +288,12 @@ public class MapItemTest {
         MapItem m2 = MapItem.of(StringValue.of("x"), IntegerValue.of(2));
         MapItem optReject = MapItem.of(StringValue.of("duplicates"), StringValue.of("reject"));
         assertThatThrownBy(() -> BuiltInFunctions.mapMerge(Sequence.of(m1, m2), optReject))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FOJS0003");
 
         // map:merge non-map operand -> XPTY0004
         assertThatThrownBy(() -> BuiltInFunctions.mapMerge(Sequence.of(m1, IntegerValue.of(42)), null))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XPTY0004");
     }
 }

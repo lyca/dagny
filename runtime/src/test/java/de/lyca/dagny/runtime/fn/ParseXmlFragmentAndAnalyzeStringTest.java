@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.fn;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.transform.ContextFunctionRuntimeHelper;
 import de.lyca.dagny.runtime.xdm.NodeItem;
@@ -56,7 +56,7 @@ class ParseXmlFragmentAndAnalyzeStringTest {
     void testParseXmlFragmentErrors() {
         assertThatThrownBy(() -> ParseXmlFragmentFunction.parseXmlFragment(
                 Sequence.of(StringValue.of("<a/>"), StringValue.of("<b/>"))))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XPTY0004");
 
         for (String invalid : new String[]{
@@ -69,7 +69,7 @@ class ParseXmlFragmentAndAnalyzeStringTest {
         }) {
             assertThatThrownBy(() -> ParseXmlFragmentFunction.parseXmlFragment(StringValue.of(invalid)))
                     .as("Expected FODC0006 for: " + invalid)
-                    .isInstanceOf(XsltDynamicError.class)
+                    .isInstanceOf(DynamicError.class)
                     .hasMessageContaining("FODC0006");
         }
     }
@@ -115,22 +115,22 @@ class ParseXmlFragmentAndAnalyzeStringTest {
     void testAnalyzeStringErrorsAndRegistry() {
         assertThatThrownBy(() -> AnalyzeStringFunction.analyzeString(
                 StringValue.of("abc"), StringValue.of("a"), StringValue.of("z")))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FORX0001");
 
         assertThatThrownBy(() -> AnalyzeStringFunction.analyzeString(
                 StringValue.of("abc"), StringValue.of("[a"), null))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FORX0002");
 
         assertThatThrownBy(() -> AnalyzeStringFunction.analyzeString(
                 StringValue.of("abc"), StringValue.of("a*"), null))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FORX0003");
 
         assertThatThrownBy(() -> AnalyzeStringFunction.analyzeString(
                 StringValue.of("abc"), StringValue.of("a"), Sequence.empty()))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XPTY0004");
 
         FunctionRegistry reg = FunctionRegistry.standard();

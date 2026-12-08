@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.CaptureSerializer;
@@ -53,19 +53,19 @@ public final class RuntimeCopyAndAttributeHelper {
         }
 
         if (!prefix.isEmpty() && (!TypeValidator.isValidNCName(prefix) || "xmlns".equals(prefix))) {
-            throw new XsltDynamicError("XTDE0920", "The evaluated prefix of xsl:namespace is not a valid NCName or is 'xmlns': '" + prefix + "'");
+            throw new DynamicError("XTDE0920", "The evaluated prefix of xsl:namespace is not a valid NCName or is 'xmlns': '" + prefix + "'");
         }
         if ("xml".equals(prefix) && !"http://www.w3.org/XML/1998/namespace".equals(uri)) {
-            throw new XsltDynamicError("XTDE0925", "The prefix 'xml' cannot be bound to any URI other than 'http://www.w3.org/XML/1998/namespace'");
+            throw new DynamicError("XTDE0925", "The prefix 'xml' cannot be bound to any URI other than 'http://www.w3.org/XML/1998/namespace'");
         }
         if (!"xml".equals(prefix) && "http://www.w3.org/XML/1998/namespace".equals(uri)) {
-            throw new XsltDynamicError("XTDE0925", "The URI 'http://www.w3.org/XML/1998/namespace' can only be bound to the prefix 'xml'");
+            throw new DynamicError("XTDE0925", "The URI 'http://www.w3.org/XML/1998/namespace' can only be bound to the prefix 'xml'");
         }
         if ("http://www.w3.org/2000/xmlns/".equals(uri)) {
-            throw new XsltDynamicError("XTDE0905", "The namespace URI 'http://www.w3.org/2000/xmlns/' is not permitted in xsl:namespace");
+            throw new DynamicError("XTDE0905", "The namespace URI 'http://www.w3.org/2000/xmlns/' is not permitted in xsl:namespace");
         }
         if (uri.isEmpty()) {
-            throw new XsltDynamicError("XTDE0930", "The namespace URI of xsl:namespace cannot be zero-length");
+            throw new DynamicError("XTDE0930", "The namespace URI of xsl:namespace cannot be zero-length");
         }
 
         if (isTemplateReturningSequence() && !(serializer instanceof CaptureSerializer || serializer instanceof de.lyca.dagny.runtime.serializer.RecordingXmlSerializer)) {
@@ -97,10 +97,10 @@ public final class RuntimeCopyAndAttributeHelper {
     public static void startElementDynamicResolved(XmlSerializer serializer, NodeStore store, int contextNode, String className, int elementId, String rawName, String rawNamespaceUri) {
         String name = rawName != null ? rawName.trim() : "";
         if (!TypeValidator.isValidQName(name)) {
-            throw new XsltDynamicError("XTDE0820", "The evaluated name of xsl:element is not a valid QName: '" + name + "'");
+            throw new DynamicError("XTDE0820", "The evaluated name of xsl:element is not a valid QName: '" + name + "'");
         }
         if (name.startsWith("xmlns:")) {
-            throw new XsltDynamicError("XTDE0830", "The name of xsl:element cannot start with 'xmlns:'");
+            throw new DynamicError("XTDE0830", "The name of xsl:element cannot start with 'xmlns:'");
         }
 
         String prefix = "";
@@ -124,10 +124,10 @@ public final class RuntimeCopyAndAttributeHelper {
         if (rawNamespaceUri != null) {
             uri = rawNamespaceUri.trim();
             if ("http://www.w3.org/2000/xmlns/".equals(uri)) {
-                throw new XsltDynamicError("XTDE0835", "Namespace URI cannot be 'http://www.w3.org/2000/xmlns/'");
+                throw new DynamicError("XTDE0835", "Namespace URI cannot be 'http://www.w3.org/2000/xmlns/'");
             }
             if ("xml".equals(prefix) && !"http://www.w3.org/XML/1998/namespace".equals(uri)) {
-                throw new XsltDynamicError("XTDE0830", "Prefix 'xml' must be bound to XML namespace URI");
+                throw new DynamicError("XTDE0830", "Prefix 'xml' must be bound to XML namespace URI");
             }
             if ("http://www.w3.org/XML/1998/namespace".equals(uri) && prefix.isEmpty()) {
                 prefix = "xml";
@@ -139,7 +139,7 @@ public final class RuntimeCopyAndAttributeHelper {
             if (!prefix.isEmpty()) {
                 uri = inScopeNs.get(prefix);
                 if (uri == null) {
-                    throw new XsltDynamicError("XTDE0830", "Undeclared prefix in xsl:element name: " + prefix);
+                    throw new DynamicError("XTDE0830", "Undeclared prefix in xsl:element name: " + prefix);
                 }
             } else {
                 uri = defaultNs != null ? defaultNs : inScopeNs.get("");

@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.xdm;
 
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.type.SequenceType;
 
 import java.math.BigDecimal;
@@ -72,7 +72,7 @@ public final class MapItem implements FunctionItem {
     public Sequence get(Item key) {
         if (key == null) return EmptySequence.INSTANCE;
         if (key instanceof FunctionItem) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot be a function item");
+            throw new TypeError("XPTY0004", "Map key cannot be a function item");
         }
         ItemKey ik = new ItemKey(key);
         Sequence seq = root.get(ik, ik.hashCode(), 0);
@@ -81,10 +81,10 @@ public final class MapItem implements FunctionItem {
 
     public MapItem put(Item key, Sequence value) {
         if (key == null) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot be empty/null");
+            throw new TypeError("XPTY0004", "Map key cannot be empty/null");
         }
         if (key instanceof FunctionItem) {
-            throw new XsltTypeError("XPTY0004", "Function items cannot be used as map keys");
+            throw new TypeError("XPTY0004", "Function items cannot be used as map keys");
         }
         ItemKey ik = new ItemKey(key);
         Box<Boolean> added = new Box<>(false);
@@ -98,7 +98,7 @@ public final class MapItem implements FunctionItem {
             return this;
         }
         if (key instanceof FunctionItem) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot be a function item");
+            throw new TypeError("XPTY0004", "Map key cannot be a function item");
         }
         ItemKey ik = new ItemKey(key);
         Box<Boolean> removed = new Box<>(false);
@@ -112,7 +112,7 @@ public final class MapItem implements FunctionItem {
     public boolean contains(Item key) {
         if (key == null) return false;
         if (key instanceof FunctionItem) {
-            throw new XsltTypeError("XPTY0004", "Map key cannot be a function item");
+            throw new TypeError("XPTY0004", "Map key cannot be a function item");
         }
         ItemKey ik = new ItemKey(key);
         return root.get(ik, ik.hashCode(), 0) != null;
@@ -155,17 +155,17 @@ public final class MapItem implements FunctionItem {
     @Override
     public Sequence invoke(List<Sequence> args) {
         if (args == null || args.size() != 1) {
-            throw new XsltTypeError("XPTY0004", "Map invocation requires exactly 1 argument (the key)");
+            throw new TypeError("XPTY0004", "Map invocation requires exactly 1 argument (the key)");
         }
         Sequence argSeq = args.get(0);
         if (argSeq == null || argSeq.isEmpty()) {
             return EmptySequence.INSTANCE;
         }
         if (argSeq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Map invocation key cannot contain multiple items");
+            throw new TypeError("XPTY0004", "Map invocation key cannot contain multiple items");
         }
         if (argSeq.head() instanceof FunctionItem) {
-            throw new XsltTypeError("XPTY0004", "Map invocation key cannot be a function item");
+            throw new TypeError("XPTY0004", "Map invocation key cannot be a function item");
         }
         Sequence atom = XdmCoercion.atomize(argSeq);
         if (atom.isEmpty()) {
@@ -191,7 +191,7 @@ public final class MapItem implements FunctionItem {
 
     @Override
     public String stringValue() {
-        throw new XsltTypeError("FOTY0014", "A map does not have a string value");
+        throw new TypeError("FOTY0014", "A map does not have a string value");
     }
 
     @Override
@@ -276,10 +276,10 @@ public final class MapItem implements FunctionItem {
 
         public ItemKey(Item item) {
             if (item == null) {
-                throw new XsltTypeError("XPTY0004", "Key item cannot be null");
+                throw new TypeError("XPTY0004", "Key item cannot be null");
             }
             if (item instanceof FunctionItem) {
-                throw new XsltTypeError("XPTY0004", "Function items cannot be used as map keys");
+                throw new TypeError("XPTY0004", "Function items cannot be used as map keys");
             }
             if (item instanceof XdmNode ni) {
                 this.item = UntypedAtomic.of(ni.stringValue());

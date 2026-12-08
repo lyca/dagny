@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.Item;
@@ -48,14 +48,14 @@ public final class UnparsedTextRuntime {
             return null;
         }
         if (seq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Expected at most one xs:string item for " + fnName);
+            throw new TypeError("XPTY0004", "Expected at most one xs:string item for " + fnName);
         }
         return requireStringCompatible(seq.head(), fnName);
     }
 
     public static String requireEncodingArg(Sequence seq, String fnName) {
         if (seq == null || seq.size() != 1) {
-            throw new XsltTypeError("XPTY0004", "Encoding argument to " + fnName + " must be a single xs:string");
+            throw new TypeError("XPTY0004", "Encoding argument to " + fnName + " must be a single xs:string");
         }
         return requireStringCompatible(seq.head(), fnName);
     }
@@ -65,7 +65,7 @@ public final class UnparsedTextRuntime {
                 || item instanceof NodeItem || item instanceof StreamedNodeItem) {
             return item.stringValue();
         }
-        throw new XsltTypeError("XPTY0004", "Expected xs:string argument for " + fnName + ", found " + item.getClass().getSimpleName());
+        throw new TypeError("XPTY0004", "Expected xs:string argument for " + fnName + ", found " + item.getClass().getSimpleName());
     }
 
     public static Sequence unparsedText(String href, String encoding) {
@@ -114,14 +114,14 @@ public final class UnparsedTextRuntime {
         try {
             readUnparsedText(ctrl, href, encoding);
             return BooleanValue.TRUE;
-        } catch (XsltDynamicError e) {
+        } catch (DynamicError e) {
             return BooleanValue.FALSE;
         }
     }
 
     public static String readUnparsedText(Controller ctrl, String href, String encoding) {
         if (href.contains("#")) {
-            throw new XsltDynamicError("FOUT1170", "href contains fragment identifier: " + href);
+            throw new DynamicError("FOUT1170", "href contains fragment identifier: " + href);
         }
 
         URI uri = resolveUri(ctrl, href);
@@ -129,12 +129,12 @@ public final class UnparsedTextRuntime {
         Charset explicitCharset = null;
         if (encoding != null) {
             if (encoding.isBlank()) {
-                throw new XsltDynamicError("FOUT1190", "Unsupported encoding: " + encoding);
+                throw new DynamicError("FOUT1190", "Unsupported encoding: " + encoding);
             }
             try {
                 explicitCharset = Charset.forName(encoding);
             } catch (Exception e) {
-                throw new XsltDynamicError("FOUT1190", "Unsupported encoding: " + encoding, e);
+                throw new DynamicError("FOUT1190", "Unsupported encoding: " + encoding, e);
             }
         }
 
@@ -151,7 +151,7 @@ public final class UnparsedTextRuntime {
         try {
             text = decoder.decode(ByteBuffer.wrap(loaded.bytes())).toString();
         } catch (CharacterCodingException e) {
-            throw new XsltDynamicError("FOUT1190", "Character decoding error with charset " + charset.name(), e);
+            throw new DynamicError("FOUT1190", "Character decoding error with charset " + charset.name(), e);
         }
 
         if (!text.isEmpty() && text.charAt(0) == '\uFEFF') {
@@ -167,7 +167,7 @@ public final class UnparsedTextRuntime {
             if (href.isEmpty()) {
                 String base = DocumentRuntime.currentBaseUri(ctrl);
                 if (base == null || base.isEmpty()) {
-                    throw new XsltDynamicError("FOUT1170", "Empty href with undefined base URI");
+                    throw new DynamicError("FOUT1170", "Empty href with undefined base URI");
                 }
                 int hash = base.indexOf('#');
                 String cleanBase = hash >= 0 ? base.substring(0, hash) : base;
@@ -181,10 +181,10 @@ public final class UnparsedTextRuntime {
                 }
             }
             return rawUri;
-        } catch (XsltDynamicError e) {
+        } catch (DynamicError e) {
             throw e;
         } catch (Exception e) {
-            throw new XsltDynamicError("FOUT1170", "Invalid URI: " + href, e);
+            throw new DynamicError("FOUT1170", "Invalid URI: " + href, e);
         }
     }
 
@@ -196,7 +196,7 @@ public final class UnparsedTextRuntime {
             if (mapping != null && mapping.filePath() != null) {
                 Path path = mapping.filePath();
                 if (!Files.exists(path) || !Files.isRegularFile(path) || !Files.isReadable(path)) {
-                    throw new XsltDynamicError("FOUT1170", "Mapped resource file not found or unreadable: " + path);
+                    throw new DynamicError("FOUT1170", "Mapped resource file not found or unreadable: " + path);
                 }
                 return new LoadedResource(Files.readAllBytes(path), mapping.encoding());
             }
@@ -208,13 +208,13 @@ public final class UnparsedTextRuntime {
                     ? new File(uri)
                     : new File(uri.getPath() != null ? uri.getPath() : uri.toString());
             if (!file.exists() || !file.isFile() || !file.canRead()) {
-                throw new XsltDynamicError("FOUT1170", "File not found or cannot be read: " + file.getAbsolutePath());
+                throw new DynamicError("FOUT1170", "File not found or cannot be read: " + file.getAbsolutePath());
             }
             return new LoadedResource(Files.readAllBytes(file.toPath()), null);
-        } catch (XsltDynamicError e) {
+        } catch (DynamicError e) {
             throw e;
         } catch (Exception e) {
-            throw new XsltDynamicError("FOUT1170", "Error reading resource: " + href, e);
+            throw new DynamicError("FOUT1170", "Error reading resource: " + href, e);
         }
     }
 
@@ -231,33 +231,33 @@ public final class UnparsedTextRuntime {
                 if (status >= 300 && status < 400) {
                     String location = conn.getHeaderField("Location");
                     if (location == null || location.isBlank()) {
-                        throw new XsltDynamicError("FOUT1170", "HTTP redirect without Location: " + current);
+                        throw new DynamicError("FOUT1170", "HTTP redirect without Location: " + current);
                     }
                     current = current.resolve(location);
                     String nextScheme = current.getScheme();
                     if (nextScheme == null || (!nextScheme.equalsIgnoreCase("http") && !nextScheme.equalsIgnoreCase("https"))) {
-                        throw new XsltDynamicError("FOUT1170", "Unsupported redirect scheme: " + current);
+                        throw new DynamicError("FOUT1170", "Unsupported redirect scheme: " + current);
                     }
                     continue;
                 }
                 if (status < 200 || status >= 300) {
-                    throw new XsltDynamicError("FOUT1170", "HTTP " + status + " reading resource: " + current);
+                    throw new DynamicError("FOUT1170", "HTTP " + status + " reading resource: " + current);
                 }
                 String contentTypeEncoding = extractCharsetFromContentType(conn.getContentType());
                 try (InputStream in = conn.getInputStream()) {
                     return new LoadedResource(in.readAllBytes(), contentTypeEncoding);
                 }
-            } catch (XsltDynamicError e) {
+            } catch (DynamicError e) {
                 throw e;
             } catch (Exception e) {
-                throw new XsltDynamicError("FOUT1170", "Cannot read resource from URL: " + current, e);
+                throw new DynamicError("FOUT1170", "Cannot read resource from URL: " + current, e);
             } finally {
                 if (conn != null) {
                     conn.disconnect();
                 }
             }
         }
-        throw new XsltDynamicError("FOUT1170", "Too many HTTP redirects reading resource: " + startUri);
+        throw new DynamicError("FOUT1170", "Too many HTTP redirects reading resource: " + startUri);
     }
 
     public static Controller.ResourceMapping findResourceMapping(Controller ctrl, URI resolvedUri, String rawHref) {
@@ -309,7 +309,7 @@ public final class UnparsedTextRuntime {
             try {
                 return Charset.forName(externalEncoding);
             } catch (Exception e) {
-                throw new XsltDynamicError("FOUT1190", "Unsupported external encoding: " + externalEncoding, e);
+                throw new DynamicError("FOUT1190", "Unsupported external encoding: " + externalEncoding, e);
             }
         }
         String prefix = new String(rawBytes, 0, Math.min(rawBytes.length, 200), StandardCharsets.ISO_8859_1);
@@ -318,7 +318,7 @@ public final class UnparsedTextRuntime {
             try {
                 return Charset.forName(m.group(1));
             } catch (Exception e) {
-                throw new XsltDynamicError("FOUT1190", "Unsupported declared XML encoding: " + m.group(1), e);
+                throw new DynamicError("FOUT1190", "Unsupported declared XML encoding: " + m.group(1), e);
             }
         }
         return StandardCharsets.UTF_8;
@@ -331,18 +331,18 @@ public final class UnparsedTextRuntime {
             int cp;
             if (Character.isHighSurrogate(ch)) {
                 if (i + 1 >= len || !Character.isLowSurrogate(text.charAt(i + 1))) {
-                    throw new XsltDynamicError("FOUT1190", "Illegal unpaired high surrogate in unparsed text");
+                    throw new DynamicError("FOUT1190", "Illegal unpaired high surrogate in unparsed text");
                 }
                 cp = Character.toCodePoint(ch, text.charAt(i + 1));
                 i += 2;
             } else if (Character.isLowSurrogate(ch)) {
-                throw new XsltDynamicError("FOUT1190", "Illegal unpaired low surrogate in unparsed text");
+                throw new DynamicError("FOUT1190", "Illegal unpaired low surrogate in unparsed text");
             } else {
                 cp = ch;
                 i++;
             }
             if (!isValidXml10(cp)) {
-                throw new XsltDynamicError("FOUT1190", "Illegal XML 1.0 character: code point U+" + Integer.toHexString(cp).toUpperCase());
+                throw new DynamicError("FOUT1190", "Illegal XML 1.0 character: code point U+" + Integer.toHexString(cp).toUpperCase());
             }
         }
     }

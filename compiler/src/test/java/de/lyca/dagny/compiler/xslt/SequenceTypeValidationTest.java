@@ -9,8 +9,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -35,9 +35,9 @@ public class SequenceTypeValidationTest {
                 """;
 
         assertThatThrownBy(() -> new XsltLoader().load(new StringReader(xslt)))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .satisfies(e -> {
-                    XsltTypeError te = (XsltTypeError) e;
+                    TypeError te = (TypeError) e;
                     assertThat(te.errorCode()).isEqualTo("XTTE0570");
                 });
     }
@@ -56,9 +56,9 @@ public class SequenceTypeValidationTest {
                 """;
 
         assertThatThrownBy(() -> new XsltLoader().load(new StringReader(xslt)))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .satisfies(e -> {
-                    XsltTypeError te = (XsltTypeError) e;
+                    TypeError te = (TypeError) e;
                     assertThat(te.errorCode()).isEqualTo("XTTE0570");
                 });
     }
@@ -94,9 +94,9 @@ public class SequenceTypeValidationTest {
                 """;
 
         assertThatThrownBy(() -> new XsltLoader().load(new StringReader(xslt)))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .satisfies(e -> {
-                    XsltTypeError te = (XsltTypeError) e;
+                    TypeError te = (TypeError) e;
                     assertThat(te.errorCode()).isEqualTo("XTTE0570");
                 });
     }
@@ -120,9 +120,9 @@ public class SequenceTypeValidationTest {
                 """;
 
         assertThatThrownBy(() -> new XsltLoader().load(new StringReader(xslt)))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .satisfies(e -> {
-                    XsltTypeError te = (XsltTypeError) e;
+                    TypeError te = (TypeError) e;
                     assertThat(te.errorCode()).isEqualTo("XTTE0590");
                 });
     }
@@ -148,9 +148,9 @@ public class SequenceTypeValidationTest {
                 """;
 
         assertThatThrownBy(() -> new XsltLoader().load(new StringReader(xslt)))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .satisfies(e -> {
-                    XsltTypeError te = (XsltTypeError) e;
+                    TypeError te = (TypeError) e;
                     assertThat(te.errorCode()).isEqualTo("XTTE0590");
                 });
     }
@@ -197,9 +197,9 @@ public class SequenceTypeValidationTest {
         CompiledStylesheet compiled = compiler.compile(stylesheet);
 
         assertThatThrownBy(() -> compiled.transform(store, serializer))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .satisfies(e -> {
-                    XsltDynamicError de = (XsltDynamicError) e;
+                    DynamicError de = (DynamicError) e;
                     assertThat(de.errorCode()).isEqualTo("XTDE0700");
                 });
     }
@@ -305,8 +305,8 @@ public class SequenceTypeValidationTest {
                 """;
 
         assertThatThrownBy(() -> new XsltLoader().load(new StringReader(xslt)))
-                .isInstanceOf(XsltTypeError.class)
-                .satisfies(e -> assertThat(((XsltTypeError) e).errorCode()).isEqualTo("XTTE0570"));
+                .isInstanceOf(TypeError.class)
+                .satisfies(e -> assertThat(((TypeError) e).errorCode()).isEqualTo("XTTE0570"));
     }
 
     @Test
@@ -359,7 +359,7 @@ public class SequenceTypeValidationTest {
                 """;
 
         assertThatThrownBy(() -> new XsltLoader().load(new StringReader(xslt)))
-                .isInstanceOf(XsltTypeError.class)
-                .satisfies(e -> assertThat(((XsltTypeError) e).errorCode()).isEqualTo("XTTE0590"));
+                .isInstanceOf(TypeError.class)
+                .satisfies(e -> assertThat(((TypeError) e).errorCode()).isEqualTo("XTTE0590"));
     }
 }

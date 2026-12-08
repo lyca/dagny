@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.serializer.CaptureSerializer;
 import de.lyca.dagny.runtime.serializer.OutputProperties;
 import de.lyca.dagny.runtime.serializer.ResultDocumentHandler;
@@ -92,7 +92,7 @@ public final class TryScopeManager {
         if (!scope.rollbackOutput()
                 && scope.origSerializer() != null
                 && scope.origSerializer().contentMutationCount() > scope.mutationCountSnapshot()) {
-            throw new XsltDynamicError("XTDE3530",
+            throw new DynamicError("XTDE3530",
                     "Cannot recover state of result tree in xsl:try because rollback-output is disabled and output was written");
         }
 

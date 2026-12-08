@@ -4,8 +4,8 @@
 package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.collation.Collation;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NamePool;
@@ -119,7 +119,7 @@ public final class UriCollectionAndMiscFunctions {
 
     public static Sequence collationKey(Sequence keySeq, Sequence collationSeq) {
         if (keySeq == null || keySeq.isEmpty()) {
-            throw new XsltTypeError("XPTY0004", "First argument to fn:collation-key cannot be empty");
+            throw new TypeError("XPTY0004", "First argument to fn:collation-key cannot be empty");
         }
         String key = requireStringOrUntyped(keySeq);
         Collation collation = resolveCollation(collationSeq);
@@ -135,14 +135,14 @@ public final class UriCollectionAndMiscFunctions {
 
     public static Sequence randomNumberGenerator(Sequence seedSeq) {
         if (seedSeq == null || seedSeq.isEmpty()) {
-            throw new XsltTypeError("XPTY0004", "Seed argument to fn:random-number-generator cannot be empty");
+            throw new TypeError("XPTY0004", "Seed argument to fn:random-number-generator cannot be empty");
         }
         if (seedSeq.size() > 1 || (seedSeq.head() instanceof FunctionItem fi && !(fi instanceof ArrayItem))) {
-            throw new XsltTypeError("XPTY0004", "Seed argument to fn:random-number-generator must be a single atomic value");
+            throw new TypeError("XPTY0004", "Seed argument to fn:random-number-generator must be a single atomic value");
         }
         Sequence atom = XdmCoercion.atomize(seedSeq);
         if (atom.size() != 1 || !(atom.head() instanceof AtomicItem)) {
-            throw new XsltTypeError("XPTY0004", "Seed argument to fn:random-number-generator must be a single atomic value");
+            throw new TypeError("XPTY0004", "Seed argument to fn:random-number-generator must be a single atomic value");
         }
         long seed = atom.head().stringValue().hashCode();
         return makeRngMap(seed);
@@ -185,18 +185,18 @@ public final class UriCollectionAndMiscFunctions {
 
     public static Sequence environmentVariable(Sequence nameSeq) {
         if (nameSeq == null || nameSeq.isEmpty()) {
-            throw new XsltTypeError("XPTY0004", "Name argument to fn:environment-variable cannot be empty");
+            throw new TypeError("XPTY0004", "Name argument to fn:environment-variable cannot be empty");
         }
         if (nameSeq.size() > 1 || (nameSeq.head() instanceof FunctionItem fi && !(fi instanceof ArrayItem))) {
-            throw new XsltTypeError("XPTY0004", "Name argument to fn:environment-variable must be a single xs:string");
+            throw new TypeError("XPTY0004", "Name argument to fn:environment-variable must be a single xs:string");
         }
         Sequence atom = XdmCoercion.atomize(nameSeq);
         if (atom.size() != 1) {
-            throw new XsltTypeError("XPTY0004", "Name argument to fn:environment-variable must be a single xs:string");
+            throw new TypeError("XPTY0004", "Name argument to fn:environment-variable must be a single xs:string");
         }
         Item head = atom.head();
         if (!(head instanceof StringValue || head instanceof UntypedAtomic || head instanceof AnyUriValue || head instanceof DoeStringValue)) {
-            throw new XsltTypeError("XPTY0004", "Name argument to fn:environment-variable must be xs:string, got: " + head.getClass().getSimpleName());
+            throw new TypeError("XPTY0004", "Name argument to fn:environment-variable must be xs:string, got: " + head.getClass().getSimpleName());
         }
         String val = System.getenv(head.stringValue());
         return val != null ? StringValue.of(val) : Sequence.empty();
@@ -262,11 +262,11 @@ public final class UriCollectionAndMiscFunctions {
 
     private static long requireIntegerPosition(Sequence posSeq, String fnName) {
         if (posSeq == null || posSeq.isEmpty()) {
-            throw new XsltTypeError("XPTY0004", "Position argument to " + fnName + " must be a single xs:integer");
+            throw new TypeError("XPTY0004", "Position argument to " + fnName + " must be a single xs:integer");
         }
         Sequence atom = XdmCoercion.atomize(posSeq);
         if (atom.size() != 1) {
-            throw new XsltTypeError("XPTY0004", "Position argument to " + fnName + " must be a single xs:integer");
+            throw new TypeError("XPTY0004", "Position argument to " + fnName + " must be a single xs:integer");
         }
         Item item = atom.head();
         if (item instanceof IntegerValue iv) {
@@ -285,16 +285,16 @@ public final class UriCollectionAndMiscFunctions {
                 if (bi.compareTo(BigInteger.valueOf(Integer.MAX_VALUE)) > 0) return Long.MAX_VALUE;
                 return bi.longValue();
             } catch (NumberFormatException e) {
-                throw new XsltDynamicError("FORG0001", "Invalid integer position in " + fnName + ": " + ua.stringValue(), e);
+                throw new DynamicError("FORG0001", "Invalid integer position in " + fnName + ": " + ua.stringValue(), e);
             }
         }
-        throw new XsltTypeError("XPTY0004", "Position argument to " + fnName + " must be xs:integer, got " + item.getClass().getSimpleName());
+        throw new TypeError("XPTY0004", "Position argument to " + fnName + " must be xs:integer, got " + item.getClass().getSimpleName());
     }
 
     public static Sequence resolveUri(Sequence relSeq, Sequence baseSeq) {
         if (relSeq == null || relSeq.isEmpty()) return Sequence.empty();
         if (relSeq.size() > 1 || (baseSeq != null && baseSeq.size() > 1)) {
-            throw new XsltTypeError("XPTY0004", "fn:resolve-uri() arguments cannot contain more than one item");
+            throw new TypeError("XPTY0004", "fn:resolve-uri() arguments cannot contain more than one item");
         }
         String rel = relSeq.head().stringValue();
         try {
@@ -303,24 +303,24 @@ public final class UriCollectionAndMiscFunctions {
                 return AnyUriValue.of(r.toString());
             }
             if (baseSeq == null || baseSeq.isEmpty()) {
-                throw new XsltDynamicError("FONS0005", "Base URI is not provided");
+                throw new DynamicError("FONS0005", "Base URI is not provided");
             }
             String base = baseSeq.head().stringValue();
             URI b = new URI(base);
             if (!b.isAbsolute() || b.getRawFragment() != null) {
-                throw new XsltDynamicError("FORG0002", "Base URI must be absolute and without fragment: " + base);
+                throw new DynamicError("FORG0002", "Base URI must be absolute and without fragment: " + base);
             }
             if (b.isOpaque() && !rel.isEmpty()) {
-                throw new XsltDynamicError("FORG0002", "Cannot resolve relative URI against non-hierarchical base URI: " + base);
+                throw new DynamicError("FORG0002", "Cannot resolve relative URI against non-hierarchical base URI: " + base);
             }
             if (rel.isEmpty()) {
                 return AnyUriValue.of(b.toString());
             }
             return AnyUriValue.of(b.resolve(r).toString());
-        } catch (XsltDynamicError e) {
+        } catch (DynamicError e) {
             throw e;
         } catch (Exception e) {
-            throw new XsltDynamicError("FORG0002", "Invalid URI: " + rel, e);
+            throw new DynamicError("FORG0002", "Invalid URI: " + rel, e);
         }
     }
 
@@ -401,7 +401,7 @@ public final class UriCollectionAndMiscFunctions {
             return Sequence.empty();
         }
         if (arg.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "fn:parse-xml() argument cannot contain more than one item");
+            throw new TypeError("XPTY0004", "fn:parse-xml() argument cannot contain more than one item");
         }
         String xml = requireStringOrUntyped(arg);
         try {
@@ -411,10 +411,10 @@ public final class UriCollectionAndMiscFunctions {
             XmlTreeLoader loader = new XmlTreeLoader(pool);
             FlatNodeStore store = loader.load(new StringReader(xml), null, null, baseUri);
             return new NodeItem(store, 0);
-        } catch (XsltDynamicError e) {
+        } catch (DynamicError e) {
             throw e;
         } catch (Exception e) {
-            throw new XsltDynamicError("FODC0006", "Invalid XML in fn:parse-xml(): " + e.getMessage(), e);
+            throw new DynamicError("FODC0006", "Invalid XML in fn:parse-xml(): " + e.getMessage(), e);
         }
     }
 
@@ -431,7 +431,7 @@ public final class UriCollectionAndMiscFunctions {
         String form = "NFC";
         if (formSeq != null) {
             if (formSeq.size() != 1) {
-                throw new XsltTypeError("XPTY0004", "Normalization form argument to fn:normalize-unicode must be a single xs:string");
+                throw new TypeError("XPTY0004", "Normalization form argument to fn:normalize-unicode must be a single xs:string");
             }
             form = requireStringOrUntyped(formSeq).trim().toUpperCase(Locale.ROOT);
         }
@@ -441,7 +441,7 @@ public final class UriCollectionAndMiscFunctions {
             case "NFD" -> Normalizer.Form.NFD;
             case "NFKC" -> Normalizer.Form.NFKC;
             case "NFKD" -> Normalizer.Form.NFKD;
-            default -> throw new XsltDynamicError("FOCH0003", "Unsupported normalization form: " + form);
+            default -> throw new DynamicError("FOCH0003", "Unsupported normalization form: " + form);
         };
         if (strSeq == null || strSeq.isEmpty()) {
             return StringValue.EMPTY;
@@ -495,7 +495,7 @@ public final class UriCollectionAndMiscFunctions {
 
     public static Sequence uriCollection(Sequence uriSeq) {
         if (uriSeq != null && uriSeq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "fn:uri-collection() argument cannot contain more than one item");
+            throw new TypeError("XPTY0004", "fn:uri-collection() argument cannot contain more than one item");
         }
         Controller ctrl = Controller.current();
         String uri = (uriSeq != null && !uriSeq.isEmpty()) ? requireStringOrUntyped(uriSeq) : "";
@@ -504,7 +504,7 @@ public final class UriCollectionAndMiscFunctions {
             try {
                 parsedUri = new URI(uri);
             } catch (URISyntaxException e) {
-                throw new XsltDynamicError("FODC0004", "Invalid collection URI: " + uri, e);
+                throw new DynamicError("FODC0004", "Invalid collection URI: " + uri, e);
             }
         }
         List<String> list = ctrl != null ? ctrl.getCollectionUris(uri) : null;
@@ -567,19 +567,19 @@ public final class UriCollectionAndMiscFunctions {
                 }
             } catch (Exception ignored) {}
         }
-        throw new XsltDynamicError("FODC0002", "Unknown collection URI: " + uri);
+        throw new DynamicError("FODC0002", "Unknown collection URI: " + uri);
     }
 
     public static Sequence transform(Sequence optionsSeq) {
         if (optionsSeq == null || optionsSeq.isEmpty()) {
-            throw new XsltTypeError("XPTY0004", "Options parameter for fn:transform cannot be empty");
+            throw new TypeError("XPTY0004", "Options parameter for fn:transform cannot be empty");
         }
         Item opt = optionsSeq.head();
         Controller ctrl = Controller.current();
         CompilerServices services = ctrl != null ? ctrl.compilerServices() : CompilerServices.defaults();
         Controller.TransformBridge bridge = services.transformBridge();
         if (bridge == null) {
-            throw new XsltDynamicError("FOXT0001", "Transform bridge not configured");
+            throw new DynamicError("FOXT0001", "Transform bridge not configured");
         }
         return bridge.transform(ctrl, opt);
     }

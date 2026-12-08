@@ -11,8 +11,8 @@ import de.lyca.dagny.compiler.xslt.model.SourceLocationIndex;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.compiler.xslt.model.TemplateRule;
 import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
-import de.lyca.dagny.runtime.error.XsltException;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.XPathException;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -81,14 +81,14 @@ public final class PackageLinker {
                                   Set<String> overriddenAttrSets,
                                   CompileOptions compileOptions) {
         if (!context.hasAttribute(store, elemId, "name") || context.getAttribute(store, elemId, "name").trim().isEmpty()) {
-            throw new XsltStaticError("XTSE0010", "xsl:use-package must have a non-empty name attribute");
+            throw new StaticError("XTSE0010", "xsl:use-package must have a non-empty name attribute");
         }
         String pkgName = context.getAttribute(store, elemId, "name").trim();
         VersionRanges ranges;
         if (context.hasAttribute(store, elemId, "package-version")) {
             String pv = context.getAttribute(store, elemId, "package-version").trim();
             if (pv.isEmpty()) {
-                throw new XsltStaticError("XTSE3000", "package-version on xsl:use-package cannot be empty");
+                throw new StaticError("XTSE3000", "package-version on xsl:use-package cannot be empty");
             }
             ranges = VersionRanges.parse(pv);
         } else {
@@ -108,7 +108,7 @@ public final class PackageLinker {
                 } else if ("override".equals(chName)) {
                     collectOverrideElements(store, ch, overrideElems, ovParentMap, context);
                 } else {
-                    throw new XsltStaticError("XTSE0010", "Invalid child inside xsl:use-package: <xsl:" + chName + ">");
+                    throw new StaticError("XTSE0010", "Invalid child inside xsl:use-package: <xsl:" + chName + ">");
                 }
             }
         }
@@ -132,10 +132,10 @@ public final class PackageLinker {
             if ("hidden".equals(effectiveVis)) continue;
             String mEq = md.name();
             if (declaredModeNames.contains(mEq)) {
-                throw new XsltStaticError("XTSE3050", "Accepted mode collides with declared mode: " + mEq);
+                throw new StaticError("XTSE3050", "Accepted mode collides with declared mode: " + mEq);
             }
             if (!acceptedModeNames.add(mEq)) {
-                throw new XsltStaticError("XTSE3050", "Duplicate accepted mode from used package: " + mEq);
+                throw new StaticError("XTSE3050", "Duplicate accepted mode from used package: " + mEq);
             }
             modes.add(md.withVisibility(effectiveVis));
             declaredModeNames.add(mEq);
@@ -171,7 +171,7 @@ public final class PackageLinker {
             if (kind == NodeKind.TEXT) {
                 String val = context.getText(store, ovNode);
                 if (val != null && !val.trim().isEmpty()) {
-                    throw new XsltStaticError("XTSE0010", "Non-whitespace text not allowed inside xsl:override: " + val);
+                    throw new StaticError("XTSE0010", "Non-whitespace text not allowed inside xsl:override: " + val);
                 }
                 continue;
             }
@@ -182,10 +182,10 @@ public final class PackageLinker {
                     overrideElems.add(ovNode);
                     ovParentMap.put(ovNode, ch);
                 } else {
-                    throw new XsltStaticError("XTSE0010", "Invalid child inside xsl:override: <xsl:" + ovLocal + ">");
+                    throw new StaticError("XTSE0010", "Invalid child inside xsl:override: <xsl:" + ovLocal + ">");
                 }
             } else {
-                throw new XsltStaticError("XTSE0010", "Literal result element not allowed inside xsl:override: " + store.getQName(ovNode));
+                throw new StaticError("XTSE0010", "Literal result element not allowed inside xsl:override: " + store.getQName(ovNode));
             }
         }
     }
@@ -250,10 +250,10 @@ public final class PackageLinker {
             }
             String fKey = funcQName + "#" + arity;
             if (declaredFunctions.contains(fKey)) {
-                throw new XsltStaticError("XTSE3050", "Accepted function collides with declared function: " + fKey);
+                throw new StaticError("XTSE3050", "Accepted function collides with declared function: " + fKey);
             }
             if (!acceptedFunctions.add(fKey)) {
-                throw new XsltStaticError("XTSE3050", "Duplicate accepted function from used package: " + fKey);
+                throw new StaticError("XTSE3050", "Duplicate accepted function from used package: " + fKey);
             }
             FunctionDefinition copy = new FunctionDefinition(fd.name(), fd.namespaceUri(), fd.asType(), effectiveVis,
                     fd.params(), fd.body(), fd.asSequenceType(), fd.declaredVisibility(), fd.cached(),
@@ -292,10 +292,10 @@ public final class PackageLinker {
                 }
                 String tEq = tr.name();
                 if (declaredTemplates.contains(tEq)) {
-                    throw new XsltStaticError("XTSE3050", "Accepted template collides with declared template: " + tEq);
+                    throw new StaticError("XTSE3050", "Accepted template collides with declared template: " + tEq);
                 }
                 if (!acceptedTemplates.add(tEq)) {
-                    throw new XsltStaticError("XTSE3050", "Duplicate accepted template from used package: " + tEq);
+                    throw new StaticError("XTSE3050", "Duplicate accepted template from used package: " + tEq);
                 }
                 templates.add(copyTemplateRule(tr, thisPrecedence - 1, minImportPrecedence, effectiveVis, usedPkg, targetLocations));
             } else if (tr.matchPattern() != null) {
@@ -362,10 +362,10 @@ public final class PackageLinker {
             }
             String vEq = vi.name();
             if (declaredVariables.contains(vEq)) {
-                throw new XsltStaticError("XTSE3050", "Accepted variable collides with declared variable: " + vEq);
+                throw new StaticError("XTSE3050", "Accepted variable collides with declared variable: " + vEq);
             }
             if (!acceptedVariables.add(vEq)) {
-                throw new XsltStaticError("XTSE3050", "Duplicate accepted variable from used package: " + vEq);
+                throw new StaticError("XTSE3050", "Duplicate accepted variable from used package: " + vEq);
             }
             VariableInstruction copy = new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(),
                     effectiveVis, vi.asTypeStr(), true, vi.baseUri(), vi.backwardsCompatible(),
@@ -410,11 +410,11 @@ public final class PackageLinker {
             }
             String asEq = asd.name();
             if (declaredAttributeSets.contains(asEq)) {
-                throw new XsltStaticError("XTSE3050", "Accepted attribute-set collides with declared attribute-set: " + asEq);
+                throw new StaticError("XTSE3050", "Accepted attribute-set collides with declared attribute-set: " + asEq);
             }
             if (!thisPkgAcceptedAttributeSets.contains(asEq)) {
                 if (!acceptedAttributeSets.add(asEq)) {
-                    throw new XsltStaticError("XTSE3050", "Duplicate accepted attribute-set from used package: " + asEq);
+                    throw new StaticError("XTSE3050", "Duplicate accepted attribute-set from used package: " + asEq);
                 }
                 thisPkgAcceptedAttributeSets.add(asEq);
             }
@@ -544,11 +544,11 @@ public final class PackageLinker {
             entry = packageRegistry.find(uri, ranges);
         }
         if (entry == null) {
-            throw new XsltStaticError("XTSE3000", "No package matching name '" + uri + "' could be located");
+            throw new StaticError("XTSE3000", "No package matching name '" + uri + "' could be located");
         }
         Set<String> stack = packageLoadingStack != null ? packageLoadingStack : new HashSet<>();
         if (stack.contains(entry.uri())) {
-            throw new XsltStaticError("XTSE3005", "Circular package dependency: " + entry.uri());
+            throw new StaticError("XTSE3005", "Circular package dependency: " + entry.uri());
         }
         if (entry.stylesheet() != null) return entry.stylesheet();
 
@@ -584,11 +584,11 @@ public final class PackageLinker {
                 is.setSystemId(entry.systemId());
                 return loader.load(is, entry.systemId(), compileOptions, true, loader.getNamePool());
             }
-            throw new XsltStaticError("XTSE3000", "Cannot load package: " + entry.uri());
-        } catch (XsltException e) {
+            throw new StaticError("XTSE3000", "Cannot load package: " + entry.uri());
+        } catch (XPathException e) {
             throw e;
         } catch (Exception e) {
-            throw new XsltStaticError("XTSE3000", "Failed to load package " + entry.uri() + ": " + e.getMessage(), e);
+            throw new StaticError("XTSE3000", "Failed to load package " + entry.uri() + ": " + e.getMessage(), e);
         }
     }
 

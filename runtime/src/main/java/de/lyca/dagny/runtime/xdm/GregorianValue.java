@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.xdm;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 
 import java.time.MonthDay;
 import java.time.YearMonth;
@@ -43,14 +43,14 @@ public record GregorianValue(
 
     public static GregorianValue parse(String raw, AtomicType targetType) {
         if (raw == null) {
-            throw new XsltDynamicError("FORG0001", "Invalid " + targetType + ": null");
+            throw new DynamicError("FORG0001", "Invalid " + targetType + ": null");
         }
         String s = raw.trim();
         return switch (targetType) {
             case G_YEAR -> {
                 Matcher m = G_YEAR_PATTERN.matcher(s);
                 if (!m.matches()) {
-                    throw new XsltDynamicError("FORG0001", "Invalid xs:gYear: " + raw);
+                    throw new DynamicError("FORG0001", "Invalid xs:gYear: " + raw);
                 }
                 int yr = parseYear(m.group(1), raw);
                 ZoneOffset off = normalizeOffset(DateValue.parseOffset(m.group(2)));
@@ -59,7 +59,7 @@ public record GregorianValue(
             case G_YEAR_MONTH -> {
                 Matcher m = G_YEAR_MONTH_PATTERN.matcher(s);
                 if (!m.matches()) {
-                    throw new XsltDynamicError("FORG0001", "Invalid xs:gYearMonth: " + raw);
+                    throw new DynamicError("FORG0001", "Invalid xs:gYearMonth: " + raw);
                 }
                 int yr = parseYear(m.group(1), raw);
                 int mo = Integer.parseInt(m.group(2));
@@ -70,7 +70,7 @@ public record GregorianValue(
             case G_MONTH -> {
                 Matcher m = G_MONTH_PATTERN.matcher(s);
                 if (!m.matches()) {
-                    throw new XsltDynamicError("FORG0001", "Invalid xs:gMonth: " + raw);
+                    throw new DynamicError("FORG0001", "Invalid xs:gMonth: " + raw);
                 }
                 int mo = Integer.parseInt(m.group(1));
                 ZoneOffset off = normalizeOffset(DateValue.parseOffset(m.group(2)));
@@ -79,14 +79,14 @@ public record GregorianValue(
             case G_MONTH_DAY -> {
                 Matcher m = G_MONTH_DAY_PATTERN.matcher(s);
                 if (!m.matches()) {
-                    throw new XsltDynamicError("FORG0001", "Invalid xs:gMonthDay: " + raw);
+                    throw new DynamicError("FORG0001", "Invalid xs:gMonthDay: " + raw);
                 }
                 int mo = Integer.parseInt(m.group(1));
                 int dy = Integer.parseInt(m.group(2));
                 try {
                     MonthDay.of(mo, dy);
                 } catch (Exception e) {
-                    throw new XsltDynamicError("FORG0001", "Invalid day for month in xs:gMonthDay: " + raw, e);
+                    throw new DynamicError("FORG0001", "Invalid day for month in xs:gMonthDay: " + raw, e);
                 }
                 ZoneOffset off = normalizeOffset(DateValue.parseOffset(m.group(3)));
                 yield new GregorianValue(AtomicType.G_MONTH_DAY, 0, mo, dy, off);
@@ -94,7 +94,7 @@ public record GregorianValue(
             case G_DAY -> {
                 Matcher m = G_DAY_PATTERN.matcher(s);
                 if (!m.matches()) {
-                    throw new XsltDynamicError("FORG0001", "Invalid xs:gDay: " + raw);
+                    throw new DynamicError("FORG0001", "Invalid xs:gDay: " + raw);
                 }
                 int dy = Integer.parseInt(m.group(1));
                 ZoneOffset off = normalizeOffset(DateValue.parseOffset(m.group(2)));
@@ -133,14 +133,14 @@ public record GregorianValue(
         try {
             long longYear = Long.parseLong(yStr);
             if (longYear == 0L) {
-                throw new XsltDynamicError("FORG0001", "Year 0000 is invalid in XSD 1.0: " + raw);
+                throw new DynamicError("FORG0001", "Year 0000 is invalid in XSD 1.0: " + raw);
             }
             if (longYear > 999_999_999L || longYear < -999_999_999L) {
-                throw new XsltDynamicError("FODT0001", "Year overflow/underflow: " + yStr);
+                throw new DynamicError("FODT0001", "Year overflow/underflow: " + yStr);
             }
             return (int) longYear;
         } catch (NumberFormatException e) {
-            throw new XsltDynamicError("FODT0001", "Year overflow/underflow: " + yStr, e);
+            throw new DynamicError("FODT0001", "Year overflow/underflow: " + yStr, e);
         }
     }
 

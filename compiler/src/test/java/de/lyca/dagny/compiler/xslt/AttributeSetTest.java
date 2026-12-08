@@ -6,8 +6,8 @@ package de.lyca.dagny.compiler.xslt;
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -195,15 +195,15 @@ public class AttributeSetTest {
 
         XsltLoader loader = new XsltLoader();
         assertThatThrownBy(() -> loader.load(new StringReader(xslt20)))
-                .isInstanceOf(XsltStaticError.class)
-                .extracting(e -> ((XsltStaticError) e).errorCode())
+                .isInstanceOf(StaticError.class)
+                .extracting(e -> ((StaticError) e).errorCode())
                 .isEqualTo("XTSE0720");
 
         String xslt30 = xslt20.replace("version=\"2.0\"", "version=\"3.0\"");
         Stylesheet sheet30 = loader.load(new StringReader(xslt30));
         assertThatThrownBy(() -> runTransform(sheet30, "<root/>"))
-                .isInstanceOf(XsltDynamicError.class)
-                .extracting(e -> ((XsltDynamicError) e).errorCode())
+                .isInstanceOf(DynamicError.class)
+                .extracting(e -> ((DynamicError) e).errorCode())
                 .isEqualTo("XTDE0640");
     }
 

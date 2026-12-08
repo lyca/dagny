@@ -3,13 +3,12 @@
 
 package de.lyca.dagny.runtime.error;
 
-import de.lyca.dagny.runtime.xdm.EmptySequence;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
 /**
  * Represents an XSLT or XPath static error (XTSE / XPST).
  */
-public non-sealed class StaticError extends XPathException {
+public final class StaticError extends XPathException {
 
     public static final StructuredQName XPST0003 = StructuredQName.of(StructuredQName.ERR_PREFIX, StructuredQName.ERR_NAMESPACE, "XPST0003");
     public static final StructuredQName XPST0008 = StructuredQName.of(StructuredQName.ERR_PREFIX, StructuredQName.ERR_NAMESPACE, "XPST0008");
@@ -29,7 +28,7 @@ public non-sealed class StaticError extends XPathException {
     }
 
     public StaticError(String errorCode, SourceLocation location, String message, Throwable cause) {
-        super(StructuredQName.fromErrorCode(errorCode), location, message, EmptySequence.INSTANCE, cause);
+        super(errorCode, location, message, cause);
     }
 
     public StaticError(String errorCode, String message) {

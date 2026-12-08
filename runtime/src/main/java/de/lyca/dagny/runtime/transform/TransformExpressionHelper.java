@@ -6,9 +6,9 @@ package de.lyca.dagny.runtime.transform;
 import de.lyca.dagny.runtime.axis.AxisKind;
 import de.lyca.dagny.runtime.axis.AxisNavigator;
 import de.lyca.dagny.runtime.axis.NodeFilters;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltStaticError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.StaticError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
 import de.lyca.dagny.runtime.fn.XPathFunction;
@@ -74,7 +74,7 @@ public final class TransformExpressionHelper {
             Item synth = controller.getSyntheticItem(contextNode);
             if (synth instanceof NodeItem ni) return ni.nodeId();
             if (synth != null) {
-                throw new XsltDynamicError("XPTY0019", "Context item is not a node for axis step: " + synth);
+                throw new DynamicError("XPTY0019", "Context item is not a node for axis step: " + synth);
             }
         }
         if (contextNode < 0 && controller != null) {
@@ -83,11 +83,11 @@ public final class TransformExpressionHelper {
                 return ni.nodeId();
             }
             if (it != null) {
-                throw new XsltDynamicError("XPTY0019", "Context item is not a node for axis step: " + it);
+                throw new DynamicError("XPTY0019", "Context item is not a node for axis step: " + it);
             }
         }
         if (store == null || contextNode < 0) {
-            throw new XsltDynamicError("XPDY0002", "Context item is absent for axis navigation");
+            throw new DynamicError("XPDY0002", "Context item is absent for axis navigation");
         }
         return contextNode;
     }
@@ -331,7 +331,7 @@ public final class TransformExpressionHelper {
         Sequence atom = XdmCoercion.atomize(opSeq);
         if (atom.isEmpty()) return Sequence.empty();
         if (!bc && atom.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Arithmetic operand sequence has more than one item");
+            throw new TypeError("XPTY0004", "Arithmetic operand sequence has more than one item");
         }
         Item head = atom.head();
         if (isPlus) {
@@ -345,24 +345,24 @@ public final class TransformExpressionHelper {
                     if (bc) {
                         return DoubleValue.NaN;
                     }
-                    throw new XsltDynamicError("FORG0001", "Cannot convert untypedAtomic to double: " + ua.stringValue());
+                    throw new DynamicError("FORG0001", "Cannot convert untypedAtomic to double: " + ua.stringValue());
                 }
             }
             if (bc && head instanceof AtomicItem ai) {
                 return DoubleValue.of(NumericOperations.toPrecisionDouble(ai, true));
             }
-            throw new XsltTypeError("XPTY0004", "Unary plus operand is not numeric: " + head);
+            throw new TypeError("XPTY0004", "Unary plus operand is not numeric: " + head);
         }
         if (head instanceof AtomicItem ai) {
             try {
                 return NumericOperations.negate(ai, bc);
-            } catch (XsltTypeError | XsltDynamicError e) {
+            } catch (TypeError | DynamicError e) {
                 throw e;
             } catch (Exception e) {
-                throw new XsltTypeError("XPTY0004", "Unary minus operand is not numeric: " + head);
+                throw new TypeError("XPTY0004", "Unary minus operand is not numeric: " + head);
             }
         }
-        throw new XsltTypeError("XPTY0004", "Unary minus operand is not numeric: " + head);
+        throw new TypeError("XPTY0004", "Unary minus operand is not numeric: " + head);
     }
 
     public static Sequence arithmetic(Controller ctrl, Sequence left, Sequence right, ArithmeticOp op) {
@@ -387,7 +387,7 @@ public final class TransformExpressionHelper {
             if (atomLeft.isEmpty() || atomRight.isEmpty()) return Sequence.empty();
         }
         if (!bc && (atomLeft.size() > 1 || atomRight.size() > 1)) {
-            throw new XsltTypeError("XPTY0004", "Arithmetic operand sequence has more than one item");
+            throw new TypeError("XPTY0004", "Arithmetic operand sequence has more than one item");
         }
         Item l = atomLeft.head();
         Item r = atomRight.head();
@@ -396,7 +396,7 @@ public final class TransformExpressionHelper {
         if (l instanceof DurationValue dv && (op == ArithmeticOp.MULTIPLY || op == ArithmeticOp.DIV)
                 && (r instanceof NumericItem || r instanceof UntypedAtomic)) {
             if (dv.durationType() != AtomicType.YEAR_MONTH_DURATION && dv.durationType() != AtomicType.DAY_TIME_DURATION) {
-                throw new XsltTypeError("XPTY0004", "Cannot multiply/divide xs:duration: " + dv);
+                throw new TypeError("XPTY0004", "Cannot multiply/divide xs:duration: " + dv);
             }
             double factor = toDurationFactor(r);
             return op == ArithmeticOp.MULTIPLY ? dv.multiply(factor) : dv.divide(factor);
@@ -404,7 +404,7 @@ public final class TransformExpressionHelper {
         if (r instanceof DurationValue dv && op == ArithmeticOp.MULTIPLY
                 && (l instanceof NumericItem || l instanceof UntypedAtomic)) {
             if (dv.durationType() != AtomicType.YEAR_MONTH_DURATION && dv.durationType() != AtomicType.DAY_TIME_DURATION) {
-                throw new XsltTypeError("XPTY0004", "Cannot multiply xs:duration: " + dv);
+                throw new TypeError("XPTY0004", "Cannot multiply xs:duration: " + dv);
             }
             double factor = toDurationFactor(l);
             return dv.multiply(factor);
@@ -413,22 +413,22 @@ public final class TransformExpressionHelper {
             if (op == ArithmeticOp.MINUS || op == ArithmeticOp.PLUS) {
                 if (dv1.durationType() != dv2.durationType()
                         || (dv1.durationType() != AtomicType.YEAR_MONTH_DURATION && dv1.durationType() != AtomicType.DAY_TIME_DURATION)) {
-                    throw new XsltTypeError("XPTY0004", "Cannot add/subtract durations of incompatible types: " + dv1.durationType() + " and " + dv2.durationType());
+                    throw new TypeError("XPTY0004", "Cannot add/subtract durations of incompatible types: " + dv1.durationType() + " and " + dv2.durationType());
                 }
                 return op == ArithmeticOp.MINUS ? dv1.subtract(dv2) : dv1.add(dv2);
             }
             if (op == ArithmeticOp.DIV) {
                 if (dv1.durationType() == AtomicType.YEAR_MONTH_DURATION && dv2.durationType() == AtomicType.YEAR_MONTH_DURATION) {
                     long m2 = dv2.totalMonthsLong();
-                    if (m2 == 0) throw new XsltDynamicError("FOAR0001", "Division by zero");
+                    if (m2 == 0) throw new DynamicError("FOAR0001", "Division by zero");
                     return DecimalValue.of(BigDecimal.valueOf(dv1.totalMonthsLong()).divide(BigDecimal.valueOf(m2), MathContext.DECIMAL128).stripTrailingZeros());
                 }
                 if (dv1.durationType() == AtomicType.DAY_TIME_DURATION && dv2.durationType() == AtomicType.DAY_TIME_DURATION) {
                     BigDecimal s2 = dv2.totalSecondsBigDecimal();
-                    if (s2.signum() == 0) throw new XsltDynamicError("FOAR0001", "Division by zero");
+                    if (s2.signum() == 0) throw new DynamicError("FOAR0001", "Division by zero");
                     return DecimalValue.of(dv1.totalSecondsBigDecimal().divide(s2, MathContext.DECIMAL128).stripTrailingZeros());
                 }
-                throw new XsltTypeError("XPTY0004", "Cannot divide durations of different types: " + dv1 + " div " + dv2);
+                throw new TypeError("XPTY0004", "Cannot divide durations of different types: " + dv1 + " div " + dv2);
             }
         }
         if (l instanceof DateTimeValue dt1 && r instanceof DateTimeValue dt2 && op == ArithmeticOp.MINUS) {
@@ -495,14 +495,14 @@ public final class TransformExpressionHelper {
         }
         if (l instanceof TimeValue timeVal && r instanceof DurationValue durVal && (op == ArithmeticOp.PLUS || op == ArithmeticOp.MINUS)) {
             if (durVal.durationType() != AtomicType.DAY_TIME_DURATION) {
-                throw new XsltTypeError("XPTY0004", "Cannot add/subtract " + durVal.durationType() + " to/from xs:time");
+                throw new TypeError("XPTY0004", "Cannot add/subtract " + durVal.durationType() + " to/from xs:time");
             }
             DurationValue eff = (op == ArithmeticOp.MINUS) ? durVal.negate() : durVal;
             return TimeValue.of(eff.addToTime(timeVal.asLocalTime()), timeVal.offset());
         }
         if (l instanceof DurationValue durVal && r instanceof TimeValue timeVal && op == ArithmeticOp.PLUS) {
             if (durVal.durationType() != AtomicType.DAY_TIME_DURATION) {
-                throw new XsltTypeError("XPTY0004", "Cannot add " + durVal.durationType() + " to xs:time");
+                throw new TypeError("XPTY0004", "Cannot add " + durVal.durationType() + " to xs:time");
             }
             return TimeValue.of(durVal.addToTime(timeVal.asLocalTime()), timeVal.offset());
         }
@@ -539,7 +539,7 @@ public final class TransformExpressionHelper {
                 case MOD -> NumericOperations.mod(al, ar, bc);
             };
         }
-        throw new XsltTypeError("XPTY0004", "Unsupported operands for arithmetic: " + l + ", " + r);
+        throw new TypeError("XPTY0004", "Unsupported operands for arithmetic: " + l + ", " + r);
     }
 
     private static double toDurationFactor(Item item) {
@@ -549,12 +549,12 @@ public final class TransformExpressionHelper {
         if (item instanceof UntypedAtomic ua) {
             return XdmCoercion.castAs(ua, AtomicType.DOUBLE).asDouble();
         }
-        throw new XsltTypeError("XPTY0004", "Duration multiplier/divisor must be numeric, got " + item);
+        throw new TypeError("XPTY0004", "Duration multiplier/divisor must be numeric, got " + item);
     }
 
     private static void requireDateOrDateTimeDuration(DurationValue durVal, String targetType) {
         if (durVal.durationType() != AtomicType.YEAR_MONTH_DURATION && durVal.durationType() != AtomicType.DAY_TIME_DURATION) {
-            throw new XsltTypeError("XPTY0004", "Cannot add/subtract xs:duration to/from " + targetType);
+            throw new TypeError("XPTY0004", "Cannot add/subtract xs:duration to/from " + targetType);
         }
     }
 
@@ -621,10 +621,10 @@ public final class TransformExpressionHelper {
                     return sni;
                 }
             }
-            throw new XsltDynamicError("XPDY0002", "Context item is absent");
+            throw new DynamicError("XPDY0002", "Context item is absent");
         }
         if (store == null) {
-            throw new XsltDynamicError("XPDY0002", "Context item is absent");
+            throw new DynamicError("XPDY0002", "Context item is absent");
         }
         return NodeItem.of(store, contextNode);
     }
@@ -636,7 +636,7 @@ public final class TransformExpressionHelper {
             return IntegerValue.of(curPos);
         }
         if (contextNode < 0 && (eff == null || (eff.currentIterationItem() == null && !eff.hasStreamContext()))) {
-            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:position()");
+            throw new DynamicError("XPDY0002", "Context item is absent for fn:position()");
         }
         return IntegerValue.of(1);
     }
@@ -648,7 +648,7 @@ public final class TransformExpressionHelper {
             return IntegerValue.of(curSize);
         }
         if (contextNode < 0 && (eff == null || (eff.currentIterationItem() == null && !eff.hasStreamContext()))) {
-            throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:last()");
+            throw new DynamicError("XPDY0002", "Context item is absent for fn:last()");
         }
         return IntegerValue.of(1);
     }
@@ -682,7 +682,7 @@ public final class TransformExpressionHelper {
     public static Sequence callBuiltInFunction(Controller ctrl, String uri, String localName, Sequence[] args) {
         XPathFunction fn = STANDARD_FUNCTIONS.lookup(uri, localName, args.length);
         if (fn == null) {
-            throw new XsltStaticError("XPST0017", "Unknown function: " + localName + "#" + args.length);
+            throw new StaticError("XPST0017", "Unknown function: " + localName + "#" + args.length);
         }
         if (!Controller.CURRENT.isBound() && ctrl != null) {
             try {
@@ -690,7 +690,7 @@ public final class TransformExpressionHelper {
             } catch (RuntimeException e) {
                 throw e;
             } catch (Exception e) {
-                throw new XsltDynamicError("FOER0000", e.getMessage(), e);
+                throw new DynamicError("FOER0000", e.getMessage(), e);
             }
         }
         return fn.call(args);

@@ -14,7 +14,7 @@ import de.lyca.dagny.compiler.xpath.ast.NamedFunctionRefExpr;
 import de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr;
 import de.lyca.dagny.compiler.xpath.ast.VariableRefExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
@@ -60,7 +60,7 @@ class Qt3UnfoldedStylesheetPreprocessorTest {
         assertThat(XPathParser.parse(Qt3ConverterNormalizer.normalize("let $s := unfolded:literal(\"a\") return $supper-casenormalize-unicode"), null, NS))
                 .isInstanceOf(LetExpr.class);
         assertThatThrownBy(() -> XPathParser.parse(Qt3ConverterNormalizer.normalize("1 + remove((\"foo\", 2), 2)asdasdad"), null, NS))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XPST0003");
 
         XPathNode predLookup = XPathParser.parse(Qt3ConverterNormalizer.normalize(

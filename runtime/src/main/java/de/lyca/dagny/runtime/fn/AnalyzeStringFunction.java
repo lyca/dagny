@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.fn;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.fn.regex.XPathRegexProperties;
 import de.lyca.dagny.runtime.fn.regex.XPathRegexTranslator;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
@@ -48,14 +48,14 @@ public final class AnalyzeStringFunction {
                 String translated = XPathRegexTranslator.translate(regexStr, flags);
                 pattern = Pattern.compile(translated, compileFlags);
             }
-        } catch (XsltDynamicError e) {
+        } catch (DynamicError e) {
             throw e;
         } catch (Exception e) {
-            throw new XsltDynamicError("FORX0002", "Invalid regular expression in fn:analyze-string(): " + regexStr, e);
+            throw new DynamicError("FORX0002", "Invalid regular expression in fn:analyze-string(): " + regexStr, e);
         }
 
         if (pattern.matcher("").matches()) {
-            throw new XsltDynamicError("FORX0003", "Regular expression in fn:analyze-string() must not match a zero-length string: " + regexStr);
+            throw new DynamicError("FORX0003", "Regular expression in fn:analyze-string() must not match a zero-length string: " + regexStr);
         }
 
         String groupRegex = (!isQuote && (flags & Pattern.COMMENTS) != 0)
@@ -93,17 +93,17 @@ public final class AnalyzeStringFunction {
             return "";
         }
         if (seq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "The " + argPos + " argument of fn:analyze-string() cannot contain more than one item");
+            throw new TypeError("XPTY0004", "The " + argPos + " argument of fn:analyze-string() cannot contain more than one item");
         }
         return BuiltInFunctions.requireStringOrUntyped(seq);
     }
 
     private static String extractRequiredString(Sequence seq, String argPos) {
         if (seq == null || seq.isEmpty()) {
-            throw new XsltTypeError("XPTY0004", "The " + argPos + " argument of fn:analyze-string() cannot be empty");
+            throw new TypeError("XPTY0004", "The " + argPos + " argument of fn:analyze-string() cannot be empty");
         }
         if (seq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "The " + argPos + " argument of fn:analyze-string() cannot contain more than one item");
+            throw new TypeError("XPTY0004", "The " + argPos + " argument of fn:analyze-string() cannot contain more than one item");
         }
         return BuiltInFunctions.requireStringOrUntyped(seq);
     }
@@ -113,10 +113,10 @@ public final class AnalyzeStringFunction {
             return "";
         }
         if (flagsSeq.isEmpty()) {
-            throw new XsltTypeError("XPTY0004", "The third argument ($flags) of fn:analyze-string() cannot be an empty sequence");
+            throw new TypeError("XPTY0004", "The third argument ($flags) of fn:analyze-string() cannot be an empty sequence");
         }
         if (flagsSeq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "The third argument ($flags) of fn:analyze-string() cannot contain more than one item");
+            throw new TypeError("XPTY0004", "The third argument ($flags) of fn:analyze-string() cannot contain more than one item");
         }
         return BuiltInFunctions.requireStringOrUntyped(flagsSeq);
     }

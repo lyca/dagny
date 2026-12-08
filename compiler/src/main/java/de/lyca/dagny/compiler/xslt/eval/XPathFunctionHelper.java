@@ -4,7 +4,7 @@
 package de.lyca.dagny.compiler.xslt.eval;
 
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.FunctionDefinition;
@@ -74,7 +74,7 @@ public final class XPathFunctionHelper {
             return Sequence.empty();
         }
         if ("abstract".equals(func.visibility())) {
-            throw new XsltDynamicError("XTDE3052", "Cannot invoke abstract function: " + func.name() + "#" + func.arity());
+            throw new DynamicError("XTDE3052", "Cannot invoke abstract function: " + func.name() + "#" + func.arity());
         }
         Controller eff = ctrl != null ? ctrl : Controller.current();
         if (eff != null) eff.pushCurrentItemBarrier();

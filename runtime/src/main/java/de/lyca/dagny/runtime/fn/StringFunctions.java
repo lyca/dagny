@@ -4,8 +4,8 @@
 package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.transform.TransformComparisonHelper;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.ArrayItem;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
@@ -49,7 +49,7 @@ public final class StringFunctions {
             return StringValue.EMPTY;
         }
         if (seq.size() > 1 && !NumericOperations.isBackwardsCompatible()) {
-            throw new XsltTypeError("XPTY0004", "fn:string called with sequence of more than one item in non-backwards-compatible mode");
+            throw new TypeError("XPTY0004", "fn:string called with sequence of more than one item in non-backwards-compatible mode");
         }
         Item item = seq.head();
         if (item instanceof DoubleValue dv) {
@@ -79,7 +79,7 @@ public final class StringFunctions {
                 continue;
             }
             if (atom.size() > 1 && !NumericOperations.isBackwardsCompatible()) {
-                throw new XsltTypeError("XPTY0004", "Argument to fn:concat cannot contain more than one item");
+                throw new TypeError("XPTY0004", "Argument to fn:concat cannot contain more than one item");
             }
             sb.append(atom.head().stringValue());
         }
@@ -170,15 +170,15 @@ public final class StringFunctions {
         Collation collation;
         if (hasCollation) {
             if (collationSeq == null || collationSeq.isEmpty()) {
-                throw new XsltTypeError("XPTY0004", "Collation argument to fn:compare cannot be empty");
+                throw new TypeError("XPTY0004", "Collation argument to fn:compare cannot be empty");
             }
             Sequence atomColl = XdmCoercion.atomize(collationSeq);
             if (atomColl.size() != 1) {
-                throw new XsltTypeError("XPTY0004", "Collation argument to fn:compare must be a single xs:string");
+                throw new TypeError("XPTY0004", "Collation argument to fn:compare must be a single xs:string");
             }
             Item ch = atomColl.head();
             if (!(ch instanceof StringValue || ch instanceof UntypedAtomic || ch instanceof AnyUriValue || ch instanceof DoeStringValue)) {
-                throw new XsltTypeError("XPTY0004", "Collation argument to fn:compare must be xs:string");
+                throw new TypeError("XPTY0004", "Collation argument to fn:compare must be xs:string");
             }
             collation = CollationRegistry.getCollation(ch.stringValue());
         } else {
@@ -207,29 +207,29 @@ public final class StringFunctions {
         Collation collation;
         if (hasCollation) {
             if (collationSeq == null || collationSeq.isEmpty()) {
-                throw new XsltTypeError("XPTY0004", "Collation argument to fn:index-of cannot be empty");
+                throw new TypeError("XPTY0004", "Collation argument to fn:index-of cannot be empty");
             }
             Sequence atomColl = XdmCoercion.atomize(collationSeq);
             if (atomColl.size() != 1) {
-                throw new XsltTypeError("XPTY0004", "Collation argument to fn:index-of must be a single xs:string");
+                throw new TypeError("XPTY0004", "Collation argument to fn:index-of must be a single xs:string");
             }
             Item ch = atomColl.head();
             if (!(ch instanceof StringValue || ch instanceof UntypedAtomic || ch instanceof AnyUriValue || ch instanceof DoeStringValue)) {
-                throw new XsltTypeError("XPTY0004", "Collation argument to fn:index-of must be xs:string");
+                throw new TypeError("XPTY0004", "Collation argument to fn:index-of must be xs:string");
             }
             collation = CollationRegistry.getCollation(ch.stringValue());
         } else {
             collation = resolveCollation(null);
         }
         if (search == null || search.isEmpty()) {
-            throw new XsltTypeError("XPTY0004", "Search argument to fn:index-of cannot be empty");
+            throw new TypeError("XPTY0004", "Search argument to fn:index-of cannot be empty");
         }
         if (search.size() > 1 || (search.head() instanceof FunctionItem fi && !(fi instanceof ArrayItem))) {
-            throw new XsltTypeError("XPTY0004", "Search argument to fn:index-of must be a single atomic value");
+            throw new TypeError("XPTY0004", "Search argument to fn:index-of must be a single atomic value");
         }
         Sequence atomSearch = XdmCoercion.atomize(search);
         if (atomSearch.size() != 1 || !(atomSearch.head() instanceof AtomicItem rawTarget)) {
-            throw new XsltTypeError("XPTY0004", "Search argument to fn:index-of must atomize to a single atomic value");
+            throw new TypeError("XPTY0004", "Search argument to fn:index-of must atomize to a single atomic value");
         }
         if (seq == null || seq.isEmpty()) {
             return EmptySequence.INSTANCE;
@@ -250,7 +250,7 @@ public final class StringFunctions {
                 boolean match;
                 try {
                     match = TransformComparisonHelper.valueEqualAtomic(a, target, collation);
-                } catch (XsltTypeError ignored) {
+                } catch (TypeError ignored) {
                     match = false;
                 }
                 if (match) {
@@ -290,7 +290,7 @@ public final class StringFunctions {
     public static Sequence translate(Sequence argSeq, Sequence mapSeq, Sequence transSeq) {
         if (!NumericOperations.isBackwardsCompatible()
                 && (mapSeq == null || mapSeq.size() != 1 || transSeq == null || transSeq.size() != 1)) {
-            throw new XsltTypeError("XPTY0004", "Map and translation strings in fn:translate must be single xs:string values");
+            throw new TypeError("XPTY0004", "Map and translation strings in fn:translate must be single xs:string values");
         }
         String arg = requireStringOrUntyped(argSeq);
         String mapString = requireStringOrUntyped(mapSeq);
@@ -336,7 +336,7 @@ public final class StringFunctions {
 
     public static Sequence stringLength(Sequence seq) {
         if (seq != null && seq.size() > 1 && !NumericOperations.isBackwardsCompatible()) {
-            throw new XsltTypeError("XPTY0004", "fn:string-length called with sequence of more than one item in non-backwards-compatible mode");
+            throw new TypeError("XPTY0004", "fn:string-length called with sequence of more than one item in non-backwards-compatible mode");
         }
         String str = BuiltInFunctions.requireStringOrUntyped(seq);
         return IntegerValue.of(str.codePointCount(0, str.length()));
@@ -397,7 +397,7 @@ public final class StringFunctions {
         for (int i = 0; i < f.length(); i++) {
             char ch = f.charAt(i);
             if (ch >= 128 || seen[ch]) {
-                throw new XsltDynamicError("FORX0001", "Invalid or duplicate regex flag: '" + ch + "'");
+                throw new DynamicError("FORX0001", "Invalid or duplicate regex flag: '" + ch + "'");
             }
             seen[ch] = true;
             switch (ch) {
@@ -409,7 +409,7 @@ public final class StringFunctions {
                 }
                 case 'x' -> flags |= Pattern.COMMENTS;
                 case 'q' -> flags |= Pattern.LITERAL;
-                default -> throw new XsltDynamicError("FORX0001", "Invalid regex flag: '" + ch + "'");
+                default -> throw new DynamicError("FORX0001", "Invalid regex flag: '" + ch + "'");
             }
         }
         return flags;
@@ -417,7 +417,7 @@ public final class StringFunctions {
 
     private static String requireNonEmptySingleString(Sequence seq, String paramName) {
         if (seq == null || seq.isEmpty()) {
-            throw new XsltTypeError("XPTY0004", "Required string argument ($" + paramName + ") cannot be empty sequence");
+            throw new TypeError("XPTY0004", "Required string argument ($" + paramName + ") cannot be empty sequence");
         }
         return BuiltInFunctions.requireStringOrUntyped(seq);
     }
@@ -430,10 +430,10 @@ public final class StringFunctions {
             }
             String translated = XPathRegexTranslator.translate(regex, flags);
             return Pattern.compile(translated, javaFlags);
-        } catch (XsltDynamicError e) {
+        } catch (DynamicError e) {
             throw e;
         } catch (Exception e) {
-            throw new XsltDynamicError("FORX0002", "Invalid regular expression: " + regex, e);
+            throw new DynamicError("FORX0002", "Invalid regular expression: " + regex, e);
         }
     }
 
@@ -471,7 +471,7 @@ public final class StringFunctions {
 
         Pattern pattern = compileXPathRegex(regex, flags);
         if (pattern.matcher("").matches()) {
-            throw new XsltDynamicError("FORX0003", "Pattern in fn:replace matches a zero-length string: " + regex);
+            throw new DynamicError("FORX0003", "Pattern in fn:replace matches a zero-length string: " + regex);
         }
 
         if (!isQuote) {
@@ -529,12 +529,12 @@ public final class StringFunctions {
             if (ch == '$') {
                 if (i == 0 || replacement.charAt(i - 1) != '\\') {
                     if (i + 1 >= replacement.length() || replacement.charAt(i + 1) < '0' || replacement.charAt(i + 1) > '9') {
-                        throw new XsltDynamicError("FORX0004", "Invalid replacement string: '$' not followed by digit");
+                        throw new DynamicError("FORX0004", "Invalid replacement string: '$' not followed by digit");
                     }
                 }
             } else if (ch == '\\') {
                 if (i + 1 >= replacement.length() || (replacement.charAt(i + 1) != '\\' && replacement.charAt(i + 1) != '$')) {
-                    throw new XsltDynamicError("FORX0004", "Invalid replacement string: lone escape character '\\'");
+                    throw new DynamicError("FORX0004", "Invalid replacement string: lone escape character '\\'");
                 }
                 i++;
             }
@@ -588,7 +588,7 @@ public final class StringFunctions {
         int flags = parseRegexFlagString(flagsStr);
         Pattern p = compileXPathRegex(pattern, flags);
         if (p.matcher("").matches()) {
-            throw new XsltDynamicError("FORX0003", "Pattern in fn:tokenize matches empty string");
+            throw new DynamicError("FORX0003", "Pattern in fn:tokenize matches empty string");
         }
         if (inputSeq == null || inputSeq.isEmpty()) {
             return EmptySequence.INSTANCE;

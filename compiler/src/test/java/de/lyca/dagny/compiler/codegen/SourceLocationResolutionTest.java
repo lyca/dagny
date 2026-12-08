@@ -5,7 +5,7 @@ package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.XsltException;
+import de.lyca.dagny.runtime.error.XPathException;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.InMemoryResultDocumentHandler;
@@ -145,9 +145,9 @@ class SourceLocationResolutionTest {
         ctrl.setResultDocumentHandler(new InMemoryResultDocumentHandler());
 
         assertThatThrownBy(() -> ctrl.run(() -> compiled.transform(ctrl, store, null, "main", serializer)))
-                .isInstanceOf(XsltException.class)
+                .isInstanceOf(XPathException.class)
                 .satisfies(ex -> {
-                    XsltException xe = (XsltException) ex;
+                    XPathException xe = (XPathException) ex;
                     assertThat(xe.errorCode()).isEqualTo("XTDE1490");
                     assertThat(xe.location()).isNotNull();
                     assertThat(xe.location().moduleUri()).isEqualTo("file:///tmp/unhandled-err.xsl");
@@ -224,9 +224,9 @@ class SourceLocationResolutionTest {
         // 2. Uncaught FOAR0001 from imported function
         Controller ctrlUncaughtFn = new Controller();
         assertThatThrownBy(() -> ctrlUncaughtFn.run(() -> compiled.transform(ctrlUncaughtFn, store, null, "uncaught-fn", new XmlSerializer(new StringWriter()))))
-                .isInstanceOf(XsltException.class)
+                .isInstanceOf(XPathException.class)
                 .satisfies(ex -> {
-                    XsltException xe = (XsltException) ex;
+                    XPathException xe = (XPathException) ex;
                     assertThat(xe.errorCode()).isEqualTo("FOAR0001");
                     assertThat(xe.location().moduleUri()).isEqualTo(expectedImportedUri);
                     assertThat(xe.location().line()).isEqualTo(8);
@@ -237,9 +237,9 @@ class SourceLocationResolutionTest {
         Controller ctrlUncaughtRd = new Controller();
         ctrlUncaughtRd.setResultDocumentHandler(new InMemoryResultDocumentHandler());
         assertThatThrownBy(() -> ctrlUncaughtRd.run(() -> compiled.transform(ctrlUncaughtRd, store, null, "uncaught-rd", new XmlSerializer(new StringWriter()))))
-                .isInstanceOf(XsltException.class)
+                .isInstanceOf(XPathException.class)
                 .satisfies(ex -> {
-                    XsltException xe = (XsltException) ex;
+                    XPathException xe = (XPathException) ex;
                     assertThat(xe.errorCode()).isEqualTo("XTDE1490");
                     assertThat(xe.location().moduleUri()).isEqualTo(expectedImportedUri);
                     assertThat(xe.location().line()).isEqualTo(12);
@@ -341,9 +341,9 @@ class SourceLocationResolutionTest {
         Controller ctrl = new Controller();
         ctrl.setResultDocumentHandler(new InMemoryResultDocumentHandler());
         assertThatThrownBy(() -> ctrl.run(() -> compiled.transform(ctrl, store, null, "main", new XmlSerializer(new StringWriter()))))
-                .isInstanceOf(XsltException.class)
+                .isInstanceOf(XPathException.class)
                 .satisfies(ex -> {
-                    XsltException xe = (XsltException) ex;
+                    XPathException xe = (XPathException) ex;
                     assertThat(xe.errorCode()).isEqualTo("XTDE1490");
                     assertThat(xe.location().moduleUri()).isEqualTo(moduleUri);
                     assertThat(xe.location().line()).isEqualTo(expectedLine);

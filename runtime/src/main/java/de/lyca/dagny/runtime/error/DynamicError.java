@@ -22,6 +22,10 @@ public non-sealed class DynamicError extends XPathException {
         super(errorCode, location, message);
     }
 
+    public DynamicError(String errorCode, SourceLocation location, String message, Throwable cause) {
+        super(errorCode, location, message, cause);
+    }
+
     public DynamicError(String errorCode, String message) {
         super(errorCode, message);
     }

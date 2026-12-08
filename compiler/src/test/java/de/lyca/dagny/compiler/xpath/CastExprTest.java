@@ -7,8 +7,8 @@ import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -47,17 +47,17 @@ class CastExprTest {
     void testCastAsErrors() {
         // () cast as xs:integer without ? -> XPTY0004
         assertThatThrownBy(() -> eval("() cast as xs:integer"))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XPTY0004");
 
         // Invalid lexical format -> FORG0001
         assertThatThrownBy(() -> eval("'abc' cast as xs:integer"))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FORG0001");
 
         // Sequence of > 1 items -> XPTY0004
         assertThatThrownBy(() -> eval("(1, 2) cast as xs:integer"))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XPTY0004");
     }
 
@@ -83,26 +83,26 @@ class CastExprTest {
         assertThat(eval("'P1YT' castable as xs:duration")).isEqualTo(BooleanValue.FALSE);
 
         assertThatThrownBy(() -> eval("'invalid-date' cast as xs:date"))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FORG0001");
 
         assertThatThrownBy(() -> eval("'2002-09-24T12:30' cast as xs:dateTime"))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FORG0001");
 
         assertThatThrownBy(() -> eval("'P1YT' cast as xs:duration"))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FORG0001");
     }
 
     @Test
     void testTargetAnyAtomicTypeStaticallyRejected() {
         assertThatThrownBy(() -> eval("5 cast as xs:anyAtomicType"))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XPST0080");
 
         assertThatThrownBy(() -> eval("5 castable as xs:anyAtomicType"))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XPST0080");
     }
 
@@ -179,22 +179,22 @@ class CastExprTest {
         assertThat(eval("xs:token('  a   b  ')")).isEqualTo(StringValue.of("a b"));
         assertThat(eval("xs:NMTOKENS(' a  b ')").size()).isEqualTo(2);
         assertThatThrownBy(() -> eval("xs:IDREFS('   ')"))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
 
         // xs:NOTATION rejected as XPST0080 (cast) and XPST0017 (constructor)
         assertThatThrownBy(() -> eval("'foo' cast as xs:NOTATION"))
-                .isInstanceOf(XsltStaticError.class).hasMessageContaining("XPST0080");
+                .isInstanceOf(StaticError.class).hasMessageContaining("XPST0080");
         assertThatThrownBy(() -> eval("'foo' castable as xs:NOTATION"))
-                .isInstanceOf(XsltStaticError.class).hasMessageContaining("XPST0080");
+                .isInstanceOf(StaticError.class).hasMessageContaining("XPST0080");
         assertThatThrownBy(() -> eval("xs:NOTATION('foo')"))
-                .isInstanceOf(XsltStaticError.class).hasMessageContaining("XPST0017");
+                .isInstanceOf(StaticError.class).hasMessageContaining("XPST0017");
 
         // xs:QName casting
         assertThat(eval("xs:QName('unprefixed')")).isEqualTo(QNameValue.of("", "", "unprefixed"));
         assertThatThrownBy(() -> eval("xs:QName('missing:local')"))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FONS0004");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FONS0004");
         assertThatThrownBy(() -> eval("xs:QName('123bad')"))
-                .isInstanceOf(XsltDynamicError.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
 
         // Compiled stylesheet QName namespace resolution & base64Binary
         String xslt = """

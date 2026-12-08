@@ -4,7 +4,7 @@
 package de.lyca.dagny.runtime.xdm;
 
 import org.junit.jupiter.api.Test;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
 import de.lyca.dagny.runtime.fn.XPathFunction;
 
@@ -121,7 +121,7 @@ class AtomicItemTest {
         for (String d : invalidDates) {
             assertThatThrownBy(() -> DateValue.of(d))
                     .as("Expected FORG0001 for invalid date: " + d)
-                    .isInstanceOf(XsltDynamicError.class)
+                    .isInstanceOf(DynamicError.class)
                     .hasMessageContaining("FORG0001");
         }
     }
@@ -156,7 +156,7 @@ class AtomicItemTest {
         for (String dt : invalidDateTimes) {
             assertThatThrownBy(() -> DateTimeValue.of(dt))
                     .as("Expected FORG0001 for invalid dateTime: " + dt)
-                    .isInstanceOf(XsltDynamicError.class)
+                    .isInstanceOf(DynamicError.class)
                     .hasMessageContaining("FORG0001");
         }
     }
@@ -197,7 +197,7 @@ class AtomicItemTest {
         for (String d : invalidDurations) {
             assertThatThrownBy(() -> DurationValue.parse(d))
                     .as("Expected FORG0001 for invalid duration: " + d)
-                    .isInstanceOf(XsltDynamicError.class)
+                    .isInstanceOf(DynamicError.class)
                     .hasMessageContaining("FORG0001");
         }
     }
@@ -205,7 +205,7 @@ class AtomicItemTest {
     @Test
     void testInvalidTimeThrowsFORG0001() {
         assertThatThrownBy(() -> TimeValue.of("invalid-time"))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FORG0001");
     }
 
@@ -217,35 +217,35 @@ class AtomicItemTest {
         assertThat(dateFn).isNotNull();
         assertThat(dateFn.call(new Sequence[]{StringValue.of("2026-09-04")}).head().stringValue()).isEqualTo("2026-09-04");
         assertThatThrownBy(() -> dateFn.call(new Sequence[]{StringValue.of("invalid-date")}))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FORG0001");
 
         XPathFunction dtFn = registry.lookup(FunctionRegistry.XS_URI, "dateTime", 1);
         assertThat(dtFn).isNotNull();
         assertThatThrownBy(() -> dtFn.call(new Sequence[]{StringValue.of("2026-09-04T12:00")}))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FORG0001");
 
         XPathFunction durFn = registry.lookup(FunctionRegistry.XS_URI, "duration", 1);
         assertThat(durFn).isNotNull();
         assertThat(durFn.call(new Sequence[]{StringValue.of("PT1H")}).head().stringValue()).isEqualTo("PT1H");
         assertThatThrownBy(() -> durFn.call(new Sequence[]{StringValue.of("P1YT")}))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FORG0001");
     }
 
     @Test
     void testXdmCoercionCastAsThrowsFORG0001() {
         assertThatThrownBy(() -> XdmCoercion.castAs(StringValue.of("bad-date"), AtomicType.DATE))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FORG0001");
 
         assertThatThrownBy(() -> XdmCoercion.castAs(StringValue.of("bad-dateTime"), AtomicType.DATE_TIME))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FORG0001");
 
         assertThatThrownBy(() -> XdmCoercion.castAs(StringValue.of("bad-duration"), AtomicType.DURATION))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FORG0001");
     }
 }

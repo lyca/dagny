@@ -6,8 +6,8 @@ package de.lyca.dagny.compiler.xslt;
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -43,7 +43,7 @@ class TemplateParamRequiredTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> new XsltLoader().load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0010");
     }
 
@@ -57,7 +57,7 @@ class TemplateParamRequiredTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> new XsltLoader().load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0010");
     }
 
@@ -75,7 +75,7 @@ class TemplateParamRequiredTest {
                 </xsl:stylesheet>
                 """;
         assertThatThrownBy(() -> new XsltLoader().load(new StringReader(xslt)))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0690");
     }
 
@@ -118,7 +118,7 @@ class TemplateParamRequiredTest {
         FlatNodeStore emptyStore = FlatNodeStore.builder().build();
 
         assertThatThrownBy(() -> compiled.transform(emptyStore, serializer))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XTDE0700");
     }
 }

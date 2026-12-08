@@ -7,7 +7,6 @@ import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.error.SourceLocationResolver;
 import de.lyca.dagny.runtime.error.StructuredQName;
 import de.lyca.dagny.runtime.error.XPathException;
-import de.lyca.dagny.runtime.error.XsltException;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.QNameValue;
 import de.lyca.dagny.runtime.xdm.Sequence;
@@ -30,19 +29,16 @@ final class TransformErrorHelper {
         Sequence errCol = Sequence.empty();
 
         StructuredQName sqn;
-        if (t instanceof XsltException xe) {
-            sqn = xe.code() != null ? xe.code() : StructuredQName.fromErrorCode(xe.errorCode());
-            if (xe.errorObject() != null && !xe.errorObject().isEmpty()) errVal = xe.errorObject();
-            if (xe.location() != null && xe.location().isKnown()) {
-                if (xe.location().moduleUri() != null && !xe.location().moduleUri().isEmpty()) {
-                    errMod = Sequence.of(StringValue.of(xe.location().moduleUri()));
+        if (t instanceof XPathException xpe) {
+            sqn = xpe.code() != null ? xpe.code() : StructuredQName.fromErrorCode(xpe.errorCode());
+            if (xpe.errorObject() != null && !xpe.errorObject().isEmpty()) errVal = xpe.errorObject();
+            if (xpe.location() != null && xpe.location().isKnown()) {
+                if (xpe.location().moduleUri() != null && !xpe.location().moduleUri().isEmpty()) {
+                    errMod = Sequence.of(StringValue.of(xpe.location().moduleUri()));
                 }
-                if (xe.location().line() >= 0) errLine = Sequence.of(IntegerValue.of(xe.location().line()));
-                if (xe.location().column() >= 0) errCol = Sequence.of(IntegerValue.of(xe.location().column()));
+                if (xpe.location().line() >= 0) errLine = Sequence.of(IntegerValue.of(xpe.location().line()));
+                if (xpe.location().column() >= 0) errCol = Sequence.of(IntegerValue.of(xpe.location().column()));
             }
-            desc = stripCodePrefix(t.getMessage(), sqn);
-        } else if (t instanceof XPathException xpe) {
-            sqn = StructuredQName.fromErrorCode(xpe.errorCode());
             desc = stripCodePrefix(t.getMessage(), sqn);
         } else {
             String candidateCode = null;

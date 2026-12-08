@@ -6,8 +6,8 @@ package de.lyca.dagny.compiler.xslt;
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -63,7 +63,7 @@ class TemplateTypeValidationTest {
                 """;
 
         assertThatThrownBy(() -> runCompiled(DUMMY_XML, xslt))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XTTE0505");
     }
 
@@ -91,7 +91,7 @@ class TemplateTypeValidationTest {
                 """;
 
         assertThatThrownBy(() -> runCompiled(DUMMY_XML, xslt))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XTTE0505");
     }
 
@@ -109,7 +109,7 @@ class TemplateTypeValidationTest {
                 """;
 
         assertThatThrownBy(() -> runCompiled(DUMMY_XML, xslt))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("XTTE0505");
     }
 
@@ -123,7 +123,7 @@ class TemplateTypeValidationTest {
                 """;
 
         assertThatThrownBy(() -> loadStylesheet(xslt))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0020");
     }
 
@@ -137,7 +137,7 @@ class TemplateTypeValidationTest {
                 """;
 
         assertThatThrownBy(() -> loadStylesheet(xslt))
-                .isInstanceOf(XsltStaticError.class)
+                .isInstanceOf(StaticError.class)
                 .hasMessageContaining("XTSE0020");
     }
 }

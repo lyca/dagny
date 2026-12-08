@@ -8,7 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 
 class XPathRegexTranslatorTest {
 
@@ -184,51 +184,51 @@ class XPathRegexTranslatorTest {
     @Test
     void testInvalidXPathRegexSyntax() {
         assertThatThrownBy(() -> XPathRegexTranslator.translate("?"))
-            .isInstanceOf(XsltDynamicError.class)
+            .isInstanceOf(DynamicError.class)
             .hasMessageContaining("FORX0002");
 
         assertThatThrownBy(() -> XPathRegexTranslator.translate("{1}a"))
-            .isInstanceOf(XsltDynamicError.class)
+            .isInstanceOf(DynamicError.class)
             .hasMessageContaining("FORX0002");
 
         assertThatThrownBy(() -> XPathRegexTranslator.translate("[^[a-b]]"))
-            .isInstanceOf(XsltDynamicError.class)
+            .isInstanceOf(DynamicError.class)
             .hasMessageContaining("FORX0002");
 
         assertThatThrownBy(() -> XPathRegexTranslator.translate("(?c:foo)"))
-            .isInstanceOf(XsltDynamicError.class)
+            .isInstanceOf(DynamicError.class)
             .hasMessageContaining("FORX0002");
 
         assertThatThrownBy(() -> XPathRegexTranslator.translate("\\u0041"))
-            .isInstanceOf(XsltDynamicError.class)
+            .isInstanceOf(DynamicError.class)
             .hasMessageContaining("FORX0002");
 
         assertThatThrownBy(() -> XPathRegexTranslator.translate("\\x41"))
-            .isInstanceOf(XsltDynamicError.class)
+            .isInstanceOf(DynamicError.class)
             .hasMessageContaining("FORX0002");
 
         assertThatThrownBy(() -> XPathRegexTranslator.translate("\\1(abc)"))
-            .isInstanceOf(XsltDynamicError.class)
+            .isInstanceOf(DynamicError.class)
             .hasMessageContaining("FORX0002");
 
         assertThatThrownBy(() -> XPathRegexTranslator.translate("[a--b]"))
-            .isInstanceOf(XsltDynamicError.class)
+            .isInstanceOf(DynamicError.class)
             .hasMessageContaining("FORX0002");
 
         assertThatThrownBy(() -> XPathRegexTranslator.translate("[]"))
-            .isInstanceOf(XsltDynamicError.class)
+            .isInstanceOf(DynamicError.class)
             .hasMessageContaining("FORX0002");
 
         assertThatThrownBy(() -> XPathRegexTranslator.translate("\\p{InBasicLatin}"))
-            .isInstanceOf(XsltDynamicError.class)
+            .isInstanceOf(DynamicError.class)
             .hasMessageContaining("FORX0002");
 
         assertThatThrownBy(() -> XPathRegexTranslator.translate("\\p{ IsBasicLatin}"))
-            .isInstanceOf(XsltDynamicError.class)
+            .isInstanceOf(DynamicError.class)
             .hasMessageContaining("FORX0002");
 
         assertThatThrownBy(() -> XPathRegexTranslator.translate("((#)abc\\1)"))
-            .isInstanceOf(XsltDynamicError.class)
+            .isInstanceOf(DynamicError.class)
             .hasMessageContaining("FORX0002");
     }
 }

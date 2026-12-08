@@ -13,7 +13,7 @@ import de.lyca.dagny.jaxp.TransformOptions;
 import de.lyca.dagny.runtime.collation.Collation;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
 import de.lyca.dagny.runtime.collation.CollationResolver;
-import de.lyca.dagny.runtime.error.XsltException;
+import de.lyca.dagny.runtime.error.XPathException;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -443,7 +443,7 @@ public final class W3cTestSuiteRunner {
 
     private String extractErrorCode(Throwable t) {
         if (t == null) return null;
-        if (t instanceof XsltException xe && xe.errorCode() != null) {
+        if (t instanceof XPathException xe && xe.errorCode() != null) {
             return xe.errorCode();
         }
         String msg = t.getMessage();

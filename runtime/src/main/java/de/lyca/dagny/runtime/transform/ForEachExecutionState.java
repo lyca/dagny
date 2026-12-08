@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
@@ -61,7 +61,7 @@ public final class ForEachExecutionState {
         }
         if (selectAst == null) {
             if (contextNode < 0) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent");
+                throw new DynamicError("XPDY0002", "Context item is absent");
             }
             if (store == null) {
                 return empty();

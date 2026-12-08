@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.fn;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.xdm.DateTimeValue;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
@@ -46,7 +46,7 @@ class IetfDateParserTest {
     void testErrors() {
         assertThatThrownBy(() -> IetfDateParser.parseIetfDate(
                 Sequence.of(StringValue.of("Wed, 20 Aug 2014 19:36:01 GMT"), StringValue.of("x"))))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XPTY0004");
 
         for (String bad : new String[]{
@@ -59,7 +59,7 @@ class IetfDateParserTest {
         }) {
             assertThatThrownBy(() -> IetfDateParser.parseIetfDate(StringValue.of(bad)))
                     .as("Expected FORG0010 for: " + bad)
-                    .isInstanceOf(XsltDynamicError.class)
+                    .isInstanceOf(DynamicError.class)
                     .hasMessageContaining("FORG0010");
         }
     }

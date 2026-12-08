@@ -4,7 +4,7 @@
 package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.axis.AxisKind;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
@@ -155,11 +155,11 @@ class TransformExpressionHelperTest {
 
         // Function / Map item raises FOTY0013
         assertThatThrownBy(() -> TransformRuntime.avtPartToString(ctrl, MapItem.EMPTY))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("FOTY0013");
         FunctionItem fn = args -> Sequence.empty();
         assertThatThrownBy(() -> TransformRuntime.avtPartToString(ctrl, fn))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("FOTY0013");
     }
 
@@ -203,10 +203,10 @@ class TransformExpressionHelperTest {
 
         FunctionItem fn = args -> Sequence.empty();
         assertThatThrownBy(() -> RuntimeCopyAndAttributeHelper.constructSimpleContent(fn, " "))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("FOTY0013");
         assertThatThrownBy(() -> RuntimeCopyAndAttributeHelper.constructSimpleContent(MapItem.EMPTY, " "))
-                .isInstanceOf(XsltTypeError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("FOTY0013");
     }
 

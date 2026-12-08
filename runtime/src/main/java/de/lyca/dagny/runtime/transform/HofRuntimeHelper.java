@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.transform;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.DynamicCallContext;
@@ -36,12 +36,12 @@ public final class HofRuntimeHelper {
 
     public static FunctionItem requireCallable(Sequence targetSeq, int argCount, boolean isPartial) {
         if (targetSeq == null || targetSeq.size() != 1 || !(targetSeq.head() instanceof FunctionItem fn)) {
-            throw new XsltTypeError("XPTY0004",
+            throw new TypeError("XPTY0004",
                     (isPartial ? "Expression in partial function application" : "Expression in dynamic function call")
                             + " does not evaluate to a single function item: " + targetSeq);
         }
         if (fn.arity() >= 0 && fn.arity() != argCount) {
-            throw new XsltTypeError("XPTY0004",
+            throw new TypeError("XPTY0004",
                     (isPartial ? "Partial function application" : "Dynamic function call")
                             + " argument count " + argCount + " does not match function arity " + fn.arity());
         }
@@ -136,7 +136,7 @@ public final class HofRuntimeHelper {
             public Sequence invoke(List<Sequence> suppliedArgs, DynamicCallContext callContext) {
                 int suppliedCount = suppliedArgs != null ? suppliedArgs.size() : 0;
                 if (suppliedCount != expectedArity) {
-                    throw new XsltTypeError("XPTY0004",
+                    throw new TypeError("XPTY0004",
                             "Expected " + expectedArity + " arguments for partially applied function, got " + suppliedCount);
                 }
                 List<Sequence> fullArgs = new ArrayList<>(staged.length);
@@ -195,7 +195,7 @@ public final class HofRuntimeHelper {
             int expectedArity = meta.paramNames().length;
             int actualArity = args != null ? args.size() : 0;
             if (actualArity != expectedArity) {
-                throw new XsltTypeError("XPTY0004",
+                throw new TypeError("XPTY0004",
                         "Inline function expects " + expectedArity + " arguments, got " + actualArity);
             }
             Controller active = Controller.current();
@@ -207,7 +207,7 @@ public final class HofRuntimeHelper {
                 } catch (RuntimeException e) {
                     throw e;
                 } catch (Exception e) {
-                    throw new XsltDynamicError("FOER0000", e.getMessage(), e);
+                    throw new DynamicError("FOER0000", e.getMessage(), e);
                 }
             }
             return invokeWithController(effCtrl, args);

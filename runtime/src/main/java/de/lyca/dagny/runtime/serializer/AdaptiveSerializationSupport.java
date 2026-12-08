@@ -3,7 +3,7 @@
 
 package de.lyca.dagny.runtime.serializer;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.transform.CopyRuntime;
@@ -120,7 +120,7 @@ public final class AdaptiveSerializationSupport {
             return;
         }
         if (kind == NodeKind.NAMESPACE) {
-            throw new XsltDynamicError("SENR0001", "Cannot serialize namespace node with adaptive output method");
+            throw new DynamicError("SENR0001", "Cannot serialize namespace node with adaptive output method");
         }
         StringWriter sw = new StringWriter();
         XmlSerializer ser = new XmlSerializer(sw, xmlNodeProps(props));

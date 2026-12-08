@@ -5,8 +5,8 @@ package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
 import de.lyca.dagny.jaxp.DagnyTransformerFactory;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.Controller;
 import org.junit.jupiter.api.DisplayName;
@@ -203,7 +203,7 @@ class AvtBytecodeCompilerTest {
                     Throwable cur = ex;
                     boolean foundFoty0013 = false;
                     while (cur != null) {
-                        if (cur instanceof XsltTypeError te && "FOTY0013".equals(te.getErrorCode())) {
+                        if (cur instanceof TypeError te && "FOTY0013".equals(te.getErrorCode())) {
                             foundFoty0013 = true;
                             break;
                         }
@@ -398,8 +398,8 @@ class AvtBytecodeCompilerTest {
     private static boolean hasErrorCode(Throwable ex, String code) {
         Throwable cur = ex;
         while (cur != null) {
-            if (cur instanceof XsltDynamicError de && code.equals(de.getErrorCode())) return true;
-            if (cur instanceof XsltTypeError te && code.equals(te.getErrorCode())) return true;
+            if (cur instanceof DynamicError de && code.equals(de.getErrorCode())) return true;
+            if (cur instanceof TypeError te && code.equals(te.getErrorCode())) return true;
             if (cur.getMessage() != null && cur.getMessage().contains(code)) return true;
             cur = (cur instanceof TransformerException te2 && te2.getException() != null)
                     ? te2.getException() : cur.getCause();

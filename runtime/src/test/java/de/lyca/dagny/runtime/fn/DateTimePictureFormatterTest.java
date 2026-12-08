@@ -6,7 +6,7 @@ package de.lyca.dagny.runtime.fn;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.xdm.DateTimeValue;
 import de.lyca.dagny.runtime.xdm.DateValue;
 import de.lyca.dagny.runtime.xdm.Sequence;
@@ -90,19 +90,19 @@ class DateTimePictureFormatterTest {
     void testCalendarAndPictureValidationErrors() {
         Sequence d = DateValue.of("2012-05-18");
         assertThatThrownBy(() -> DateTimeFunctions.formatDate(d, StringValue.of("[Y999#]"), null, null, null))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FOFD1340");
         assertThatThrownBy(() -> DateTimeFunctions.formatDate(d, StringValue.of("[Y##9#]"), null, null, null))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FOFD1340");
         assertThatThrownBy(() -> DateTimeFunctions.formatDate(d, StringValue.of("[M01]"), StringValue.of("en"), StringValue.of("Q{}ZODIAC"), null))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FOFD1340");
         assertThatThrownBy(() -> DateTimeFunctions.formatDate(d, StringValue.of("[M01]"), StringValue.of("en"), StringValue.of(":w"), null))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FOFD1340");
         assertThatThrownBy(() -> DateTimeFunctions.formatDate(d, StringValue.of("[H]"), StringValue.of("en"), null, null))
-                .isInstanceOf(XsltDynamicError.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FOFD1350");
         assertThat(DateTimeFunctions.formatDate(d, StringValue.of("[M01]"), StringValue.of("en"), StringValue.of("Q{}ISO"), null).head().stringValue())
                 .isEqualTo("05");

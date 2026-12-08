@@ -3,8 +3,8 @@
 
 package de.lyca.dagny.runtime.xdm;
 
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltTypeError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.type.SequenceType;
 import java.math.BigInteger;
 import java.util.ArrayList;
@@ -58,14 +58,14 @@ public final class ArrayItem implements FunctionItem {
 
     public Sequence get(int oneBasedIndex) {
         if (oneBasedIndex < 1 || oneBasedIndex > members.size()) {
-            throw new XsltDynamicError("FOAY0001", "Array index out of bounds: " + oneBasedIndex + " (size: " + members.size() + ")");
+            throw new DynamicError("FOAY0001", "Array index out of bounds: " + oneBasedIndex + " (size: " + members.size() + ")");
         }
         return members.get(oneBasedIndex - 1);
     }
 
     public ArrayItem put(int oneBasedIndex, Sequence member) {
         if (oneBasedIndex < 1 || oneBasedIndex > members.size()) {
-            throw new XsltDynamicError("FOAY0001", "Array index out of bounds: " + oneBasedIndex + " (size: " + members.size() + ")");
+            throw new DynamicError("FOAY0001", "Array index out of bounds: " + oneBasedIndex + " (size: " + members.size() + ")");
         }
         List<Sequence> newMembers = new ArrayList<>(members);
         newMembers.set(oneBasedIndex - 1, member != null ? member : EmptySequence.INSTANCE);
@@ -80,7 +80,7 @@ public final class ArrayItem implements FunctionItem {
 
     public ArrayItem insertBefore(int oneBasedIndex, Sequence member) {
         if (oneBasedIndex < 1 || oneBasedIndex > members.size() + 1) {
-            throw new XsltDynamicError("FOAY0001", "Array index out of bounds: " + oneBasedIndex + " (size: " + members.size() + ")");
+            throw new DynamicError("FOAY0001", "Array index out of bounds: " + oneBasedIndex + " (size: " + members.size() + ")");
         }
         List<Sequence> newMembers = new ArrayList<>(members);
         newMembers.add(oneBasedIndex - 1, member != null ? member : EmptySequence.INSTANCE);
@@ -89,7 +89,7 @@ public final class ArrayItem implements FunctionItem {
 
     public ArrayItem remove(int oneBasedIndex) {
         if (oneBasedIndex < 1 || oneBasedIndex > members.size()) {
-            throw new XsltDynamicError("FOAY0001", "Array index out of bounds: " + oneBasedIndex + " (size: " + members.size() + ")");
+            throw new DynamicError("FOAY0001", "Array index out of bounds: " + oneBasedIndex + " (size: " + members.size() + ")");
         }
         List<Sequence> newMembers = new ArrayList<>(members);
         newMembers.remove(oneBasedIndex - 1);
@@ -98,7 +98,7 @@ public final class ArrayItem implements FunctionItem {
 
     public ArrayItem subarray(int oneBasedStart, int length) {
         if (oneBasedStart < 1 || oneBasedStart > members.size() + 1 || length < 0 || (oneBasedStart - 1 + length) > members.size()) {
-            throw new XsltDynamicError("FOAY0001", "Array subarray out of bounds");
+            throw new DynamicError("FOAY0001", "Array subarray out of bounds");
         }
         return new ArrayItem(members.subList(oneBasedStart - 1, oneBasedStart - 1 + length));
     }
@@ -133,24 +133,24 @@ public final class ArrayItem implements FunctionItem {
     @Override
     public Sequence invoke(List<Sequence> args) {
         if (args == null || args.size() != 1) {
-            throw new XsltTypeError("XPTY0004", "Array invocation requires exactly 1 argument (the 1-based position)");
+            throw new TypeError("XPTY0004", "Array invocation requires exactly 1 argument (the 1-based position)");
         }
         Sequence idxSeq = XdmCoercion.atomize(args.get(0));
         if (idxSeq.isEmpty() || idxSeq.size() > 1) {
-            throw new XsltTypeError("XPTY0004", "Array position must be a single xs:integer");
+            throw new TypeError("XPTY0004", "Array position must be a single xs:integer");
         }
         Item item = idxSeq.head();
         if (item instanceof UntypedAtomic ua) {
             item = NodeSequence.castStringToTargetType(ua.stringValue(), "xs:integer");
         }
         if (!(item instanceof IntegerItem idxItem)) {
-            throw new XsltTypeError("XPTY0004", "Array position must be an xs:integer, got: " + item.getClass().getSimpleName());
+            throw new TypeError("XPTY0004", "Array position must be an xs:integer, got: " + item.getClass().getSimpleName());
         }
         int index = switch (idxItem) {
             case IntegerValue iv -> {
                 long val = iv.asLong();
                 if (val < 1 || val > members.size()) {
-                    throw new XsltDynamicError("FOAY0001",
+                    throw new DynamicError("FOAY0001",
                             "Array index out of bounds: " + val + " (size: " + members.size() + ")");
                 }
                 yield (int) val;
@@ -158,7 +158,7 @@ public final class ArrayItem implements FunctionItem {
             case BigIntegerValue biv -> {
                 BigInteger bi = biv.asBigInteger();
                 if (bi.compareTo(BigInteger.ONE) < 0 || bi.compareTo(BigInteger.valueOf(members.size())) > 0) {
-                    throw new XsltDynamicError("FOAY0001",
+                    throw new DynamicError("FOAY0001",
                             "Array index out of bounds: " + bi + " (size: " + members.size() + ")");
                 }
                 yield bi.intValueExact();
@@ -184,7 +184,7 @@ public final class ArrayItem implements FunctionItem {
 
     @Override
     public String stringValue() {
-        throw new XsltTypeError("FOTY0014", "An array does not have a string value");
+        throw new TypeError("FOTY0014", "An array does not have a string value");
     }
 
     @Override

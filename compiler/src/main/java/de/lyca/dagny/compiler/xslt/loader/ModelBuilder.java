@@ -21,7 +21,7 @@ import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
 import de.lyca.dagny.compiler.xslt.model.WhitespaceRule;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 import de.lyca.dagny.runtime.error.SourceLocation;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -93,24 +93,24 @@ public class ModelBuilder {
             LoaderUtils.validateValidationAttribute(context.getAttribute(store, elemId, "default-validation"), "xsl:template");
         }
         if (!context.hasAttribute(store, elemId, "name") && !context.hasAttribute(store, elemId, "match")) {
-            throw new XsltStaticError("XTSE0500", "xsl:template must have a match or name attribute");
+            throw new StaticError("XTSE0500", "xsl:template must have a match or name attribute");
         }
         if (!context.hasAttribute(store, elemId, "match")) {
             if (context.hasAttribute(store, elemId, "mode")) {
-                throw new XsltStaticError("XTSE0500", "xsl:template without match attribute cannot have mode attribute");
+                throw new StaticError("XTSE0500", "xsl:template without match attribute cannot have mode attribute");
             }
             if (context.hasAttribute(store, elemId, "priority")) {
-                throw new XsltStaticError("XTSE0500", "xsl:template without match attribute cannot have priority attribute");
+                throw new StaticError("XTSE0500", "xsl:template without match attribute cannot have priority attribute");
             }
         }
         if (!context.hasAttribute(store, elemId, "name") && context.hasAttribute(store, elemId, "visibility")) {
-            throw new XsltStaticError("XTSE0500", "visibility attribute on xsl:template is only allowed when name is specified");
+            throw new StaticError("XTSE0500", "visibility attribute on xsl:template is only allowed when name is specified");
         }
         String visibility = null;
         if (context.hasAttribute(store, elemId, "visibility")) {
             visibility = context.getAttribute(store, elemId, "visibility").trim();
             if (!LoaderUtils.VALID_VISIBILITY.contains(visibility)) {
-                throw new XsltStaticError("XTSE0020", "Invalid visibility value on xsl:template: " + visibility);
+                throw new StaticError("XTSE0020", "Invalid visibility value on xsl:template: " + visibility);
             }
         }
         boolean isXslt30 = true;
@@ -125,14 +125,14 @@ public class ModelBuilder {
         }
         String name = context.hasAttribute(store, elemId, "name") ? LoaderUtils.resolveQName(store, elemId, context.getAttribute(store, elemId, "name")) : null;
         if (name != null && name.startsWith("Q{" + LoaderUtils.XSLT_NS + "}") && !name.equals("Q{" + LoaderUtils.XSLT_NS + "}initial-template")) {
-            throw new XsltStaticError("XTSE0080", "xsl:template name cannot be in XSLT namespace: " + name);
+            throw new StaticError("XTSE0080", "xsl:template name cannot be in XSLT namespace: " + name);
         }
         String effectiveDefaultMode = context.hasAttribute(store, elemId, "default-mode")
                 ? LoaderUtils.resolveModeQName(store, elemId, context.getAttribute(store, elemId, "default-mode").trim(), defaultMode)
                 : defaultMode;
         String modeAttr = context.hasAttribute(store, elemId, "mode") ? context.getAttribute(store, elemId, "mode").trim() : effectiveDefaultMode;
         if (context.hasAttribute(store, elemId, "mode") && modeAttr.isEmpty()) {
-            throw new XsltStaticError("XTSE0550", "mode attribute on xsl:template cannot be empty");
+            throw new StaticError("XTSE0550", "mode attribute on xsl:template cannot be empty");
         }
         String trimmedMode = modeAttr.trim();
         String[] rawModes = trimmedMode.isEmpty() ? new String[0] : trimmedMode.split("[ \\t\\r\\n\\u00A0\\u2007\\u202F]+");
@@ -141,17 +141,17 @@ public class ModelBuilder {
         boolean hasAll = false;
         for (String m : rawModes) {
             if ("#current".equals(m)) {
-                throw new XsltStaticError("XTSE0550", "#current cannot be used in xsl:template mode attribute");
+                throw new StaticError("XTSE0550", "#current cannot be used in xsl:template mode attribute");
             }
             if ("#all".equals(m)) {
                 hasAll = true;
             }
             if (!seen.add(m)) {
-                throw new XsltStaticError("XTSE0550", "duplicate token '" + m + "' in mode attribute");
+                throw new StaticError("XTSE0550", "duplicate token '" + m + "' in mode attribute");
             }
             if (!"#all".equals(m) && !"#default".equals(m) && !"#unnamed".equals(m)) {
                 if (!LoaderUtils.isValidQName(m)) {
-                    throw new XsltStaticError("XTSE0550", "Invalid mode token: " + m);
+                    throw new StaticError("XTSE0550", "Invalid mode token: " + m);
                 }
             }
             String resolved;
@@ -167,7 +167,7 @@ public class ModelBuilder {
             modes.add(resolved);
         }
         if (hasAll && modes.size() > 1) {
-            throw new XsltStaticError("XTSE0550", "#all cannot appear together with any other mode");
+            throw new StaticError("XTSE0550", "#all cannot appear together with any other mode");
         }
 
         boolean checkDeclaredModes = context.declaredModesRequired();
@@ -175,7 +175,7 @@ public class ModelBuilder {
         if (match != null && checkDeclaredModes) {
             for (String m : modes) {
                 if (!"#all".equals(m) && !declaredNames.contains(m)) {
-                    throw new XsltStaticError("XTSE3085", "Mode '" + m + "' used on xsl:template is not declared");
+                    throw new StaticError("XTSE3085", "Mode '" + m + "' used on xsl:template is not declared");
                 }
             }
         }
@@ -193,34 +193,34 @@ public class ModelBuilder {
                 if ("context-item".equals(cName)) {
                     contextItemCount++;
                     if (contextItemCount > 1) {
-                        throw new XsltStaticError("XTSE0010", "Only one xsl:context-item declaration allowed in xsl:template");
+                        throw new StaticError("XTSE0010", "Only one xsl:context-item declaration allowed in xsl:template");
                     }
                     LoaderUtils.validateAllowedAttributes(store, c, Set.of("as", "use"), context.version(), context.attributeOverrides());
                     LoaderUtils.validateEmptyElement(store, c, "xsl:context-item");
                     String defaultUse = context.hasAttribute(store, elemId, "name") ? "optional" : "required";
                     String use = context.hasAttribute(store, c, "use") ? context.getAttribute(store, c, "use").trim() : defaultUse;
                     if (!Set.of("required", "optional", "absent").contains(use)) {
-                        throw new XsltStaticError("XTSE0020", "Invalid use attribute on xsl:context-item: " + use);
+                        throw new StaticError("XTSE0020", "Invalid use attribute on xsl:context-item: " + use);
                     }
                     if (!context.hasAttribute(store, elemId, "name") && !"required".equals(use)) {
-                        throw new XsltStaticError("XTSE0020", "If the containing xsl:template element has no name attribute then the only permitted value for use is \"required\"");
+                        throw new StaticError("XTSE0020", "If the containing xsl:template element has no name attribute then the only permitted value for use is \"required\"");
                     }
                     if ("absent".equals(use) && context.hasAttribute(store, c, "as")) {
-                        throw new XsltStaticError("XTSE3088", "as attribute is not allowed when use='absent' on xsl:context-item");
+                        throw new StaticError("XTSE3088", "as attribute is not allowed when use='absent' on xsl:context-item");
                     }
                     String as = context.getAttribute(store, c, "as");
                     if (as != null) as = as.trim();
                     if (context.hasAttribute(store, c, "as")) {
                         if (as.isEmpty()) {
-                            throw new XsltStaticError("XTSE0020", "as attribute on xsl:context-item cannot be empty");
+                            throw new StaticError("XTSE0020", "as attribute on xsl:context-item cannot be empty");
                         }
                         if (as.endsWith("?") || as.endsWith("*") || as.endsWith("+")) {
-                            throw new XsltStaticError("XTSE0020", "Occurrence indicator not allowed in xsl:context-item/@as: " + as);
+                            throw new StaticError("XTSE0020", "Occurrence indicator not allowed in xsl:context-item/@as: " + as);
                         }
                         try {
                             contextItemAs = LoaderUtils.parseSequenceType(as, store, c, context.xpathDefaultNamespace());
                         } catch (Exception e) {
-                            throw new XsltStaticError("XTSE0020", "Invalid sequence type in xsl:context-item/@as: " + as, e);
+                            throw new StaticError("XTSE0020", "Invalid sequence type in xsl:context-item/@as: " + as, e);
                         }
                     }
                     contextItemUse = use;
@@ -235,12 +235,12 @@ public class ModelBuilder {
         if (context.hasAttribute(store, elemId, "as")) {
             String asStr = context.getAttribute(store, elemId, "as").trim();
             if (asStr.isEmpty()) {
-                throw new XsltStaticError("XTSE0020", "The 'as' attribute on xsl:template must not be empty");
+                throw new StaticError("XTSE0020", "The 'as' attribute on xsl:template must not be empty");
             }
             try {
                 asType = LoaderUtils.parseSequenceType(asStr, store, elemId, context.xpathDefaultNamespace());
             } catch (Exception e) {
-                throw new XsltStaticError("XTSE0020", "Invalid sequence type in 'as' attribute of xsl:template: " + asStr, e);
+                throw new StaticError("XTSE0020", "Invalid sequence type in 'as' attribute of xsl:template: " + asStr, e);
             }
         }
 
@@ -271,13 +271,13 @@ public class ModelBuilder {
             XPathNode parsedAst;
             try {
                 parsedAst = XPathParser.parse(subPattern, context.xpathDefaultNamespace(), context.namespaces());
-            } catch (XsltStaticError e) {
+            } catch (StaticError e) {
                 if ("XPST0003".equals(e.getErrorCode())) {
-                    throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax: " + subPattern, e);
+                    throw new StaticError("XTSE0340", "Invalid match pattern syntax: " + subPattern, e);
                 }
                 throw e;
             } catch (Exception e) {
-                throw new XsltStaticError("XTSE0340", "Invalid match pattern syntax: " + subPattern, e);
+                throw new StaticError("XTSE0340", "Invalid match pattern syntax: " + subPattern, e);
             }
             StaticChecker.validateMatchPatternAst(parsedAst, isXslt30);
             for (XPathNode patternAst : LoaderUtils.unwrapTopLevelUnion(parsedAst)) {
@@ -285,7 +285,7 @@ public class ModelBuilder {
                 if (hasExplicitPriority) {
                     String pStr = context.getAttribute(store, elemId, "priority").trim();
                     if (pStr.indexOf('e') >= 0 || pStr.indexOf('E') >= 0 || !pStr.matches("^[+-]?(\\d+(\\.\\d*)?|\\.\\d+)$")) {
-                        throw new XsltStaticError("XTSE0530", LoaderUtils.getSourceLocation(store, elemId), "Invalid decimal value for priority attribute: " + pStr);
+                        throw new StaticError("XTSE0530", LoaderUtils.getSourceLocation(store, elemId), "Invalid decimal value for priority attribute: " + pStr);
                     }
                     priority = Double.parseDouble(pStr);
                 } else {
@@ -322,7 +322,7 @@ public class ModelBuilder {
     public FunctionDefinition parseFunctionInternal(FlatNodeStore store, int elemId, ParseContext context) {
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("name", "as", "visibility", "streamability", "override", "override-extension-function", "new-each-time", "cache"), context.version(), context.attributeOverrides());
         if (!context.hasAttribute(store, elemId, "name") || context.getAttribute(store, elemId, "name").isBlank()) {
-            throw new XsltStaticError("XTSE0010", "xsl:function must have a 'name' attribute");
+            throw new StaticError("XTSE0010", "xsl:function must have a 'name' attribute");
         }
         String name = context.getAttribute(store, elemId, "name").trim();
         if (name.contains("#")) {
@@ -336,7 +336,7 @@ public class ModelBuilder {
             nsUri = resolved.substring(2, close);
             local = resolved.substring(close + 1);
         } else {
-            throw new XsltStaticError("XTSE0740", "The name of an xsl:function must have a namespace prefix: " + name);
+            throw new StaticError("XTSE0740", "The name of an xsl:function must have a namespace prefix: " + name);
         }
 
         if (LoaderUtils.XSLT_NS.equals(nsUri)
@@ -345,13 +345,13 @@ public class ModelBuilder {
                 || "http://www.w3.org/2005/xpath-functions/math".equals(nsUri)
                 || "http://www.w3.org/2005/xpath-functions/map".equals(nsUri)
                 || "http://www.w3.org/2005/xpath-functions/array".equals(nsUri)) {
-            throw new XsltStaticError("XTSE0080", "The name of an xsl:function cannot be in a reserved namespace: " + name);
+            throw new StaticError("XTSE0080", "The name of an xsl:function cannot be in a reserved namespace: " + name);
         }
         String asTypeStr = context.hasAttribute(store, elemId, "as") ? context.getAttribute(store, elemId, "as").trim() : null;
         SequenceType asType = asTypeStr != null ? LoaderUtils.parseSequenceType(asTypeStr, store, elemId, context.xpathDefaultNamespace()) : null;
         String visibility = context.hasAttribute(store, elemId, "visibility") ? context.getAttribute(store, elemId, "visibility").trim() : null;
         if (visibility != null && !LoaderUtils.VALID_VISIBILITY.contains(visibility)) {
-            throw new XsltStaticError("XTSE0020", "Invalid visibility on xsl:function: " + visibility);
+            throw new StaticError("XTSE0020", "Invalid visibility on xsl:function: " + visibility);
         }
 
         List<ParamInstruction> params = new ArrayList<>();
@@ -364,29 +364,29 @@ public class ModelBuilder {
             if (kind == NodeKind.ELEMENT) {
                 if (LoaderUtils.XSLT_NS.equals(store.getUri(child)) && "param".equals(store.getLocalName(child))) {
                     if (!body.isEmpty()) {
-                        throw new XsltStaticError("XTSE0010", "xsl:param inside xsl:function must precede all other content");
+                        throw new StaticError("XTSE0010", "xsl:param inside xsl:function must precede all other content");
                     }
                     if (context.hasAttribute(store, child, "select")) {
-                        throw new XsltStaticError("XTSE0760", "xsl:param inside xsl:function must not have a select attribute: " + context.getAttribute(store, child, "name"));
+                        throw new StaticError("XTSE0760", "xsl:param inside xsl:function must not have a select attribute: " + context.getAttribute(store, child, "name"));
                     }
                     if (context.hasAttribute(store, child, "static") || context.hasAttribute(store, child, "visibility")) {
-                        throw new XsltStaticError("XTSE0020", "Attribute not allowed on xsl:param inside xsl:function");
+                        throw new StaticError("XTSE0020", "Attribute not allowed on xsl:param inside xsl:function");
                     }
                     if (context.hasAttribute(store, child, "required")) {
                         if (!LoaderUtils.parseBooleanAttribute(context.getAttribute(store, child, "required").trim(), "required")) {
-                            throw new XsltStaticError("XTSE0020", "xsl:param inside xsl:function must not have required='no'");
+                            throw new StaticError("XTSE0020", "xsl:param inside xsl:function must not have required='no'");
                         }
                     }
                     if (context.hasAttribute(store, child, "tunnel")) {
-                        throw new XsltStaticError("XTSE0020", "xsl:param inside xsl:function must not have tunnel attribute");
+                        throw new StaticError("XTSE0020", "xsl:param inside xsl:function must not have tunnel attribute");
                     }
                     String paramName = context.getAttribute(store, child, "name").trim();
                     if (!paramNames.add(paramName)) {
-                        throw new XsltStaticError("XTSE0580", "Duplicate parameter name in xsl:function: " + paramName);
+                        throw new StaticError("XTSE0580", "Duplicate parameter name in xsl:function: " + paramName);
                     }
                     ParamInstruction pi = instructionBuilder.parseParam(store, child, context);
                     if (pi.body() != null && !pi.body().isEmpty()) {
-                        throw new XsltStaticError("XTSE0760", "xsl:param inside xsl:function must not have a body: " + paramName);
+                        throw new StaticError("XTSE0760", "xsl:param inside xsl:function must not have a body: " + paramName);
                     }
                     params.add(pi);
                 } else {
@@ -403,7 +403,7 @@ public class ModelBuilder {
         if (context.hasAttribute(store, elemId, "override")) {
             String ov = context.getAttribute(store, elemId, "override").trim();
             if (!LoaderUtils.isBooleanLiteral(ov)) {
-                throw new XsltStaticError("XTSE0020", "Invalid boolean value for override on xsl:function: " + ov);
+                throw new StaticError("XTSE0020", "Invalid boolean value for override on xsl:function: " + ov);
             }
             overrideVal = LoaderUtils.parseBooleanAttribute(ov, "override");
         }
@@ -411,12 +411,12 @@ public class ModelBuilder {
         if (context.hasAttribute(store, elemId, "override-extension-function")) {
             String ovExt = context.getAttribute(store, elemId, "override-extension-function").trim();
             if (!LoaderUtils.isBooleanLiteral(ovExt)) {
-                throw new XsltStaticError("XTSE0020", "Invalid boolean value for override-extension-function on xsl:function: " + ovExt);
+                throw new StaticError("XTSE0020", "Invalid boolean value for override-extension-function on xsl:function: " + ovExt);
             }
             overrideExtVal = LoaderUtils.parseBooleanAttribute(ovExt, "override-extension-function");
         }
         if (overrideVal != null && overrideExtVal != null && !overrideVal.equals(overrideExtVal)) {
-            throw new XsltStaticError("XTSE0020", "Conflicting override and override-extension-function attributes on xsl:function");
+            throw new StaticError("XTSE0020", "Conflicting override and override-extension-function attributes on xsl:function");
         }
         boolean cached = false;
         if (context.hasAttribute(store, elemId, "cache")) {
@@ -426,22 +426,22 @@ public class ModelBuilder {
             } else if ("no".equals(c) || "false".equals(c) || "0".equals(c)) {
                 cached = false;
             } else {
-                throw new XsltStaticError("XTSE0020", "Invalid cache attribute value on xsl:function: " + c);
+                throw new StaticError("XTSE0020", "Invalid cache attribute value on xsl:function: " + c);
             }
         }
         String newEachTime = context.hasAttribute(store, elemId, "new-each-time") ? context.getAttribute(store, elemId, "new-each-time").trim() : "maybe";
         if (!Set.of("yes", "no", "maybe").contains(newEachTime)) {
-            throw new XsltStaticError("XTSE0020", "Invalid new-each-time attribute value on xsl:function: " + newEachTime);
+            throw new StaticError("XTSE0020", "Invalid new-each-time attribute value on xsl:function: " + newEachTime);
         }
         cached = "no".equals(newEachTime) || (cached && !"yes".equals(newEachTime));
         String streamability = "unclassified";
         if (context.hasAttribute(store, elemId, "streamability")) {
             streamability = context.getAttribute(store, elemId, "streamability").trim();
             if (!Set.of("unclassified", "absorbing", "inspection", "filter", "shallow-descent", "deep-descent", "ascent").contains(streamability)) {
-                throw new XsltStaticError("XTSE0020", "Invalid streamability attribute value on xsl:function: " + streamability);
+                throw new StaticError("XTSE0020", "Invalid streamability attribute value on xsl:function: " + streamability);
             }
             if (!"unclassified".equals(streamability) && params.isEmpty()) {
-                throw new XsltStaticError("XTSE3155", "xsl:function with declared streamability cannot have arity zero: " + name);
+                throw new StaticError("XTSE3155", "xsl:function with declared streamability cannot have arity zero: " + name);
             }
         }
 
@@ -466,7 +466,7 @@ public class ModelBuilder {
         String name = context.hasAttribute(store, elemId, "name") ? context.getAttribute(store, elemId, "name").trim() : null;
         if (name != null) {
             if (name.isEmpty()) {
-                throw new XsltStaticError("XTSE0020", "name attribute on xsl:decimal-format cannot be empty");
+                throw new StaticError("XTSE0020", "name attribute on xsl:decimal-format cannot be empty");
             }
             name = LoaderUtils.resolveQName(store, elemId, name);
         }
@@ -487,10 +487,10 @@ public class ModelBuilder {
             int cp = zeroDigit.codePointAt(0);
             if (Character.isDigit(cp)) {
                 if (Character.getNumericValue(cp) != 0) {
-                    throw new XsltStaticError("XTSE1295", "zero-digit attribute must have digit value 0");
+                    throw new StaticError("XTSE1295", "zero-digit attribute must have digit value 0");
                 }
             } else {
-                throw new XsltStaticError("XTSE1295", "zero-digit attribute must be a Unicode digit");
+                throw new StaticError("XTSE1295", "zero-digit attribute must be a Unicode digit");
             }
         }
 
@@ -510,7 +510,7 @@ public class ModelBuilder {
         for (int i = 0; i < explicitChars.size(); i++) {
             for (int j = i + 1; j < explicitChars.size(); j++) {
                 if (explicitChars.get(i).equals(explicitChars.get(j))) {
-                    throw new XsltStaticError("XTSE1300", "Conflicting decimal-format characters: '" + explicitChars.get(i) + "'");
+                    throw new StaticError("XTSE1300", "Conflicting decimal-format characters: '" + explicitChars.get(i) + "'");
                 }
             }
         }
@@ -524,7 +524,7 @@ public class ModelBuilder {
         if (!context.hasAttribute(store, elemId, attrName)) return null;
         String val = context.getAttribute(store, elemId, attrName);
         if (val.codePointCount(0, val.length()) != 1) {
-            throw new XsltStaticError("XTSE0020", "Attribute '" + attrName + "' on xsl:decimal-format must be a single character");
+            throw new StaticError("XTSE0020", "Attribute '" + attrName + "' on xsl:decimal-format must be a single character");
         }
         return val;
     }
@@ -545,13 +545,13 @@ public class ModelBuilder {
         String method = context.hasAttribute(store, elemId, "method") ? context.getAttribute(store, elemId, "method").trim() : null;
         if (method != null) {
             if (!LoaderUtils.isValidQName(method) && !method.startsWith("Q{")) {
-                throw new XsltStaticError("XTSE1570", LoaderUtils.getSourceLocation(store, elemId), "Invalid QName for method attribute on xsl:output: " + method);
+                throw new StaticError("XTSE1570", LoaderUtils.getSourceLocation(store, elemId), "Invalid QName for method attribute on xsl:output: " + method);
             }
             if (method.contains(":") && !method.startsWith("Q{")) {
                 String pfx = method.substring(0, method.indexOf(':'));
                 Map<String, String> inScope = store.getInScopeNamespaces(elemId);
                 if (inScope == null || !inScope.containsKey(pfx) || inScope.get(pfx) == null) {
-                    throw new XsltStaticError("XTSE1570", LoaderUtils.getSourceLocation(store, elemId), "Prefix '" + pfx + "' in method attribute is not declared: " + method);
+                    throw new StaticError("XTSE1570", LoaderUtils.getSourceLocation(store, elemId), "Prefix '" + pfx + "' in method attribute is not declared: " + method);
                 }
             }
         }
@@ -589,7 +589,7 @@ public class ModelBuilder {
             try {
                 new java.math.BigDecimal(htmlVersion);
             } catch (NumberFormatException e) {
-                throw new XsltStaticError("XTSE0020", "Invalid html-version: " + htmlVersion);
+                throw new StaticError("XTSE0020", "Invalid html-version: " + htmlVersion);
             }
         }
         String allowDuplicateNames = context.hasAttribute(store, elemId, "allow-duplicate-names") ? context.getAttribute(store, elemId, "allow-duplicate-names").trim() : null;
@@ -603,26 +603,26 @@ public class ModelBuilder {
         standalone = LoaderUtils.normalizeOutputStandalone(standalone);
 
         if (doctypePublic != null && !de.lyca.dagny.runtime.serializer.XmlSerializer.isValidPubid(doctypePublic)) {
-            throw new XsltStaticError("XTSE0020", "Invalid doctype-public in xsl:output: " + doctypePublic);
+            throw new StaticError("XTSE0020", "Invalid doctype-public in xsl:output: " + doctypePublic);
         }
 
         String undecl = null;
         if (context.hasAttribute(store, elemId, "undeclare-prefixes")) {
             undecl = LoaderUtils.normalizeOutputBoolean(context.getAttribute(store, elemId, "undeclare-prefixes"), "undeclare-prefixes");
             if ("yes".equals(undecl) && "1.0".equals(ver)) {
-                throw new de.lyca.dagny.runtime.error.XsltDynamicError("SEPM0010", "undeclare-prefixes='yes' cannot be used with version='1.0'");
+                throw new de.lyca.dagny.runtime.error.DynamicError("SEPM0010", "undeclare-prefixes='yes' cannot be used with version='1.0'");
             }
         }
         String nf = null;
         if (context.hasAttribute(store, elemId, "normalization-form")) {
             nf = context.getAttribute(store, elemId, "normalization-form").trim();
             if (!"NFC".equalsIgnoreCase(nf) && !"NFD".equalsIgnoreCase(nf) && !"NFKC".equalsIgnoreCase(nf) && !"NFKD".equalsIgnoreCase(nf) && !"none".equalsIgnoreCase(nf)) {
-                throw new de.lyca.dagny.runtime.error.XsltDynamicError("SESU0011", "Unsupported normalization-form: " + nf);
+                throw new de.lyca.dagny.runtime.error.DynamicError("SESU0011", "Unsupported normalization-form: " + nf);
             }
         }
         if ("html".equalsIgnoreCase(method) && context.hasAttribute(store, elemId, "version") && ver != null
                 && !de.lyca.dagny.runtime.serializer.OutputProperties.isSupportedHtmlVersion(ver)) {
-            throw new de.lyca.dagny.runtime.error.XsltDynamicError("SESU0013", "Unsupported HTML version: " + ver);
+            throw new de.lyca.dagny.runtime.error.DynamicError("SESU0013", "Unsupported HTML version: " + ver);
         }
 
         String itemSeparator = context.hasAttribute(store, elemId, "item-separator") ? context.getAttribute(store, elemId, "item-separator") : null;
@@ -642,14 +642,14 @@ public class ModelBuilder {
                 ? context.getAttribute(store, elemId, "json-node-output-method").trim() : null;
         if (jsonNodeMethod != null) {
             if (!LoaderUtils.isValidQName(jsonNodeMethod) && !jsonNodeMethod.startsWith("Q{")) {
-                throw new XsltStaticError("XTSE1570", LoaderUtils.getSourceLocation(store, elemId),
+                throw new StaticError("XTSE1570", LoaderUtils.getSourceLocation(store, elemId),
                         "Invalid QName for json-node-output-method on xsl:output: " + jsonNodeMethod);
             }
             if (jsonNodeMethod.contains(":") && !jsonNodeMethod.startsWith("Q{")) {
                 String pfx = jsonNodeMethod.substring(0, jsonNodeMethod.indexOf(':'));
                 Map<String, String> inScope = store.getInScopeNamespaces(elemId);
                 if (inScope == null || !inScope.containsKey(pfx) || inScope.get(pfx) == null) {
-                    throw new XsltStaticError("XTSE1570", LoaderUtils.getSourceLocation(store, elemId),
+                    throw new StaticError("XTSE1570", LoaderUtils.getSourceLocation(store, elemId),
                             "Prefix '" + pfx + "' in json-node-output-method is not declared: " + jsonNodeMethod);
                 }
             }
@@ -664,11 +664,11 @@ public class ModelBuilder {
         String rawName = context.getAttribute(store, elemId, "name");
         rawName = rawName != null ? rawName.trim() : "";
         if (rawName.isEmpty()) {
-            throw new XsltStaticError("XTSE0010", "Missing name attribute on xsl:character-map");
+            throw new StaticError("XTSE0010", "Missing name attribute on xsl:character-map");
         }
         String name = LoaderUtils.resolveQName(store, elemId, rawName);
         if (name.startsWith("Q{" + LoaderUtils.XSLT_NS + "}")) {
-            throw new XsltStaticError("XTSE0080", "xsl:character-map name cannot be in XSLT namespace: " + rawName);
+            throw new StaticError("XTSE0080", "xsl:character-map name cannot be in XSLT namespace: " + rawName);
         }
         List<String> useCharMaps = new ArrayList<>();
         if (context.hasAttribute(store, elemId, "use-character-maps")) {
@@ -682,25 +682,25 @@ public class ModelBuilder {
             if (store.getNodeKind(child) == NodeKind.TEXT) {
                 String text = context.getText(store, child);
                 if (text != null && !text.isBlank()) {
-                    throw new XsltStaticError("XTSE0120", LoaderUtils.getSourceLocation(store, child), "Non-whitespace text not allowed inside xsl:character-map");
+                    throw new StaticError("XTSE0120", LoaderUtils.getSourceLocation(store, child), "Non-whitespace text not allowed inside xsl:character-map");
                 }
                 continue;
             }
             if (store.getNodeKind(child) == NodeKind.ELEMENT) {
                 if (!LoaderUtils.XSLT_NS.equals(store.getUri(child)) || !"output-character".equals(store.getLocalName(child))) {
-                    throw new XsltStaticError("XTSE0010", LoaderUtils.getSourceLocation(store, child), "Element <" + store.getQName(child) + "> not allowed inside xsl:character-map");
+                    throw new StaticError("XTSE0010", LoaderUtils.getSourceLocation(store, child), "Element <" + store.getQName(child) + "> not allowed inside xsl:character-map");
                 }
                 LoaderUtils.validateAllowedAttributes(store, child, Set.of("character", "string"), context.version(), context.attributeOverrides());
                 String character = context.getAttribute(store, child, "character");
                 String string = context.getAttribute(store, child, "string");
                 if (character == null) {
-                    throw new XsltStaticError("XTSE0010", "Missing character attribute on xsl:output-character");
+                    throw new StaticError("XTSE0010", "Missing character attribute on xsl:output-character");
                 }
                 if (string == null) {
-                    throw new XsltStaticError("XTSE0010", "Missing string attribute on xsl:output-character");
+                    throw new StaticError("XTSE0010", "Missing string attribute on xsl:output-character");
                 }
                 if (character.isEmpty() || character.codePointCount(0, character.length()) != 1) {
-                    throw new XsltStaticError("XTSE0020", "character attribute on xsl:output-character must be exactly one character");
+                    throw new StaticError("XTSE0020", "character attribute on xsl:output-character must be exactly one character");
                 }
                 mappings.put(character, string);
             }

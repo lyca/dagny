@@ -7,8 +7,8 @@ import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
 import de.lyca.dagny.compiler.xpath.ast.StepExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator.DynamicContext;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
-import de.lyca.dagny.runtime.error.XsltStaticError;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.fn.NodePathFunctions;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -29,10 +29,10 @@ final class XPathNodePathEvaluator {
 
     static Sequence evalStepExpr(StepExpr step, DynamicContext ctx) {
         if (ctx.isFocusAbsent()) {
-            throw new XsltDynamicError("XPDY0002", "Context item is absent for axis step");
+            throw new DynamicError("XPDY0002", "Context item is absent for axis step");
         }
         if (ctx.contextItem() != null && !(ctx.contextItem() instanceof XdmNode)) {
-            throw new XsltDynamicError("XPTY0019", "Context item is not a node for axis step: " + ctx.contextItem());
+            throw new DynamicError("XPTY0019", "Context item is not a node for axis step: " + ctx.contextItem());
         }
         if (ctx.contextItem() instanceof StreamedNodeItem sni) {
             return XPathEvaluator.evalStreamedPath(sni, List.of(step), ctx);
@@ -48,7 +48,7 @@ final class XPathNodePathEvaluator {
         } else if (ctx.controller() != null && ctx.controller().hasStreamContext() && ctx.controller().currentStreamedNode() != null) {
             return XPathEvaluator.evalStreamedPath(ctx.controller().currentStreamedNode(), List.of(step), ctx);
         } else {
-            throw new XsltDynamicError("XPDY0002", "Context item is absent for axis step");
+            throw new DynamicError("XPDY0002", "Context item is absent for axis step");
         }
         NodeSequence current = NodeSequence.of(store, new int[]{nodeId}, 1);
         NodeSequence items = XPathEvaluator.evalStep(current, step, ctx);
@@ -87,7 +87,7 @@ final class XPathNodePathEvaluator {
                             sameStore = false;
                         }
                     } else if (item != null && !steps.isEmpty()) {
-                        throw new XsltDynamicError("XPTY0019", "Path step requires node, found: " + item);
+                        throw new DynamicError("XPTY0019", "Path step requires node, found: " + item);
                     }
                 }
                 if (list.isEmpty()) {
@@ -106,10 +106,10 @@ final class XPathNodePathEvaluator {
             }
         } else if (isAbsolute) {
             if (ctx.isFocusAbsent()) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent for absolute path expression");
+                throw new DynamicError("XPDY0002", "Context item is absent for absolute path expression");
             }
             if (ctx.contextItem() != null && !(ctx.contextItem() instanceof NodeItem) && !(ctx.contextItem() instanceof StreamedNodeItem)) {
-                throw new XsltDynamicError("XPTY0020", "Context item is not a node for path expression");
+                throw new DynamicError("XPTY0020", "Context item is not a node for path expression");
             }
             if (ctx.contextItem() instanceof NodeItem ni) {
                 currentNs = NodeSequence.of(ni.nodeStore(), new int[]{findDocumentRoot(ni.nodeStore(), ni.nodeId())}, 1);
@@ -122,13 +122,13 @@ final class XPathNodePathEvaluator {
                 if (sc != null) {
                     return XPathEvaluator.evalStreamedPath(new StreamedNodeItem(sc, NodeKind.DOCUMENT, 0, "", "", "", ""), steps, ctx);
                 }
-                throw new XsltDynamicError("XPDY0002", "Context item / root document is absent");
+                throw new DynamicError("XPDY0002", "Context item / root document is absent");
             } else {
-                throw new XsltDynamicError("XPDY0002", "Context item / root document is absent");
+                throw new DynamicError("XPDY0002", "Context item / root document is absent");
             }
         } else {
             if (ctx.isFocusAbsent()) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent for relative path expression");
+                throw new DynamicError("XPDY0002", "Context item is absent for relative path expression");
             }
             if (ctx.contextItem() != null) {
                 if (ctx.contextItem() instanceof NodeItem ni) {
@@ -136,14 +136,14 @@ final class XPathNodePathEvaluator {
                 } else if (ctx.contextItem() instanceof StreamedNodeItem sni) {
                     return XPathEvaluator.evalStreamedPath(sni, steps, ctx);
                 } else {
-                    throw new XsltDynamicError("XPTY0020", "Context item is not a node");
+                    throw new DynamicError("XPTY0020", "Context item is not a node");
                 }
             } else if (ctx.contextNode() >= 0 && ctx.store() != null) {
                 currentNs = NodeSequence.of(ctx.store(), new int[]{ctx.contextNode()}, 1);
             } else if (ctx.controller() != null && ctx.controller().hasStreamContext() && ctx.controller().currentStreamedNode() != null) {
                 return XPathEvaluator.evalStreamedPath(ctx.controller().currentStreamedNode(), steps, ctx);
             } else {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent for relative path expression");
+                throw new DynamicError("XPDY0002", "Context item is absent for relative path expression");
             }
         }
 
@@ -179,30 +179,30 @@ final class XPathNodePathEvaluator {
             curr = p;
         }
         if (curr < 0 || s.getNodeKind(curr) != NodeKind.DOCUMENT) {
-            throw new XsltDynamicError("XPDY0050", "The root of the tree containing the context node is not a document node");
+            throw new DynamicError("XPDY0050", "The root of the tree containing the context node is not a document node");
         }
         return curr;
     }
 
     static Sequence evalPathFunction(FunctionCallExpr fn, DynamicContext ctx) {
         if (fn.arguments().size() > 1) {
-            throw new XsltStaticError("XPST0017", "fn:path() takes at most 1 argument, but " + fn.arguments().size() + " provided");
+            throw new StaticError("XPST0017", "fn:path() takes at most 1 argument, but " + fn.arguments().size() + " provided");
         }
         NodeItem targetNodeItem;
         if (fn.arguments().isEmpty()) {
             if (ctx.isFocusAbsent()) {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:path()");
+                throw new DynamicError("XPDY0002", "Context item is absent for fn:path()");
             }
             if (ctx.contextItem() != null) {
                 if (ctx.contextItem() instanceof NodeItem ni) {
                     targetNodeItem = ni;
                 } else {
-                    throw new XsltDynamicError("XPTY0004", "Context item for fn:path() is not a node: " + ctx.contextItem());
+                    throw new DynamicError("XPTY0004", "Context item for fn:path() is not a node: " + ctx.contextItem());
                 }
             } else if (ctx.contextNode() != NodeStore.NULL_NODE && ctx.store() != null) {
                 targetNodeItem = NodeItem.of(ctx.store(), ctx.contextNode());
             } else {
-                throw new XsltDynamicError("XPDY0002", "Context item is absent for fn:path()");
+                throw new DynamicError("XPDY0002", "Context item is absent for fn:path()");
             }
         } else {
             Sequence arg = XPathEvaluator.eval(fn.arguments().get(0), ctx);
@@ -213,7 +213,7 @@ final class XPathNodePathEvaluator {
             if (item instanceof NodeItem ni) {
                 targetNodeItem = ni;
             } else {
-                throw new XsltDynamicError("XPTY0004", "Argument to fn:path() is not a node: " + item);
+                throw new DynamicError("XPTY0004", "Argument to fn:path() is not a node: " + item);
             }
         }
 

@@ -4,7 +4,7 @@
 package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.collation.CollationResolver;
-import de.lyca.dagny.runtime.error.XsltDynamicError;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.fn.DecimalFormatResolver;
 import de.lyca.dagny.runtime.nodestore.FingerprintRemappingTable;
 import de.lyca.dagny.runtime.nodestore.NamePool;
@@ -665,7 +665,7 @@ public final class Controller {
             StreamedNodeItem sni = streamContext().currentNode();
             if (sni != null) return sni;
         }
-        throw new XsltDynamicError("XPDY0002", "Context item is absent");
+        throw new DynamicError("XPDY0002", "Context item is absent");
     }
 
     // --- Modes, Rules, Iteration & Pinned fn:current() ---
