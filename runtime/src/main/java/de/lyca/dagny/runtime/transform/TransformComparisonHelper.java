@@ -482,7 +482,10 @@ public final class TransformComparisonHelper {
         }
     }
 
-    private static boolean compareGregorianEqual(GregorianValue g1, GregorianValue g2) {
+    public static boolean compareGregorianEqual(GregorianValue g1, GregorianValue g2) {
+        if (g1.type() != g2.type()) {
+            return false;
+        }
         if (g1.year() != g2.year() || g1.month() != g2.month() || g1.day() != g2.day()) {
             if (g1.offset() == null && g2.offset() == null) {
                 return false;
@@ -501,7 +504,7 @@ public final class TransformComparisonHelper {
                 .equals(LocalDate.of(y2, m2, d2).atStartOfDay().atOffset(o2).toInstant());
     }
 
-    private static boolean isStringCompatible(Item item) {
+    public static boolean isStringCompatible(Item item) {
         return item instanceof StringValue || item instanceof AnyUriValue || item instanceof UntypedAtomic || item instanceof DoeStringValue;
     }
 
@@ -527,6 +530,17 @@ public final class TransformComparisonHelper {
         };
     }
 
+    public static boolean compareDurationEqual(DurationValue dur1, DurationValue dur2) {
+        if (dur1.durationType() == AtomicType.YEAR_MONTH_DURATION && dur2.durationType() == AtomicType.YEAR_MONTH_DURATION) {
+            return dur1.totalMonthsLong() == dur2.totalMonthsLong();
+        }
+        if (dur1.durationType() == AtomicType.DAY_TIME_DURATION && dur2.durationType() == AtomicType.DAY_TIME_DURATION) {
+            return dur1.totalSecondsBigDecimal().compareTo(dur2.totalSecondsBigDecimal()) == 0;
+        }
+        return dur1.totalMonthsLong() == dur2.totalMonthsLong()
+                && dur1.totalSecondsBigDecimal().compareTo(dur2.totalSecondsBigDecimal()) == 0;
+    }
+
     private static int compareDuration(DurationValue dur1, DurationValue dur2, CompareOp op) {
         if (dur1.durationType() == AtomicType.YEAR_MONTH_DURATION && dur2.durationType() == AtomicType.YEAR_MONTH_DURATION) {
             return Long.compare(dur1.totalMonthsLong(), dur2.totalMonthsLong());
@@ -535,14 +549,12 @@ public final class TransformComparisonHelper {
             return dur1.totalSecondsBigDecimal().compareTo(dur2.totalSecondsBigDecimal());
         }
         if (op == CompareOp.EQ || op == CompareOp.NE) {
-            long m1 = dur1.totalMonthsLong();
-            long m2 = dur2.totalMonthsLong();
-            return (m1 == m2 && dur1.totalSecondsBigDecimal().compareTo(dur2.totalSecondsBigDecimal()) == 0) ? 0 : 1;
+            return compareDurationEqual(dur1, dur2) ? 0 : 1;
         }
         throw new XsltTypeError("XPTY0004", "xs:duration values can only be compared for equality, not ordering: " + dur1 + " vs " + dur2);
     }
 
-    private static int compareDateTime(DateTimeValue dt1, DateTimeValue dt2) {
+    public static int compareDateTime(DateTimeValue dt1, DateTimeValue dt2) {
         ZoneOffset off1 = dt1.offset();
         ZoneOffset off2 = dt2.offset();
         if (off1 != null && off2 != null) {
@@ -559,7 +571,7 @@ public final class TransformComparisonHelper {
         }
     }
 
-    private static int compareDate(DateValue d1, DateValue d2) {
+    public static int compareDate(DateValue d1, DateValue d2) {
         ZoneOffset off1 = d1.offset();
         ZoneOffset off2 = d2.offset();
         if (off1 == null && off2 == null) {
@@ -573,7 +585,7 @@ public final class TransformComparisonHelper {
         }
     }
 
-    private static int compareTime(TimeValue t1, TimeValue t2) {
+    public static int compareTime(TimeValue t1, TimeValue t2) {
         ZoneOffset off1 = t1.offset();
         ZoneOffset off2 = t2.offset();
         if (off1 == null && off2 == null) {
