@@ -67,6 +67,8 @@ final class SourceDocumentInstructionCompiler {
 
             if (isStreamable) {
                 clb.withMethodBody("sourceDocument_" + sdiIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
+                    constantPool.locationTable().enterMethod("sourceDocument_" + sdiIdx);
+                    constantPool.locationTable().emit(cob, sdi, stylesheet);
                     int hrefSlot = cob.allocateLocal(TypeKind.REFERENCE);
                     int cursorSlot = cob.allocateLocal(TypeKind.REFERENCE);
                     AvtBytecodeCompiler.emitAvtEvaluation(cob, sdi.hrefTemplate(), sdi.hrefAvt(), constantPool, 1, 2, 3);
@@ -116,10 +118,13 @@ final class SourceDocumentInstructionCompiler {
                     cob.invokestatic(cdStreamingSourceRuntime, "exitStream",
                                 MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdStaxStreamCursor));
 
+                    constantPool.locationTable().exitMethod();
                     cob.return_();
                 });
 
                 clb.withMethodBody("sourceDocumentStreamingBody_" + sdiIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
+                    constantPool.locationTable().enterMethod("sourceDocumentStreamingBody_" + sdiIdx);
+                    constantPool.locationTable().emit(cob, sdi, stylesheet);
                     cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.aload(1);
                     cob.invokevirtual(cdController, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
@@ -129,10 +134,13 @@ final class SourceDocumentInstructionCompiler {
                     cob.aload(1);
                     cob.invokevirtual(cdController, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    constantPool.locationTable().exitMethod();
                     cob.return_();
                 });
             } else {
                 clb.withMethodBody("sourceDocument_" + sdiIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
+                    constantPool.locationTable().enterMethod("sourceDocument_" + sdiIdx);
+                    constantPool.locationTable().emit(cob, sdi, stylesheet);
                     int hrefSlot = cob.allocateLocal(TypeKind.REFERENCE);
                     int loadedStoreSlot = cob.allocateLocal(TypeKind.REFERENCE);
                     int docNodeSlot = cob.allocateLocal(TypeKind.INT);
@@ -172,10 +180,13 @@ final class SourceDocumentInstructionCompiler {
 
                         cob.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
                     }
+                    constantPool.locationTable().exitMethod();
                     cob.return_();
                 });
 
                 clb.withMethodBody("sourceDocumentBody_" + sdiIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
+                    constantPool.locationTable().enterMethod("sourceDocumentBody_" + sdiIdx);
+                    constantPool.locationTable().emit(cob, sdi, stylesheet);
                     cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.aload(1);
                     cob.invokevirtual(cdController, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
@@ -185,6 +196,7 @@ final class SourceDocumentInstructionCompiler {
                     cob.aload(1);
                     cob.invokevirtual(cdController, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
                     cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    constantPool.locationTable().exitMethod();
                     cob.return_();
                 });
             }

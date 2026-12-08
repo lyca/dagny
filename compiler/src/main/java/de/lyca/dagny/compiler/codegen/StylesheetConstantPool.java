@@ -9,6 +9,7 @@ import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
 import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
 import de.lyca.dagny.compiler.xslt.model.SortInstruction;
+import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.transform.TransformFunctionHelper;
 
@@ -37,7 +38,7 @@ public final class StylesheetConstantPool {
         void emit(CodeBuilder cob, int controllerSlot, int storeSlot, int contextNodeSlot);
     }
 
-    record XPathChunkMethod(String name, XPathChunkEmitter emitter) {}
+    record XPathChunkMethod(String name, XPathChunkEmitter emitter, SourceLocation triggerLocation) {}
 
     private final List<Object> constants = new ArrayList<>();
     private final Map<Object, Integer> indexMap = new HashMap<>();
@@ -48,8 +49,10 @@ public final class StylesheetConstantPool {
     private AuxExprPatternBytecodeCompiler.AuxCollection auxExprPatterns;
     private ClassDesc inlineOwnerClass;
     private NamePool namePool;
+    private final SourceLocationTableCompiler locationTable = new SourceLocationTableCompiler();
     private final IdentityHashMap<InlineFunctionExpr, Integer> inlineFunctionIndexMap = new IdentityHashMap<>();
     private final List<InlineFunctionExpr> inlineFunctions = new ArrayList<>();
+    private final List<SourceLocation> inlineFunctionLocations = new ArrayList<>();
     private final List<XPathChunkMethod> xpathChunks = new ArrayList<>();
 
     public void setNamePool(NamePool namePool) {
@@ -58,6 +61,10 @@ public final class StylesheetConstantPool {
 
     public NamePool namePool() {
         return namePool;
+    }
+
+    SourceLocationTableCompiler locationTable() {
+        return locationTable;
     }
 
     public int resolveFingerprint(String uri, String localName) {
@@ -98,6 +105,7 @@ public final class StylesheetConstantPool {
         this.inlineOwnerClass = ownerClass;
         this.inlineFunctionIndexMap.clear();
         this.inlineFunctions.clear();
+        this.inlineFunctionLocations.clear();
         this.xpathChunks.clear();
     }
 
@@ -119,7 +127,7 @@ public final class StylesheetConstantPool {
             throw new IllegalStateException("XPath chunk outlining is not enabled");
         }
         String name = "xpathChunk_" + xpathChunks.size();
-        xpathChunks.add(new XPathChunkMethod(name, emitter));
+        xpathChunks.add(new XPathChunkMethod(name, emitter, locationTable.currentLocation()));
         return name;
     }
 
@@ -142,6 +150,7 @@ public final class StylesheetConstantPool {
         }
         int index = inlineFunctions.size();
         inlineFunctions.add(expr);
+        inlineFunctionLocations.add(locationTable.currentLocation());
         inlineFunctionIndexMap.put(expr, index);
         return index;
     }
@@ -152,6 +161,10 @@ public final class StylesheetConstantPool {
 
     InlineFunctionExpr inlineFunctionAt(int index) {
         return inlineFunctions.get(index);
+    }
+
+    SourceLocation inlineFunctionLocationAt(int index) {
+        return index >= 0 && index < inlineFunctionLocations.size() ? inlineFunctionLocations.get(index) : null;
     }
 
     public void enableCompiledFunctions(ClassDesc ownerClass, List<FunctionDefinition> functions, Map<String, String> namespaces) {

@@ -36,6 +36,7 @@ import de.lyca.dagny.compiler.xslt.model.UnsupportedInstruction;
 import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
 import de.lyca.dagny.compiler.xslt.model.WithParamInstruction;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
+import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
@@ -154,7 +155,9 @@ public final class InstructionBuilder {
                 String local = store.getLocalName(c);
                 if (LoaderUtils.XSLT_NS.equals(uri) && "text".equals(local)) {
                     seenInstruction = true;
+                    int before = instructions.size();
                     outputBuilder.parseTextInto(store, c, instructions, childContext);
+                    childContext.recordLocations(instructions, before, LoaderUtils.getSourceLocation(store, c));
                 } else if (LoaderUtils.XSLT_NS.equals(uri) && "param".equals(local)) {
                     if (!allowParam || seenInstruction) {
                         throw new XsltStaticError("XTSE0010", "xsl:param is not allowed in this position");
@@ -185,7 +188,9 @@ public final class InstructionBuilder {
                 if (!val.trim().isEmpty()) {
                     seenInstruction = true;
                 }
+                int before = instructions.size();
                 outputBuilder.addTextNode(store, c, instructions, childContext);
+                childContext.recordLocations(instructions, before, LoaderUtils.getSourceLocation(store, c));
             }
         }
 
@@ -195,10 +200,14 @@ public final class InstructionBuilder {
                 throw new XsltStaticError("XTSE3120", "xsl:break or xsl:next-iteration must be the last instruction in the sequence constructor");
             }
         }
-        return wrapConditionals(instructions);
+        return wrapConditionals(instructions, childContext);
     }
 
     List<XsltInstruction> wrapConditionals(List<XsltInstruction> instructions) {
+        return wrapConditionals(instructions, null);
+    }
+
+    List<XsltInstruction> wrapConditionals(List<XsltInstruction> instructions, ParseContext context) {
         boolean seenOnEmpty = false;
         boolean hasConditional = false;
         for (XsltInstruction inst : instructions) {
@@ -218,7 +227,11 @@ public final class InstructionBuilder {
         }
         if (hasConditional) {
             List<XsltInstruction> wrapped = new ArrayList<>();
-            wrapped.add(new ConditionalSequenceInstruction(instructions));
+            ConditionalSequenceInstruction cond = new ConditionalSequenceInstruction(instructions);
+            if (context != null && !instructions.isEmpty()) {
+                context.copyLocation(instructions.getFirst(), cond);
+            }
+            wrapped.add(cond);
             return wrapped;
         }
         return instructions;
@@ -268,7 +281,13 @@ public final class InstructionBuilder {
                 .withBaseUri(activeBaseUri)
                 .withDefaultMode(activeDefMode);
 
-        return parseInstructionInternal(store, elemId, elemContext);
+        XsltInstruction inst = parseInstructionInternal(store, elemId, elemContext);
+        SourceLocation loc = LoaderUtils.getSourceLocation(store, elemId);
+        elemContext.recordLocation(inst, loc);
+        if (inst instanceof SequenceInstruction si) {
+            elemContext.recordLocations(si.children(), 0, loc);
+        }
+        return inst;
     }
 
     public XsltInstruction parseInstructionInternal(FlatNodeStore store, int elemId, ParseContext context) {
@@ -545,7 +564,9 @@ public final class InstructionBuilder {
             body = List.of();
         }
         LoaderUtils.validateStaticSequenceType(name, asType, select, selectAst, body, "XTTE0600");
-        return new ParamInstruction(name, select, selectAst, tunnel, required, body, asType);
+        ParamInstruction result = new ParamInstruction(name, select, selectAst, tunnel, required, body, asType);
+        paramContext.recordLocation(result, LoaderUtils.getSourceLocation(store, elemId));
+        return result;
     }
 
     public WithParamInstruction parseWithParam(FlatNodeStore store, int elemId, ParseContext context) {
@@ -598,7 +619,9 @@ public final class InstructionBuilder {
             body = List.of();
         }
         LoaderUtils.validateStaticSequenceType(name, asType, select, selectAst, body, "XTTE0590");
-        return new WithParamInstruction(name, select, selectAst, tunnel, body, asType);
+        WithParamInstruction result = new WithParamInstruction(name, select, selectAst, tunnel, body, asType);
+        withParamContext.recordLocation(result, LoaderUtils.getSourceLocation(store, elemId));
+        return result;
     }
 
     public ForEachInstruction parsePerformSort(FlatNodeStore store, int elemId, ParseContext context) {
@@ -743,7 +766,9 @@ public final class InstructionBuilder {
         if (isTopLevel && isParam && required && !isStatic && visibility != null && !"public".equals(visibility) && !"final".equals(visibility) && !"abstract".equals(visibility)) {
             throw new XsltStaticError("XTSE0090", "Required stylesheet/package parameter cannot have visibility '" + visibility + "' (must be public, final, or abstract)");
         }
-        return new VariableInstruction(name, select, selectAst, body, asType, visibility, asTypeStr, false, varContext.baseUri(), backwardsCompatible, required, isParam, varContext.namespaces(), varContext.xpathDefaultNamespace());
+        VariableInstruction result = new VariableInstruction(name, select, selectAst, body, asType, visibility, asTypeStr, false, varContext.baseUri(), backwardsCompatible, required, isParam, varContext.namespaces(), varContext.xpathDefaultNamespace());
+        varContext.recordLocation(result, LoaderUtils.getSourceLocation(store, elemId));
+        return result;
     }
 
     public MessageInstruction parseMessage(FlatNodeStore store, int elemId, ParseContext context) {

@@ -253,7 +253,9 @@ final class TopLevelDeclarationBuilder {
             int kind = store.getNodeKind(child);
             if (kind == NodeKind.ELEMENT) {
                 if (LoaderUtils.XSLT_NS.equals(store.getUri(child)) && "attribute".equals(store.getLocalName(child))) {
-                    attributes.add(instructionBuilder.getOutputBuilder().parseAttribute(store, child, childCtx));
+                    AttributeInstruction attr = instructionBuilder.getOutputBuilder().parseAttribute(store, child, childCtx);
+                    childCtx.recordLocation(attr, LoaderUtils.getSourceLocation(store, child));
+                    attributes.add(attr);
                 } else {
                     throw new XsltStaticError("XTSE0010", "Only xsl:attribute is allowed inside xsl:attribute-set, found: <" + store.getQName(child) + ">");
                 }

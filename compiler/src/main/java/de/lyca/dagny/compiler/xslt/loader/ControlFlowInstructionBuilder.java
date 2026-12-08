@@ -301,7 +301,9 @@ final class ControlFlowInstructionBuilder {
                         throw new XsltStaticError("XTSE3140", LoaderUtils.getSourceLocation(store, elemId), "xsl:try with select attribute must not contain non-whitespace text");
                     }
                 }
+                int before = tryBody.size();
                 instructionBuilder.getOutputBuilder().addTextNode(store, c, tryBody, context);
+                context.recordLocations(tryBody, before, LoaderUtils.getSourceLocation(store, c));
             }
         }
 
@@ -317,7 +319,7 @@ final class ControlFlowInstructionBuilder {
                 }
             }
         }
-        tryBody = instructionBuilder.wrapConditionals(tryBody);
+        tryBody = instructionBuilder.wrapConditionals(tryBody, context);
         return new TryCatchInstruction(select, selectAst, rollback, tryBody, catchClauses, LoaderUtils.getSourceLocation(store, elemId));
     }
 
@@ -404,7 +406,9 @@ final class ControlFlowInstructionBuilder {
             } else if (kind == NodeKind.TEXT) {
                 String text = bodyContext.getText(store, c);
                 if (text != null && !text.isBlank()) {
+                    int before = body.size();
                     instructionBuilder.getOutputBuilder().addTextNode(store, c, body, bodyContext);
+                    bodyContext.recordLocations(body, before, LoaderUtils.getSourceLocation(store, c));
                 }
             }
         }
@@ -417,7 +421,7 @@ final class ControlFlowInstructionBuilder {
             }
         }
 
-        body = instructionBuilder.wrapConditionals(body);
+        body = instructionBuilder.wrapConditionals(body, bodyContext);
         XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, iterContext.xpathDefaultNamespace(), iterContext.namespaces()) : null;
         return new IterateInstruction(select, selectAst, params, body, onCompletion);
     }
@@ -446,7 +450,9 @@ final class ControlFlowInstructionBuilder {
                             throw new XsltStaticError("XTSE3130", "Parameter " + wp.name() + " in xsl:next-iteration does not match any xsl:param of containing xsl:iterate");
                         }
                         if (wp.asType() == null && enclosingIterParams.get(wp.name()) != null) {
+                            WithParamInstruction origWp = wp;
                             wp = new WithParamInstruction(wp.name(), wp.select(), wp.selectAst(), wp.tunnel(), wp.body(), enclosingIterParams.get(wp.name()));
+                            context.copyLocation(origWp, wp);
                         }
                     }
                     withParams.add(wp);
@@ -482,7 +488,9 @@ final class ControlFlowInstructionBuilder {
         if (select != null && !body.isEmpty()) {
             throw new XsltStaticError("XTSE3125", "xsl:on-completion cannot have both a select attribute and non-empty content");
         }
-        return new OnCompletionInstruction(select, selectAst, body);
+        OnCompletionInstruction result = new OnCompletionInstruction(select, selectAst, body);
+        context.recordLocation(result, LoaderUtils.getSourceLocation(store, elemId));
+        return result;
     }
 
     EvaluateInstruction parseEvaluate(FlatNodeStore store, int elemId, ParseContext context) {

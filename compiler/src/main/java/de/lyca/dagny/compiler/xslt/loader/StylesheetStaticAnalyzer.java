@@ -15,6 +15,7 @@ import de.lyca.dagny.compiler.xslt.model.AttributeSetDefinition;
 import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
 import de.lyca.dagny.compiler.xslt.model.KeyDefinition;
 import de.lyca.dagny.compiler.xslt.model.ParamInstruction;
+import de.lyca.dagny.compiler.xslt.model.SourceLocationIndex;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.compiler.xslt.model.TemplateRule;
 import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
@@ -47,10 +48,15 @@ public final class StylesheetStaticAnalyzer {
 
         Map<String, String> rootNs = stylesheet.namespaces() != null ? stylesheet.namespaces() : Map.of();
         StaticContext rootCtx = new StaticContext(stylesheet.baseUri(), stylesheet.defaultCollation(), null, null, rootNs, sheetBc);
+        SourceLocationIndex sourceLocations = stylesheet.sourceLocations() != null
+                ? stylesheet.sourceLocations().snapshot()
+                : new SourceLocationIndex();
         AnalysisState state = new AnalysisState(
                 StaticNameResolver.fromFunctionDefinitions(stylesheet.functions()),
                 new IdentityHashMap<>(),
-                false
+                false,
+                null,
+                sourceLocations
         );
 
         StaticVariableScope globalScope = new StaticVariableScope();
@@ -97,7 +103,8 @@ public final class StylesheetStaticAnalyzer {
                 stylesheet.baseUri(), stylesheet.stylesheetStore(), stylesheet.isPackage(),
                 stylesheet.packageName(), stylesheet.packageVersion(), stylesheet.exposeDeclarations(),
                 stylesheet.declaredModesRequired(), accumulators, stylesheet.decimalFormats(), stylesheet.defaultCollation(),
-                stylesheet.globalContextItemUse(), stylesheet.globalContextItemAs(), stylesheet.libraryGlobalContextItemRequired()
+                stylesheet.globalContextItemUse(), stylesheet.globalContextItemAs(), stylesheet.libraryGlobalContextItemRequired(),
+                state.sourceLocations()
         );
     }
 
@@ -120,13 +127,15 @@ public final class StylesheetStaticAnalyzer {
                 state.bodyCache().put(tr.body(), body);
             }
         }
-        return new TemplateRule(
+        TemplateRule updated = new TemplateRule(
                 tr.matchPattern(), patternAst, tr.priority(), tr.mode(), tr.name(), body,
                 tr.importPrecedence(), tr.minImportPrecedence(), tr.declarationId(), tr.asType(),
                 tr.xpathDefaultNamespace(), tr.visibility(), tr.contextItemAbsent(), tr.contextItemUse(),
                 tr.contextItemAs(), tr.defaultCollation(), tr.baseUri(), tr.backwardsCompatible(),
                 tr.declaringStylesheet(), tr.explicitPriority(), tr.inScopeNamespaces(), tr.elementDeclarationId()
         );
+        state.sourceLocations().copy(tr, updated);
+        return updated;
     }
 
     private FunctionDefinition analyzeFunction(
@@ -140,15 +149,19 @@ public final class StylesheetStaticAnalyzer {
                 XPathNode selectAst = instrAnalyzer.analyzeExpr(p.selectAst(), globalScope.createIsolatedChildScope(), rootCtx, state);
                 List<XsltInstruction> pBody = instrAnalyzer.analyzeInstructions(p.body(), globalScope.createIsolatedChildScope(), rootCtx, state);
                 int slot = StylesheetInstructionAnalyzer.declareSlotQName(fnScope, p.name(), rootNs);
-                params.add(new ParamInstruction(p.name(), p.select(), selectAst, p.tunnel(), p.required(), pBody, p.asType(), slot));
+                ParamInstruction updatedParam = new ParamInstruction(p.name(), p.select(), selectAst, p.tunnel(), p.required(), pBody, p.asType(), slot);
+                state.sourceLocations().copy(p, updatedParam);
+                params.add(updatedParam);
             }
         }
         List<XsltInstruction> body = instrAnalyzer.analyzeInstructions(fd.body(), fnScope, rootCtx, state);
-        return new FunctionDefinition(
+        FunctionDefinition updatedFn = new FunctionDefinition(
                 fd.name(), fd.namespaceUri(), fd.asType(), fd.visibility(), params, body,
                 fd.asSequenceType(), fd.declaredVisibility(), fd.cached(), fd.newEachTime(),
                 fd.declaringStylesheet(), fd.streamability()
         );
+        state.sourceLocations().copy(fd, updatedFn);
+        return updatedFn;
     }
 
     private AttributeSetDefinition analyzeAttributeSet(

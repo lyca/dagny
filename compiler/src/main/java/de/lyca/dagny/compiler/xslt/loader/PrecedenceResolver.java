@@ -15,6 +15,7 @@ import de.lyca.dagny.compiler.xslt.model.KeyDefinition;
 import de.lyca.dagny.compiler.xslt.model.ModeDeclaration;
 import de.lyca.dagny.compiler.xslt.model.NamespaceAliasDefinition;
 import de.lyca.dagny.compiler.xslt.model.OutputDefinition;
+import de.lyca.dagny.compiler.xslt.model.SourceLocationIndex;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.compiler.xslt.model.TemplateRule;
 import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
@@ -159,7 +160,10 @@ public final class PrecedenceResolver {
 
             if ("absent".equals(st.globalContextItemDeclaration.use)) {
                 for (int gi = 0; gi < st.globalVariables.size(); gi++) {
-                    st.globalVariables.set(gi, st.globalVariables.get(gi).withContextItemAbsent(true));
+                    VariableInstruction origGv = st.globalVariables.get(gi);
+                    VariableInstruction updatedGv = origGv.withContextItemAbsent(true);
+                    st.sourceLocations.copy(origGv, updatedGv);
+                    st.globalVariables.set(gi, updatedGv);
                 }
             }
             String pkgName = loaded.isPackage() && LoaderUtils.hasAttribute(loaded.store(), loaded.rootId(), "name", loaded.attributeOverrides())
@@ -193,7 +197,8 @@ public final class PrecedenceResolver {
                     loaded.defaultCollation(),
                     st.globalContextItemDeclaration.use,
                     st.globalContextItemDeclaration.asType,
-                    st.globalContextItemDeclaration.libraryRequired);
+                    st.globalContextItemDeclaration.libraryRequired,
+                    st.sourceLocations);
 
             TextNodeCompiler.stripWhitespace(stylesheet);
             if (!isImported) {
@@ -431,7 +436,8 @@ public final class PrecedenceResolver {
                     incState.characterMaps,
                     incState.whitespaceRules,
                     loaded.defaultMode()
-            ).withAccumulators(incState.accumulators).withDecimalFormats(incState.decimalFormats);
+            ).withAccumulators(incState.accumulators).withDecimalFormats(incState.decimalFormats)
+             .withSourceLocations(incState.sourceLocations);
 
             TextNodeCompiler.stripWhitespace(included);
             return included;
@@ -469,7 +475,8 @@ public final class PrecedenceResolver {
         .withExtensionNamespaces(extPrefixes)
         .withDefaultCollation(loaded.defaultCollation())
         .withAttributeOverrides(loaded.attributeOverrides())
-        .withExcludedElements(loaded.excludedElements());
+        .withExcludedElements(loaded.excludedElements())
+        .withSourceLocations(st.sourceLocations);
     }
 
     private ParseContext processTopLevelXsltElement(
@@ -717,6 +724,7 @@ public final class PrecedenceResolver {
                 source, st.namespaces, st.templates, st.globalVariables, st.functions, st.attributeSets,
                 st.keys, st.namespaceAliases, st.outputs, st.characterMaps, st.whitespaceRules,
                 st.accumulators, st.decimalFormats, st.declaredAccumulators, st.allRawModes, st.declaredModeNames);
+        st.sourceLocations.mergeFrom(source.sourceLocations());
     }
 
     public InputSource resolveSource(String href, String baseUri) throws Exception {
@@ -760,6 +768,7 @@ public final class PrecedenceResolver {
         final Set<String> overriddenVariables = new HashSet<>();
         final Set<String> overriddenAttributeSets = new HashSet<>();
         final Set<String> reservedExtensionNamespaces;
+        final SourceLocationIndex sourceLocations;
         int declarationOrder = 0;
         int globalContextItemCount = 0;
 
@@ -783,6 +792,7 @@ public final class PrecedenceResolver {
             this.declaredModeNames = new HashSet<>(initialModes);
             this.usedPackagePrivates = new UsedPackagePrivates();
             this.reservedExtensionNamespaces = new HashSet<>();
+            this.sourceLocations = new SourceLocationIndex();
         }
 
         private ModuleState(Map<String, String> initialNs, ModuleState parent) {
@@ -804,6 +814,7 @@ public final class PrecedenceResolver {
             this.declaredModeNames = parent.declaredModeNames;
             this.usedPackagePrivates = parent.usedPackagePrivates;
             this.reservedExtensionNamespaces = parent.reservedExtensionNamespaces;
+            this.sourceLocations = parent.sourceLocations;
         }
 
         static ModuleState forInclude(Map<String, String> initialNs, ModuleState parent) {

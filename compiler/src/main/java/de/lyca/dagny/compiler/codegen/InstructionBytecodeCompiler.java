@@ -206,7 +206,7 @@ final class InstructionBytecodeCompiler {
         }
 
         for (XsltInstruction inst : instructions) {
-            emitLocationMetadata(cob, inst);
+            emitLocationMetadata(cob, inst, ctx);
             switch (inst) {
                 case VariableInstruction var -> VariableBytecodeCompiler.emitVariable(cob, var, ctx);
                 case ParamInstruction param -> VariableBytecodeCompiler.emitParam(cob, param, ctx);
@@ -259,13 +259,8 @@ final class InstructionBytecodeCompiler {
         }
     }
 
-    private static void emitLocationMetadata(CodeBuilder cob, XsltInstruction inst) {
-        if (inst.location() != null) {
-            int line = inst.location().line();
-            if (line > 0 && line <= 65535) {
-                cob.lineNumber(line);
-            }
-        }
+    private static void emitLocationMetadata(CodeBuilder cob, XsltInstruction inst, InstructionContext ctx) {
+        ctx.constantPool().locationTable().emit(cob, inst, ctx.stylesheet());
     }
 
     private static void emitDocument(CodeBuilder cob, DocumentInstruction docInst, InstructionContext ctx) {

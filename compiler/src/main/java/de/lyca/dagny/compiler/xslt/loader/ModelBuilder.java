@@ -20,6 +20,7 @@ import de.lyca.dagny.compiler.xslt.model.TemplateRule;
 import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
 import de.lyca.dagny.compiler.xslt.model.WhitespaceRule;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
+import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.error.XsltStaticError;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
@@ -252,10 +253,13 @@ public class ModelBuilder {
         try {
             backwardsCompatible = Double.parseDouble(context.version()) < 2.0;
         } catch (Exception ignored) {}
+        SourceLocation templateLoc = LoaderUtils.getSourceLocation(store, elemId);
         List<TemplateRule> rules = new ArrayList<>();
         if (match == null) {
             for (String mode : modes) {
-                rules.add(new TemplateRule(null, null, 0.0, mode, name, body, importPrecedence, minImportPrecedence, declId, asType, context.xpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, context.baseUri(), backwardsCompatible, null, false, context.namespaces(), declId));
+                TemplateRule rule = new TemplateRule(null, null, 0.0, mode, name, body, importPrecedence, minImportPrecedence, declId, asType, context.xpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, context.baseUri(), backwardsCompatible, null, false, context.namespaces(), declId);
+                context.recordLocation(rule, templateLoc);
+                rules.add(rule);
             }
             return rules;
         }
@@ -289,7 +293,9 @@ public class ModelBuilder {
                 }
                 int ruleDeclId = hasExplicitPriority ? declId : LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet();
                 for (String mode : modes) {
-                    rules.add(new TemplateRule(subPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, ruleDeclId, asType, context.xpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, context.baseUri(), backwardsCompatible, null, hasExplicitPriority, context.namespaces(), declId));
+                    TemplateRule rule = new TemplateRule(subPattern, patternAst, priority, mode, name, body, importPrecedence, minImportPrecedence, ruleDeclId, asType, context.xpathDefaultNamespace(), visibility, contextItemAbsent, contextItemUse, contextItemAs, defaultCollation, context.baseUri(), backwardsCompatible, null, hasExplicitPriority, context.namespaces(), declId);
+                    context.recordLocation(rule, templateLoc);
+                    rules.add(rule);
                 }
             }
         }
@@ -387,7 +393,9 @@ public class ModelBuilder {
                     body.add(instructionBuilder.parseInstruction(store, child, context));
                 }
             } else if (kind == NodeKind.TEXT) {
+                int before = body.size();
                 instructionBuilder.getOutputBuilder().addTextNode(store, child, body, context);
+                context.recordLocations(body, before, LoaderUtils.getSourceLocation(store, child));
             }
         }
 
@@ -437,7 +445,9 @@ public class ModelBuilder {
             }
         }
 
-        return new FunctionDefinition(name, nsUri != null ? nsUri : "", asTypeStr, visibility, params, body, asType, visibility, cached, newEachTime, streamability);
+        FunctionDefinition fn = new FunctionDefinition(name, nsUri != null ? nsUri : "", asTypeStr, visibility, params, body, asType, visibility, cached, newEachTime, streamability);
+        context.recordLocation(fn, LoaderUtils.getSourceLocation(store, elemId));
+        return fn;
     }
 
     public KeyDefinition parseKey(FlatNodeStore store, int elemId, ParseContext context) {

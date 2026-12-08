@@ -84,9 +84,12 @@ final class TemplateBodyBytecodeCompiler {
             boolean trackPackage = rule.declaringStylesheet() != null || stylesheetHasPackages;
             int ruleRank = originalIndexToRank.getOrDefault(i, -1);
             clb.withMethodBody("template_" + i, templateType, ClassFile.ACC_PUBLIC, cob -> {
+                constantPool.locationTable().enterMethod("template_" + tmplIdx);
+                constantPool.locationTable().emit(cob, rule, stylesheet);
                 if ("abstract".equals(rule.visibility()) || ("hidden".equals(rule.visibility()) && (rule.body() == null || rule.body().stream().allMatch(c_ -> c_ instanceof ParamInstruction)))) {
                     cob.loadConstant(rule.name() != null ? rule.name() : "");
                     cob.invokestatic(cdHelper, "throwAbstractTemplateError", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                    constantPool.locationTable().exitMethod();
                     cob.return_();
                     return;
                 }
@@ -210,6 +213,7 @@ final class TemplateBodyBytecodeCompiler {
                 cob.aload(1);
                 cob.aload(4);
                 cob.invokestatic(cdHelper, "exitTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdXmlSerializer));
+                constantPool.locationTable().exitMethod();
                 cob.return_();
             });
         }

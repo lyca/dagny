@@ -68,9 +68,12 @@ final class TransformMethodCompiler {
             final int batchIdx = b;
 
             clb.withMethodBody("initGlobalVariables_batch_" + batchIdx, initBatchType, ClassFile.ACC_PRIVATE, cob -> {
+                constantPool.locationTable().enterMethod("initGlobalVariables_batch_" + batchIdx);
                 for (VariableInstruction gv : batch) {
+                    constantPool.locationTable().emit(cob, gv, stylesheet);
                     emitGlobalVariableInit(cob, thisClass, gv, stylesheet, constantPool, cdController, cdNodeStore, cdXmlSerializer, cdHelper, cdXPathNode, templateType);
                 }
+                constantPool.locationTable().exitMethod();
                 cob.return_();
             });
         }

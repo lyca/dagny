@@ -71,10 +71,12 @@ final class GroupingAndMergeInstructionBuilder {
                         throw new XsltStaticError("XTSE1040", LoaderUtils.getSourceLocation(store, elemId), "xsl:perform-sort with select attribute must not contain non-whitespace text");
                     }
                 }
+                int before = body.size();
                 instructionBuilder.getOutputBuilder().addTextNode(store, c, body, context);
+                context.recordLocations(body, before, LoaderUtils.getSourceLocation(store, c));
             }
         }
-        body = instructionBuilder.wrapConditionals(body);
+        body = instructionBuilder.wrapConditionals(body, context);
         return new ForEachInstruction(select, selectAst, sorts, body, context.xpathDefaultNamespace(), LoaderUtils.getInScopeDefaultCollation(store, elemId), true);
     }
 
@@ -103,10 +105,12 @@ final class GroupingAndMergeInstructionBuilder {
                 }
                 body.add(instructionBuilder.parseInstruction(store, c, context));
             } else if (kind == NodeKind.TEXT) {
+                int before = body.size();
                 instructionBuilder.getOutputBuilder().addTextNode(store, c, body, context);
+                context.recordLocations(body, before, LoaderUtils.getSourceLocation(store, c));
             }
         }
-        body = instructionBuilder.wrapConditionals(body);
+        body = instructionBuilder.wrapConditionals(body, context);
         return new ForEachInstruction(select, selectAst, sorts, body, context.xpathDefaultNamespace(), LoaderUtils.getInScopeDefaultCollation(store, elemId), false);
     }
 
@@ -200,10 +204,12 @@ final class GroupingAndMergeInstructionBuilder {
                 }
                 body.add(instructionBuilder.parseInstruction(store, c, context));
             } else if (kind == NodeKind.TEXT) {
+                int before = body.size();
                 instructionBuilder.getOutputBuilder().addTextNode(store, c, body, context);
+                context.recordLocations(body, before, LoaderUtils.getSourceLocation(store, c));
             }
         }
-        body = instructionBuilder.wrapConditionals(body);
+        body = instructionBuilder.wrapConditionals(body, context);
         String collation = context.hasAttribute(store, elemId, "collation") ? context.getAttribute(store, elemId, "collation").trim() : null;
         String defaultCollation = LoaderUtils.getInScopeDefaultCollation(store, elemId);
         AttributeValueTemplate collationTemplate = LoaderUtils.parseAvt(collation, context.xpathDefaultNamespace(), context.namespaces());
@@ -253,13 +259,15 @@ final class GroupingAndMergeInstructionBuilder {
         String collation = sortContext.hasAttribute(store, elemId, "collation") ? sortContext.getAttribute(store, elemId, "collation").trim() : null;
         String defaultNs = sortContext.xpathDefaultNamespace();
         Map<String, String> sortNs = sortContext.namespaces();
-        return new SortInstruction(select, selectAst, order, dataType, caseOrder, lang, collation, stable, body, sortNs, defaultNs,
+        SortInstruction result = new SortInstruction(select, selectAst, order, dataType, caseOrder, lang, collation, stable, body, sortNs, defaultNs,
                 LoaderUtils.parseAvt(order, defaultNs, sortNs),
                 LoaderUtils.parseAvt(dataType, defaultNs, sortNs),
                 LoaderUtils.parseAvt(caseOrder, defaultNs, sortNs),
                 LoaderUtils.parseAvt(lang, defaultNs, sortNs),
                 LoaderUtils.parseAvt(collation, defaultNs, sortNs),
                 LoaderUtils.parseAvt(stable, defaultNs, sortNs));
+        sortContext.recordLocation(result, LoaderUtils.getSourceLocation(store, elemId));
+        return result;
     }
 
     MergeInstruction parseMerge(FlatNodeStore store, int elemId, ParseContext context) {

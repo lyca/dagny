@@ -57,7 +57,9 @@ final class TransformErrorHelper {
             sqn = candidateCode != null ? StructuredQName.fromErrorCode(candidateCode) : StructuredQName.fromErrorCode("FOER0000");
         }
 
-        if (errMod.isEmpty() || errLine.isEmpty()) {
+        if (errMod.isEmpty() || errLine.isEmpty() || errCol.isEmpty()) {
+            CompiledStylesheet activeStylesheet = ctrl != null ? ctrl.activeCompiledStylesheet() : null;
+            Class<?> activeClass = activeStylesheet != null ? activeStylesheet.getClass() : null;
             Throwable cur = t;
             while (cur != null) {
                 for (StackTraceElement ste : cur.getStackTrace()) {
@@ -67,6 +69,21 @@ final class TransformErrorHelper {
                     boolean isGenerated = SourceLocationResolver.isGeneratedStylesheetClassName(cn);
                     boolean isXsltFile = fn != null && (fn.endsWith(".xsl") || fn.endsWith(".xslt") || fn.endsWith(".xml"));
                     if (isGenerated || isXsltFile) {
+                        if (activeClass != null && cn.equals(activeClass.getName()) && ln > 0) {
+                            SourceLocation mapped = SourceLocationResolver.resolveFromClass(activeClass, ste.getMethodName(), ln);
+                            if (mapped != null && mapped.isKnown()) {
+                                if (errMod.isEmpty() && mapped.moduleUri() != null && !mapped.moduleUri().isEmpty()) {
+                                    errMod = Sequence.of(StringValue.of(mapped.moduleUri()));
+                                }
+                                if (errLine.isEmpty() && mapped.line() > 0) {
+                                    errLine = Sequence.of(IntegerValue.of(mapped.line()));
+                                }
+                                if (errCol.isEmpty() && mapped.column() >= 0) {
+                                    errCol = Sequence.of(IntegerValue.of(mapped.column()));
+                                }
+                                if (!errLine.isEmpty()) break;
+                            }
+                        }
                         if (errMod.isEmpty()) {
                             String mod = SourceLocationResolver.resolveModuleUri(fn);
                             if (mod != null && !mod.isEmpty()) {
@@ -79,11 +96,11 @@ final class TransformErrorHelper {
                         if (!errLine.isEmpty()) break;
                     }
                 }
-                if (!errMod.isEmpty() && !errLine.isEmpty()) break;
+                if (!errMod.isEmpty() && !errLine.isEmpty() && !errCol.isEmpty()) break;
                 cur = cur.getCause();
             }
         }
-        if (errLine.isEmpty() || errMod.isEmpty()) {
+        if (errLine.isEmpty() || errMod.isEmpty() || errCol.isEmpty()) {
             SourceLocation stackLoc = SourceLocationResolver.resolveFromStack();
             if (stackLoc.isKnown()) {
                 if (errLine.isEmpty() && stackLoc.line() > 0) {
@@ -91,6 +108,9 @@ final class TransformErrorHelper {
                 }
                 if (errMod.isEmpty() && stackLoc.moduleUri() != null && !stackLoc.moduleUri().isEmpty()) {
                     errMod = Sequence.of(StringValue.of(stackLoc.moduleUri()));
+                }
+                if (errCol.isEmpty() && stackLoc.column() >= 0) {
+                    errCol = Sequence.of(IntegerValue.of(stackLoc.column()));
                 }
             }
         }

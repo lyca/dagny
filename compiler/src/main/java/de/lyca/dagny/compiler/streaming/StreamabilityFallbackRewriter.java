@@ -11,6 +11,7 @@ import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
 import de.lyca.dagny.compiler.xslt.model.MergeInstruction;
 import de.lyca.dagny.compiler.xslt.model.MergeSourceDefinition;
 import de.lyca.dagny.compiler.xslt.model.SourceDocumentInstruction;
+import de.lyca.dagny.compiler.xslt.model.SourceLocationIndex;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.compiler.xslt.model.TemplateRule;
 import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
@@ -33,18 +34,21 @@ final class StreamabilityFallbackRewriter {
     private final Set<String> downgradedModes;
     private final String defaultMode;
     private final boolean fallback;
+    private final SourceLocationIndex sourceLocations;
 
     private StreamabilityFallbackRewriter(
             StreamabilityChecker checker,
             Set<String> downgradedAccumulators,
             Set<String> downgradedModes,
             String defaultMode,
-            boolean fallback) {
+            boolean fallback,
+            SourceLocationIndex sourceLocations) {
         this.checker = checker;
         this.downgradedAccumulators = downgradedAccumulators;
         this.downgradedModes = downgradedModes;
         this.defaultMode = defaultMode;
         this.fallback = fallback;
+        this.sourceLocations = sourceLocations;
     }
 
     static Stylesheet checkAccumulatorsWithFallback(
@@ -79,7 +83,9 @@ final class StreamabilityFallbackRewriter {
             } catch (XsltStaticError e) {
                 if (fallback && "XTSE3430".equals(e.getErrorCode())) {
                     if (next == null) next = new ArrayList<>(sheet.functions());
-                    next.set(i, func.withStreamability("unclassified"));
+                    FunctionDefinition downgraded = func.withStreamability("unclassified");
+                    if (sheet.sourceLocations() != null) sheet.sourceLocations().copy(func, downgraded);
+                    next.set(i, downgraded);
                 } else {
                     throw e;
                 }
@@ -99,7 +105,7 @@ final class StreamabilityFallbackRewriter {
             return stylesheet;
         }
         StreamabilityFallbackRewriter rewriter = new StreamabilityFallbackRewriter(
-                checker, downgradedAccumulators, downgradedModes, defaultMode, fallback);
+                checker, downgradedAccumulators, downgradedModes, defaultMode, fallback, stylesheet.sourceLocations());
         Stylesheet updated = stylesheet;
         updated = rewriteTemplates(updated, rewriter);
         updated = rewriteGlobalVariables(updated, rewriter);
@@ -116,7 +122,9 @@ final class StreamabilityFallbackRewriter {
             List<XsltInstruction> body = rewriter.rewriteList(t.body());
             if (body != t.body()) {
                 if (next == null) next = new ArrayList<>(sheet.templates());
-                next.set(i, t.withBody(body));
+                TemplateRule updated = t.withBody(body);
+                if (rewriter.sourceLocations != null) rewriter.sourceLocations.copy(t, updated);
+                next.set(i, updated);
             }
         }
         return next != null ? sheet.withTemplates(next) : sheet;
@@ -130,7 +138,9 @@ final class StreamabilityFallbackRewriter {
             List<XsltInstruction> body = rewriter.rewriteList(v.body());
             if (body != v.body()) {
                 if (next == null) next = new ArrayList<>(sheet.globalVariables());
-                next.set(i, v.withBody(body));
+                VariableInstruction updated = v.withBody(body);
+                if (rewriter.sourceLocations != null) rewriter.sourceLocations.copy(v, updated);
+                next.set(i, updated);
             }
         }
         return next != null ? sheet.withGlobalVariables(next) : sheet;
@@ -144,7 +154,9 @@ final class StreamabilityFallbackRewriter {
             List<XsltInstruction> body = rewriter.rewriteList(fn.body());
             if (body != fn.body()) {
                 if (next == null) next = new ArrayList<>(sheet.functions());
-                next.set(i, fn.withBody(body));
+                FunctionDefinition updated = fn.withBody(body);
+                if (rewriter.sourceLocations != null) rewriter.sourceLocations.copy(fn, updated);
+                next.set(i, updated);
             }
         }
         return next != null ? sheet.withFunctions(next) : sheet;
@@ -162,7 +174,9 @@ final class StreamabilityFallbackRewriter {
                 List<XsltInstruction> children = rewriter.rewriteList(attr.children());
                 if (children != attr.children()) {
                     if (nextAttrs == null) nextAttrs = new ArrayList<>(asd.attributes());
-                    nextAttrs.set(j, attr.withChildren(children));
+                    AttributeInstruction updated = attr.withChildren(children);
+                    if (rewriter.sourceLocations != null) rewriter.sourceLocations.copy(attr, updated);
+                    nextAttrs.set(j, updated);
                 }
             }
             if (nextAttrs != null) {
@@ -199,7 +213,7 @@ final class StreamabilityFallbackRewriter {
         if (!containsNestedStream(List.of(inst))) {
             return inst;
         }
-        return StreamabilityAstWalkers.rewriteChildren(inst, this::rewriteList);
+        return StreamabilityAstWalkers.rewriteChildren(inst, this::rewriteList, sourceLocations);
     }
 
     private SourceDocumentInstruction rewriteSourceDocument(SourceDocumentInstruction sdi) {
@@ -208,20 +222,25 @@ final class StreamabilityFallbackRewriter {
         SourceDocumentInstruction candidate = (children != sdi.children() || fallbacks != sdi.fallbacks())
                 ? sdi.withChildrenAndFallbacks(children, fallbacks)
                 : sdi;
+        if (sourceLocations != null && candidate != sdi) sourceLocations.copy(sdi, candidate);
 
         if (!isStreamableAttr(candidate.streamable())) {
             return candidate;
         }
         if (fallback && (referencesDowngradedAccumulator(candidate.useAccumulators())
                 || invokesDowngradedMode(candidate.children()))) {
-            return candidate.withStreamable("no");
+            SourceDocumentInstruction downgraded = candidate.withStreamable("no");
+            if (sourceLocations != null) sourceLocations.copy(candidate, downgraded);
+            return downgraded;
         }
         try {
             checker.verifySourceDocument(candidate);
             return candidate;
         } catch (XsltStaticError e) {
             if (fallback && "XTSE3430".equals(e.getErrorCode())) {
-                return candidate.withStreamable("no");
+                SourceDocumentInstruction downgraded = candidate.withStreamable("no");
+                if (sourceLocations != null) sourceLocations.copy(candidate, downgraded);
+                return downgraded;
             }
             throw e;
         }
@@ -254,7 +273,9 @@ final class StreamabilityFallbackRewriter {
             }
         }
         if (nextSources != null || action != mi.actionChildren() || fallbacks != mi.fallbacks()) {
-            return mi.withSourcesAndChildren(nextSources != null ? nextSources : sources, action, fallbacks);
+            MergeInstruction updated = mi.withSourcesAndChildren(nextSources != null ? nextSources : sources, action, fallbacks);
+            if (sourceLocations != null) sourceLocations.copy(mi, updated);
+            return updated;
         }
         return mi;
     }

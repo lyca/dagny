@@ -284,6 +284,7 @@ final class AuxBodyBytecodeCompiler {
             final List<XsltInstruction> body = bodies.get(i);
 
             clb.withMethodBody("compiledBodyRaw_" + idx, MethodDescriptors.MTD_TEMPLATE, ClassFile.ACC_PRIVATE, cob -> {
+                constantPool.locationTable().enterMethod("compiledBodyRaw_" + idx);
                 InstructionBytecodeCompiler.emitInstructions(
                         cob, thisClass, body,
                         MethodDescriptors.CD_CONTROLLER, MethodDescriptors.CD_NODE_STORE,
@@ -293,6 +294,7 @@ final class AuxBodyBytecodeCompiler {
                         analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap,
                         namedTemplateMethodMap, stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager
                 );
+                constantPool.locationTable().exitMethod();
                 cob.return_();
             });
 

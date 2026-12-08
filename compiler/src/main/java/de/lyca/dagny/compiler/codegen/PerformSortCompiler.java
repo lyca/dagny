@@ -53,6 +53,8 @@ final class PerformSortCompiler {
             final int feIdx = i;
 
             clb.withMethodBody("forEach_" + feIdx, forEachType, ClassFile.ACC_PUBLIC, cob -> {
+                constantPool.locationTable().enterMethod("forEach_" + feIdx);
+                constantPool.locationTable().emit(cob, fe, stylesheet);
                 Label lNonStreaming = cob.newLabel();
                 boolean streamableSelect = isStreamableExpr(fe.selectAst());
                 if (streamableSelect) {
@@ -71,6 +73,7 @@ final class PerformSortCompiler {
                             ConstantDescs.CD_void,
                             cdCompiledStylesheet, cdController, ConstantDescs.CD_int, ConstantDescs.CD_Object, cdXmlSerializer
                     ));
+                    constantPool.locationTable().emit(cob, fe, stylesheet);
                     cob.return_();
 
                     cob.labelBinding(lNonStreaming);
@@ -168,10 +171,13 @@ final class PerformSortCompiler {
                 if (fe.defaultCollation() != null) {
                     cob.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
                 }
+                constantPool.locationTable().exitMethod();
                 cob.return_();
             });
 
             clb.withMethodBody("forEachBody_" + feIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
+                constantPool.locationTable().enterMethod("forEachBody_" + feIdx);
+                constantPool.locationTable().emit(cob, fe, stylesheet);
                 cob.invokestatic(cdHelper, "enterFocusEstablished", MethodTypeDesc.of(ConstantDescs.CD_void));
                 cob.invokestatic(cdHelper, "enterTemplateRuleAbsent", MethodTypeDesc.of(ConstantDescs.CD_void));
                 cob.aload(1);
@@ -191,6 +197,7 @@ final class PerformSortCompiler {
                 cob.invokevirtual(cdController, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
                 cob.invokestatic(cdHelper, "exitTemplateRuleAbsent", MethodTypeDesc.of(ConstantDescs.CD_void));
                 cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                constantPool.locationTable().exitMethod();
                 cob.return_();
             });
         }

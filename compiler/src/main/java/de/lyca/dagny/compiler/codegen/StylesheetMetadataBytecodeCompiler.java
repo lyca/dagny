@@ -78,6 +78,8 @@ final class StylesheetMetadataBytecodeCompiler {
                 if (!allText) {
                     final int gvIdx = i;
                     clb.withMethodBody("init_global_var_" + gvIdx, templateType, ClassFile.ACC_PUBLIC, cobVar -> {
+                        constantPool.locationTable().enterMethod("init_global_var_" + gvIdx);
+                        constantPool.locationTable().emit(cobVar, gv, stylesheet);
                         cobVar.invokestatic(cdHelper, "enterTemplateRuleAbsent", MethodTypeDesc.of(ConstantDescs.CD_void));
                         if (gv.baseUri() != null) {
                             cobVar.loadConstant(gv.baseUri());
@@ -100,6 +102,7 @@ final class StylesheetMetadataBytecodeCompiler {
                             cobVar.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
                         }
                         cobVar.invokestatic(cdHelper, "exitTemplateRuleAbsent", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        constantPool.locationTable().exitMethod();
                         cobVar.return_();
                     });
                 }

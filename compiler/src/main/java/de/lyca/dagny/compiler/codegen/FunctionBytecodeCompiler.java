@@ -68,6 +68,8 @@ final class FunctionBytecodeCompiler {
 
             if (!"abstract".equals(fn.visibility()) && hasBodyInstructions && !isSingleSelectSequence) {
                 clb.withMethodBody("functionBody_" + fnIdx, MethodDescriptors.MTD_TEMPLATE, ClassFile.ACC_PRIVATE, cob -> {
+                    constantPool.locationTable().enterMethod("functionBody_" + fnIdx);
+                    constantPool.locationTable().emit(cob, fn, stylesheet);
                     InstructionBytecodeCompiler.emitInstructions(
                             cob, thisClass, fn.body(),
                             MethodDescriptors.CD_CONTROLLER, MethodDescriptors.CD_NODE_STORE,
@@ -77,12 +79,17 @@ final class FunctionBytecodeCompiler {
                             analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap,
                             namedTemplateMethodMap, stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager
                     );
+                    constantPool.locationTable().exitMethod();
                     cob.return_();
                 });
             }
 
-            clb.withMethodBody("function_" + fnIdx, MethodDescriptors.MTD_FUNCTION, ClassFile.ACC_PUBLIC, cob ->
-                    emitFunctionMethodBody(cob, thisClass, cdHelper, constantPool, stylesheet, fn, fnIdx, isSingleSelectSequence, stylesheetHasPackages));
+            clb.withMethodBody("function_" + fnIdx, MethodDescriptors.MTD_FUNCTION, ClassFile.ACC_PUBLIC, cob -> {
+                constantPool.locationTable().enterMethod("function_" + fnIdx);
+                constantPool.locationTable().emit(cob, fn, stylesheet);
+                emitFunctionMethodBody(cob, thisClass, cdHelper, constantPool, stylesheet, fn, fnIdx, isSingleSelectSequence, stylesheetHasPackages);
+                constantPool.locationTable().exitMethod();
+            });
         }
     }
 
@@ -112,6 +119,8 @@ final class FunctionBytecodeCompiler {
             int fnIdx = processedInline++;
             InlineFunctionExpr ife = constantPool.inlineFunctionAt(fnIdx);
             clb.withMethodBody("inlineFn_" + fnIdx, MethodDescriptors.MTD_INLINE_FUNCTION, ClassFile.ACC_PRIVATE, cob -> {
+                constantPool.locationTable().enterMethod("inlineFn_" + fnIdx);
+                constantPool.locationTable().emitLocation(cob, constantPool.inlineFunctionLocationAt(fnIdx));
                 int storeSlot = cob.allocateLocal(TypeKind.REFERENCE);
                 cob.aconst_null();
                 cob.astore(storeSlot);
@@ -119,6 +128,7 @@ final class FunctionBytecodeCompiler {
                 cob.iconst_m1();
                 cob.istore(contextNodeSlot);
                 XPathBytecodeCompiler.emitXPathEvaluation(cob, ife.body(), constantPool, 1, storeSlot, contextNodeSlot);
+                constantPool.locationTable().exitMethod();
                 cob.areturn();
             });
         }
@@ -129,7 +139,10 @@ final class FunctionBytecodeCompiler {
         while (processedXPathChunks < constantPool.xpathChunkCount()) {
             StylesheetConstantPool.XPathChunkMethod chunk = constantPool.xpathChunkAt(processedXPathChunks++);
             clb.withMethodBody(chunk.name(), MethodDescriptors.MTD_XPATH_CHUNK, ClassFile.ACC_PRIVATE, cob -> {
+                constantPool.locationTable().enterMethod(chunk.name());
+                constantPool.locationTable().emitLocation(cob, chunk.triggerLocation());
                 chunk.emitter().emit(cob, 1, 2, 3);
+                constantPool.locationTable().exitMethod();
                 cob.areturn();
             });
         }
@@ -227,12 +240,14 @@ final class FunctionBytecodeCompiler {
         SequenceType returnType = resolveReturnType(fn);
 
         cob.trying(tryBlock -> {
-            emitParameterBindings(tryBlock, constantPool, fn, fnName);
+            emitParameterBindings(tryBlock, constantPool, stylesheet, fn, fnName);
+            constantPool.locationTable().emit(tryBlock, fn, stylesheet);
 
             if (fn.body() == null || fn.body().isEmpty()) {
                 tryBlock.invokestatic(MethodDescriptors.CD_SEQUENCE, "empty", MethodTypeDesc.of(MethodDescriptors.CD_SEQUENCE), true);
             } else if (isSingleSelectSequence) {
                 SequenceInstruction seqInst = (SequenceInstruction) fn.body().get(0);
+                constantPool.locationTable().emit(tryBlock, seqInst, stylesheet);
                 int nullStoreSlot = tryBlock.allocateLocal(TypeKind.REFERENCE);
                 int absentNodeSlot = tryBlock.allocateLocal(TypeKind.INT);
                 tryBlock.aconst_null();
@@ -287,7 +302,7 @@ final class FunctionBytecodeCompiler {
         cob.areturn();
     }
 
-    private static void emitParameterBindings(CodeBuilder tryBlock, StylesheetConstantPool constantPool, FunctionDefinition fn, String fnName) {
+    private static void emitParameterBindings(CodeBuilder tryBlock, StylesheetConstantPool constantPool, Stylesheet stylesheet, FunctionDefinition fn, String fnName) {
         List<ParamInstruction> params = fn.params();
         if (params == null || params.isEmpty()) {
             return;
@@ -295,6 +310,7 @@ final class FunctionBytecodeCompiler {
         boolean hasEvaluate = containsEvaluate(fn.body());
         for (int i = 0; i < params.size(); i++) {
             ParamInstruction param = params.get(i);
+            constantPool.locationTable().emit(tryBlock, param, stylesheet);
             int slotIndex = param.slotIndex();
             if (slotIndex >= 0 && param.asType() == null && !hasEvaluate) {
                 tryBlock.aload(1);

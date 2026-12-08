@@ -3,6 +3,7 @@
 
 package de.lyca.dagny.compiler.xslt.model;
 
+import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.loader.WhitespaceFilter;
 import java.util.LinkedHashMap;
 import de.lyca.dagny.runtime.serializer.OutputProperties;
@@ -41,8 +42,12 @@ public record Stylesheet(
         String defaultCollation,
         String globalContextItemUse,
         SequenceType globalContextItemAs,
-        boolean libraryGlobalContextItemRequired
+        boolean libraryGlobalContextItemRequired,
+        SourceLocationIndex sourceLocations
 ) {
+    public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions, List<ModeDeclaration> modes, List<AttributeSetDefinition> attributeSets, List<KeyDefinition> keys, List<NamespaceAliasDefinition> namespaceAliases, List<OutputDefinition> outputs, List<CharacterMapDefinition> characterMaps, List<WhitespaceRule> whitespaceRules, String defaultMode, String baseUri, de.lyca.dagny.runtime.nodestore.FlatNodeStore stylesheetStore, boolean isPackage, String packageName, String packageVersion, List<ExposeDeclaration> exposeDeclarations, boolean declaredModesRequired, List<AccumulatorDefinition> accumulators, List<DecimalFormatDefinition> decimalFormats, String defaultCollation, String globalContextItemUse, SequenceType globalContextItemAs, boolean libraryGlobalContextItemRequired) {
+        this(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired, accumulators, decimalFormats, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired, new SourceLocationIndex());
+    }
     public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates, List<VariableInstruction> globalVariables, List<FunctionDefinition> functions, List<ModeDeclaration> modes, List<AttributeSetDefinition> attributeSets, List<KeyDefinition> keys, List<NamespaceAliasDefinition> namespaceAliases, List<OutputDefinition> outputs, List<CharacterMapDefinition> characterMaps, List<WhitespaceRule> whitespaceRules, String defaultMode, String baseUri, de.lyca.dagny.runtime.nodestore.FlatNodeStore stylesheetStore, boolean isPackage, String packageName, String packageVersion, List<ExposeDeclaration> exposeDeclarations, boolean declaredModesRequired, List<AccumulatorDefinition> accumulators, List<DecimalFormatDefinition> decimalFormats, String defaultCollation) {
         this(version, namespaces, templates, globalVariables, functions, modes, attributeSets, keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode, baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired, accumulators, decimalFormats, defaultCollation, null, null, false);
     }
@@ -107,6 +112,19 @@ public record Stylesheet(
 
     public Stylesheet(String version, Map<String, String> namespaces, List<TemplateRule> templates) {
         this(version, namespaces, templates, List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), "#default");
+    }
+
+    public SourceLocation sourceLocationOf(Object node) {
+        if (sourceLocations != null) {
+            SourceLocation loc = sourceLocations.get(node);
+            if (loc != null && loc.isKnown()) {
+                return loc;
+            }
+        }
+        if (node instanceof XsltInstruction xi) {
+            return xi.location();
+        }
+        return null;
     }
 
     public TemplateRule findTemplateByName(String name) {
@@ -543,7 +561,7 @@ public record Stylesheet(
                 version, namespaces, templates, globalVariables, functions, modes, attributeSets,
                 keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode,
                 baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposes, declaredModesRequired,
-                accumulators, decimalFormats, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired
+                accumulators, decimalFormats, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired, sourceLocations
         );
     }
 
@@ -552,7 +570,7 @@ public record Stylesheet(
                 version, namespaces, templates, globalVariables, functions, modes, attributeSets,
                 keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode,
                 baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired,
-                accs, decimalFormats, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired
+                accs, decimalFormats, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired, sourceLocations
         );
     }
 
@@ -570,7 +588,7 @@ public record Stylesheet(
                 version, namespaces, templates, globalVariables, functions, modes, attributeSets,
                 keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode,
                 baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired,
-                accumulators, dfs, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired
+                accumulators, dfs, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired, sourceLocations
         );
     }
 
@@ -579,7 +597,7 @@ public record Stylesheet(
                 version, namespaces, newTemplates, globalVariables, functions, modes, attributeSets,
                 keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode,
                 baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired,
-                accumulators, decimalFormats, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired
+                accumulators, decimalFormats, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired, sourceLocations
         );
     }
 
@@ -588,7 +606,7 @@ public record Stylesheet(
                 version, namespaces, templates, newGlobalVariables, functions, modes, attributeSets,
                 keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode,
                 baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired,
-                accumulators, decimalFormats, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired
+                accumulators, decimalFormats, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired, sourceLocations
         );
     }
 
@@ -597,7 +615,7 @@ public record Stylesheet(
                 version, namespaces, templates, globalVariables, newFunctions, modes, attributeSets,
                 keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode,
                 baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired,
-                accumulators, decimalFormats, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired
+                accumulators, decimalFormats, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired, sourceLocations
         );
     }
 
@@ -606,7 +624,7 @@ public record Stylesheet(
                 version, namespaces, templates, globalVariables, functions, newModes, attributeSets,
                 keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode,
                 baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired,
-                accumulators, decimalFormats, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired
+                accumulators, decimalFormats, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired, sourceLocations
         );
     }
 
@@ -615,7 +633,16 @@ public record Stylesheet(
                 version, namespaces, templates, globalVariables, functions, modes, newAttributeSets,
                 keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode,
                 baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired,
-                accumulators, decimalFormats, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired
+                accumulators, decimalFormats, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired, sourceLocations
+        );
+    }
+
+    public Stylesheet withSourceLocations(SourceLocationIndex newSourceLocations) {
+        return new Stylesheet(
+                version, namespaces, templates, globalVariables, functions, modes, attributeSets,
+                keys, namespaceAliases, outputs, characterMaps, whitespaceRules, defaultMode,
+                baseUri, stylesheetStore, isPackage, packageName, packageVersion, exposeDeclarations, declaredModesRequired,
+                accumulators, decimalFormats, defaultCollation, globalContextItemUse, globalContextItemAs, libraryGlobalContextItemRequired, newSourceLocations
         );
     }
 }

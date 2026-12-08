@@ -50,6 +50,7 @@ import de.lyca.dagny.compiler.xslt.model.ProcessingInstructionInstruction;
 import de.lyca.dagny.compiler.xslt.model.ResultDocumentInstruction;
 import de.lyca.dagny.compiler.xslt.model.SequenceInstruction;
 import de.lyca.dagny.compiler.xslt.model.SortInstruction;
+import de.lyca.dagny.compiler.xslt.model.SourceLocationIndex;
 import de.lyca.dagny.compiler.xslt.model.SourceDocumentInstruction;
 import de.lyca.dagny.compiler.xslt.model.TextInstruction;
 import de.lyca.dagny.compiler.xslt.model.TryCatchInstruction;
@@ -85,21 +86,22 @@ final class StylesheetInstructionAnalyzer {
             StaticNameResolver.FunctionChecker fnChecker,
             Map<List<XsltInstruction>, List<XsltInstruction>> bodyCache,
             boolean inTryBlock,
-            Map<StructuredQName, Integer> iterateParamSlots
+            Map<StructuredQName, Integer> iterateParamSlots,
+            SourceLocationIndex sourceLocations
     ) {
         AnalysisState(
                 StaticNameResolver.FunctionChecker fnChecker,
                 Map<List<XsltInstruction>, List<XsltInstruction>> bodyCache,
                 boolean inTryBlock) {
-            this(fnChecker, bodyCache, inTryBlock, null);
+            this(fnChecker, bodyCache, inTryBlock, null, new SourceLocationIndex());
         }
 
         AnalysisState withTryBlock() {
-            return inTryBlock ? this : new AnalysisState(fnChecker, bodyCache, true, iterateParamSlots);
+            return inTryBlock ? this : new AnalysisState(fnChecker, bodyCache, true, iterateParamSlots, sourceLocations);
         }
 
         AnalysisState withIterateParamSlots(Map<StructuredQName, Integer> slots) {
-            return new AnalysisState(fnChecker, bodyCache, inTryBlock, slots);
+            return new AnalysisState(fnChecker, bodyCache, inTryBlock, slots, sourceLocations);
         }
     }
 
@@ -117,7 +119,7 @@ final class StylesheetInstructionAnalyzer {
     XsltInstruction analyzeInstruction(
             XsltInstruction inst, StaticVariableScope scope, StaticContext ctx, AnalysisState state) {
         if (inst == null) return null;
-        return switch (inst) {
+        XsltInstruction result = switch (inst) {
             case VariableInstruction vi -> {
                 VariableInstruction updated = analyzeVariable(vi, scope, ctx, ctx.namespaces(), state);
                 int slot = declareSlotQName(scope, vi.name(), mergeNs(ctx.namespaces(), vi.inScopeNamespaces()));
@@ -166,7 +168,9 @@ final class StylesheetInstructionAnalyzer {
                             StructuredQName qn = parseQName(wp.name(), ctx.namespaces());
                             Integer targetSlot = qn != null ? iterSlots.get(qn) : null;
                             if (targetSlot != null) {
-                                analyzedWp = analyzedWp.withSlotIndex(targetSlot);
+                                WithParamInstruction withSlot = analyzedWp.withSlotIndex(targetSlot);
+                                state.sourceLocations().copy(analyzedWp, withSlot);
+                                analyzedWp = withSlot;
                             }
                         }
                         resolved.add(analyzedWp);
@@ -301,6 +305,10 @@ final class StylesheetInstructionAnalyzer {
             case LiteralText lt -> inst;
             case UnsupportedInstruction ui -> inst;
         };
+        if (state.sourceLocations() != null) {
+            state.sourceLocations().copy(inst, result);
+        }
+        return result;
     }
 
     VariableInstruction analyzeVariable(
@@ -312,10 +320,14 @@ final class StylesheetInstructionAnalyzer {
         StaticContext bodyCtx = new StaticContext(base, ctx.defaultCollation(), null, null, ns, vi.backwardsCompatible());
         XPathNode selectAst = analyzeExpr(vi.selectAst(), scope, selectCtx, state);
         List<XsltInstruction> body = analyzeInstructions(vi.body(), scope.createChildScope(), bodyCtx, state);
-        return new VariableInstruction(
+        VariableInstruction updated = new VariableInstruction(
                 vi.name(), vi.select(), selectAst, body, vi.asType(), vi.visibility(), vi.asTypeStr(),
                 vi.contextItemAbsent(), vi.baseUri(), vi.backwardsCompatible(), vi.required(), vi.isParam(),
                 vi.inScopeNamespaces(), vi.xpathDefaultNamespace());
+        if (state.sourceLocations() != null) {
+            state.sourceLocations().copy(vi, updated);
+        }
+        return updated;
     }
 
     private NumberInstruction analyzeNumber(NumberInstruction ni, StaticVariableScope scope, StaticContext ctx, AnalysisState state) {
@@ -429,7 +441,11 @@ final class StylesheetInstructionAnalyzer {
                 if (qn != null && slot >= 0) {
                     iterParamSlots.put(qn, slot);
                 }
-                params.add(new ParamInstruction(p.name(), p.select(), pSel, p.tunnel(), p.required(), pBody, p.asType(), slot));
+                ParamInstruction updatedParam = new ParamInstruction(p.name(), p.select(), pSel, p.tunnel(), p.required(), pBody, p.asType(), slot);
+                if (state.sourceLocations() != null) {
+                    state.sourceLocations().copy(p, updatedParam);
+                }
+                params.add(updatedParam);
             }
         }
         AnalysisState iterState = state.withIterateParamSlots(iterParamSlots);
@@ -440,6 +456,9 @@ final class StylesheetInstructionAnalyzer {
             onCompletion = new OnCompletionInstruction(
                     oc.select(), analyzeExpr(oc.selectAst(), iterScope, ctx, state),
                     analyzeInstructions(oc.body(), iterScope.createChildScope(), ctx, state));
+            if (state.sourceLocations() != null) {
+                state.sourceLocations().copy(oc, onCompletion);
+            }
         }
         return new IterateInstruction(ii.select(), sel, params, body, onCompletion);
     }
@@ -503,7 +522,7 @@ final class StylesheetInstructionAnalyzer {
         Map<String, String> ns = mergeNs(ctx.namespaces(), si.inScopeNamespaces());
         StaticContext sortCtx = new StaticContext(ctx.baseUri(), ctx.defaultCollation(), si.xpathDefaultNamespace(), null, ns, ctx.backwardsCompatible());
         StaticContext bodyCtx = new StaticContext(ctx.baseUri(), ctx.defaultCollation(), null, null, ns, ctx.backwardsCompatible());
-        return new SortInstruction(
+        SortInstruction updated = new SortInstruction(
                 si.select(), analyzeExpr(si.selectAst(), scope, sortCtx, state),
                 si.order(), si.dataType(), si.caseOrder(), si.lang(), si.collation(), si.stable(),
                 analyzeInstructions(si.body(), scope.createChildScope(), bodyCtx, state),
@@ -514,6 +533,10 @@ final class StylesheetInstructionAnalyzer {
                 analyzeAvt(si.langTemplate(), scope, sortCtx, state),
                 analyzeAvt(si.collationTemplate(), scope, sortCtx, state),
                 analyzeAvt(si.stableTemplate(), scope, sortCtx, state));
+        if (state.sourceLocations() != null) {
+            state.sourceLocations().copy(si, updated);
+        }
+        return updated;
     }
 
     private List<WithParamInstruction> analyzeWithParams(List<WithParamInstruction> withParams, StaticVariableScope scope, StaticContext ctx, AnalysisState state) {
@@ -525,9 +548,13 @@ final class StylesheetInstructionAnalyzer {
     }
 
     private WithParamInstruction analyzeWithParam(WithParamInstruction wp, StaticVariableScope scope, StaticContext ctx, AnalysisState state) {
-        return new WithParamInstruction(
+        WithParamInstruction updated = new WithParamInstruction(
                 wp.name(), wp.select(), analyzeExpr(wp.selectAst(), scope, ctx, state),
                 wp.tunnel(), analyzeInstructions(wp.body(), scope.createChildScope(), ctx, state), wp.asType(), wp.slotIndex());
+        if (state.sourceLocations() != null) {
+            state.sourceLocations().copy(wp, updated);
+        }
+        return updated;
     }
 
     private AttributeValueTemplate analyzeAvt(AttributeValueTemplate avt, StaticVariableScope scope, StaticContext ctx, AnalysisState state) {

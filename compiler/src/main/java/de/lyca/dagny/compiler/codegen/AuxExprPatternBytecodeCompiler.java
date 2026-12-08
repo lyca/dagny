@@ -19,6 +19,7 @@ import de.lyca.dagny.compiler.xslt.model.NumberInstruction;
 import de.lyca.dagny.compiler.xslt.model.SortInstruction;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
+import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.transform.CompiledBodyIndexTable;
 import de.lyca.dagny.runtime.transform.CompiledPatternRef;
 import de.lyca.dagny.runtime.transform.CompiledXPathRef;
@@ -71,7 +72,9 @@ final class AuxExprPatternBytecodeCompiler {
 
     record AuxCollection(
             List<XPathNode> xpathExprs,
+            List<SourceLocation> xpathLocations,
             List<XPathNode> patternExprs,
+            List<SourceLocation> patternLocations,
             IdentityHashMap<Object, int[]> xpathIndices,
             IdentityHashMap<Object, int[]> patternSlots,
             IdentityHashMap<Object, Integer> runtimePatternIndices
@@ -91,18 +94,20 @@ final class AuxExprPatternBytecodeCompiler {
 
     static AuxCollection collect(Stylesheet stylesheet, List<List<XsltInstruction>> allInstructionBodies) {
         List<XPathNode> xpathExprs = new ArrayList<>();
+        List<SourceLocation> xpathLocations = new ArrayList<>();
         List<XPathNode> patternExprs = new ArrayList<>();
+        List<SourceLocation> patternLocations = new ArrayList<>();
         IdentityHashMap<Object, int[]> xpathIndices = new IdentityHashMap<>();
         IdentityHashMap<Object, int[]> patternSlots = new IdentityHashMap<>();
         IdentityHashMap<Object, Integer> runtimePatternIndices = new IdentityHashMap<>();
 
         if (stylesheet == null) {
-            return new AuxCollection(xpathExprs, patternExprs, xpathIndices, patternSlots, runtimePatternIndices);
+            return new AuxCollection(xpathExprs, xpathLocations, patternExprs, patternLocations, xpathIndices, patternSlots, runtimePatternIndices);
         }
 
         if (allInstructionBodies != null) {
             for (List<XsltInstruction> body : allInstructionBodies) {
-                collectFromInstructions(body, stylesheet, xpathExprs, patternExprs, xpathIndices, patternSlots, runtimePatternIndices);
+                collectFromInstructions(body, stylesheet, xpathExprs, xpathLocations, patternExprs, patternLocations, xpathIndices, patternSlots, runtimePatternIndices);
             }
         }
 
@@ -110,45 +115,51 @@ final class AuxExprPatternBytecodeCompiler {
             for (AttributeSetDefinition asd : stylesheet.attributeSets()) {
                 if (asd.attributes() != null) {
                     for (AttributeInstruction attr : asd.attributes()) {
-                        registerXPath(attr.selectAst(), attr, 0, 1, xpathExprs, xpathIndices);
+                        registerXPath(attr.selectAst(), attr, 0, 1, stylesheet.sourceLocationOf(attr), xpathExprs, xpathLocations, xpathIndices);
                     }
                 }
             }
         }
 
-        collectKeysAndAccumulators(stylesheet, xpathExprs, patternExprs, xpathIndices, patternSlots, runtimePatternIndices);
+        collectKeysAndAccumulators(stylesheet, xpathExprs, xpathLocations, patternExprs, patternLocations, xpathIndices, patternSlots, runtimePatternIndices);
         for (Stylesheet pkg : AuxBodyBytecodeCompiler.collectUsedPackageStylesheets(stylesheet)) {
-            collectKeysAndAccumulators(pkg, xpathExprs, patternExprs, xpathIndices, patternSlots, runtimePatternIndices);
+            collectKeysAndAccumulators(pkg, xpathExprs, xpathLocations, patternExprs, patternLocations, xpathIndices, patternSlots, runtimePatternIndices);
         }
 
-        return new AuxCollection(xpathExprs, patternExprs, xpathIndices, patternSlots, runtimePatternIndices);
+        return new AuxCollection(xpathExprs, xpathLocations, patternExprs, patternLocations, xpathIndices, patternSlots, runtimePatternIndices);
     }
 
     private static void collectKeysAndAccumulators(
             Stylesheet ss,
             List<XPathNode> xpathExprs,
+            List<SourceLocation> xpathLocations,
             List<XPathNode> patternExprs,
+            List<SourceLocation> patternLocations,
             IdentityHashMap<Object, int[]> xpathIndices,
             IdentityHashMap<Object, int[]> patternSlots,
             IdentityHashMap<Object, Integer> runtimePatternIndices
     ) {
         if (ss.keys() != null) {
             for (KeyDefinition kd : ss.keys()) {
+                SourceLocation kdLoc = ss.sourceLocationOf(kd);
                 XPathNode matchAst = AstConstantBytecodeHelper.resolvePatternAst(kd.matchAst(), kd.match(), null, Map.of(), ss);
-                registerPattern(matchAst, kd, 0, 1, true, patternExprs, patternSlots, runtimePatternIndices);
+                registerPattern(matchAst, kd, 0, 1, true, kdLoc, patternExprs, patternLocations, patternSlots, runtimePatternIndices);
                 if (kd.body() == null || kd.body().isEmpty()) {
                     XPathNode useAst = AstConstantBytecodeHelper.resolveAst(kd.useAst(), kd.use(), null, Map.of(), ss);
-                    registerXPath(useAst, kd, 0, 1, xpathExprs, xpathIndices);
+                    registerXPath(useAst, kd, 0, 1, kdLoc, xpathExprs, xpathLocations, xpathIndices);
                 }
             }
         }
         if (ss.accumulators() != null) {
             for (AccumulatorDefinition acc : ss.accumulators()) {
-                registerXPath(acc.initialValueAst(), acc, 0, 1, xpathExprs, xpathIndices);
+                SourceLocation accLoc = ss.sourceLocationOf(acc);
+                registerXPath(acc.initialValueAst(), acc, 0, 1, accLoc, xpathExprs, xpathLocations, xpathIndices);
                 if (acc.rules() != null) {
                     for (AccumulatorRule rule : acc.rules()) {
-                        registerPattern(rule.matchAst(), rule, 0, 1, true, patternExprs, patternSlots, runtimePatternIndices);
-                        registerXPath(rule.selectAst(), rule, 0, 1, xpathExprs, xpathIndices);
+                        SourceLocation ruleLoc = ss.sourceLocationOf(rule);
+                        if (ruleLoc == null) ruleLoc = accLoc;
+                        registerPattern(rule.matchAst(), rule, 0, 1, true, ruleLoc, patternExprs, patternLocations, patternSlots, runtimePatternIndices);
+                        registerXPath(rule.selectAst(), rule, 0, 1, ruleLoc, xpathExprs, xpathLocations, xpathIndices);
                     }
                 }
             }
@@ -159,7 +170,9 @@ final class AuxExprPatternBytecodeCompiler {
             List<XsltInstruction> instructions,
             Stylesheet stylesheet,
             List<XPathNode> xpathExprs,
+            List<SourceLocation> xpathLocations,
             List<XPathNode> patternExprs,
+            List<SourceLocation> patternLocations,
             IdentityHashMap<Object, int[]> xpathIndices,
             IdentityHashMap<Object, int[]> patternSlots,
             IdentityHashMap<Object, Integer> runtimePatternIndices
@@ -177,38 +190,45 @@ final class AuxExprPatternBytecodeCompiler {
                     if (s.body() == null || s.body().isEmpty()) {
                         XPathNode selectAst = AstConstantBytecodeHelper.resolveAst(
                                 s.selectAst(), s.select(), s.xpathDefaultNamespace(), s.inScopeNamespaces(), stylesheet);
-                        registerXPath(selectAst, s, 0, 1, xpathExprs, xpathIndices);
+                        registerXPath(selectAst, s, 0, 1, stylesheet.sourceLocationOf(s), xpathExprs, xpathLocations, xpathIndices);
                     }
                 }
             }
             if (inst instanceof ForEachGroupInstruction feg) {
+                SourceLocation fegLoc = stylesheet.sourceLocationOf(feg);
                 registerXPath(AstConstantBytecodeHelper.resolveAst(feg.groupByAst(), feg.groupBy(), null, Map.of(), stylesheet),
-                        feg, 0, 2, xpathExprs, xpathIndices);
+                        feg, 0, 2, fegLoc, xpathExprs, xpathLocations, xpathIndices);
                 registerXPath(AstConstantBytecodeHelper.resolveAst(feg.groupAdjacentAst(), feg.groupAdjacent(), null, Map.of(), stylesheet),
-                        feg, 1, 2, xpathExprs, xpathIndices);
+                        feg, 1, 2, fegLoc, xpathExprs, xpathLocations, xpathIndices);
                 registerPattern(AstConstantBytecodeHelper.resolvePatternAst(feg.groupStartingWithAst(), feg.groupStartingWith(), null, Map.of(), stylesheet),
-                        feg, 0, 2, false, patternExprs, patternSlots, runtimePatternIndices);
+                        feg, 0, 2, false, fegLoc, patternExprs, patternLocations, patternSlots, runtimePatternIndices);
                 registerPattern(AstConstantBytecodeHelper.resolvePatternAst(feg.groupEndingWithAst(), feg.groupEndingWith(), null, Map.of(), stylesheet),
-                        feg, 1, 2, false, patternExprs, patternSlots, runtimePatternIndices);
+                        feg, 1, 2, false, fegLoc, patternExprs, patternLocations, patternSlots, runtimePatternIndices);
             } else if (inst instanceof NumberInstruction num) {
+                SourceLocation numLoc = stylesheet.sourceLocationOf(num);
                 registerPattern(AstConstantBytecodeHelper.resolvePatternAst(num.countAst(), num.count(), null, Map.of(), stylesheet),
-                        num, 0, 2, false, patternExprs, patternSlots, runtimePatternIndices);
+                        num, 0, 2, false, numLoc, patternExprs, patternLocations, patternSlots, runtimePatternIndices);
                 registerPattern(AstConstantBytecodeHelper.resolvePatternAst(num.fromAst(), num.from(), null, Map.of(), stylesheet),
-                        num, 1, 2, false, patternExprs, patternSlots, runtimePatternIndices);
+                        num, 1, 2, false, numLoc, patternExprs, patternLocations, patternSlots, runtimePatternIndices);
             } else if (inst instanceof MergeInstruction mi && mi.sources() != null) {
+                SourceLocation miLoc = stylesheet.sourceLocationOf(mi);
                 for (MergeSourceDefinition src : mi.sources()) {
-                    registerXPath(src.forEachItemAst(), src, 0, 3, xpathExprs, xpathIndices);
-                    registerXPath(src.forEachSourceAst(), src, 1, 3, xpathExprs, xpathIndices);
-                    registerXPath(src.selectAst(), src, 2, 3, xpathExprs, xpathIndices);
+                    SourceLocation srcLoc = stylesheet.sourceLocationOf(src);
+                    if (srcLoc == null) srcLoc = miLoc;
+                    registerXPath(src.forEachItemAst(), src, 0, 3, srcLoc, xpathExprs, xpathLocations, xpathIndices);
+                    registerXPath(src.forEachSourceAst(), src, 1, 3, srcLoc, xpathExprs, xpathLocations, xpathIndices);
+                    registerXPath(src.selectAst(), src, 2, 3, srcLoc, xpathExprs, xpathLocations, xpathIndices);
                     if (src.mergeKeys() != null) {
                         for (MergeKeyDefinition mk : src.mergeKeys()) {
-                            registerXPath(mk.selectAst(), mk, 0, 1, xpathExprs, xpathIndices);
+                            SourceLocation mkLoc = stylesheet.sourceLocationOf(mk);
+                            if (mkLoc == null) mkLoc = srcLoc;
+                            registerXPath(mk.selectAst(), mk, 0, 1, mkLoc, xpathExprs, xpathLocations, xpathIndices);
                         }
                     }
                 }
             }
             DynamicContextRegistrar.visitChildren(inst, children ->
-                    collectFromInstructions(children, stylesheet, xpathExprs, patternExprs, xpathIndices, patternSlots, runtimePatternIndices));
+                    collectFromInstructions(children, stylesheet, xpathExprs, xpathLocations, patternExprs, patternLocations, xpathIndices, patternSlots, runtimePatternIndices));
         }
     }
 
@@ -217,7 +237,9 @@ final class AuxExprPatternBytecodeCompiler {
             Object key,
             int slot,
             int slotCount,
+            SourceLocation loc,
             List<XPathNode> xpathExprs,
+            List<SourceLocation> xpathLocations,
             IdentityHashMap<Object, int[]> xpathIndices
     ) {
         if (expr == null || key == null) return;
@@ -225,6 +247,7 @@ final class AuxExprPatternBytecodeCompiler {
         if (slots[slot] >= 0) return;
         int idx = xpathExprs.size();
         xpathExprs.add(expr);
+        xpathLocations.add(loc);
         slots[slot] = idx;
     }
 
@@ -234,7 +257,9 @@ final class AuxExprPatternBytecodeCompiler {
             int slot,
             int slotCount,
             boolean exposeInRuntimeTable,
+            SourceLocation loc,
             List<XPathNode> patternExprs,
+            List<SourceLocation> patternLocations,
             IdentityHashMap<Object, int[]> patternSlots,
             IdentityHashMap<Object, Integer> runtimePatternIndices
     ) {
@@ -244,6 +269,7 @@ final class AuxExprPatternBytecodeCompiler {
         if (slots[slot] >= 0) return;
         int idx = patternExprs.size();
         patternExprs.add(pattern);
+        patternLocations.add(loc);
         slots[slot] = idx;
         if (exposeInRuntimeTable) {
             runtimePatternIndices.put(key, idx);
@@ -295,13 +321,17 @@ final class AuxExprPatternBytecodeCompiler {
     ) {
         List<XPathNode> xpathExprs = collection.xpathExprs();
         for (int i = 0; i < xpathExprs.size(); i++) {
+            final int idx = i;
             final XPathNode expr = xpathExprs.get(i);
             clb.withMethodBody("compiledXPath_" + i, MethodDescriptors.MTD_XPATH_CHUNK, ClassFile.ACC_PRIVATE, cob -> {
+                constantPool.locationTable().enterMethod("compiledXPath_" + idx);
+                constantPool.locationTable().emitLocation(cob, collection.xpathLocations().get(idx));
                 cob.aload(1);
                 cob.invokestatic(MethodDescriptors.CD_TRANSFORM_FUNCTION_HELPER, "ensureController",
                         MethodTypeDesc.of(MethodDescriptors.CD_CONTROLLER, MethodDescriptors.CD_CONTROLLER));
                 cob.astore(1);
                 XPathBytecodeCompiler.emitXPathEvaluation(cob, expr, constantPool, 1, 2, 3);
+                constantPool.locationTable().exitMethod();
                 cob.areturn();
             });
         }
@@ -341,8 +371,11 @@ final class AuxExprPatternBytecodeCompiler {
 
         List<XPathNode> patternExprs = collection.patternExprs();
         for (int i = 0; i < patternExprs.size(); i++) {
+            final int idx = i;
             final XPathNode pattern = patternExprs.get(i);
             clb.withMethodBody("compiledPattern_" + i, MTD_COMPILED_PATTERN, ClassFile.ACC_PRIVATE, cob -> {
+                constantPool.locationTable().enterMethod("compiledPattern_" + idx);
+                constantPool.locationTable().emitLocation(cob, collection.patternLocations().get(idx));
                 cob.aload(1);
                 cob.invokestatic(MethodDescriptors.CD_TRANSFORM_FUNCTION_HELPER, "ensureController",
                         MethodTypeDesc.of(MethodDescriptors.CD_CONTROLLER, MethodDescriptors.CD_CONTROLLER));
@@ -362,6 +395,7 @@ final class AuxExprPatternBytecodeCompiler {
                 cob.ireturn();
                 cob.labelBinding(failLabel);
                 cob.iconst_0();
+                constantPool.locationTable().exitMethod();
                 cob.ireturn();
             });
         }

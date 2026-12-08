@@ -46,6 +46,7 @@ import de.lyca.dagny.compiler.xslt.model.ProcessingInstructionInstruction;
 import de.lyca.dagny.compiler.xslt.model.ResultDocumentInstruction;
 import de.lyca.dagny.compiler.xslt.model.SequenceInstruction;
 import de.lyca.dagny.compiler.xslt.model.SourceDocumentInstruction;
+import de.lyca.dagny.compiler.xslt.model.SourceLocationIndex;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.compiler.xslt.model.TemplateRule;
 import de.lyca.dagny.compiler.xslt.model.TryCatchInstruction;
@@ -199,8 +200,8 @@ final class StreamabilityAstWalkers {
         }
     }
 
-    static XsltInstruction rewriteChildren(XsltInstruction inst, UnaryOperator<List<XsltInstruction>> rewriteList) {
-        return switch (inst) {
+    static XsltInstruction rewriteChildren(XsltInstruction inst, UnaryOperator<List<XsltInstruction>> rewriteList, SourceLocationIndex sourceLocations) {
+        XsltInstruction result = switch (inst) {
             case ChooseInstruction choose -> {
                 List<ChooseInstruction.WhenClause> nextWhens = null;
                 for (int i = 0; i < choose.whenClauses().size(); i++) {
@@ -234,7 +235,10 @@ final class StreamabilityAstWalkers {
                 OnCompletionInstruction nextOc = oc;
                 if (oc != null) {
                     List<XsltInstruction> ocBody = rewriteList.apply(oc.body());
-                    if (ocBody != oc.body()) nextOc = new OnCompletionInstruction(oc.select(), oc.selectAst(), ocBody);
+                    if (ocBody != oc.body()) {
+                        nextOc = new OnCompletionInstruction(oc.select(), oc.selectAst(), ocBody);
+                        if (sourceLocations != null) sourceLocations.copy(oc, nextOc);
+                    }
                 }
                 yield (b != iter.body() || nextOc != oc) ? new IterateInstruction(iter.select(), iter.selectAst(), iter.params(), b, nextOc) : iter;
             }
@@ -266,15 +270,15 @@ final class StreamabilityAstWalkers {
                 yield b != wp.body() ? new WithParamInstruction(wp.name(), wp.select(), wp.selectAst(), wp.tunnel(), b, wp.asType(), wp.slotIndex()) : wp;
             }
             case CallTemplateInstruction ct -> {
-                List<WithParamInstruction> wps = rewriteWithParams(ct.withParams(), rewriteList);
+                List<WithParamInstruction> wps = rewriteWithParams(ct.withParams(), rewriteList, sourceLocations);
                 yield wps != ct.withParams() ? new CallTemplateInstruction(ct.name(), wps) : ct;
             }
             case ApplyTemplatesInstruction at -> {
-                List<WithParamInstruction> wps = rewriteWithParams(at.withParams(), rewriteList);
+                List<WithParamInstruction> wps = rewriteWithParams(at.withParams(), rewriteList, sourceLocations);
                 yield wps != at.withParams() ? new ApplyTemplatesInstruction(at.select(), at.selectAst(), at.mode(), wps, at.sorts(), at.defaultCollation(), at.backwardsCompatible()) : at;
             }
             case NextMatchInstruction nm -> {
-                List<WithParamInstruction> wps = rewriteWithParams(nm.withParams(), rewriteList);
+                List<WithParamInstruction> wps = rewriteWithParams(nm.withParams(), rewriteList, sourceLocations);
                 List<XsltInstruction> fbs = rewriteList.apply(nm.fallbacks());
                 yield (wps != nm.withParams() || fbs != nm.fallbacks()) ? new NextMatchInstruction(wps, fbs) : nm;
             }
@@ -357,9 +361,13 @@ final class StreamabilityAstWalkers {
             }
             default -> inst;
         };
+        if (sourceLocations != null && result != inst) {
+            sourceLocations.copy(inst, result);
+        }
+        return result;
     }
 
-    private static List<WithParamInstruction> rewriteWithParams(List<WithParamInstruction> wps, UnaryOperator<List<XsltInstruction>> rewriteList) {
+    private static List<WithParamInstruction> rewriteWithParams(List<WithParamInstruction> wps, UnaryOperator<List<XsltInstruction>> rewriteList, SourceLocationIndex sourceLocations) {
         if (wps == null || wps.isEmpty()) return wps;
         List<WithParamInstruction> next = null;
         for (int i = 0; i < wps.size(); i++) {
@@ -367,7 +375,9 @@ final class StreamabilityAstWalkers {
             List<XsltInstruction> b = rewriteList.apply(wp.body());
             if (b != wp.body()) {
                 if (next == null) next = new ArrayList<>(wps);
-                next.set(i, new WithParamInstruction(wp.name(), wp.select(), wp.selectAst(), wp.tunnel(), b, wp.asType(), wp.slotIndex()));
+                WithParamInstruction updated = new WithParamInstruction(wp.name(), wp.select(), wp.selectAst(), wp.tunnel(), b, wp.asType(), wp.slotIndex());
+                if (sourceLocations != null) sourceLocations.copy(wp, updated);
+                next.set(i, updated);
             }
         }
         return next != null ? next : wps;

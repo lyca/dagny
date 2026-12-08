@@ -250,10 +250,12 @@ final class ModuleIncludeHelper {
             backwardsCompatible = Double.parseDouble(loaded.version()) < 2.0;
         } catch (Exception ignored) {
         }
-        return new TemplateRule("/", patternAst, priority, loaded.defaultMode(), null, body,
+        TemplateRule rule = new TemplateRule("/", patternAst, priority, loaded.defaultMode(), null, body,
                 thisPrecedence, minImportPrecedence, ruleDeclId, null, context.xpathDefaultNamespace(),
                 null, false, null, null, loaded.defaultCollation(), context.baseUri(),
                 backwardsCompatible, null, false, context.namespaces());
+        context.recordLocation(rule, LoaderUtils.getSourceLocation(loaded.store(), loaded.rootId()));
+        return rule;
     }
 
     static void validateGlobalContextItem(

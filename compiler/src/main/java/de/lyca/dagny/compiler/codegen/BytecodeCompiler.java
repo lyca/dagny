@@ -131,7 +131,8 @@ public final class BytecodeCompiler {
         ClassDesc cdCompiledStylesheet = ClassDesc.of("de.lyca.dagny.runtime.transform.CompiledStylesheet");
         XPathNode wildcardChildrenAst = XPathParser.parse("?*");
         XPathNode attributeAst = XPathParser.parse("@*");
-        ChunkManager chunkManager = new ChunkManager();
+        constantPool.locationTable().reset(stylesheet.baseUri());
+        ChunkManager chunkManager = new ChunkManager(constantPool.locationTable());
         constantPool.setNamePool(compilationNamePool != null ? compilationNamePool : this.namePool);
         constantPool.enableCompiledFunctions(thisClass, stylesheet.functions(), stylesheet.namespaces());
         constantPool.enableInlineFunctions(thisClass);
@@ -339,6 +340,10 @@ public final class BytecodeCompiler {
                     ChunkManager.ChunkMethod chunk = chunkManager.pollNextChunk();
                     MethodTypeDesc methodType = chunk.methodType() != null ? chunk.methodType() : templateType;
                     clb.withMethodBody(chunk.name(), methodType, ClassFile.ACC_PRIVATE, cob -> {
+                        constantPool.locationTable().enterMethod(chunk.name());
+                        if (chunk.triggerLocation() != null) {
+                            constantPool.locationTable().emitLocation(cob, chunk.triggerLocation());
+                        }
                         if (chunk.emitter() != null) {
                             chunk.emitter().emit(cob);
                         } else {
@@ -350,6 +355,7 @@ public final class BytecodeCompiler {
                                     stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager
                             );
                         }
+                        constantPool.locationTable().exitMethod();
                         if (chunk.methodType() == null) {
                             cob.return_();
                         }
@@ -360,6 +366,9 @@ public final class BytecodeCompiler {
             }
 
             FunctionBytecodeCompiler.emitInvokeInlineFunctionMethod(clb, thisClass, constantPool);
+            if (constantPool.locationTable().needsTable()) {
+                constantPool.locationTable().emitLocationTableMethod(clb);
+            }
         });
     }
 

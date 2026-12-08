@@ -245,9 +245,11 @@ final class PackageOverrideValidator {
         String origName = fName + "_original_";
         ParseContext rewritten = PackageOriginalRewriter.rewriteIfContainsOriginal(store, ovEl, origName, context);
         if (!"abstract".equals(target.visibility()) && rewritten != null) {
-            functions.add(new FunctionDefinition(origName, target.namespaceUri(), target.asType(), target.visibility(),
+            FunctionDefinition origFunc = new FunctionDefinition(origName, target.namespaceUri(), target.asType(), target.visibility(),
                     target.params(), target.body(), target.asSequenceType(), target.declaredVisibility(),
-                    target.cached(), target.newEachTime(), target.declaringStylesheet(), target.streamability()));
+                    target.cached(), target.newEachTime(), target.declaringStylesheet(), target.streamability());
+            context.copyLocation(target, origFunc);
+            functions.add(origFunc);
         }
         FunctionDefinition ovFunc = modelBuilder.parseFunction(store, ovEl, rewritten != null ? rewritten : context);
         if (!declaredFunctionKeys.add(key)) {
@@ -294,11 +296,13 @@ final class PackageOverrideValidator {
             String origName = tName + "_original_";
             ParseContext rewritten = PackageOriginalRewriter.rewriteIfContainsOriginal(store, ovEl, origName, context);
             if (!"abstract".equals(target.visibility()) && rewritten != null) {
-                templates.add(new TemplateRule(target.matchPattern(), target.patternAst(), target.priority(), target.mode(),
+                TemplateRule origTmpl = new TemplateRule(target.matchPattern(), target.patternAst(), target.priority(), target.mode(),
                         origName, target.body(), thisPrecedence, minImportPrecedence, LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet(),
                         target.asType(), target.xpathDefaultNamespace(), target.visibility(), target.contextItemAbsent(),
                         target.contextItemUse(), target.contextItemAs(), target.defaultCollation(), target.baseUri(),
-                        target.backwardsCompatible(), target.declaringStylesheet(), target.explicitPriority()));
+                        target.backwardsCompatible(), target.declaringStylesheet(), target.explicitPriority());
+                context.copyLocation(target, origTmpl);
+                templates.add(origTmpl);
             }
             ParseContext ovContext = (rewritten != null ? rewritten : context)
                     .withInOverride(true).withDefaultMode(effMode).withPrecedence(thisPrecedence, minImportPrecedence);
@@ -395,10 +399,12 @@ final class PackageOverrideValidator {
         String origName = vName + "_original_";
         ParseContext rewritten = PackageOriginalRewriter.rewriteIfContainsOriginal(store, ovEl, origName, context);
         if (!"abstract".equals(target.visibility()) && rewritten != null) {
-            globalVariables.add(new VariableInstruction(origName, target.select(), target.selectAst(), target.body(),
+            VariableInstruction origVar = new VariableInstruction(origName, target.select(), target.selectAst(), target.body(),
                     target.asType(), target.visibility(), target.asTypeStr(), target.contextItemAbsent(),
                     target.baseUri(), target.backwardsCompatible(), target.required(), target.isParam(),
-                    target.inScopeNamespaces(), target.xpathDefaultNamespace()));
+                    target.inScopeNamespaces(), target.xpathDefaultNamespace());
+            context.copyLocation(target, origVar);
+            globalVariables.add(origVar);
         }
         VariableInstruction ovVar = modelBuilder.parseVariable(store, ovEl, rewritten != null ? rewritten : context);
         if (target.asType() != null || ovVar.asType() != null) {

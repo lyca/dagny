@@ -7,6 +7,7 @@ import de.lyca.dagny.compiler.xslt.model.AttributeSetDefinition;
 import de.lyca.dagny.compiler.xslt.model.ExposeDeclaration;
 import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
 import de.lyca.dagny.compiler.xslt.model.ModeDeclaration;
+import de.lyca.dagny.compiler.xslt.model.SourceLocationIndex;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.compiler.xslt.model.TemplateRule;
 import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
@@ -114,6 +115,9 @@ public final class PackageLinker {
 
         CompileOptions effOptions = compileOptions != null ? compileOptions : CompileOptions.DEFAULT.toBuilder().uriResolver(this.uriResolver).build();
         Stylesheet usedPkg = resolvePackage(pkgName, ranges, baseUri, isSecondaryPackage, packageLoadingStack, effOptions);
+        if (usedPkg != null && context.sourceLocations() != null) {
+            context.sourceLocations().mergeFrom(usedPkg.sourceLocations());
+        }
         Set<String> usedPkgPrivateAsNames = collectPrivateAttributeSetNames(usedPkg);
         String pkgScopePrefix = "##pkg_" + pkgName + "##";
 
@@ -149,11 +153,11 @@ public final class PackageLinker {
                 usedPkgPrivateAsNames, pkgScopePrefix, modelBuilder, context,
                 overriddenTemplates, overriddenFuncs, overriddenVars, overriddenAttrSets);
 
-        importFunctions(usedPkg, accepts, functions, acceptedFunctions, declaredFunctions, overriddenFuncs, usedPackagePrivates);
+        importFunctions(usedPkg, accepts, functions, acceptedFunctions, declaredFunctions, overriddenFuncs, usedPackagePrivates, context.sourceLocations());
         importTemplates(store, elemId, usedPkg, accepts, thisPrecedence, minImportPrecedence, templates,
-                acceptedTemplates, declaredTemplates, overriddenTemplates, usedPackagePrivates);
+                acceptedTemplates, declaredTemplates, overriddenTemplates, usedPackagePrivates, context.sourceLocations());
         importGlobalVariables(store, elemId, usedPkg, accepts, globalVariables, acceptedVariables, declaredVariables,
-                overriddenVars, usedPackagePrivates);
+                overriddenVars, usedPackagePrivates, context.sourceLocations());
         importAttributeSets(store, elemId, usedPkg, accepts, thisPrecedence, attributeSets, acceptedAttributeSets,
                 declaredAttributeSets, overriddenAttrSets, usedPkgPrivateAsNames, pkgScopePrefix, usedPackagePrivates);
         return usedPkg;
@@ -205,7 +209,8 @@ public final class PackageLinker {
 
     private void importFunctions(Stylesheet usedPkg, List<AcceptDeclaration> accepts, List<FunctionDefinition> functions,
                                  Set<String> acceptedFunctions, Set<String> declaredFunctions,
-                                 Set<String> overriddenFuncs, UsedPackagePrivates usedPackagePrivates) {
+                                 Set<String> overriddenFuncs, UsedPackagePrivates usedPackagePrivates,
+                                 SourceLocationIndex targetLocations) {
         for (FunctionDefinition fd : usedPkg.functions()) {
             int arity = fd.params() != null ? fd.params().size() : 0;
             String key = fd.name() + "#" + arity;
@@ -215,9 +220,11 @@ public final class PackageLinker {
 
             String vis = fd.visibility();
             if ("private".equals(vis)) {
-                functions.add(new FunctionDefinition(fd.name(), fd.namespaceUri(), fd.asType(), fd.visibility(),
+                FunctionDefinition copy = new FunctionDefinition(fd.name(), fd.namespaceUri(), fd.asType(), fd.visibility(),
                         fd.params(), fd.body(), fd.asSequenceType(), fd.declaredVisibility(), fd.cached(),
-                        fd.newEachTime(), usedPkg, fd.streamability()));
+                        fd.newEachTime(), usedPkg, fd.streamability());
+                if (targetLocations != null) targetLocations.copy(fd, copy);
+                functions.add(copy);
                 if (usedPackagePrivates != null) {
                     String local = LoaderUtils.extractLocalName(fd.name());
                     if (fd.namespaceUri() != null && !fd.namespaceUri().isEmpty()) {
@@ -233,9 +240,11 @@ public final class PackageLinker {
             String effectiveVis = PackageOverrideValidator.applyAccepts(accepts, "function", funcQName, arity, vis);
             if ("hidden".equals(effectiveVis)) {
                 if ("abstract".equals(vis)) {
-                    functions.add(new FunctionDefinition(fd.name(), fd.namespaceUri(), fd.asType(), "abstract",
+                    FunctionDefinition copy = new FunctionDefinition(fd.name(), fd.namespaceUri(), fd.asType(), "abstract",
                             fd.params(), fd.body(), fd.asSequenceType(), "abstract", fd.cached(),
-                            fd.newEachTime(), fd.declaringStylesheet(), fd.streamability()));
+                            fd.newEachTime(), fd.declaringStylesheet(), fd.streamability());
+                    if (targetLocations != null) targetLocations.copy(fd, copy);
+                    functions.add(copy);
                 }
                 continue;
             }
@@ -246,16 +255,19 @@ public final class PackageLinker {
             if (!acceptedFunctions.add(fKey)) {
                 throw new XsltStaticError("XTSE3050", "Duplicate accepted function from used package: " + fKey);
             }
-            functions.add(new FunctionDefinition(fd.name(), fd.namespaceUri(), fd.asType(), effectiveVis,
+            FunctionDefinition copy = new FunctionDefinition(fd.name(), fd.namespaceUri(), fd.asType(), effectiveVis,
                     fd.params(), fd.body(), fd.asSequenceType(), fd.declaredVisibility(), fd.cached(),
-                    fd.newEachTime(), usedPkg, fd.streamability()));
+                    fd.newEachTime(), usedPkg, fd.streamability());
+            if (targetLocations != null) targetLocations.copy(fd, copy);
+            functions.add(copy);
         }
     }
 
     private void importTemplates(FlatNodeStore store, int elemId, Stylesheet usedPkg, List<AcceptDeclaration> accepts,
                                  int thisPrecedence, int minImportPrecedence, List<TemplateRule> templates,
                                  Set<String> acceptedTemplates, Set<String> declaredTemplates,
-                                 Set<String> overriddenTemplates, UsedPackagePrivates usedPackagePrivates) {
+                                 Set<String> overriddenTemplates, UsedPackagePrivates usedPackagePrivates,
+                                 SourceLocationIndex targetLocations) {
         for (TemplateRule tr : usedPkg.templates()) {
             if (tr.name() != null && !tr.name().isEmpty()) {
                 if (isMaskedTemplate(tr, usedPkg.templates())) continue;
@@ -263,7 +275,7 @@ public final class PackageLinker {
                 if (overriddenTemplates.contains(tr.name()) || (trEq != null && overriddenTemplates.contains(trEq))) continue;
                 String vis = tr.visibility();
                 if ("private".equals(vis)) {
-                    templates.add(copyTemplateRule(tr, thisPrecedence - 1, minImportPrecedence, "private", usedPkg));
+                    templates.add(copyTemplateRule(tr, thisPrecedence - 1, minImportPrecedence, "private", usedPkg, targetLocations));
                     if (usedPackagePrivates != null) {
                         recordUsedPrivateName(store, elemId, tr.name(), usedPackagePrivates.templates());
                     }
@@ -272,7 +284,7 @@ public final class PackageLinker {
                 if ("hidden".equals(vis) || vis == null) continue;
                 String effectiveVis = PackageOverrideValidator.applyAccepts(accepts, "template", tr.name(), 0, vis);
                 if ("hidden".equals(effectiveVis)) {
-                    templates.add(copyTemplateRule(tr, thisPrecedence - 1, minImportPrecedence, "hidden", usedPkg));
+                    templates.add(copyTemplateRule(tr, thisPrecedence - 1, minImportPrecedence, "hidden", usedPkg, targetLocations));
                     if (usedPackagePrivates != null) {
                         recordUsedPrivateName(store, elemId, tr.name(), usedPackagePrivates.templates());
                     }
@@ -285,18 +297,18 @@ public final class PackageLinker {
                 if (!acceptedTemplates.add(tEq)) {
                     throw new XsltStaticError("XTSE3050", "Duplicate accepted template from used package: " + tEq);
                 }
-                templates.add(copyTemplateRule(tr, thisPrecedence - 1, minImportPrecedence, effectiveVis, usedPkg));
+                templates.add(copyTemplateRule(tr, thisPrecedence - 1, minImportPrecedence, effectiveVis, usedPkg, targetLocations));
             } else if (tr.matchPattern() != null) {
                 String mode = tr.mode();
                 if (mode == null || mode.isEmpty() || "#default".equals(mode) || "#unnamed".equals(mode)) {
-                    templates.add(copyTemplateRule(tr, thisPrecedence - 1, minImportPrecedence, "private", usedPkg));
+                    templates.add(copyTemplateRule(tr, thisPrecedence - 1, minImportPrecedence, "private", usedPkg, targetLocations));
                     continue;
                 }
                 ModeDeclaration md = findModeInPackage(usedPkg, mode);
                 if (md != null && ("public".equals(md.visibility()) || "final".equals(md.visibility()))) {
                     String effectiveVis = PackageOverrideValidator.applyAccepts(accepts, "mode", mode, 0, md.visibility());
                     if (!"hidden".equals(effectiveVis)) {
-                        templates.add(copyTemplateRule(tr, thisPrecedence - 1, minImportPrecedence, effectiveVis, usedPkg));
+                        templates.add(copyTemplateRule(tr, thisPrecedence - 1, minImportPrecedence, effectiveVis, usedPkg, targetLocations));
                     }
                 }
             }
@@ -304,18 +316,20 @@ public final class PackageLinker {
     }
 
     private static TemplateRule copyTemplateRule(TemplateRule tr, int precedence, int minImportPrecedence,
-                                                 String visibility, Stylesheet declaringStylesheet) {
-        return new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(),
+                                                 String visibility, Stylesheet declaringStylesheet, SourceLocationIndex targetLocations) {
+        TemplateRule copy = new TemplateRule(tr.matchPattern(), tr.patternAst(), tr.priority(), tr.mode(), tr.name(), tr.body(),
                 precedence, minImportPrecedence, LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet(), tr.asType(),
                 tr.xpathDefaultNamespace(), visibility, tr.contextItemAbsent(), tr.contextItemUse(), tr.contextItemAs(),
                 tr.defaultCollation(), tr.baseUri(), tr.backwardsCompatible(), declaringStylesheet,
                 tr.explicitPriority(), tr.inScopeNamespaces(), tr.elementDeclarationId());
+        if (targetLocations != null) targetLocations.copy(tr, copy);
+        return copy;
     }
 
     private void importGlobalVariables(FlatNodeStore store, int elemId, Stylesheet usedPkg, List<AcceptDeclaration> accepts,
                                        List<VariableInstruction> globalVariables, Set<String> acceptedVariables,
                                        Set<String> declaredVariables, Set<String> overriddenVars,
-                                       UsedPackagePrivates usedPackagePrivates) {
+                                       UsedPackagePrivates usedPackagePrivates, SourceLocationIndex targetLocations) {
         for (VariableInstruction vi : usedPkg.globalVariables()) {
             String viEq = PackageExposeValidator.resolveComponentName(usedPkg.namespaces(), vi.name());
             if (overriddenVars.contains(vi.name()) || (viEq != null && overriddenVars.contains(viEq))) continue;
@@ -324,9 +338,11 @@ public final class PackageLinker {
                 if (declaredVariables.contains(vi.name()) || (viEq != null && declaredVariables.contains(viEq))) {
                     continue;
                 }
-                globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(),
+                VariableInstruction copy = new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(),
                         vi.visibility(), vi.asTypeStr(), true, vi.baseUri(), vi.backwardsCompatible(),
-                        vi.required(), vi.isParam(), vi.inScopeNamespaces(), vi.xpathDefaultNamespace()));
+                        vi.required(), vi.isParam(), vi.inScopeNamespaces(), vi.xpathDefaultNamespace());
+                if (targetLocations != null) targetLocations.copy(vi, copy);
+                globalVariables.add(copy);
                 if (usedPackagePrivates != null) {
                     recordUsedPrivateName(store, elemId, vi.name(), usedPackagePrivates.variables());
                 }
@@ -336,9 +352,11 @@ public final class PackageLinker {
             String effectiveVis = PackageOverrideValidator.applyAccepts(accepts, "variable", vi.name(), 0, vis);
             if ("hidden".equals(effectiveVis)) {
                 if ("abstract".equals(vis)) {
-                    globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(),
+                    VariableInstruction copy = new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(),
                             "abstract", vi.asTypeStr(), vi.contextItemAbsent(), vi.baseUri(), vi.backwardsCompatible(),
-                            vi.required(), vi.isParam(), vi.inScopeNamespaces(), vi.xpathDefaultNamespace()));
+                            vi.required(), vi.isParam(), vi.inScopeNamespaces(), vi.xpathDefaultNamespace());
+                    if (targetLocations != null) targetLocations.copy(vi, copy);
+                    globalVariables.add(copy);
                 }
                 continue;
             }
@@ -349,9 +367,11 @@ public final class PackageLinker {
             if (!acceptedVariables.add(vEq)) {
                 throw new XsltStaticError("XTSE3050", "Duplicate accepted variable from used package: " + vEq);
             }
-            globalVariables.add(new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(),
+            VariableInstruction copy = new VariableInstruction(vi.name(), vi.select(), vi.selectAst(), vi.body(), vi.asType(),
                     effectiveVis, vi.asTypeStr(), true, vi.baseUri(), vi.backwardsCompatible(),
-                    vi.required(), vi.isParam(), vi.inScopeNamespaces(), vi.xpathDefaultNamespace()));
+                    vi.required(), vi.isParam(), vi.inScopeNamespaces(), vi.xpathDefaultNamespace());
+            if (targetLocations != null) targetLocations.copy(vi, copy);
+            globalVariables.add(copy);
         }
     }
 
