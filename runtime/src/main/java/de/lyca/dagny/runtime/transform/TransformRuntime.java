@@ -24,7 +24,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BiFunction;
-import java.util.function.Consumer;
 
 /**
  * Core bytecode entry-point facade for compiled XSLT transformations.
@@ -46,15 +45,6 @@ public final class TransformRuntime {
     @FunctionalInterface
     public interface InstructionExecutor {
         void execute(NodeStore store, int contextNode, XmlSerializer serializer);
-    }
-
-    @FunctionalInterface
-    public interface MergePreparer extends BiFunction<NodeStore, Integer, MergeExecutionState> {
-        MergeExecutionState prepare(NodeStore store, int contextNode);
-        @Override
-        default MergeExecutionState apply(NodeStore store, Integer contextNode) {
-            return prepare(store, contextNode != null ? contextNode : NodeStore.NULL_NODE);
-        }
     }
 
     @FunctionalInterface
@@ -333,9 +323,6 @@ public final class TransformRuntime {
     public static int toContextNode(NodeStore store, Item item) { return getController().toContextNode(store, item); }
 
     // --- Merge & AttributeSets ---
-    public static MergeExecutionState prepareMerge(NodeStore store, int contextNode, MergePreparer preparer) { return preparer != null ? preparer.prepare(store, contextNode) : new MergeExecutionState(store, List.of()); }
-    public static MergeExecutionState prepareMerge(NodeStore store, int contextNode, BiFunction<NodeStore, Integer, MergeExecutionState> preparer) { return preparer != null ? preparer.apply(store, contextNode) : new MergeExecutionState(store, List.of()); }
-    public static MergeExecutionState prepareMerge(NodeStore store, Consumer<NodeStore> preparer) { if (preparer != null) preparer.accept(store); return new MergeExecutionState(store, List.of()); }
     public static void applyAttributeSets(String className, NodeStore store, int contextNode, String[] setNames, XmlSerializer serializer) { TransformDispatchSupport.applyAttributeSets(store, contextNode, setNames, serializer); }
 
     // --- Type Validation & Coercion ---

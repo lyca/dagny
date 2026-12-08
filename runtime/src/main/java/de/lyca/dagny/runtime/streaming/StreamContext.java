@@ -16,10 +16,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -137,10 +135,6 @@ public final class StreamContext implements AutoCloseable {
     private final List<StreamAccumulatorInstance> activeAccumulators = new ArrayList<>();
     private Controller boundController;
     private boolean inEndElementHook = false;
-
-    // Legacy stacks for manual overrides if needed
-    private final Map<String, Deque<Sequence>> accumulatorBeforeStacks = new HashMap<>();
-    private final Map<String, Deque<Sequence>> accumulatorAfterStacks = new HashMap<>();
 
     public StreamContext(StaxStreamCursor cursor) {
         this.cursor = Objects.requireNonNull(cursor, "cursor must not be null");
@@ -391,14 +385,7 @@ public final class StreamContext implements AutoCloseable {
             return best.getValue(isAfter, currentNode, depth());
         }
 
-        // 2. Check legacy stacks if manually set
-        Deque<Sequence> stack = isAfter ? accumulatorAfterStacks.get(accName) : accumulatorBeforeStacks.get(accName);
-        if (stack != null && !stack.isEmpty()) {
-            Sequence top = stack.peek();
-            return top != null ? top : Sequence.empty();
-        }
-
-        // 3. Check if declared at all in stylesheet
+        // 2. Check if declared at all in stylesheet
         if (boundController != null) {
             boolean declared = false;
             for (AccumulatorDefinition ad : boundController.currentAccumulators()) {
@@ -432,43 +419,6 @@ public final class StreamContext implements AutoCloseable {
             }
         }
         return false;
-    }
-
-    /**
-     * Sets the active accumulator value at the current depth.
-     */
-    public void setAccumulatorValue(String qnameKey, boolean isAfter, Sequence value) {
-        if (qnameKey == null) return;
-        Sequence eff = value != null ? value : Sequence.empty();
-        Deque<Sequence> stack = isAfter ?
-                accumulatorAfterStacks.computeIfAbsent(qnameKey, k -> new ArrayDeque<>()) :
-                accumulatorBeforeStacks.computeIfAbsent(qnameKey, k -> new ArrayDeque<>());
-        if (!stack.isEmpty()) {
-            stack.pop();
-        }
-        stack.push(eff);
-    }
-
-    /**
-     * Pushes a new pre-descent accumulator value when entering a new element depth (START_ELEMENT).
-     */
-    public void pushAccumulatorDepth(String qnameKey, Sequence beforeVal) {
-        if (qnameKey == null) return;
-        Sequence eff = beforeVal != null ? beforeVal : Sequence.empty();
-        accumulatorBeforeStacks.computeIfAbsent(qnameKey, k -> new ArrayDeque<>()).push(eff);
-    }
-
-    /**
-     * Pops pre-descent value and registers post-descent value when exiting an element (END_ELEMENT).
-     */
-    public void popAccumulatorDepth(String qnameKey, Sequence afterVal) {
-        if (qnameKey == null) return;
-        Deque<Sequence> beforeStack = accumulatorBeforeStacks.get(qnameKey);
-        if (beforeStack != null && !beforeStack.isEmpty()) {
-            beforeStack.pop();
-        }
-        Sequence eff = afterVal != null ? afterVal : Sequence.empty();
-        accumulatorAfterStacks.computeIfAbsent(qnameKey, k -> new ArrayDeque<>()).push(eff);
     }
 
     @Override

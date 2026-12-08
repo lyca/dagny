@@ -11,6 +11,8 @@ import de.lyca.dagny.compiler.xslt.model.ForkInstruction;
 import de.lyca.dagny.compiler.xslt.model.IterateInstruction;
 import de.lyca.dagny.compiler.xslt.model.LiteralText;
 import de.lyca.dagny.compiler.xslt.model.MergeInstruction;
+import de.lyca.dagny.compiler.xslt.model.MergeKeyDefinition;
+import de.lyca.dagny.compiler.xslt.model.MergeSourceDefinition;
 import de.lyca.dagny.compiler.xslt.model.ParamInstruction;
 import de.lyca.dagny.compiler.xslt.model.SortInstruction;
 import de.lyca.dagny.compiler.xslt.model.SourceDocumentInstruction;
@@ -26,6 +28,7 @@ import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -47,7 +50,8 @@ final class FlowInstructionCompiler {
     private static final ClassDesc cdIterateExecutionState = ClassDesc.of("de.lyca.dagny.runtime.transform.IterateRuntime$IterateExecutionState");
     private static final ClassDesc cdCopyRuntime = ClassDesc.of("de.lyca.dagny.runtime.transform.CopyRuntime");
     private static final ClassDesc cdMergeState = ClassDesc.of("de.lyca.dagny.runtime.transform.MergeExecutionState");
-    private static final ClassDesc cdMergePreparer = ClassDesc.of("de.lyca.dagny.runtime.transform.TransformRuntime$MergePreparer");
+    private static final ClassDesc cdMergePreparerUtil = ClassDesc.of("de.lyca.dagny.compiler.codegen.MergePreparer");
+    private static final ClassDesc cdMergePlan = ClassDesc.of("de.lyca.dagny.compiler.codegen.MergePreparer$MergePlan");
 
     private FlowInstructionCompiler() {}
 
@@ -104,7 +108,7 @@ final class FlowInstructionCompiler {
                 analyzeStringList, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap,
                 sourceDocumentIndexMap, namedTemplateMethodMap, ctx, chunkManager);
 
-        emitMergeMethods(clb, thisClass, templateType, cdController, cdNodeStore, cdXmlSerializer, cdCharSequence,
+        emitMergeMethods(clb, thisClass, templateType, cdCompiledStylesheet, cdController, cdNodeStore, cdXmlSerializer, cdCharSequence,
                 cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, mergeList, forEachIndexMap,
                 forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
                 sourceDocumentIndexMap, namedTemplateMethodMap, ctx, chunkManager);
@@ -632,6 +636,7 @@ final class FlowInstructionCompiler {
 
     private static void emitMergeMethods(
             ClassBuilder clb, ClassDesc thisClass, MethodTypeDesc templateType,
+            ClassDesc cdCompiledStylesheet,
             ClassDesc cdController, ClassDesc cdNodeStore, ClassDesc cdXmlSerializer, ClassDesc cdCharSequence,
             ClassDesc cdHelper, ClassDesc cdXPathNode, ClassDesc cdAvt, StylesheetConstantPool constantPool,
             Stylesheet stylesheet, List<MergeInstruction> mergeList,
@@ -641,25 +646,91 @@ final class FlowInstructionCompiler {
             Map<String, String> namedTemplateMethodMap, CompilationContext ctx,
             ChunkManager chunkManager
     ) {
-        MethodTypeDesc mergeType = MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, cdMergePreparer, cdXmlSerializer);
-
         for (int i = 0; i < mergeList.size(); i++) {
             MergeInstruction mi = mergeList.get(i);
             final int miIdx = i;
+            List<MergeSourceDefinition> sources = mi.sources() != null ? mi.sources() : List.of();
+            MergePreparer.SourcePlan[] sourcePlans = new MergePreparer.SourcePlan[sources.size()];
+            List<MergeKeyDefinition> allKeys = new ArrayList<>();
+            for (int s = 0; s < sources.size(); s++) {
+                MergeSourceDefinition src = sources.get(s);
+                List<MergeKeyDefinition> keys = src.mergeKeys() != null ? src.mergeKeys() : List.of();
+                allKeys.addAll(keys);
+                MergePreparer.KeyPlan[] keyPlans = new MergePreparer.KeyPlan[keys.size()];
+                for (int k = 0; k < keys.size(); k++) {
+                    MergeKeyDefinition mk = keys.get(k);
+                    int mkSelectIdx = constantPool.compiledXPathIndex(mk, 0);
+                    int mkBodyIdx = (mk.children() != null && !mk.children().isEmpty()) ? constantPool.compiledBodyIndex(mk) : -1;
+                    keyPlans[k] = new MergePreparer.KeyPlan(mkSelectIdx, mkBodyIdx);
+                }
+                boolean sortBeforeMerge = "yes".equalsIgnoreCase(src.sortBeforeMerge())
+                        || "true".equalsIgnoreCase(src.sortBeforeMerge())
+                        || "1".equals(src.sortBeforeMerge());
+                boolean isStreamable = "yes".equalsIgnoreCase(src.streamable())
+                        || "true".equalsIgnoreCase(src.streamable())
+                        || "1".equals(src.streamable());
+                sourcePlans[s] = new MergePreparer.SourcePlan(
+                        src.name(),
+                        sortBeforeMerge,
+                        isStreamable,
+                        src.baseUri(),
+                        src.useAccumulators(),
+                        constantPool.compiledXPathIndex(src, 0),
+                        constantPool.compiledXPathIndex(src, 1),
+                        constantPool.compiledXPathIndex(src, 2),
+                        keyPlans
+                );
+            }
+            int mergePlanIdx = constantPool.registerObject(new MergePreparer.MergePlan(stylesheet.defaultCollation(), sourcePlans));
 
-            clb.withMethodBody("merge_" + miIdx, mergeType, ClassFile.ACC_PUBLIC, cob -> {
+            clb.withMethodBody("merge_" + miIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
                 constantPool.locationTable().enterMethod("merge_" + miIdx);
                 constantPool.locationTable().emit(cob, mi, stylesheet);
+                int ordersSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                AvtBytecodeCompiler.emitAvtArray(cob, allKeys, MergeKeyDefinition::orderTemplate, MergeKeyDefinition::order, "ascending", false, constantPool, 1, 2, 3);
+                cob.astore(ordersSlot);
+                int langsSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                AvtBytecodeCompiler.emitAvtArray(cob, allKeys, MergeKeyDefinition::langTemplate, MergeKeyDefinition::lang, "", false, constantPool, 1, 2, 3);
+                cob.astore(langsSlot);
+                int caseOrdersSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                AvtBytecodeCompiler.emitAvtArray(cob, allKeys, MergeKeyDefinition::caseOrderTemplate, MergeKeyDefinition::caseOrder, "", false, constantPool, 1, 2, 3);
+                cob.astore(caseOrdersSlot);
+                int dataTypesSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                AvtBytecodeCompiler.emitAvtArray(cob, allKeys, MergeKeyDefinition::dataTypeTemplate, MergeKeyDefinition::dataType, "text", false, constantPool, 1, 2, 3);
+                cob.astore(dataTypesSlot);
+                int collationsSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                AvtBytecodeCompiler.emitAvtArray(cob, allKeys, MergeKeyDefinition::collationTemplate, MergeKeyDefinition::collation, null, false, constantPool, 1, 2, 3);
+                cob.astore(collationsSlot);
+
+                cob.aload(1); // controller
+                cob.aload(0); // compiled stylesheet (this)
                 cob.aload(2); // store
                 cob.iload(3); // contextNode
-                cob.aload(4); // preparer
-                cob.invokestatic(cdHelper, "prepareMerge", MethodTypeDesc.of(
-                        cdMergeState, cdNodeStore, ConstantDescs.CD_int, cdMergePreparer
+                BytecodeCompiler.emitLoadConstant(cob, mergePlanIdx, cdMergePlan);
+                cob.aload(ordersSlot);
+                cob.aload(langsSlot);
+                cob.aload(caseOrdersSlot);
+                cob.aload(dataTypesSlot);
+                cob.aload(collationsSlot);
+                cob.invokestatic(cdMergePreparerUtil, "prepareMerge", MethodTypeDesc.of(
+                        cdMergeState,
+                        cdController,
+                        cdCompiledStylesheet,
+                        cdNodeStore,
+                        ConstantDescs.CD_int,
+                        cdMergePlan,
+                        ConstantDescs.CD_String.arrayType(),
+                        ConstantDescs.CD_String.arrayType(),
+                        ConstantDescs.CD_String.arrayType(),
+                        ConstantDescs.CD_String.arrayType(),
+                        ConstantDescs.CD_String.arrayType()
                 ));
-                cob.astore(6); // state in slot 6
+                int stateSlot = cob.allocateLocal(TypeKind.REFERENCE);
+                int gSlot = cob.allocateLocal(TypeKind.INT);
+                cob.astore(stateSlot);
 
                 cob.iconst_0();
-                cob.istore(7);
+                cob.istore(gSlot);
 
                 Label loopCheck = cob.newLabel();
                 Label loopBody = cob.newLabel();
@@ -668,31 +739,31 @@ final class FlowInstructionCompiler {
 
                 cob.labelBinding(loopBody);
 
-                cob.aload(6);
-                cob.iload(7);
+                cob.aload(stateSlot);
+                cob.iload(gSlot);
                 cob.invokevirtual(cdMergeState, "enterGroup", MethodTypeDesc.of(
                         ConstantDescs.CD_void, ConstantDescs.CD_int
                 ));
 
                 cob.aload(0); // this
                 cob.aload(1); // controller
-                cob.aload(6); // state
-                cob.iload(7); // g
+                cob.aload(stateSlot); // state
+                cob.iload(gSlot); // g
                 cob.invokevirtual(cdMergeState, "getGroupInitialStore", MethodTypeDesc.of(cdNodeStore, ConstantDescs.CD_int));
-                cob.aload(6); // state
-                cob.iload(7); // g
+                cob.aload(stateSlot); // state
+                cob.iload(gSlot); // g
                 cob.invokevirtual(cdMergeState, "getGroupInitialNode", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_int));
-                cob.aload(5); // serializer
+                cob.aload(4); // serializer
                 cob.invokevirtual(thisClass, "mergeAction_" + miIdx, templateType);
 
-                cob.aload(6);
+                cob.aload(stateSlot);
                 cob.invokevirtual(cdMergeState, "exitGroup", MethodTypeDesc.of(ConstantDescs.CD_void));
 
-                cob.iinc(7, 1);
+                cob.iinc(gSlot, 1);
 
                 cob.labelBinding(loopCheck);
-                cob.iload(7);
-                cob.aload(6);
+                cob.iload(gSlot);
+                cob.aload(stateSlot);
                 cob.invokevirtual(cdMergeState, "groupCount", MethodTypeDesc.of(ConstantDescs.CD_int));
                 cob.if_icmplt(loopBody);
 

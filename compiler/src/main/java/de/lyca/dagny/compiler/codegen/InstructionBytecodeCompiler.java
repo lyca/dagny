@@ -69,7 +69,6 @@ import java.util.Map;
 
 final class InstructionBytecodeCompiler {
     private static final ClassDesc CD_SEQUENCE = XPathBytecodeCompiler.CD_SEQUENCE;
-    private static final ClassDesc CD_MERGE_PREPARER = ClassDesc.of("de.lyca.dagny.runtime.transform.TransformRuntime$MergePreparer");
     private static final ClassDesc CD_DYNAMIC_EVALUATOR = ClassDesc.of("de.lyca.dagny.runtime.transform.TransformRuntime$DynamicEvaluator");
     private static final ClassDesc CD_COPY_RUNTIME = ClassDesc.of("de.lyca.dagny.runtime.transform.CopyRuntime");
     private static final ClassDesc CD_DOCUMENT_RUNTIME = ClassDesc.of("de.lyca.dagny.runtime.transform.DocumentRuntime");
@@ -85,7 +84,6 @@ final class InstructionBytecodeCompiler {
             MethodTypeDesc applyTemplatesSelectType,
             MethodTypeDesc applyTemplatesSelectAndSortType,
             MethodTypeDesc forEachType,
-            MethodTypeDesc mergeType,
             ClassDesc cdController,
             ClassDesc cdNodeStore,
             ClassDesc cdXmlSerializer,
@@ -182,7 +180,6 @@ final class InstructionBytecodeCompiler {
                         ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(),
                         ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String, ConstantDescs.CD_String, cdXmlSerializer),
                 MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, cdXPathNode, cdXmlSerializer),
-                MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, CD_MERGE_PREPARER, cdXmlSerializer),
                 cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt,
                 constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap,
                 analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap,
@@ -816,11 +813,8 @@ final class InstructionBytecodeCompiler {
 
     private static void emitMerge(CodeBuilder cob, MergeInstruction mi, InstructionContext ctx) {
         int miIdx = ctx.currentMergeIndexMap().get(mi);
-        TransformRuntime.MergePreparer preparer = (store, contextNode) -> MergePreparer.prepareMerge(store, contextNode, mi);
-        int idx = ctx.constantPool().registerObject(preparer);
-        cob.aload(0).aload(1).aload(2).iload(3);
-        BytecodeCompiler.emitLoadConstant(cob, idx, CD_MERGE_PREPARER);
-        cob.aload(4).invokevirtual(ctx.thisClass(), "merge_" + miIdx, ctx.mergeType());
+        cob.aload(0).aload(1).aload(2).iload(3).aload(4)
+                .invokevirtual(ctx.thisClass(), "merge_" + miIdx, ctx.templateType());
     }
 
     private static void emitChunkCall(CodeBuilder cob, ClassDesc thisClass, MethodTypeDesc templateType,

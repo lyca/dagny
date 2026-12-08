@@ -11,6 +11,7 @@ import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
 import de.lyca.dagny.compiler.xslt.model.SortInstruction;
 import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.nodestore.NamePool;
+import de.lyca.dagny.runtime.transform.CompiledBodyIndexTable;
 import de.lyca.dagny.runtime.transform.TransformFunctionHelper;
 
 import java.lang.classfile.CodeBuilder;
@@ -47,6 +48,7 @@ public final class StylesheetConstantPool {
     private Map<String, String> stylesheetNamespaces = Map.of();
     private IdentityHashMap<SortInstruction, Integer> sortBodyIndices = new IdentityHashMap<>();
     private AuxExprPatternBytecodeCompiler.AuxCollection auxExprPatterns;
+    private CompiledBodyIndexTable unifiedIndexTable;
     private ClassDesc inlineOwnerClass;
     private NamePool namePool;
     private final SourceLocationTableCompiler locationTable = new SourceLocationTableCompiler();
@@ -87,6 +89,14 @@ public final class StylesheetConstantPool {
 
     void setAuxExprPatterns(AuxExprPatternBytecodeCompiler.AuxCollection auxExprPatterns) {
         this.auxExprPatterns = auxExprPatterns;
+    }
+
+    void setUnifiedIndexTable(CompiledBodyIndexTable unifiedIndexTable) {
+        this.unifiedIndexTable = unifiedIndexTable;
+    }
+
+    int compiledBodyIndex(Object key) {
+        return unifiedIndexTable != null && key != null ? unifiedIndexTable.indexOf(key) : -1;
     }
 
     int compiledXPathIndex(Object key, int slot) {

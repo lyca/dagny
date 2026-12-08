@@ -12,7 +12,6 @@ import de.lyca.dagny.runtime.transform.TransformFunctionHelper;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.transform.TypeValidator;
 import de.lyca.dagny.runtime.type.SequenceType;
-import de.lyca.dagny.runtime.type.SequenceTypeParser;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import java.util.ArrayList;
@@ -48,15 +47,19 @@ public record FunctionDefinition(
     public FunctionDefinition(String name, String namespaceUri, String asType, String visibility, List<ParamInstruction> params, List<XsltInstruction> body, SequenceType asSequenceType, String declaredVisibility, boolean cached, String newEachTime, Object declaringStylesheet) {
         this(name, namespaceUri, asType, visibility, params, body, asSequenceType, declaredVisibility, cached, newEachTime, declaringStylesheet, "unclassified");
     }
+
     public FunctionDefinition(String name, String namespaceUri, String asType, String visibility, List<ParamInstruction> params, List<XsltInstruction> body, SequenceType asSequenceType, String declaredVisibility, boolean cached, String newEachTime, String streamability) {
         this(name, namespaceUri, asType, visibility, params, body, asSequenceType, declaredVisibility, cached, newEachTime, null, streamability);
     }
+
     public FunctionDefinition(String name, String namespaceUri, String asType, String visibility, List<ParamInstruction> params, List<XsltInstruction> body, SequenceType asSequenceType, String declaredVisibility, boolean cached, String newEachTime) {
         this(name, namespaceUri, asType, visibility, params, body, asSequenceType, declaredVisibility, cached, newEachTime, null, "unclassified");
     }
+
     public FunctionDefinition(String name, String namespaceUri, String asType, String visibility, List<ParamInstruction> params, List<XsltInstruction> body, SequenceType asSequenceType, String declaredVisibility, boolean cached) {
         this(name, namespaceUri, asType, visibility, params, body, asSequenceType, declaredVisibility, cached, "maybe", null);
     }
+
     public FunctionDefinition(String name, String namespaceUri, String asType, String visibility, List<ParamInstruction> params, List<XsltInstruction> body, SequenceType asSequenceType, String declaredVisibility) {
         this(name, namespaceUri, asType, visibility, params, body, asSequenceType, declaredVisibility, false);
     }
@@ -67,10 +70,6 @@ public record FunctionDefinition(
 
     public FunctionDefinition(String name, String asType, String visibility, List<ParamInstruction> params, List<XsltInstruction> body, SequenceType asSequenceType) {
         this(name, asType, visibility, params, body, asSequenceType, visibility);
-    }
-
-    public FunctionDefinition(String name, String asType, String visibility, List<ParamInstruction> params, List<XsltInstruction> body) {
-        this(name, asType, visibility, params, body, (asType != null && !asType.isBlank()) ? SequenceTypeParser.parse(asType.trim()) : null, visibility);
     }
 
     public FunctionDefinition withStreamability(String newStreamability) {

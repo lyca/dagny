@@ -5,12 +5,16 @@ package de.lyca.dagny.compiler.streaming;
 
 import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.runtime.error.StructuredQName;
 import de.lyca.dagny.runtime.streaming.StaxStreamCursor;
 import de.lyca.dagny.runtime.streaming.StreamContext;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
+import de.lyca.dagny.runtime.transform.AccumulatorDefinition;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.DynamicContext;
 import de.lyca.dagny.runtime.transform.Executable;
+import de.lyca.dagny.runtime.transform.RuleBook;
+import de.lyca.dagny.runtime.transform.StaticContext;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.Sequence;
@@ -21,6 +25,8 @@ import org.junit.jupiter.api.Test;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamReader;
 import java.io.StringReader;
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -92,23 +98,50 @@ class StreamFocusXPathTest {
     @DisplayName("XPath accumulator-before and accumulator-after resolve directly via StreamContext")
     void testAccumulatorFunctionsInStreamingMode() throws Exception {
         String xml = "<doc><row num=\"1\"/><row num=\"2\"/></doc>";
-        try (StreamContext streamCtx = createStreamContext(xml)) {
-            streamCtx.next(); // <doc>
-            streamCtx.pushAccumulatorDepth("row-count", IntegerValue.of(0));
+        AccumulatorDefinition accDef = new AccumulatorDefinition() {
+            @Override public String name() { return "row-count"; }
+            @Override public String qnameKey() { return "row-count"; }
+            @Override public String asType() { return "xs:integer"; }
+            @Override public boolean streamable() { return true; }
+            @Override public int importPrecedence() { return 0; }
+            @Override public Sequence evaluateInitialValue(Controller ctrl) { return IntegerValue.of(0); }
+            @Override public Sequence evaluateStartTag(StreamedNodeItem node, Sequence currentVal, Controller ctrl) {
+                if ("row".equals(node.localName())) {
+                    long n = ((IntegerValue) currentVal.head()).asLong();
+                    return IntegerValue.of(n + 1);
+                }
+                return currentVal;
+            }
+            @Override public Sequence evaluateEndTag(StreamedNodeItem node, Sequence currentVal, Controller ctrl) {
+                if ("row".equals(node.localName())) {
+                    long n = ((IntegerValue) currentVal.head()).asLong();
+                    return IntegerValue.of(n * 10);
+                }
+                return currentVal;
+            }
+        };
+        Executable exec = new Executable(
+                StaticContext.empty(), List.of(), Map.of(),
+                Map.of(StructuredQName.of("", "", "row-count"), accDef),
+                RuleBook.empty(), null, List.of(), Map.of(), Map.of(), null, null, Map.of(),
+                null, null, Map.of(), Map.of(), null, Map.of(), Map.of()
+        );
 
-            Controller controller = new Controller(Executable.empty(), DynamicContext.standard());
+        try (StreamContext streamCtx = createStreamContext(xml)) {
+            Controller controller = new Controller(exec, DynamicContext.standard());
             controller.pushStreamContext(streamCtx);
+            streamCtx.initAccumulators(controller, "#all");
 
             try {
+                streamCtx.next(); // <doc>
                 // Advance to <row num="1">
                 streamCtx.nextChildElement(streamCtx.depth());
-                streamCtx.pushAccumulatorDepth("row-count", IntegerValue.of(1));
 
                 XPathNode accBeforeAst = XPathParser.parse("accumulator-before('row-count')");
                 Sequence beforeVal = controller.evalSequence(streamCtx.currentNode(), accBeforeAst);
                 assertThat(beforeVal).isEqualTo(IntegerValue.of(1));
 
-                streamCtx.popAccumulatorDepth("row-count", IntegerValue.of(10));
+                streamCtx.next(); // </row>
                 XPathNode accAfterAst = XPathParser.parse("accumulator-after('row-count')");
                 Sequence afterVal = controller.evalSequence(streamCtx.currentNode(), accAfterAst);
                 assertThat(afterVal).isEqualTo(IntegerValue.of(10));

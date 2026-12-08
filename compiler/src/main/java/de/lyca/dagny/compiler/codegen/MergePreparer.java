@@ -3,12 +3,6 @@
 
 package de.lyca.dagny.compiler.codegen;
 
-import de.lyca.dagny.compiler.xpath.ast.XPathNode;
-import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
-import de.lyca.dagny.compiler.xslt.model.MergeInstruction;
-import de.lyca.dagny.compiler.xslt.model.MergeKeyDefinition;
-import de.lyca.dagny.compiler.xslt.model.MergeSourceDefinition;
-import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.collation.Collation;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
 import de.lyca.dagny.runtime.error.DynamicError;
@@ -16,12 +10,9 @@ import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 import de.lyca.dagny.runtime.fn.NodeCopyAndSnapshotFunctions;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
-import de.lyca.dagny.runtime.transform.CompiledBodyRef;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
-import de.lyca.dagny.runtime.transform.CompiledXPathRef;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.Controller.MergeGroup;
-import de.lyca.dagny.runtime.transform.ControllerEvaluationHelper;
 import de.lyca.dagny.runtime.transform.DocumentRuntime;
 import de.lyca.dagny.runtime.transform.MergeExecutionState;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
@@ -45,7 +36,6 @@ import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -54,11 +44,34 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * Prepares and executes xsl:merge operations.
+ * Runtime orchestrator for compiled {@code xsl:merge} instructions.
+ * All AVTs and expressions are pre-compiled into bytecode methods on {@link CompiledStylesheet}.
  */
 public final class MergePreparer {
 
     private MergePreparer() {}
+
+    public record KeyPlan(
+            int selectXPathIdx,
+            int bodyIdx
+    ) {}
+
+    public record SourcePlan(
+            String name,
+            boolean sortBeforeMerge,
+            boolean streamable,
+            String baseUri,
+            String useAccumulators,
+            int forEachItemXPathIdx,
+            int forEachSourceXPathIdx,
+            int selectXPathIdx,
+            KeyPlan[] keys
+    ) {}
+
+    public record MergePlan(
+            String defaultCollation,
+            SourcePlan[] sources
+    ) {}
 
     private record MergeKeyProperty(
             boolean descending,
@@ -92,48 +105,61 @@ public final class MergePreparer {
         }
     }
 
-    public static MergeExecutionState prepareMerge(NodeStore store, int contextNode, MergeInstruction mi) {
-        List<MergeSourceDefinition> sources = mi.sources();
-        if (sources == null || sources.isEmpty()) {
+    public static MergeExecutionState prepareMerge(
+            Controller ctrl,
+            CompiledStylesheet compiled,
+            NodeStore store,
+            int contextNode,
+            MergePlan plan,
+            String[] orders,
+            String[] langs,
+            String[] caseOrders,
+            String[] dataTypes,
+            String[] collations
+    ) {
+        SourcePlan[] sources = plan != null ? plan.sources() : null;
+        if (sources == null || sources.length == 0) {
             return new MergeExecutionState(store, List.of());
         }
 
-        int numSources = sources.size();
-        int numKeys = sources.get(0).mergeKeys().size();
-        Controller ctrl = TransformRuntime.getController();
-        CompiledStylesheet compiled = (ctrl != null && ctrl.activeCompiledStylesheet() != null)
-                ? ctrl.activeCompiledStylesheet()
-                : TransformRuntime.getActiveStylesheet();
-        Stylesheet currentSheet = (Stylesheet) ctrl.getAttachment("stylesheet");
-        String defaultCollation = currentSheet != null ? currentSheet.defaultCollation() : CollationRegistry.CODEPOINT_URI;
+        int numSources = sources.length;
+        int numKeys = sources[0].keys().length;
+        Controller effCtrl = ctrl != null ? ctrl : TransformRuntime.getController();
+        CompiledStylesheet effCompiled = compiled != null ? compiled
+                : (effCtrl.activeCompiledStylesheet() != null
+                ? effCtrl.activeCompiledStylesheet()
+                : TransformRuntime.getActiveStylesheet());
+        String defaultCollation = plan.defaultCollation() != null ? plan.defaultCollation() : CollationRegistry.CODEPOINT_URI;
 
         // 1. Verify merge-key attribute consistency across sources (XTDE2210)
         MergeKeyProperty[] keyProps = new MergeKeyProperty[numKeys];
         for (int k = 0; k < numKeys; k++) {
             for (int s = 0; s < numSources; s++) {
-                MergeSourceDefinition src = sources.get(s);
-                MergeKeyDefinition mk = src.mergeKeys().get(k);
+                SourcePlan src = sources[s];
+                int flatIdx = s * numKeys + k;
 
-                Object orderAvt = mk.orderTemplate() != null ? mk.orderTemplate() : mk.order();
-                String order = orderAvt != null ? TransformRuntime.evaluateAvt(store, contextNode, orderAvt).trim() : "ascending";
+                String rawOrder = (orders != null && flatIdx < orders.length) ? orders[flatIdx] : null;
+                String order = rawOrder != null ? rawOrder.trim() : "ascending";
                 if (!"ascending".equalsIgnoreCase(order) && !"descending".equalsIgnoreCase(order)) {
                     throw new DynamicError("XTDE0030", "Invalid order on xsl:merge-key: " + order);
                 }
                 order = order.toLowerCase();
 
-                Object langAvt = mk.langTemplate() != null ? mk.langTemplate() : mk.lang();
-                String lang = langAvt != null ? TransformRuntime.evaluateAvt(store, contextNode, langAvt).trim() : "";
-                Object caseOrderAvt = mk.caseOrderTemplate() != null ? mk.caseOrderTemplate() : mk.caseOrder();
-                String caseOrder = caseOrderAvt != null ? TransformRuntime.evaluateAvt(store, contextNode, caseOrderAvt).trim() : "";
+                String rawLang = (langs != null && flatIdx < langs.length) ? langs[flatIdx] : null;
+                String lang = rawLang != null ? rawLang.trim() : "";
+
+                String rawCaseOrder = (caseOrders != null && flatIdx < caseOrders.length) ? caseOrders[flatIdx] : null;
+                String caseOrder = rawCaseOrder != null ? rawCaseOrder.trim() : "";
                 if (!caseOrder.isEmpty() && !"lower-first".equalsIgnoreCase(caseOrder) && !"upper-first".equalsIgnoreCase(caseOrder)) {
                     throw new DynamicError("XTDE0030", "Invalid case-order on xsl:merge-key: " + caseOrder);
                 }
                 caseOrder = caseOrder.toLowerCase();
 
-                Object dataTypeAvt = mk.dataTypeTemplate() != null ? mk.dataTypeTemplate() : mk.dataType();
-                String dataType = dataTypeAvt != null ? TransformRuntime.evaluateAvt(store, contextNode, dataTypeAvt).trim() : "text";
-                Object collationAvt = mk.collationTemplate() != null ? mk.collationTemplate() : mk.collation();
-                String rawCollation = collationAvt != null ? TransformRuntime.evaluateAvt(store, contextNode, collationAvt).trim() : null;
+                String rawDataType = (dataTypes != null && flatIdx < dataTypes.length) ? dataTypes[flatIdx] : null;
+                String dataType = rawDataType != null ? rawDataType.trim() : "text";
+
+                String rawCollationVal = (collations != null && flatIdx < collations.length) ? collations[flatIdx] : null;
+                String rawCollation = rawCollationVal != null ? rawCollationVal.trim() : null;
                 String baseUri = src.baseUri() != null ? src.baseUri() : TransformRuntime.currentBaseUri();
                 String resolvedCollationUri = rawCollation != null ? resolveCollationUri(rawCollation, baseUri, defaultCollation) : null;
 
@@ -154,7 +180,7 @@ public final class MergePreparer {
 
         // 2. Collect valid source names
         Set<String> validSourceNames = new HashSet<>();
-        for (MergeSourceDefinition src : sources) {
+        for (SourcePlan src : sources) {
             if (src.name() != null && !src.name().isEmpty()) {
                 validSourceNames.add(src.name());
             }
@@ -163,35 +189,27 @@ public final class MergePreparer {
         // 3. Extract input sequences
         List<MergeInputSequence> inputSequences = new ArrayList<>();
         for (int s = 0; s < numSources; s++) {
-            MergeSourceDefinition src = sources.get(s);
+            SourcePlan src = sources[s];
             String srcName = src.name();
-            boolean sortBeforeMerge = "yes".equalsIgnoreCase(src.sortBeforeMerge())
-                    || "true".equalsIgnoreCase(src.sortBeforeMerge())
-                    || "1".equals(src.sortBeforeMerge());
-            boolean isStreamable = "yes".equalsIgnoreCase(src.streamable())
-                    || "true".equalsIgnoreCase(src.streamable())
-                    || "1".equals(src.streamable());
+            boolean sortBeforeMerge = src.sortBeforeMerge();
+            boolean isStreamable = src.streamable();
 
-            Object srcForEachItemRef = wrapCompiledXPath(compiled, src, 0, src.forEachItemAst());
-            Object srcForEachSourceRef = wrapCompiledXPath(compiled, src, 1, src.forEachSourceAst());
-            Object srcSelectRef = wrapCompiledXPath(compiled, src, 2, src.selectAst());
-
-            if (srcForEachItemRef != null) {
-                Sequence anchors = ctrl.evalSequence(store, contextNode, srcForEachItemRef);
+            if (src.forEachItemXPathIdx() >= 0) {
+                Sequence anchors = effCompiled.invokeCompiledXPath(src.forEachItemXPathIdx(), effCtrl, store, contextNode);
                 int numAnchors = anchors.size();
                 for (int a = 0; a < numAnchors; a++) {
                     Item anchor = anchors.itemAt(a);
-                    Sequence rawItems = evalSequenceWithFocus(ctrl, store, anchor, a + 1, numAnchors, srcSelectRef);
+                    Sequence rawItems = evalCompiledXPathWithFocus(effCtrl, effCompiled, store, anchor, a + 1, numAnchors, src.selectXPathIdx());
                     if (isStreamable) {
                         rawItems = NodeCopyAndSnapshotFunctions.snapshot(rawItems);
                     }
-                    List<MergeItem> mItems = buildMergeItems(ctrl, compiled, store, rawItems, src, numKeys);
+                    List<MergeItem> mItems = buildMergeItems(effCtrl, effCompiled, store, rawItems, src, numKeys);
                     MergeInputSequence inSeq = new MergeInputSequence(s, srcName, a, mItems);
                     processInputSequence(inSeq, sortBeforeMerge, keyProps);
                     inputSequences.add(inSeq);
                 }
-            } else if (srcForEachSourceRef != null) {
-                Sequence uriSeq = ctrl.evalSequence(store, contextNode, srcForEachSourceRef);
+            } else if (src.forEachSourceXPathIdx() >= 0) {
+                Sequence uriSeq = effCompiled.invokeCompiledXPath(src.forEachSourceXPathIdx(), effCtrl, store, contextNode);
                 int numUris = uriSeq.size();
                 for (int a = 0; a < numUris; a++) {
                     Item itm = uriSeq.itemAt(a);
@@ -200,38 +218,40 @@ public final class MergePreparer {
                     }
                     String uriStr = itm.stringValue();
                     NodeStore docStore = DocumentRuntime.loadSourceDocumentResolved(store, contextNode, uriStr, src.baseUri());
-                    if (ctrl != null && src.useAccumulators() != null) {
+                    if (src.useAccumulators() != null) {
                         String ua = src.useAccumulators().trim();
                         if ("#all".equals(ua)) {
                             Set<String> all = new HashSet<>();
-                            for (var ad : ctrl.currentAccumulators()) {
+                            for (var ad : effCtrl.currentAccumulators()) {
                                 all.add(ad.name());
                                 all.add(ad.qnameKey());
                             }
-                            ctrl.setApplicableAccumulators(docStore, all);
+                            effCtrl.setApplicableAccumulators(docStore, all);
                         } else if (ua.isEmpty() || "#none".equals(ua)) {
-                            ctrl.setApplicableAccumulators(docStore, Set.of());
+                            effCtrl.setApplicableAccumulators(docStore, Set.of());
                         } else {
                             Set<String> accSet = new HashSet<>(Arrays.asList(ua.split("\\s+")));
-                            ctrl.setApplicableAccumulators(docStore, accSet);
+                            effCtrl.setApplicableAccumulators(docStore, accSet);
                         }
                     }
                     NodeItem docNode = NodeItem.of(docStore, docStore.getDocumentNode());
-                    Sequence rawItems = evalSequenceWithFocus(ctrl, docStore, docNode, a + 1, numUris, srcSelectRef);
+                    Sequence rawItems = evalCompiledXPathWithFocus(effCtrl, effCompiled, docStore, docNode, a + 1, numUris, src.selectXPathIdx());
                     if (isStreamable) {
                         rawItems = NodeCopyAndSnapshotFunctions.snapshot(rawItems);
                     }
-                    List<MergeItem> mItems = buildMergeItems(ctrl, compiled, docStore, rawItems, src, numKeys);
+                    List<MergeItem> mItems = buildMergeItems(effCtrl, effCompiled, docStore, rawItems, src, numKeys);
                     MergeInputSequence inSeq = new MergeInputSequence(s, srcName, a, mItems);
                     processInputSequence(inSeq, sortBeforeMerge, keyProps);
                     inputSequences.add(inSeq);
                 }
             } else {
-                Sequence rawItems = ctrl.evalSequence(store, contextNode, srcSelectRef);
+                Sequence rawItems = src.selectXPathIdx() >= 0
+                        ? effCompiled.invokeCompiledXPath(src.selectXPathIdx(), effCtrl, store, contextNode)
+                        : Sequence.empty();
                 if (isStreamable) {
                     rawItems = NodeCopyAndSnapshotFunctions.snapshot(rawItems);
                 }
-                List<MergeItem> mItems = buildMergeItems(ctrl, compiled, store, rawItems, src, numKeys);
+                List<MergeItem> mItems = buildMergeItems(effCtrl, effCompiled, store, rawItems, src, numKeys);
                 MergeInputSequence inSeq = new MergeInputSequence(s, srcName, 0, mItems);
                 processInputSequence(inSeq, sortBeforeMerge, keyProps);
                 inputSequences.add(inSeq);
@@ -297,55 +317,59 @@ public final class MergePreparer {
         return new MergeExecutionState(store, groups, groupErrors);
     }
 
-    private static Object wrapCompiledXPath(CompiledStylesheet compiled, Object key, int slot, XPathNode ast) {
-        if (ast == null) return null;
-        int idx = compiled != null ? compiled.compiledXPathIndex(key, slot) : -1;
-        return idx >= 0 ? new CompiledXPathRef(idx, ast) : ast;
-    }
-
-    private static Sequence evalSequenceWithFocus(Controller ctrl, NodeStore defaultStore, Item contextItem, int position, int size, Object expr) {
-        if (expr == null) return Sequence.empty();
-        Controller effCtrl = ctrl != null ? ctrl : TransformRuntime.getController();
-        if (effCtrl != null) {
-            return ControllerEvaluationHelper.evalSequenceWithFocus(effCtrl, contextItem, position, size, expr);
-        }
-        Object fallbackAst = (expr instanceof CompiledXPathRef ref) ? ref.fallbackAst() : expr;
-        if (!(fallbackAst instanceof XPathNode ast)) {
+    private static Sequence evalCompiledXPathWithFocus(
+            Controller ctrl, CompiledStylesheet compiled, NodeStore defaultStore,
+            Item contextItem, int position, int size, int xpathIdx
+    ) {
+        if (xpathIdx < 0) {
             return Sequence.empty();
         }
-        NodeStore store = (contextItem instanceof NodeItem ni) ? ni.nodeStore() : defaultStore;
-        int nodeId = (contextItem instanceof NodeItem ni) ? ni.nodeId() : NodeStore.NULL_NODE;
-        XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(
-                store,
-                nodeId,
-                position,
-                size,
-                Collections.emptyMap(),
-                contextItem
-        );
-        return XPathEvaluator.eval(ast, ctx);
+        if (contextItem instanceof NodeItem ni) {
+            ctrl.pushIteration(position, size);
+            try {
+                return compiled.invokeCompiledXPath(xpathIdx, ctrl, ni.nodeStore(), ni.nodeId());
+            } finally {
+                ctrl.popIteration();
+            }
+        }
+        ctrl.pushIteration(position, size, contextItem);
+        try {
+            return compiled.invokeCompiledXPath(xpathIdx, ctrl, defaultStore, NodeStore.NULL_NODE);
+        } finally {
+            ctrl.popIteration();
+        }
     }
 
-    private static Sequence evalMergeKeyBodyWithFocus(Controller ctrl, CompiledStylesheet compiled, Item contextItem, int position, int size, MergeKeyDefinition mk) {
-        Controller effCtrl = ctrl != null ? ctrl : TransformRuntime.getController();
-        CompiledStylesheet effCompiled = compiled != null ? compiled
-                : (effCtrl != null && effCtrl.activeCompiledStylesheet() != null
-                ? effCtrl.activeCompiledStylesheet()
-                : TransformRuntime.getActiveStylesheet());
-        int bodyIdx = effCompiled != null ? effCompiled.compiledBodyIndex(mk) : -1;
+    private static Sequence evalCompiledBodyWithFocus(
+            Controller ctrl, CompiledStylesheet compiled, NodeStore defaultStore,
+            Item contextItem, int position, int size, int bodyIdx
+    ) {
         if (bodyIdx < 0) {
             return Sequence.empty();
         }
         TransformRuntime.enterTemporaryOutputState();
         try {
-            return ControllerEvaluationHelper.evalSequenceWithFocus(effCtrl, contextItem, position, size, new CompiledBodyRef(bodyIdx));
+            if (contextItem instanceof NodeItem ni) {
+                ctrl.pushIteration(position, size);
+                try {
+                    return compiled.invokeCompiledBody(bodyIdx, ctrl, ni.nodeStore(), ni.nodeId());
+                } finally {
+                    ctrl.popIteration();
+                }
+            }
+            ctrl.pushIteration(position, size, contextItem);
+            try {
+                return compiled.invokeCompiledBody(bodyIdx, ctrl, defaultStore, NodeStore.NULL_NODE);
+            } finally {
+                ctrl.popIteration();
+            }
         } finally {
             TransformRuntime.exitTemporaryOutputState();
         }
     }
 
     private static List<MergeItem> buildMergeItems(
-            Controller ctrl, CompiledStylesheet compiled, NodeStore defaultStore, Sequence rawItems, MergeSourceDefinition src, int numKeys
+            Controller ctrl, CompiledStylesheet compiled, NodeStore defaultStore, Sequence rawItems, SourcePlan src, int numKeys
     ) {
         if (rawItems == null || rawItems.isEmpty()) {
             return new ArrayList<>();
@@ -356,13 +380,12 @@ public final class MergePreparer {
             Item itm = rawItems.itemAt(j);
             Sequence[] keys = new Sequence[numKeys];
             for (int k = 0; k < numKeys; k++) {
-                MergeKeyDefinition mk = src.mergeKeys().get(k);
+                KeyPlan mk = src.keys()[k];
                 Sequence kSeq;
-                Object mkSelectRef = wrapCompiledXPath(compiled, mk, 0, mk.selectAst());
-                if (mkSelectRef != null) {
-                    kSeq = evalSequenceWithFocus(ctrl, defaultStore, itm, 1, 1, mkSelectRef);
-                } else if (mk.children() != null && !mk.children().isEmpty()) {
-                    kSeq = evalMergeKeyBodyWithFocus(ctrl, compiled, itm, 1, 1, mk);
+                if (mk.selectXPathIdx() >= 0) {
+                    kSeq = evalCompiledXPathWithFocus(ctrl, compiled, defaultStore, itm, 1, 1, mk.selectXPathIdx());
+                } else if (mk.bodyIdx() >= 0) {
+                    kSeq = evalCompiledBodyWithFocus(ctrl, compiled, defaultStore, itm, 1, 1, mk.bodyIdx());
                 } else {
                     kSeq = itm != null ? itm : Sequence.empty();
                 }
@@ -514,33 +537,6 @@ public final class MergePreparer {
         }
     }
 
-    private static int compareDateValues(DateValue d1, DateValue d2) {
-        java.time.ZoneOffset off1 = d1.offset();
-        java.time.ZoneOffset off2 = d2.offset();
-        if (off1 == null && off2 == null) {
-            return d1.asLocalDate().compareTo(d2.asLocalDate());
-        }
-        java.time.ZoneOffset defaultTz = BuiltInFunctions.currentImplicitZoneOffset();
-        java.time.ZoneOffset eff1 = off1 != null ? off1 : defaultTz;
-        java.time.ZoneOffset eff2 = off2 != null ? off2 : defaultTz;
-        return d1.asLocalDate().atStartOfDay().atOffset(eff1).toInstant()
-                .compareTo(d2.asLocalDate().atStartOfDay().atOffset(eff2).toInstant());
-    }
-
-    private static int compareTimeValues(TimeValue t1, TimeValue t2) {
-        java.time.ZoneOffset off1 = t1.offset();
-        java.time.ZoneOffset off2 = t2.offset();
-        if (off1 == null && off2 == null) {
-            return t1.asLocalTime().compareTo(t2.asLocalTime());
-        }
-        java.time.ZoneOffset defaultTz = BuiltInFunctions.currentImplicitZoneOffset();
-        java.time.ZoneOffset eff1 = off1 != null ? off1 : defaultTz;
-        java.time.ZoneOffset eff2 = off2 != null ? off2 : defaultTz;
-        java.time.LocalDate epoch = java.time.LocalDate.of(1972, 1, 1);
-        return epoch.atTime(t1.asLocalTime()).atOffset(eff1).toInstant()
-                .compareTo(epoch.atTime(t2.asLocalTime()).atOffset(eff2).toInstant());
-    }
-
     private static int compareDurations(DurationValue d1, DurationValue d2, String errorCode) {
         if (d1.durationType() == AtomicType.YEAR_MONTH_DURATION && d2.durationType() == AtomicType.YEAR_MONTH_DURATION) {
             int m1 = d1.sign() * (d1.years() * 12 + d1.months());
@@ -590,5 +586,4 @@ public final class MergePreparer {
     private static boolean isStringLike(Item it) {
         return it instanceof StringValue || it instanceof UntypedAtomic || it instanceof AnyUriValue;
     }
-
 }

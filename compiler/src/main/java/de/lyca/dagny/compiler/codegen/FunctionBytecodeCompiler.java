@@ -17,7 +17,6 @@ import de.lyca.dagny.compiler.xslt.model.SourceDocumentInstruction;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 import de.lyca.dagny.runtime.type.SequenceType;
-import de.lyca.dagny.runtime.type.SequenceTypeParser;
 
 import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
@@ -237,7 +236,7 @@ final class FunctionBytecodeCompiler {
                         ConstantDescs.CD_int, ConstantDescs.CD_boolean));
         cob.istore(prevDynEvalSlot);
 
-        SequenceType returnType = resolveReturnType(fn);
+        SequenceType returnType = fn.asSequenceType();
 
         cob.trying(tryBlock -> {
             emitParameterBindings(tryBlock, constantPool, stylesheet, fn, fnName);
@@ -402,15 +401,5 @@ final class FunctionBytecodeCompiler {
         return body.get(0) instanceof SequenceInstruction seq
                 && (seq.select() != null || seq.selectAst() != null)
                 && (seq.children() == null || seq.children().isEmpty());
-    }
-
-    private static SequenceType resolveReturnType(FunctionDefinition fn) {
-        if (fn.asSequenceType() != null) {
-            return fn.asSequenceType();
-        }
-        if (fn.asType() != null && !fn.asType().isBlank()) {
-            return SequenceTypeParser.parse(fn.asType().trim());
-        }
-        return null;
     }
 }

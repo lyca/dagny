@@ -202,6 +202,7 @@ public final class BytecodeCompiler {
         constantPool.setAuxExprPatterns(auxExprPatterns);
         CompiledBodyIndexTable unifiedIndexTable = new CompiledBodyIndexTable(
                 auxBodies.allKeyed(), auxExprPatterns.xpathIndices(), auxExprPatterns.runtimePatternIndices());
+        constantPool.setUnifiedIndexTable(unifiedIndexTable);
 
         List<ForEachInstruction> forEachList = AstConstantBytecodeHelper.collectAll(allInstructionBodies, ForEachInstruction.class);
         Map<ForEachInstruction, Integer> forEachIndexMap = AstConstantBytecodeHelper.indexMap(forEachList);
