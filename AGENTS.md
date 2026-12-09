@@ -36,7 +36,6 @@
   Generated-by: Antigravity
   ```
 - **Authorship**: Never include AI/agent in author or `Co-Authored-By`.
-- **Untracked Docs**: `docs/worklogs/PHASE_1_W3C_TYPSYSTEM_UND_SPEC_COMPLIANCE.md`, `docs/worklogs/PHASE_2_STATE_ISOLATION_UND_LOOM_READINESS.md` and following are local scratchpads. NEVER stage or commit them!
 
 **Workflow & Interaction**
 - **Verification**: Run `./scripts/gradle_compact.py check` before finishing tasks. For targeted W3C tests, use `./scripts/gradle_compact.py :test-harness:w3cTest -PtestSet="<set>"`.
