@@ -4,10 +4,13 @@
 package de.lyca.dagny.runtime.xdm;
 
 import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.error.TypeError;
+import de.lyca.dagny.runtime.error.XPathException;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import org.junit.jupiter.api.Test;
+import java.lang.reflect.Modifier;
 import java.math.BigDecimal;
 import java.math.BigInteger;
 
@@ -72,7 +75,7 @@ class XdmCoercionTest {
         Sequence seq = Sequence.of(IntegerValue.of(1), IntegerValue.of(2));
         // A sequence of multiple items whose first item is NOT a node throws FORG0006
         assertThatThrownBy(() -> XdmCoercion.effectiveBooleanValue(seq))
-                .isInstanceOf(XdmException.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FORG0006");
     }
 
@@ -129,7 +132,7 @@ class XdmCoercionTest {
 
         // Invalid cast
         assertThatThrownBy(() -> XdmCoercion.castAs(StringValue.of("abc"), AtomicType.INTEGER))
-                .isInstanceOf(XdmException.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FORG0001");
     }
 
@@ -151,13 +154,13 @@ class XdmCoercionTest {
         assertThat(XdmCoercion.castToNumeric(BooleanValue.FALSE)).isEqualTo(DoubleValue.ZERO);
 
         assertThatThrownBy(() -> XdmCoercion.castToNumeric(StringValue.of("12.5f2")))
-                .isInstanceOf(XdmException.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FORG0001");
         assertThatThrownBy(() -> XdmCoercion.castToNumeric(StringValue.of("12.5f")))
-                .isInstanceOf(XdmException.class)
+                .isInstanceOf(DynamicError.class)
                 .hasMessageContaining("FORG0001");
         assertThatThrownBy(() -> XdmCoercion.castToNumeric(DateValue.of("2020-01-01")))
-                .isInstanceOf(XdmException.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XPTY0004");
     }
 
@@ -207,21 +210,21 @@ class XdmCoercionTest {
 
         // Strict numeric lexical checks & FOCA0002
         assertThatThrownBy(() -> XdmCoercion.castAs(StringValue.of("1.0d"), AtomicType.DOUBLE))
-                .isInstanceOf(XdmException.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
         assertThatThrownBy(() -> XdmCoercion.castAs(StringValue.of("1.0f"), AtomicType.FLOAT))
-                .isInstanceOf(XdmException.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
         assertThat(XdmCoercion.castAs(StringValue.of("+INF"), AtomicType.DOUBLE))
                 .isEqualTo(DoubleValue.of(Double.POSITIVE_INFINITY));
         assertThat(XdmCoercion.castAs(StringValue.of("+INF"), AtomicType.FLOAT))
                 .isEqualTo(FloatValue.of(Float.POSITIVE_INFINITY));
         assertThatThrownBy(() -> XdmCoercion.castAs(StringValue.of("+NaN"), AtomicType.DOUBLE))
-                .isInstanceOf(XdmException.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
         assertThatThrownBy(() -> XdmCoercion.castAs(StringValue.of("1e2"), AtomicType.DECIMAL))
-                .isInstanceOf(XdmException.class).hasMessageContaining("FORG0001");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0001");
         assertThatThrownBy(() -> XdmCoercion.castAs(DoubleValue.NaN, AtomicType.INTEGER))
-                .isInstanceOf(XdmException.class).hasMessageContaining("FOCA0002");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FOCA0002");
         assertThatThrownBy(() -> XdmCoercion.castAs(FloatValue.of(Float.POSITIVE_INFINITY), AtomicType.DECIMAL))
-                .isInstanceOf(XdmException.class).hasMessageContaining("FOCA0002");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FOCA0002");
 
         // Numeric -> Boolean and disallowed float -> anyURI
         assertThat(XdmCoercion.castAs(DoubleValue.of(3.0), AtomicType.BOOLEAN)).isEqualTo(BooleanValue.TRUE);
@@ -238,13 +241,17 @@ class XdmCoercionTest {
         assertThat(AtomicItem.class.isSealed()).isTrue();
         assertThat(XdmNode.class.isSealed()).isTrue();
         assertThat(FunctionItem.class.isSealed()).isFalse();
+        assertThat(XPathException.class.isSealed()).isTrue();
+        assertThat(Modifier.isFinal(StaticError.class.getModifiers())).isTrue();
+        assertThat(Modifier.isFinal(DynamicError.class.getModifiers())).isTrue();
+        assertThat(Modifier.isFinal(TypeError.class.getModifiers())).isTrue();
 
         assertThat(XdmCoercion.effectiveBooleanValue(null)).isFalse();
         assertThat(XdmCoercion.effectiveBooleanValue(AnyUriValue.of(""))).isFalse();
         assertThat(XdmCoercion.effectiveBooleanValue(AnyUriValue.of("urn:x"))).isTrue();
         assertThat(XdmCoercion.effectiveBooleanValue(CompositeSequence.of(StringValue.of("a")))).isTrue();
         assertThatThrownBy(() -> XdmCoercion.effectiveBooleanValue((FunctionItem) args -> Sequence.empty()))
-                .isInstanceOf(XdmException.class).hasMessageContaining("FORG0006");
+                .isInstanceOf(DynamicError.class).hasMessageContaining("FORG0006");
         assertThatThrownBy(() -> XdmCoercion.effectiveBooleanValue(new AbstractVariableSequence("v")))
                 .isInstanceOf(DynamicError.class).hasMessageContaining("XTDE3052");
 

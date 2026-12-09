@@ -8,7 +8,7 @@ import de.lyca.dagny.runtime.xdm.Sequence;
 /**
  * Represents an XSLT or XPath dynamic runtime error (XTDE / XPDY / FO..).
  */
-public non-sealed class DynamicError extends XPathException {
+public final class DynamicError extends XPathException {
 
     public DynamicError(StructuredQName code, SourceLocation location, String message, Sequence errorObject, Throwable cause) {
         super(code, location, message, errorObject, cause);

@@ -41,7 +41,7 @@ public final class XdmCoercion {
                     yield true;
                 }
                 if (sequence.size() > 1) {
-                    throw new XdmException("FORG0006",
+                    throw new DynamicError("FORG0006",
                             "Effective boolean value is not defined for a sequence of more than one item starting with an atomic value");
                 }
                 yield itemEffectiveBooleanValue(head);
@@ -73,10 +73,10 @@ public final class XdmCoercion {
                 };
                 case DoeStringValue _, QNameValue _, DateTimeValue _, DateValue _, DurationValue _,
                         TimeValue _, BinaryValue _, GregorianValue _ ->
-                        throw new XdmException("FORG0006",
+                        throw new DynamicError("FORG0006",
                                 "Effective boolean value is not defined for " + atomic.getClass().getSimpleName());
             };
-            case FunctionItem _ -> throw new XdmException("FORG0006",
+            case FunctionItem _ -> throw new DynamicError("FORG0006",
                     "Effective boolean value is not defined for " + item.getClass().getSimpleName());
         };
     }
@@ -161,15 +161,15 @@ public final class XdmCoercion {
             if ("-INF".equals(str)) return DoubleValue.of(Double.NEGATIVE_INFINITY);
             if ("NaN".equals(str)) return DoubleValue.NaN;
             if (!DOUBLE_LEXICAL_PATTERN.matcher(str).matches()) {
-                throw new XdmException("FORG0001", "Cannot cast '" + str + "' to xs:numeric");
+                throw new DynamicError("FORG0001", "Cannot cast '" + str + "' to xs:numeric");
             }
             try {
                 return DoubleValue.of(Double.parseDouble(str));
             } catch (NumberFormatException e) {
-                throw new XdmException("FORG0001", "Cannot cast '" + str + "' to xs:numeric", e);
+                throw new DynamicError("FORG0001", "Cannot cast '" + str + "' to xs:numeric", e);
             }
         }
-        throw new XdmException("XPTY0004", "Cannot cast " + sourceType + " to xs:numeric");
+        throw new TypeError("XPTY0004", "Cannot cast " + sourceType + " to xs:numeric");
     }
 
     /**
@@ -210,7 +210,7 @@ public final class XdmCoercion {
                     } else if ("false".equals(str) || "0".equals(str)) {
                         yield BooleanValue.FALSE;
                     }
-                    throw new XdmException("FORG0001", "Invalid boolean literal: " + str);
+                    throw new DynamicError("FORG0001", "Invalid boolean literal: " + str);
                 }
                 case INTEGER -> {
                     if (sourceType == AtomicType.BOOLEAN) {
@@ -227,7 +227,7 @@ public final class XdmCoercion {
                     if (item instanceof DoubleValue || item instanceof FloatValue) {
                         double d = item.asDouble();
                         if (Double.isNaN(d) || Double.isInfinite(d)) {
-                            throw new XdmException("FOCA0002", "Cannot cast NaN or Infinity to integer");
+                            throw new DynamicError("FOCA0002", "Cannot cast NaN or Infinity to integer");
                         }
                         if (d >= -9223372036854775808.0 && d < 9223372036854775808.0) {
                             yield IntegerValue.of((long) d);
@@ -241,12 +241,12 @@ public final class XdmCoercion {
                         throw new TypeError("XPTY0004", "Cannot cast " + sourceType + " to xs:integer");
                     }
                     if (!XsCastHelper.isValidIntegerLexical(str)) {
-                        throw new XdmException("FORG0001", "Cannot cast to integer: " + str);
+                        throw new DynamicError("FORG0001", "Cannot cast to integer: " + str);
                     }
                     try {
                         yield IntegerItem.of(str);
                     } catch (NumberFormatException e) {
-                        throw new XdmException("FORG0001", "Cannot cast to integer: " + str);
+                        throw new DynamicError("FORG0001", "Cannot cast to integer: " + str);
                     }
                 }
                 case DOUBLE -> {
@@ -263,12 +263,12 @@ public final class XdmCoercion {
                     if ("-INF".equals(str)) yield DoubleValue.of(Double.NEGATIVE_INFINITY);
                     if ("NaN".equals(str)) yield DoubleValue.NaN;
                     if (!XsCastHelper.isValidFloatDoubleLexical(str)) {
-                        throw new XdmException("FORG0001", "Cannot cast to double: " + str);
+                        throw new DynamicError("FORG0001", "Cannot cast to double: " + str);
                     }
                     try {
                         yield DoubleValue.of(Double.parseDouble(str));
                     } catch (NumberFormatException e) {
-                        throw new XdmException("FORG0001", "Cannot cast to double: " + str);
+                        throw new DynamicError("FORG0001", "Cannot cast to double: " + str);
                     }
                 }
                 case FLOAT -> {
@@ -285,12 +285,12 @@ public final class XdmCoercion {
                     if ("-INF".equals(str)) yield FloatValue.of(Float.NEGATIVE_INFINITY);
                     if ("NaN".equals(str)) yield FloatValue.NaN;
                     if (!XsCastHelper.isValidFloatDoubleLexical(str)) {
-                        throw new XdmException("FORG0001", "Cannot cast to float: " + str);
+                        throw new DynamicError("FORG0001", "Cannot cast to float: " + str);
                     }
                     try {
                         yield FloatValue.of(Float.parseFloat(str));
                     } catch (NumberFormatException e) {
-                        throw new XdmException("FORG0001", "Cannot cast to float: " + str);
+                        throw new DynamicError("FORG0001", "Cannot cast to float: " + str);
                     }
                 }
                 case DECIMAL -> {
@@ -306,14 +306,14 @@ public final class XdmCoercion {
                     if (item instanceof FloatValue fv) {
                         float f = fv.value();
                         if (Float.isNaN(f) || Float.isInfinite(f)) {
-                            throw new XdmException("FOCA0002", "Cannot cast NaN or Infinity to xs:decimal");
+                            throw new DynamicError("FOCA0002", "Cannot cast NaN or Infinity to xs:decimal");
                         }
                         yield f == 0.0f ? DecimalValue.ZERO : DecimalValue.of(new BigDecimal((double) f));
                     }
                     if (item instanceof DoubleValue dv) {
                         double d = dv.value();
                         if (Double.isNaN(d) || Double.isInfinite(d)) {
-                            throw new XdmException("FOCA0002", "Cannot cast NaN or Infinity to xs:decimal");
+                            throw new DynamicError("FOCA0002", "Cannot cast NaN or Infinity to xs:decimal");
                         }
                         yield d == 0.0 ? DecimalValue.ZERO : DecimalValue.of(new BigDecimal(d));
                     }
@@ -321,12 +321,12 @@ public final class XdmCoercion {
                         throw new TypeError("XPTY0004", "Cannot cast " + sourceType + " to xs:decimal");
                     }
                     if (!XsCastHelper.isValidDecimalLexical(str)) {
-                        throw new XdmException("FORG0001", "Cannot cast to decimal: " + str);
+                        throw new DynamicError("FORG0001", "Cannot cast to decimal: " + str);
                     }
                     try {
                         yield DecimalValue.of(str);
                     } catch (Exception e) {
-                        throw new XdmException("FORG0001", "Cannot cast to decimal: " + str);
+                        throw new DynamicError("FORG0001", "Cannot cast to decimal: " + str);
                     }
                 }
                 case DATE -> {
@@ -408,7 +408,7 @@ public final class XdmCoercion {
                     if (item.atomicType() == AtomicType.STRING || item.atomicType() == AtomicType.UNTYPED_ATOMIC) {
                         yield DurationValue.parse(str, AtomicType.DURATION);
                     }
-                    throw new XdmException("XPTY0004", "Cannot cast " + item.atomicType() + " to xs:duration");
+                    throw new TypeError("XPTY0004", "Cannot cast " + item.atomicType() + " to xs:duration");
                 }
                 case YEAR_MONTH_DURATION -> {
                     if (item instanceof DurationValue dv) {
@@ -417,7 +417,7 @@ public final class XdmCoercion {
                     if (item.atomicType() == AtomicType.STRING || item.atomicType() == AtomicType.UNTYPED_ATOMIC) {
                         yield DurationValue.parse(str, AtomicType.YEAR_MONTH_DURATION);
                     }
-                    throw new XdmException("XPTY0004", "Cannot cast " + item.atomicType() + " to xs:yearMonthDuration");
+                    throw new TypeError("XPTY0004", "Cannot cast " + item.atomicType() + " to xs:yearMonthDuration");
                 }
                 case DAY_TIME_DURATION -> {
                     if (item instanceof DurationValue dv) {
@@ -426,10 +426,10 @@ public final class XdmCoercion {
                     if (item.atomicType() == AtomicType.STRING || item.atomicType() == AtomicType.UNTYPED_ATOMIC) {
                         yield DurationValue.parse(str, AtomicType.DAY_TIME_DURATION);
                     }
-                    throw new XdmException("XPTY0004", "Cannot cast " + item.atomicType() + " to xs:dayTimeDuration");
+                    throw new TypeError("XPTY0004", "Cannot cast " + item.atomicType() + " to xs:dayTimeDuration");
                 }
                 case QNAME -> XsCastHelper.castAtomicItem(item, "QName", Map.of());
-                default -> throw new XdmException("XPTY0004", "Unsupported target cast type: " + targetType);
+                default -> throw new TypeError("XPTY0004", "Unsupported target cast type: " + targetType);
             };
         } catch (DynamicError e) {
             throw e;
@@ -438,7 +438,7 @@ public final class XdmCoercion {
                     || targetType == AtomicType.YEAR_MONTH_DURATION || targetType == AtomicType.DAY_TIME_DURATION || targetType == AtomicType.TIME) {
                 throw new DynamicError("FORG0001", "Cannot cast '" + str + "' to " + targetType, e);
             }
-            throw new XdmException("FORG0001", "Cannot cast '" + str + "' to " + targetType, e);
+            throw new DynamicError("FORG0001", "Cannot cast '" + str + "' to " + targetType, e);
         }
     }
 }
