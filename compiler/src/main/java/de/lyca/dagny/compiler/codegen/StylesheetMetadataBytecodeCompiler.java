@@ -21,6 +21,7 @@ import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.Executable;
 import de.lyca.dagny.runtime.transform.ExecutableFunction;
 import de.lyca.dagny.runtime.transform.ExecutableKeyDefinition;
+import de.lyca.dagny.runtime.transform.PackageLocator;
 import de.lyca.dagny.runtime.transform.StaticContext;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
 
@@ -159,6 +160,10 @@ final class StylesheetMetadataBytecodeCompiler {
     }
 
     static Executable buildExecutable(Stylesheet stylesheet, NamePool namePool) {
+        return buildExecutable(stylesheet, namePool, PackageLocator.EMPTY);
+    }
+
+    static Executable buildExecutable(Stylesheet stylesheet, NamePool namePool, PackageLocator packageLocator) {
         StaticContext staticContext = new StaticContext(
                 stylesheet.baseUri(),
                 stylesheet.defaultCollation(),
@@ -277,7 +282,8 @@ final class StylesheetMetadataBytecodeCompiler {
                 stylesheet.stylesheetStore(),
                 packageKeys,
                 packageAccumulators,
-                CompilerRuntimeBridge.SERVICES
+                CompilerRuntimeBridge.SERVICES,
+                packageLocator != null ? packageLocator : PackageLocator.EMPTY
         );
     }
 

@@ -3,6 +3,7 @@
 
 package de.lyca.dagny.jaxp;
 
+import de.lyca.dagny.compiler.xslt.loader.PackageRegistry;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.fn.FunctionIntrospectionHelper.ProcessorCapabilities;
 import de.lyca.dagny.runtime.nodestore.NamePool;
@@ -10,6 +11,7 @@ import de.lyca.dagny.runtime.transform.CompilerServices;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.Executable;
+import de.lyca.dagny.runtime.transform.PackageLocator;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
 import javax.xml.transform.Templates;
@@ -31,20 +33,35 @@ public final class DagnyTemplates implements Templates {
     private final Executable executable;
     private final NamePool namePool;
     private final ProcessorCapabilities capabilities;
+    private final PackageRegistry packageRegistry;
 
-    public DagnyTemplates(CompiledStylesheet compiledStylesheet, Stylesheet stylesheet, Properties outputProperties, Map<String, Sequence> staticParameters, NamePool namePool, ProcessorCapabilities capabilities) {
+    public DagnyTemplates(
+            CompiledStylesheet compiledStylesheet,
+            Stylesheet stylesheet,
+            Properties outputProperties,
+            Map<String, Sequence> staticParameters,
+            NamePool namePool,
+            ProcessorCapabilities capabilities,
+            PackageRegistry packageRegistry
+    ) {
         this.compiledStylesheet = compiledStylesheet;
         this.stylesheet = stylesheet;
         this.outputProperties = outputProperties != null ? outputProperties : new Properties();
         this.staticParameters = staticParameters != null ? new HashMap<>(staticParameters) : Map.of();
         Executable compiledExec = compiledStylesheet != null ? compiledStylesheet.getExecutable() : null;
+        PackageRegistry resolvedPackages = packageRegistry != null
+                ? packageRegistry.snapshot()
+                : (compiledExec != null && compiledExec.packageLocator() instanceof PackageRegistry pr
+                        ? pr.snapshot()
+                        : PackageRegistry.empty());
+        this.packageRegistry = resolvedPackages;
         NamePool basePool = namePool != null ? namePool
                 : (compiledExec != null && compiledExec.namePool() != null
                         ? compiledExec.namePool()
                         : NamePool.getDefault().createChildPool());
         this.executable = (compiledExec != null && !compiledExec.isEmpty())
                 ? compiledExec
-                : buildExecutable(stylesheet, basePool);
+                : buildExecutable(stylesheet, basePool, resolvedPackages);
         if (basePool != NamePool.getDefault() && !basePool.isFrozen()) {
             basePool.freeze();
         }
@@ -52,36 +69,44 @@ public final class DagnyTemplates implements Templates {
         this.capabilities = capabilities != null ? capabilities : ProcessorCapabilities.DEFAULT;
     }
 
+    public DagnyTemplates(CompiledStylesheet compiledStylesheet, Stylesheet stylesheet, Properties outputProperties, Map<String, Sequence> staticParameters, NamePool namePool, ProcessorCapabilities capabilities) {
+        this(compiledStylesheet, stylesheet, outputProperties, staticParameters, namePool, capabilities, null);
+    }
+
     public DagnyTemplates(CompiledStylesheet compiledStylesheet, Stylesheet stylesheet, Properties outputProperties, Map<String, Sequence> staticParameters, NamePool namePool) {
-        this(compiledStylesheet, stylesheet, outputProperties, staticParameters, namePool, ProcessorCapabilities.DEFAULT);
+        this(compiledStylesheet, stylesheet, outputProperties, staticParameters, namePool, ProcessorCapabilities.DEFAULT, null);
     }
 
     public DagnyTemplates(CompiledStylesheet compiledStylesheet, Stylesheet stylesheet, Properties outputProperties, Map<String, Sequence> staticParameters) {
-        this(compiledStylesheet, stylesheet, outputProperties, staticParameters, null, ProcessorCapabilities.DEFAULT);
+        this(compiledStylesheet, stylesheet, outputProperties, staticParameters, null, ProcessorCapabilities.DEFAULT, null);
     }
 
     public DagnyTemplates(CompiledStylesheet compiledStylesheet, Properties outputProperties, Map<String, Sequence> staticParameters) {
-        this(compiledStylesheet, null, outputProperties, staticParameters, null, ProcessorCapabilities.DEFAULT);
+        this(compiledStylesheet, null, outputProperties, staticParameters, null, ProcessorCapabilities.DEFAULT, null);
     }
 
     public DagnyTemplates(CompiledStylesheet compiledStylesheet, Properties outputProperties) {
-        this(compiledStylesheet, null, outputProperties, Map.of(), null, ProcessorCapabilities.DEFAULT);
+        this(compiledStylesheet, null, outputProperties, Map.of(), null, ProcessorCapabilities.DEFAULT, null);
     }
 
-    private static Executable buildExecutable(Stylesheet stylesheet, NamePool namePool) {
+    private static Executable buildExecutable(Stylesheet stylesheet, NamePool namePool, PackageLocator packageLocator) {
         if (stylesheet == null) {
             return Executable.empty();
         }
-        return de.lyca.dagny.compiler.codegen.BytecodeCompiler.buildExecutable(stylesheet, namePool);
+        return de.lyca.dagny.compiler.codegen.BytecodeCompiler.buildExecutable(stylesheet, namePool, packageLocator);
     }
 
     @Override
     public Transformer newTransformer() throws TransformerConfigurationException {
         Controller controller = new Controller(executable);
+        if (packageRegistry != PackageRegistry.empty() && controller.packageLocator() == PackageLocator.EMPTY) {
+            controller.setPackageLocator(packageRegistry);
+        }
         TransformOptions defaultOptions = TransformOptions.builder()
                 .streamingEnabled(capabilities.streamingEnabled())
                 .dynamicEvaluationEnabled(capabilities.dynamicEvaluationEnabled())
                 .backwardsCompatibilityEnabled(capabilities.backwardsCompatibilityEnabled())
+                .packageRegistry(packageRegistry)
                 .build();
         DagnyTransformer transformer = new DagnyTransformer(
                 compiledStylesheet, stylesheet, (Properties) outputProperties.clone(), controller, namePool, defaultOptions);
@@ -122,5 +147,9 @@ public final class DagnyTemplates implements Templates {
 
     public NamePool namePool() {
         return namePool;
+    }
+
+    public PackageRegistry packageRegistry() {
+        return packageRegistry;
     }
 }

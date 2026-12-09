@@ -20,6 +20,7 @@ import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.CopyRuntime;
 import de.lyca.dagny.runtime.transform.DocumentRuntime;
+import de.lyca.dagny.runtime.transform.PackageLocator;
 import de.lyca.dagny.runtime.transform.UnparsedTextRuntime;
 import de.lyca.dagny.runtime.xdm.ArrayItem;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
@@ -88,7 +89,8 @@ public final class TransformFunctionRuntime {
             }
         }
 
-        Source xslSource = resolveStylesheetSource(ctrl, map, effectiveBaseUri, stylesheetBaseUri);
+        PackageRegistry activePackages = resolveActivePackageRegistry(ctrl);
+        Source xslSource = resolveStylesheetSource(ctrl, map, effectiveBaseUri, stylesheetBaseUri, activePackages);
         NodeItem sourceNode = optNode(map, "source-node");
         String sourceLoc = optString(map, "source-location");
         if (sourceNode != null && sourceLoc != null) {
@@ -97,7 +99,7 @@ public final class TransformFunctionRuntime {
         Source xmlSource = sourceLoc != null ? resolveStreamSource(ctrl, sourceLoc, effectiveBaseUri, "FOXT0002") : null;
         Sequence imsSeq = map.get(StringValue.of("initial-match-selection"));
 
-        DagnyTransformerFactory factory = new DagnyTransformerFactory(chooseNamePool(ctrl, sourceNode, imsSeq));
+        DagnyTransformerFactory factory = new DagnyTransformerFactory(chooseNamePool(ctrl, sourceNode, imsSeq), activePackages);
         factory.setURIResolver((href, base) -> resolveUriToSource(ctrl, href, base != null ? base : effectiveBaseUri));
         applyStaticParams(factory, map);
 
@@ -160,7 +162,7 @@ public final class TransformFunctionRuntime {
         factory.setStaticParameters(staticParams);
     }
 
-    private static Source resolveStylesheetSource(Controller ctrl, MapItem map, String effectiveBaseUri, String stylesheetBaseUri) {
+    private static Source resolveStylesheetSource(Controller ctrl, MapItem map, String effectiveBaseUri, String stylesheetBaseUri, PackageRegistry activePackages) {
         String loc = optString(map, "stylesheet-location");
         String text = optString(map, "stylesheet-text");
         NodeItem node = optNode(map, "stylesheet-node");
@@ -176,7 +178,7 @@ public final class TransformFunctionRuntime {
         if (count > 1) throw new DynamicError("FOXT0002", "Multiple mutually exclusive stylesheet or package options specified in fn:transform");
 
         if (pkgName != null) {
-            return resolvePackageSource(pkgName, pkgVer, effectiveBaseUri, stylesheetBaseUri);
+            return resolvePackageSource(activePackages, pkgName, pkgVer, effectiveBaseUri, stylesheetBaseUri);
         }
 
         String location = loc != null ? loc : pkgLoc;
@@ -207,8 +209,8 @@ public final class TransformFunctionRuntime {
         return ss;
     }
 
-    private static Source resolvePackageSource(String pkgName, String pkgVer, String effectiveBaseUri, String stylesheetBaseUri) {
-        PackageRegistry.Entry entry = PackageRegistry.getDefault().find(pkgName, pkgVer);
+    private static Source resolvePackageSource(PackageRegistry activePackages, String pkgName, String pkgVer, String effectiveBaseUri, String stylesheetBaseUri) {
+        PackageRegistry.Entry entry = activePackages.find(pkgName, pkgVer);
         if (entry == null) throw new DynamicError("FOXT0002", "Package not found: " + pkgName);
         Object src = entry.source();
         String fallbackSysId = stylesheetBaseUri != null ? stylesheetBaseUri : entry.systemId();
@@ -222,6 +224,20 @@ public final class TransformFunctionRuntime {
         }
         if (src instanceof Source s) return s;
         throw new DynamicError("FOXT0002", "Unsupported package source: " + src);
+    }
+
+    private static PackageRegistry resolveActivePackageRegistry(Controller ctrl) {
+        if (ctrl != null && ctrl.packageLocator() instanceof PackageRegistry pr) {
+            return pr;
+        }
+        if (ctrl != null && ctrl.exec() != null && ctrl.exec().packageLocator() instanceof PackageRegistry pr) {
+            return pr;
+        }
+        if (PackageRegistry.CURRENT.isBound()) {
+            PackageRegistry pr = PackageRegistry.CURRENT.get();
+            if (pr != null) return pr;
+        }
+        return PackageRegistry.empty();
     }
 
     private static StreamSource resolveStreamSource(Controller ctrl, String href, String baseUri, String errCode) {
@@ -266,6 +282,11 @@ public final class TransformFunctionRuntime {
 
     private static void copyEnvironmentToController(Controller src, Controller dst) {
         if (src == null || dst == null || src == dst) return;
+        if (dst.packageLocator() == PackageLocator.EMPTY
+                && src.packageLocator() != null
+                && src.packageLocator() != PackageLocator.EMPTY) {
+            dst.setPackageLocator(src.packageLocator());
+        }
         for (var entry : src.resources().entrySet()) {
             Controller.ResourceMapping rm = entry.getValue();
             dst.registerResource(entry.getKey(), rm.filePath(), rm.encoding(), rm.mediaType());

@@ -133,6 +133,10 @@ public final class XsltLoader {
                 effOptions,
                 isSecondaryPackage
         );
+        if (!PackageRegistry.CURRENT.isBound()) {
+            return ScopedValue.where(PackageRegistry.CURRENT, this.packageRegistry.snapshot())
+                    .call(() -> precedenceResolver.resolve(source, systemId));
+        }
         return precedenceResolver.resolve(source, systemId);
     }
 }

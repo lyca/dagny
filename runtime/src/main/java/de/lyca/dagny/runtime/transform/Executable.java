@@ -39,6 +39,7 @@ import java.util.Map;
  * @param packageKeys           Per-package key definitions indexed by package Stylesheet identity.
  * @param packageAccumulators   Per-package accumulator definitions indexed by package Stylesheet identity.
  * @param compilerServices      Immutable compiler bridge services bound to this compiled stylesheet.
+ * @param packageLocator        Immutable factory-scoped package locator snapshot for {@code fn:transform()}.
  */
 public record Executable(
         StaticContext staticContext,
@@ -60,7 +61,8 @@ public record Executable(
         NodeStore stylesheetStore,
         Map<Object, List<KeyDefinition>> packageKeys,
         Map<Object, List<AccumulatorDefinition>> packageAccumulators,
-        CompilerServices compilerServices
+        CompilerServices compilerServices,
+        PackageLocator packageLocator
 ) {
     public Executable {
         staticContext = staticContext != null ? staticContext : StaticContext.empty();
@@ -77,6 +79,7 @@ public record Executable(
         packageKeys = toIdentityMap(packageKeys);
         packageAccumulators = toIdentityMap(packageAccumulators);
         compilerServices = compilerServices != null ? compilerServices : CompilerServices.EMPTY;
+        packageLocator = packageLocator != null ? packageLocator : PackageLocator.EMPTY;
     }
 
     private static <V> Map<Object, List<V>> toIdentityMap(Map<Object, List<V>> src) {
@@ -107,11 +110,40 @@ public record Executable(
             Map<Integer, Object> functionPackages,
             NodeStore stylesheetStore,
             Map<Object, List<KeyDefinition>> packageKeys,
+            Map<Object, List<AccumulatorDefinition>> packageAccumulators,
+            CompilerServices compilerServices
+    ) {
+        this(staticContext, functions, keys, accumulators, rules, whitespaceFilter, attributeSets, elementContexts,
+                attributeContexts, modeConfig, stylesheet, functionIndices, decimalFormatResolver, namePool,
+                templatePackages, functionPackages, stylesheetStore, packageKeys, packageAccumulators,
+                compilerServices, PackageLocator.EMPTY);
+    }
+
+    public Executable(
+            StaticContext staticContext,
+            List<FunctionDefinition> functions,
+            Map<StructuredQName, KeyDefinition> keys,
+            Map<StructuredQName, AccumulatorDefinition> accumulators,
+            RuleBook rules,
+            WhitespaceFilter whitespaceFilter,
+            List<AttributeSetDefinition> attributeSets,
+            Map<Integer, TransformRuntime.DynamicElementContext> elementContexts,
+            Map<Integer, Map<String, String>> attributeContexts,
+            TransformRuntime.ModeConfig modeConfig,
+            Object stylesheet,
+            Map<String, Integer> functionIndices,
+            DecimalFormatResolver decimalFormatResolver,
+            NamePool namePool,
+            Map<Integer, Object> templatePackages,
+            Map<Integer, Object> functionPackages,
+            NodeStore stylesheetStore,
+            Map<Object, List<KeyDefinition>> packageKeys,
             Map<Object, List<AccumulatorDefinition>> packageAccumulators
     ) {
         this(staticContext, functions, keys, accumulators, rules, whitespaceFilter, attributeSets, elementContexts,
                 attributeContexts, modeConfig, stylesheet, functionIndices, decimalFormatResolver, namePool,
-                templatePackages, functionPackages, stylesheetStore, packageKeys, packageAccumulators, CompilerServices.EMPTY);
+                templatePackages, functionPackages, stylesheetStore, packageKeys, packageAccumulators,
+                CompilerServices.EMPTY, PackageLocator.EMPTY);
     }
 
     public Executable(

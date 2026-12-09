@@ -23,6 +23,7 @@ import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.transform.CompiledBodyIndexTable;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Executable;
+import de.lyca.dagny.runtime.transform.PackageLocator;
 
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
@@ -71,10 +72,18 @@ public final class BytecodeCompiler {
         return compile(stylesheet, new StylesheetConstantPool(), compilePool);
     }
 
+    public CompiledStylesheet compile(Stylesheet stylesheet, NamePool compilePool, PackageLocator packageLocator) {
+        return compile(stylesheet, new StylesheetConstantPool(), compilePool, packageLocator);
+    }
+
     public CompiledStylesheet compile(Stylesheet stylesheet, StylesheetConstantPool constantPool, NamePool compilePool) {
+        return compile(stylesheet, constantPool, compilePool, PackageLocator.EMPTY);
+    }
+
+    public CompiledStylesheet compile(Stylesheet stylesheet, StylesheetConstantPool constantPool, NamePool compilePool, PackageLocator packageLocator) {
         NamePool targetPool = compilePool != null ? compilePool : this.namePool.createChildPool();
         String className = "de.lyca.dagny.runtime.transform.GeneratedStylesheet_" + CLASS_COUNTER.getAndIncrement();
-        Executable executable = buildExecutable(stylesheet, targetPool);
+        Executable executable = buildExecutable(stylesheet, targetPool, packageLocator);
         int execIdx = constantPool.registerObject(executable);
         try {
             byte[] bytes = generateClassBytes(stylesheet, className, constantPool, executable, execIdx, targetPool);
@@ -532,5 +541,9 @@ public final class BytecodeCompiler {
 
     public static Executable buildExecutable(Stylesheet stylesheet, NamePool namePool) {
         return StylesheetMetadataBytecodeCompiler.buildExecutable(stylesheet, namePool);
+    }
+
+    public static Executable buildExecutable(Stylesheet stylesheet, NamePool namePool, PackageLocator packageLocator) {
+        return StylesheetMetadataBytecodeCompiler.buildExecutable(stylesheet, namePool, packageLocator);
     }
 }

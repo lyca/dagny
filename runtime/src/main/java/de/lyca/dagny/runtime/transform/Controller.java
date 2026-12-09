@@ -142,6 +142,7 @@ public final class Controller {
     private IdentityHashMap<NamePool, FingerprintRemappingTable> remapTables;
 
     private CompilerServices compilerServices;
+    private PackageLocator packageLocator = PackageLocator.EMPTY;
 
     private final Map<String, NodeStore> documentCache = new HashMap<>();
     private NodeStore initialDocument;
@@ -209,6 +210,10 @@ public final class Controller {
 
     // --- Compiler Services & Static Configuration ---
     public CompilerServices compilerServices() { return compilerServices; }
+    public PackageLocator packageLocator() { return packageLocator; }
+    public void setPackageLocator(PackageLocator packageLocator) {
+        this.packageLocator = packageLocator != null ? packageLocator : PackageLocator.EMPTY;
+    }
     public StreamingNavigatorBridge streamingNavigatorBridge() { return compilerServices.streamingNavigatorBridge(); }
     XPathEvaluatorBridge xpathEvaluatorBridge() { return compilerServices.xpathEvaluatorBridge(); }
     PatternMatcherBridge patternMatcherBridge() { return compilerServices.patternMatcherBridge(); }
@@ -351,6 +356,10 @@ public final class Controller {
         if (executable.compilerServices() != null && !executable.compilerServices().isEmpty()
                 && (this.compilerServices == null || this.compilerServices.isEmpty() || this.compilerServices == CompilerServices.defaults())) {
             this.compilerServices = executable.compilerServices();
+        }
+        if (executable.packageLocator() != null && executable.packageLocator() != PackageLocator.EMPTY
+                && (this.packageLocator == null || this.packageLocator == PackageLocator.EMPTY)) {
+            this.packageLocator = executable.packageLocator();
         }
         if (executable.staticContext() != null && executable.staticContext().defaultCollation() != null) {
             stacks.setDefaultCollation(executable.staticContext().defaultCollation());
@@ -753,6 +762,7 @@ public final class Controller {
         lastRemapTargetPool = null;
         lastRemapTable = null;
         if (remapTables != null) remapTables.clear();
+        packageLocator = PackageLocator.EMPTY;
         if (this.exec != null && !this.exec.isEmpty()) bindExecutableInternal(this.exec);
     }
 

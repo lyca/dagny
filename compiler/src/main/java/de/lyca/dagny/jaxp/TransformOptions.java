@@ -3,6 +3,7 @@
 
 package de.lyca.dagny.jaxp;
 
+import de.lyca.dagny.compiler.xslt.loader.PackageRegistry;
 import de.lyca.dagny.runtime.collation.CollationResolver;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.ResultDocumentHandler;
@@ -24,7 +25,8 @@ public record TransformOptions(
         NodeStore initialSourceStore,
         int initialSourceNode,
         String initialDocumentUri,
-        boolean rawDeliveryFormat
+        boolean rawDeliveryFormat,
+        PackageRegistry packageRegistry
 ) {
 
     public static final TransformOptions DEFAULT = new TransformOptions(
@@ -40,7 +42,8 @@ public record TransformOptions(
             null,
             -1,
             null,
-            false
+            false,
+            null
     );
 
     public static TransformOptions defaultOptions() {
@@ -69,6 +72,7 @@ public record TransformOptions(
         private int initialSourceNode = -1;
         private String initialDocumentUri;
         private boolean rawDeliveryFormat;
+        private PackageRegistry packageRegistry;
 
         public Builder() {}
 
@@ -86,6 +90,7 @@ public record TransformOptions(
             this.initialSourceNode = source.initialSourceNode();
             this.initialDocumentUri = source.initialDocumentUri();
             this.rawDeliveryFormat = source.rawDeliveryFormat();
+            this.packageRegistry = source.packageRegistry();
         }
 
         public Builder defaultLanguage(String defaultLanguage) {
@@ -149,6 +154,11 @@ public record TransformOptions(
             return this;
         }
 
+        public Builder packageRegistry(PackageRegistry packageRegistry) {
+            this.packageRegistry = packageRegistry != null ? packageRegistry.snapshot() : null;
+            return this;
+        }
+
         public TransformOptions build() {
             return new TransformOptions(
                     defaultLanguage,
@@ -163,7 +173,8 @@ public record TransformOptions(
                     initialSourceStore,
                     initialSourceNode,
                     initialDocumentUri,
-                    rawDeliveryFormat
+                    rawDeliveryFormat,
+                    packageRegistry
             );
         }
     }

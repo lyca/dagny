@@ -13,6 +13,7 @@ import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.ExecutionEntry;
+import de.lyca.dagny.runtime.transform.PackageLocator;
 import de.lyca.dagny.runtime.transform.TransformResourceTracker;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
@@ -235,6 +236,11 @@ public final class DagnyTransformer extends Transformer {
         }
         if (currentOptions.messageListener() != null) {
             controller.setMessageListener(currentOptions.messageListener());
+        }
+        if (currentOptions.packageRegistry() != null) {
+            controller.setPackageLocator(currentOptions.packageRegistry().snapshot());
+        } else if (controller.packageLocator() == PackageLocator.EMPTY && this.defaultOptions.packageRegistry() != null) {
+            controller.setPackageLocator(this.defaultOptions.packageRegistry().snapshot());
         }
         NamePool overlay = (!overlayUsedInTransform && this.namePool != null)
                 ? this.namePool

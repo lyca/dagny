@@ -39,7 +39,7 @@ import java.util.concurrent.ConcurrentHashMap;
 public final class DagnyTransformerFactory extends TransformerFactory {
 
     private final NamePool namePool;
-    private final PackageRegistry packageRegistry = new PackageRegistry();
+    private final PackageRegistry packageRegistry;
     private final BytecodeCompiler bytecodeCompiler;
     private volatile ConcurrentHashMap<String, Sequence> staticParameters = new ConcurrentHashMap<>();
     private volatile URIResolver uriResolver;
@@ -50,11 +50,16 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     private volatile boolean supportsBackwardsCompatibility = true;
 
     public DagnyTransformerFactory() {
-        this(NamePool.getDefault().createChildPool());
+        this(NamePool.getDefault().createChildPool(), null);
     }
 
     public DagnyTransformerFactory(NamePool namePool) {
+        this(namePool, null);
+    }
+
+    public DagnyTransformerFactory(NamePool namePool, PackageRegistry packageRegistry) {
         this.namePool = Objects.requireNonNull(namePool, "namePool must not be null");
+        this.packageRegistry = packageRegistry != null ? packageRegistry.copyMutable() : new PackageRegistry();
         this.bytecodeCompiler = new BytecodeCompiler(this.namePool);
     }
 
@@ -62,15 +67,17 @@ public final class DagnyTransformerFactory extends TransformerFactory {
         return namePool;
     }
 
+    public PackageRegistry packageRegistrySnapshot() {
+        return packageRegistry.snapshot();
+    }
+
     public void registerPackage(String uri, String version, File file) {
         String systemId = file != null ? file.toURI().toASCIIString() : null;
         this.packageRegistry.register(uri, version, file, systemId);
-        PackageRegistry.getDefault().register(uri, version, file, systemId);
     }
 
     public void registerPackage(String uri, String version, String xmlContent, String systemId) {
         this.packageRegistry.register(uri, version, xmlContent, systemId);
-        PackageRegistry.getDefault().register(uri, version, xmlContent, systemId);
     }
 
     public void setStaticParameters(Map<String, Sequence> params) {
@@ -131,14 +138,17 @@ public final class DagnyTransformerFactory extends TransformerFactory {
                     this.supportsBackwardsCompatibility
             );
             NamePool compilePool = this.namePool.createChildPool();
+            PackageRegistry packageSnapshot = this.packageRegistry.snapshot();
             XsltLoader loader = new XsltLoader(this.packageRegistry, compileOptions.uriResolver(), compilePool);
             Stylesheet stylesheet = ScopedValue.where(FunctionIntrospectionHelper.CURRENT_CAPABILITIES, caps)
+                    .where(PackageRegistry.CURRENT, packageSnapshot)
                     .call(() -> loader.load(inputSource, systemId, compileOptions, false, compilePool));
             CompiledStylesheet compiled = ScopedValue.where(FunctionIntrospectionHelper.CURRENT_CAPABILITIES, caps)
-                    .call(() -> bytecodeCompiler.compile(stylesheet, compilePool));
+                    .where(PackageRegistry.CURRENT, packageSnapshot)
+                    .call(() -> bytecodeCompiler.compile(stylesheet, compilePool, packageSnapshot));
             de.lyca.dagny.runtime.serializer.OutputProperties defaultProps = stylesheet.effectiveOutputProperties(null);
             Properties jaxpProps = toProperties(defaultProps);
-            return new DagnyTemplates(compiled, stylesheet, jaxpProps, compileOptions.staticParameters(), compilePool, caps);
+            return new DagnyTemplates(compiled, stylesheet, jaxpProps, compileOptions.staticParameters(), compilePool, caps, packageSnapshot);
         } catch (Exception e) {
             if (errorListener != null) {
                 try {
