@@ -69,6 +69,9 @@ public record AccumulatorDefinition(
         if (xpathIdx >= 0) {
             res = compiled.invokeCompiledXPath(xpathIdx, effCtrl, store, rootNode);
         } else {
+            if (effCtrl != null && effCtrl.isStrictBytecodeOnly() && !effCtrl.dynamicEvaluation()) {
+                throw new IllegalStateException("Unexpected AST interpreter fallback for xsl:accumulator initial-value: " + initialValue);
+            }
             XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(effCtrl, store, rootNode, 1, 1, Map.of());
             res = XPathEvaluator.eval(initialValueAst, ctx);
         }
@@ -96,6 +99,9 @@ public record AccumulatorDefinition(
             if (xpathIdx >= 0) {
                 res = compiled.invokeCompiledXPath(xpathIdx, effCtrl, null, NodeStore.NULL_NODE);
             } else {
+                if (effCtrl != null && effCtrl.isStrictBytecodeOnly() && !effCtrl.dynamicEvaluation()) {
+                    throw new IllegalStateException("Unexpected AST interpreter fallback for xsl:accumulator initial-value: " + initialValue);
+                }
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(effCtrl, null, 1, 1, Map.of());
                 res = XPathEvaluator.eval(initialValueAst, ctx);
             }
@@ -153,6 +159,9 @@ public record AccumulatorDefinition(
                     if (patternIdx >= 0) {
                         matches = compiled.invokeCompiledPattern(patternIdx, effCtrl, store, nodeId);
                     } else {
+                        if (effCtrl != null && effCtrl.isStrictBytecodeOnly() && !effCtrl.dynamicEvaluation()) {
+                            throw new IllegalStateException("Unexpected AST interpreter fallback for xsl:accumulator-rule/@match: " + rule.match());
+                        }
                         matches = PatternMatcher.matches(rule.matchAst(), effCtrl, store, nodeId, Map.of());
                     }
                 }
@@ -200,6 +209,9 @@ public record AccumulatorDefinition(
                     effCtrl.popFrame();
                 }
             } else {
+                if (effCtrl != null && effCtrl.isStrictBytecodeOnly() && !effCtrl.dynamicEvaluation()) {
+                    throw new IllegalStateException("Unexpected AST interpreter fallback for xsl:accumulator-rule/@select: " + rule.select());
+                }
                 Map<String, Sequence> vars = new HashMap<>();
                 vars.put("value", currentVal);
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(effCtrl, store, nodeId, 1, 1, vars);
@@ -217,6 +229,9 @@ public record AccumulatorDefinition(
                         effCtrl.popFrame();
                     }
                 } else {
+                    if (effCtrl.isStrictBytecodeOnly() && !effCtrl.dynamicEvaluation()) {
+                        throw new IllegalStateException("Unexpected uncompiled body fallback for xsl:accumulator-rule: " + name);
+                    }
                     res = Sequence.empty();
                 }
             } else {

@@ -4,7 +4,6 @@
 package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
-import static de.lyca.dagny.compiler.codegen.BytecodeCompiler.emitXPathNode;
 import static de.lyca.dagny.compiler.codegen.BytecodeCompiler.resolvePatternAst;
 import de.lyca.dagny.compiler.xslt.dispatch.RuleBook;
 import de.lyca.dagny.compiler.xslt.model.ModeDeclaration;
@@ -504,7 +503,9 @@ final class TemplateDispatchCompiler {
                 cob.iload(3); // contextNode
                 cob.invokestatic(cdHelper, "isArrayItem", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_int));
                 cob.ifeq(nonArray);
-                cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3); emitXPathNode(cob, constantPool, wildcardChildrenAst, cdXPathNode); cob.aload(4); cob.aload(5);
+                cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3);
+                InstructionBytecodeCompiler.emitSelectWithStreamingCheck(cob, wildcardChildrenAst, constantPool, cdController, cdNodeStore, cdXPathNode, false);
+                cob.aload(4); cob.aload(5);
                 cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
                 cob.return_();
                 cob.labelBinding(nonArray);
@@ -595,7 +596,9 @@ final class TemplateDispatchCompiler {
                 cob.iload(7);
                 cob.iconst_1(); // ELEMENT
                 cob.if_icmpne(shallowSkipNonContainer);
-                cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3); emitXPathNode(cob, constantPool, attributeAst, cdXPathNode); cob.aload(4); cob.aload(5);
+                cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3);
+                InstructionBytecodeCompiler.emitSelectWithStreamingCheck(cob, attributeAst, constantPool, cdController, cdNodeStore, cdXPathNode, true);
+                cob.aload(4); cob.aload(5);
                 cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
                 cob.labelBinding(shallowSkipContainer);
                 cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3); cob.aconst_null(); cob.aload(4); cob.aload(5);
@@ -651,7 +654,9 @@ final class TemplateDispatchCompiler {
                 cob.if_icmpne(scNotElem);
                 cob.aload(2); cob.iload(3); cob.aload(5);
                 cob.invokestatic(cdCopyRuntime, "startElementShallowCopy", MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer));
-                cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3); emitXPathNode(cob, constantPool, attributeAst, cdXPathNode); cob.aload(4); cob.aload(5);
+                cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3);
+                InstructionBytecodeCompiler.emitSelectWithStreamingCheck(cob, attributeAst, constantPool, cdController, cdNodeStore, cdXPathNode, true);
+                cob.aload(4); cob.aload(5);
                 cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
                 cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3); cob.aconst_null(); cob.aload(4); cob.aload(5);
                 cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);

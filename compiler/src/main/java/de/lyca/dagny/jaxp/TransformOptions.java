@@ -26,7 +26,8 @@ public record TransformOptions(
         int initialSourceNode,
         String initialDocumentUri,
         boolean rawDeliveryFormat,
-        PackageRegistry packageRegistry
+        PackageRegistry packageRegistry,
+        boolean strictBytecodeOnly
 ) {
 
     public static final TransformOptions DEFAULT = new TransformOptions(
@@ -43,7 +44,8 @@ public record TransformOptions(
             -1,
             null,
             false,
-            null
+            null,
+            false
     );
 
     public static TransformOptions defaultOptions() {
@@ -73,6 +75,7 @@ public record TransformOptions(
         private String initialDocumentUri;
         private boolean rawDeliveryFormat;
         private PackageRegistry packageRegistry;
+        private boolean strictBytecodeOnly;
 
         public Builder() {}
 
@@ -91,6 +94,7 @@ public record TransformOptions(
             this.initialDocumentUri = source.initialDocumentUri();
             this.rawDeliveryFormat = source.rawDeliveryFormat();
             this.packageRegistry = source.packageRegistry();
+            this.strictBytecodeOnly = source.strictBytecodeOnly();
         }
 
         public Builder defaultLanguage(String defaultLanguage) {
@@ -159,6 +163,11 @@ public record TransformOptions(
             return this;
         }
 
+        public Builder strictBytecodeOnly(boolean strictBytecodeOnly) {
+            this.strictBytecodeOnly = strictBytecodeOnly;
+            return this;
+        }
+
         public TransformOptions build() {
             return new TransformOptions(
                     defaultLanguage,
@@ -174,7 +183,8 @@ public record TransformOptions(
                     initialSourceNode,
                     initialDocumentUri,
                     rawDeliveryFormat,
-                    packageRegistry
+                    packageRegistry,
+                    strictBytecodeOnly
             );
         }
     }

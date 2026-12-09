@@ -56,6 +56,9 @@ public record KeyDefinition(
                 return compiled.invokeCompiledPattern(patternIdx, effCtrl, store, node);
             }
         }
+        if (effCtrl != null && effCtrl.isStrictBytecodeOnly() && !effCtrl.dynamicEvaluation()) {
+            throw new IllegalStateException("Unexpected AST interpreter fallback for xsl:key/@match: " + match);
+        }
         return PatternMatcher.matches(matchAst, effCtrl, store, node, Map.of());
     }
 
@@ -70,6 +73,9 @@ public record KeyDefinition(
                     return compiled.invokeCompiledBody(idx, effCtrl, store, node);
                 }
             }
+            if (effCtrl != null && effCtrl.isStrictBytecodeOnly() && !effCtrl.dynamicEvaluation()) {
+                throw new IllegalStateException("Unexpected uncompiled body fallback for xsl:key: " + name);
+            }
             return Sequence.empty();
         }
         if (useAst == null || store == null || node < 0) return Sequence.empty();
@@ -78,6 +84,9 @@ public record KeyDefinition(
             if (xpathIdx >= 0) {
                 return compiled.invokeCompiledXPath(xpathIdx, effCtrl, store, node);
             }
+        }
+        if (effCtrl != null && effCtrl.isStrictBytecodeOnly() && !effCtrl.dynamicEvaluation()) {
+            throw new IllegalStateException("Unexpected AST interpreter fallback for xsl:key/@use: " + use);
         }
         XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(effCtrl, store, node, 1, 1, Map.of());
         return XPathEvaluator.eval(useAst, ctx);

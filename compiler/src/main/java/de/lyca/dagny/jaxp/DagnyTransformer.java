@@ -275,6 +275,7 @@ public final class DagnyTransformer extends Transformer {
         controller.setDynamicEvaluationEnabled(currentOptions.dynamicEvaluationEnabled());
         controller.setStreamingEnabled(currentOptions.streamingEnabled());
         controller.setBackwardsCompatibilityEnabled(currentOptions.backwardsCompatibilityEnabled());
+        controller.setStrictBytecodeOnly(currentOptions.strictBytecodeOnly());
         Writer writer = getResultWriter(xmlResult);
         de.lyca.dagny.runtime.serializer.OutputProperties baseProps = stylesheet != null ? stylesheet.effectiveOutputProperties(null) : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
         de.lyca.dagny.runtime.serializer.OutputProperties effectiveProps = resolveOutputProperties(baseProps, outputProperties);

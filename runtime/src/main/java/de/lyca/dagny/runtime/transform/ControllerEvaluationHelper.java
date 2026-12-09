@@ -35,6 +35,10 @@ public final class ControllerEvaluationHelper {
         return ast;
     }
 
+    private static IllegalStateException unexpectedAstFallback(String kind, Object ast) {
+        return new IllegalStateException("Unexpected AST interpreter fallback for " + kind + ": " + ast);
+    }
+
     public static Sequence evalSequence(Controller ctrl, NodeStore store, int contextNode, Object ast) {
         if (ast == null) return Sequence.empty();
         if (ast instanceof Sequence seq) return seq;
@@ -65,6 +69,9 @@ public final class ControllerEvaluationHelper {
             }
         }
         Object fallbackAst = unwrapAst(ast);
+        if (fallbackAst != null && effCtrl != null && effCtrl.isStrictBytecodeOnly() && !effCtrl.dynamicEvaluation()) {
+            throw unexpectedAstFallback("XPath expression", fallbackAst);
+        }
         Controller.XPathEvaluatorBridge bridge = effCtrl != null ? effCtrl.xpathEvaluatorBridge() : null;
         if (bridge != null && fallbackAst != null) {
             return bridge.evaluate(fallbackAst, store, contextNode, pos, sz, Collections.emptyMap());
@@ -108,6 +115,9 @@ public final class ControllerEvaluationHelper {
             }
         }
         Object fallbackAst = unwrapAst(ast);
+        if (fallbackAst != null && effCtrl != null && effCtrl.isStrictBytecodeOnly() && !effCtrl.dynamicEvaluation()) {
+            throw unexpectedAstFallback("XPath expression", fallbackAst);
+        }
         Controller.XPathEvaluatorBridge bridge = effCtrl != null ? effCtrl.xpathEvaluatorBridge() : null;
         if (bridge != null && fallbackAst != null) {
             return bridge.evaluate(fallbackAst, store, contextNode, position, last, Collections.emptyMap());
@@ -138,7 +148,26 @@ public final class ControllerEvaluationHelper {
             }
             return cs.invokeCompiledBody(ref.index(), null, null, NodeStore.NULL_NODE);
         }
+        if (ast instanceof CompiledXPathRef ref && ref.index() >= 0) {
+            CompiledStylesheet cs = resolveCompiledStylesheet(effCtrl);
+            if (cs != null && effCtrl != null) {
+                if (item instanceof StreamedNodeItem) {
+                    effCtrl.pushIteration(position, last);
+                } else {
+                    effCtrl.pushIteration(position, last, item);
+                }
+                try {
+                    return cs.invokeCompiledXPath(ref.index(), effCtrl, null, NodeStore.NULL_NODE);
+                } finally {
+                    effCtrl.popIteration();
+                }
+            }
+        }
         Object fallbackAst = unwrapAst(ast);
+        if (fallbackAst != null && effCtrl != null && effCtrl.isStrictBytecodeOnly()
+                && !effCtrl.dynamicEvaluation() && !(item instanceof StreamedNodeItem)) {
+            throw unexpectedAstFallback("XPath expression", fallbackAst);
+        }
         Controller.XPathEvaluatorBridge bridge = effCtrl != null ? effCtrl.xpathEvaluatorBridge() : null;
         if (bridge != null && fallbackAst != null) {
             return bridge.evaluateItem(effCtrl, fallbackAst, item, position, last, Collections.emptyMap());

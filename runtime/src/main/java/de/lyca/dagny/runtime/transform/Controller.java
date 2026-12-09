@@ -156,6 +156,7 @@ public final class Controller {
     private boolean dynamicEvaluationEnabled = true;
     private boolean streamingEnabled = true;
     private boolean backwardsCompatibilityEnabled = true;
+    private boolean strictBytecodeOnly;
 
     private final Map<String, FunctionDefinition> activeFunctions = new HashMap<>();
     private Sequence rawResultSequence;
@@ -463,6 +464,9 @@ public final class Controller {
     public boolean backwardsCompatibilityEnabled() { return backwardsCompatibilityEnabled; }
     public boolean isBackwardsCompatibilityEnabled() { return backwardsCompatibilityEnabled; }
     public void setBackwardsCompatibilityEnabled(boolean enabled) { this.backwardsCompatibilityEnabled = enabled; }
+    public boolean strictBytecodeOnly() { return strictBytecodeOnly; }
+    public boolean isStrictBytecodeOnly() { return strictBytecodeOnly; }
+    public void setStrictBytecodeOnly(boolean strictBytecodeOnly) { this.strictBytecodeOnly = strictBytecodeOnly; }
 
     // --- Function & Result State ---
     public Map<String, FunctionDefinition> activeFunctions() {
@@ -736,6 +740,7 @@ public final class Controller {
         dynamicEvaluationEnabled = true;
         streamingEnabled = true;
         backwardsCompatibilityEnabled = true;
+        strictBytecodeOnly = false;
         activeFunctions.clear();
         rawResultSequence = null;
         lastCapturedSequence = null;
