@@ -20,18 +20,22 @@ import de.lyca.dagny.compiler.xpath.ast.PathExpr;
 import de.lyca.dagny.compiler.xpath.ast.StepExpr;
 import de.lyca.dagny.compiler.xpath.ast.VariableRefExpr;
 import de.lyca.dagny.compiler.xpath.ast.WildcardTest;
+import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.error.StructuredQName;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
+import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.DecimalValue;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
 import de.lyca.dagny.runtime.xdm.FloatValue;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
+import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -42,6 +46,8 @@ import java.lang.classfile.ClassFile;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -605,5 +611,66 @@ class XPathBytecodeCompilerTest {
         assertThat(out).contains("<bare>NoNs</bare>");
         assertThat(out).contains("<untyped>OK</untyped>");
         assertThat(out).contains("<intCount>0</intCount>");
+    }
+
+    @Test
+    @DisplayName("SequenceType pre-binding preserves custom namespace prefixes in constant-pool and direct bytecode modes")
+    void testCustomPrefixSequenceTypePreBinding() throws Throwable {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:my="urn:test"
+                                xmlns:myxs="http://www.w3.org/2001/XMLSchema"
+                                exclude-result-prefixes="my myxs">
+                    <xsl:template match="/doc">
+                        <out>
+                            <instMatch><xsl:value-of select="my:item[1] instance of element(my:item)"/></instMatch>
+                            <instOther><xsl:value-of select="my:item[1] instance of element(other)"/></instOther>
+                            <treatVal><xsl:value-of select="(my:item[1] treat as element(my:item))/@code"/></treatVal>
+                            <castableOk><xsl:value-of select="my:item[1]/@num castable as myxs:integer"/></castableOk>
+                            <castVal><xsl:value-of select="(my:item[1]/@num cast as myxs:integer) + 1"/></castVal>
+                            <fnType><xsl:value-of select="let $f := function($n as element(my:item)) as myxs:integer { myxs:integer($n/@num) } return $f instance of function(element(my:item)) as myxs:integer"/></fnType>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String xml = "<doc><item xmlns=\"urn:test\" code=\"a\" num=\"41\"/></doc>";
+        String out = runTransform(xslt, xml);
+        assertThat(out).contains("<instMatch>true</instMatch>");
+        assertThat(out).contains("<instOther>false</instOther>");
+        assertThat(out).contains("<treatVal>a</treatVal>");
+        assertThat(out).contains("<castableOk>true</castableOk>");
+        assertThat(out).contains("<castVal>42</castVal>");
+        assertThat(out).contains("<fnType>true</fnType>");
+
+        // Also verify direct bytecode emission (pool == null) preserves custom namespace binding
+        Map<String, String> ns = Map.of("my", "urn:test", "myxs", "http://www.w3.org/2001/XMLSchema");
+        FlatNodeStore xmlStore = new XmlTreeLoader().load(new StringReader(xml));
+        int docElem = xmlStore.getDocumentElement();
+        Controller ctrl = new Controller();
+
+        for (String expr : List.of(
+                "my:item instance of element(my:item)",
+                "(my:item treat as element(my:item))/@code",
+                "my:item/@num castable as myxs:integer"
+        )) {
+            XPathNode ast = XPathParser.parse(expr, null, ns);
+            String clsName = "TestDirectPrefix_" + Math.abs(expr.hashCode());
+            ClassDesc cd = ClassDesc.of("de.lyca.dagny.compiler.codegen", clsName);
+            byte[] bytes = ClassFile.of().build(cd, clb -> clb.withMethod(
+                    "eval",
+                    MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE,
+                            XPathBytecodeCompiler.CD_CONTROLLER, XPathBytecodeCompiler.CD_NODE_STORE, ConstantDescs.CD_int),
+                    java.lang.reflect.Modifier.PUBLIC | java.lang.reflect.Modifier.STATIC,
+                    mb -> mb.withCode(cob -> {
+                        assertThat(XPathBytecodeCompiler.tryEmitDirect(cob, ast, 0, 1, 2)).isTrue();
+                        cob.areturn();
+                    })));
+            Class<?> cls = MethodHandles.lookup().defineClass(bytes);
+            var mh = MethodHandles.lookup().findStatic(cls, "eval",
+                    MethodType.methodType(Sequence.class, Controller.class, NodeStore.class, int.class));
+            Sequence res = (Sequence) mh.invokeExact(ctrl, (NodeStore) xmlStore, docElem);
+            assertThat(res.head().stringValue()).isIn("true", "a");
+        }
     }
 }

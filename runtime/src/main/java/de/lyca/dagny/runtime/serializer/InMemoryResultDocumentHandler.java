@@ -12,40 +12,62 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.locks.ReentrantLock;
 
 public class InMemoryResultDocumentHandler implements ResultDocumentHandler {
 
+    private final ReentrantLock lock = new ReentrantLock();
     private final Map<String, StringWriter> writers = new HashMap<>();
     private final Set<String> openedHrefs = new HashSet<>();
 
     @Override
-    public synchronized XmlSerializer openResultDocument(String href, OutputProperties properties) throws IOException {
-        if (!openedHrefs.add(href)) {
-            throw new DynamicError("XTDE1490", "Cannot write more than one result document to the same URI: " + href);
-        }
-        StringWriter writer = new StringWriter();
-        writers.put(href, writer);
-        return new XmlSerializer(writer, properties);
-    }
-
-    @Override
-    public synchronized void closeResultDocument(String href, XmlSerializer serializer) throws IOException {
-        if (serializer != null) {
-            serializer.ensureDocumentEnded();
+    public XmlSerializer openResultDocument(String href, OutputProperties properties) throws IOException {
+        lock.lock();
+        try {
+            if (!openedHrefs.add(href)) {
+                throw new DynamicError("XTDE1490", "Cannot write more than one result document to the same URI: " + href);
+            }
+            StringWriter writer = new StringWriter();
+            writers.put(href, writer);
+            return new XmlSerializer(writer, properties);
+        } finally {
+            lock.unlock();
         }
     }
 
     @Override
-    public synchronized void discardResultDocument(String href) throws IOException {
-        openedHrefs.remove(href);
-        writers.remove(href);
+    public void closeResultDocument(String href, XmlSerializer serializer) throws IOException {
+        lock.lock();
+        try {
+            if (serializer != null) {
+                serializer.ensureDocumentEnded();
+            }
+        } finally {
+            lock.unlock();
+        }
     }
 
-    public synchronized Map<String, String> getResults() {
-        Map<String, String> res = new HashMap<>();
-        for (var entry : writers.entrySet()) {
-            res.put(entry.getKey(), entry.getValue().toString());
+    @Override
+    public void discardResultDocument(String href) throws IOException {
+        lock.lock();
+        try {
+            openedHrefs.remove(href);
+            writers.remove(href);
+        } finally {
+            lock.unlock();
         }
-        return Collections.unmodifiableMap(res);
+    }
+
+    public Map<String, String> getResults() {
+        lock.lock();
+        try {
+            Map<String, String> res = new HashMap<>();
+            for (var entry : writers.entrySet()) {
+                res.put(entry.getKey(), entry.getValue().toString());
+            }
+            return Collections.unmodifiableMap(res);
+        } finally {
+            lock.unlock();
+        }
     }
 }

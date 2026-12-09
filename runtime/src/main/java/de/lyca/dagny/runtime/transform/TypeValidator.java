@@ -15,7 +15,6 @@ import de.lyca.dagny.runtime.type.FunctionTest;
 import de.lyca.dagny.runtime.type.ItemType;
 import de.lyca.dagny.runtime.type.Occurrence;
 import de.lyca.dagny.runtime.type.SequenceType;
-import de.lyca.dagny.runtime.type.SequenceTypeParser;
 import de.lyca.dagny.runtime.type.TextTest;
 import de.lyca.dagny.runtime.type.TypedFunctionTest;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
@@ -51,13 +50,6 @@ import java.util.Set;
 public final class TypeValidator {
 
     private TypeValidator() {}
-
-    public static SequenceType parseSequenceType(String asTypeStr) {
-        if (asTypeStr == null || asTypeStr.isBlank()) {
-            return SequenceType.ANY;
-        }
-        return SequenceTypeParser.parse(asTypeStr.trim());
-    }
 
     public static boolean matchesSequenceType(Controller ctrl, Sequence seq, SequenceType sequenceType) {
         return sequenceType == null || sequenceType.matches(seq != null ? seq : Sequence.empty());
