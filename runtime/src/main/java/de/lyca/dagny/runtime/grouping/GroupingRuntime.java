@@ -3,6 +3,7 @@
 
 package de.lyca.dagny.runtime.grouping;
 
+import de.lyca.dagny.runtime.collation.CodepointCollation;
 import de.lyca.dagny.runtime.collation.Collation;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
 import de.lyca.dagny.runtime.error.DynamicError;
@@ -14,20 +15,17 @@ import de.lyca.dagny.runtime.transform.CompiledBodyRef;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.TransformComparisonHelper;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
+import de.lyca.dagny.runtime.transform.XdmOrderComparator;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
-import de.lyca.dagny.runtime.xdm.AtomicType;
 import de.lyca.dagny.runtime.xdm.BinaryValue;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.DateTimeValue;
 import de.lyca.dagny.runtime.xdm.DateValue;
-import de.lyca.dagny.runtime.xdm.DecimalValue;
 import de.lyca.dagny.runtime.xdm.DoeStringValue;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
 import de.lyca.dagny.runtime.xdm.DurationValue;
-import de.lyca.dagny.runtime.xdm.FloatValue;
 import de.lyca.dagny.runtime.xdm.GregorianValue;
-import de.lyca.dagny.runtime.xdm.IntegerItem;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
@@ -224,6 +222,9 @@ public final class GroupingRuntime {
                 String dt = (sortDataTypes != null && k < sortDataTypes.length && sortDataTypes[k] != null && !sortDataTypes[k].isEmpty()) ? sortDataTypes[k] : null;
                 if (evaluateAvts && dt != null && dt.contains("{") && controller != null) {
                     dt = controller.evaluateAvt(store, contextNode, dt);
+                    if (dt != null && dt.isEmpty()) {
+                        dt = null;
+                    }
                 }
                 resolvedDataTypes[k] = dt;
             }
@@ -286,9 +287,12 @@ public final class GroupingRuntime {
 
         // Sorting groups if xsl:sort was supplied
         if (sortSelectAsts != null && sortSelectAsts.length > 0 && groupList.size() > 1) {
+            Collation sortCollation = defaultCollation != null
+                    ? CollationRegistry.getCollation(defaultCollation)
+                    : CodepointCollation.INSTANCE;
             int numKeys = sortSelectAsts.length;
             int n = groupList.size();
-            Object[][] keys = new Object[n][numKeys];
+            AtomicItem[][] keys = new AtomicItem[n][numKeys];
 
             for (int i = 0; i < n; i++) {
                 GroupRecord grp = groupList.get(i);
@@ -298,42 +302,62 @@ public final class GroupingRuntime {
                     controller.pushGroupingContext(store, nodeArr, grp.keySeq());
                     controller.pushIteration(i + 1, n);
                 }
-                for (int k = 0; k < numKeys; k++) {
-                    Object sortAst = sortSelectAsts[k];
-                    Sequence sortSeq = (sortAst != null && controller != null)
-                            ? controller.evalSequenceWithFocus(store, initNode, i + 1, n, sortAst)
-                            : Sequence.empty();
-                    Item head = sortSeq.head();
-                    String rawStr;
-                    if ((sortAst instanceof CompiledBodyRef || sortAst instanceof List<?>) && sortSeq.size() > 1) {
-                        StringBuilder sb = new StringBuilder();
-                        SequenceIterator sit = sortSeq.iterate();
-                        while (sit.hasNext()) {
-                            sb.append(sit.next().stringValue());
+                try {
+                    for (int k = 0; k < numKeys; k++) {
+                        Object sortAst = sortSelectAsts[k];
+                        Sequence sortSeq = (sortAst != null && controller != null)
+                                ? controller.evalSequenceWithFocus(store, initNode, i + 1, n, sortAst)
+                                : Sequence.empty();
+                        Item head;
+                        String rawStr;
+                        if (sortAst instanceof CompiledBodyRef || sortAst instanceof List<?>) {
+                            head = sortSeq.head();
+                            if (sortSeq.size() > 1) {
+                                StringBuilder sb = new StringBuilder();
+                                SequenceIterator sit = sortSeq.iterate();
+                                while (sit.hasNext()) {
+                                    sb.append(sit.next().stringValue());
+                                }
+                                rawStr = sb.toString();
+                                head = StringValue.of(rawStr);
+                            } else {
+                                rawStr = head != null ? head.stringValue() : "";
+                            }
+                        } else {
+                            Sequence atomized = XdmCoercion.atomize(sortSeq);
+                            if (atomized.size() > 1 && !NumericOperations.isBackwardsCompatible()) {
+                                throw new TypeError("XTTE1020", "Sort key select expression evaluated to a sequence of more than one item");
+                            }
+                            head = atomized.head();
+                            rawStr = head != null ? head.stringValue() : "";
                         }
-                        rawStr = sb.toString();
-                        head = StringValue.of(rawStr);
-                    } else {
-                        rawStr = head != null ? head.stringValue() : "";
-                    }
-                    String dataType = (resolvedDataTypes != null && k < resolvedDataTypes.length) ? resolvedDataTypes[k] : null;
-                    if ("number".equalsIgnoreCase(dataType)) {
-                        try {
-                            keys[i][k] = Double.parseDouble(rawStr.trim());
-                        } catch (Exception e) {
-                            keys[i][k] = Double.NaN;
+
+                        String dataType = (resolvedDataTypes != null && k < resolvedDataTypes.length) ? resolvedDataTypes[k] : null;
+                        if ("number".equalsIgnoreCase(dataType)) {
+                            double d;
+                            try {
+                                d = Double.parseDouble(rawStr.trim());
+                            } catch (Exception e) {
+                                d = Double.NaN;
+                            }
+                            keys[i][k] = DoubleValue.of(d);
+                        } else if (dataType == null) {
+                            if (head == null) {
+                                keys[i][k] = null;
+                            } else if (head instanceof AtomicItem ai) {
+                                keys[i][k] = ai;
+                            } else {
+                                keys[i][k] = StringValue.of(rawStr);
+                            }
+                        } else {
+                            keys[i][k] = StringValue.of(rawStr);
                         }
-                    } else if (head instanceof DateTimeValue || head instanceof DateValue || head instanceof TimeValue || head instanceof DurationValue) {
-                        keys[i][k] = head;
-                    } else if (dataType == null && (head instanceof IntegerItem || head instanceof DoubleValue || head instanceof FloatValue || head instanceof DecimalValue)) {
-                        keys[i][k] = ((AtomicItem) head).asDouble();
-                    } else {
-                        keys[i][k] = rawStr;
                     }
-                }
-                if (controller != null) {
-                    controller.popIteration();
-                    controller.popGroupingContext();
+                } finally {
+                    if (controller != null) {
+                        controller.popIteration();
+                        controller.popGroupingContext();
+                    }
                 }
             }
 
@@ -345,26 +369,17 @@ public final class GroupingRuntime {
                 for (int k = 0; k < numKeys; k++) {
                     String order = finalOrders != null && k < finalOrders.length ? finalOrders[k] : "ascending";
                     boolean descending = "descending".equalsIgnoreCase(order);
-                    Object v1 = keys[i1][k];
-                    Object v2 = keys[i2][k];
-                    int cmp = 0;
-                    if (v1 instanceof Double d1 && v2 instanceof Double d2) {
-                        if (Double.isNaN(d1) && Double.isNaN(d2)) cmp = 0;
-                        else if (Double.isNaN(d1)) cmp = -1;
-                        else if (Double.isNaN(d2)) cmp = 1;
-                        else cmp = Double.compare(d1, d2);
-                    } else if (v1 instanceof DateTimeValue dt1 && v2 instanceof DateTimeValue dt2) {
-                        cmp = TransformComparisonHelper.compareDateTime(dt1, dt2);
-                    } else if (v1 instanceof DateValue dv1 && v2 instanceof DateValue dv2) {
-                        cmp = TransformComparisonHelper.compareDate(dv1, dv2);
-                    } else if (v1 instanceof TimeValue tv1 && v2 instanceof TimeValue tv2) {
-                        cmp = TransformComparisonHelper.compareTime(tv1, tv2);
-                    } else if (v1 instanceof DurationValue dur1 && v2 instanceof DurationValue dur2) {
-                        cmp = compareDurationsForSort(dur1, dur2);
+                    AtomicItem v1 = keys[i1][k];
+                    AtomicItem v2 = keys[i2][k];
+                    int cmp;
+                    if (v1 == null && v2 == null) {
+                        cmp = 0;
+                    } else if (v1 == null) {
+                        cmp = -1;
+                    } else if (v2 == null) {
+                        cmp = 1;
                     } else {
-                        String s1 = v1 != null ? v1.toString() : "";
-                        String s2 = v2 != null ? v2.toString() : "";
-                        cmp = s1.compareTo(s2);
+                        cmp = XdmOrderComparator.compareOrder(v1, v2, sortCollation, "XTDE1030");
                     }
                     if (cmp != 0) {
                         return descending ? -cmp : cmp;
@@ -558,15 +573,5 @@ public final class GroupingRuntime {
 
     private static boolean isStringCompatible(Item it) {
         return TransformComparisonHelper.isStringCompatible(it);
-    }
-
-    private static int compareDurationsForSort(DurationValue d1, DurationValue d2) {
-        if (d1.durationType() == AtomicType.YEAR_MONTH_DURATION && d2.durationType() == AtomicType.YEAR_MONTH_DURATION) {
-            return Long.compare(d1.totalMonthsLong(), d2.totalMonthsLong());
-        }
-        if (d1.durationType() == AtomicType.DAY_TIME_DURATION && d2.durationType() == AtomicType.DAY_TIME_DURATION) {
-            return d1.totalSecondsBigDecimal().compareTo(d2.totalSecondsBigDecimal());
-        }
-        throw new DynamicError("XTDE1030", "Cannot compare duration types: " + d1.durationType() + " vs " + d2.durationType());
     }
 }
