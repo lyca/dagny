@@ -16,6 +16,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Runtime support for compiled Higher-Order Functions: dynamic function calls,
@@ -161,6 +162,21 @@ public final class HofRuntimeHelper {
             public SequenceType returnType() {
                 return retType;
             }
+
+            @Override
+            public void collectRetainedNodeStores(Set<NodeStore> out, Set<Object> visited) {
+                if (out == null || visited == null) {
+                    return;
+                }
+                if (fn != null) {
+                    TransformResourceTracker.collectFromSequence(fn, out, visited);
+                }
+                for (Sequence s : staged) {
+                    if (s != null) {
+                        TransformResourceTracker.collectFromSequence(s, out, visited);
+                    }
+                }
+            }
         };
     }
 
@@ -273,6 +289,23 @@ public final class HofRuntimeHelper {
         @Override
         public SequenceType returnType() {
             return meta.returnType() != null ? meta.returnType() : SequenceType.ITEM_STAR;
+        }
+
+        @Override
+        public void collectRetainedNodeStores(Set<NodeStore> out, Set<Object> visited) {
+            if (out == null || visited == null) {
+                return;
+            }
+            if (capturedSlots != null) {
+                for (Sequence slot : capturedSlots) {
+                    TransformResourceTracker.collectFromSequence(slot, out, visited);
+                }
+            }
+            if (!capturedVars.isEmpty()) {
+                for (Sequence val : capturedVars.values()) {
+                    TransformResourceTracker.collectFromSequence(val, out, visited);
+                }
+            }
         }
     }
 }

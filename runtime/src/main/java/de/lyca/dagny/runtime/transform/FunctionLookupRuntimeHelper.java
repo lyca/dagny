@@ -35,6 +35,7 @@ import java.math.BigInteger;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Shared runtime resolution for {@code fn:function-lookup} and named function references
@@ -144,7 +145,7 @@ public final class FunctionLookupRuntimeHelper {
             }
             if (isContextDependentFunction(uri, local, arity)) {
                 String finalPrefix = !prefix.isEmpty() ? prefix : "fn";
-                return namedItem(finalPrefix, uri, local, arity,
+                return namedItem(finalPrefix, uri, local, arity, focus,
                         (args, cc) -> evalContextDependent(local, args, focus, inScopeNs));
             }
 
@@ -229,7 +230,7 @@ public final class FunctionLookupRuntimeHelper {
         if (!explicitEmptyUri && isContextDependentFunction(uri, local, arity)) {
             String finalUri = (uri != null && !uri.isEmpty()) ? uri : FunctionRegistry.FN_URI;
             String finalLocal = local;
-            return namedItem(fPrefix, finalUri, finalLocal, arity,
+            return namedItem(fPrefix, finalUri, finalLocal, arity, focus,
                     (args, cc) -> evalContextDependent(finalLocal, args, resolveEffectiveFocusForContextDependent(cc, focus), inScopeNs));
         }
 
@@ -493,7 +494,7 @@ public final class FunctionLookupRuntimeHelper {
                     }) : null;
             case "concat" -> arity >= 2 ? namedItem("fn", FunctionRegistry.FN_URI, local, arity,
                     (args, cc) -> BuiltInFunctions.concat(args != null ? args.toArray(Sequence[]::new) : new Sequence[0])) : null;
-            case "function-lookup" -> arity == 2 ? namedItem("fn", FunctionRegistry.FN_URI, local, 2,
+            case "function-lookup" -> arity == 2 ? namedItem("fn", FunctionRegistry.FN_URI, local, 2, focus,
                     (args, cc) -> {
                         FocusSnapshot eff = isLookup ? ((cc instanceof FocusSnapshot fs) ? fs : focus) : focusFromCallContext(cc, focus);
                         return lookup(eff, argAt(args, 0), argAt(args, 1), inScopeNs);
@@ -692,7 +693,27 @@ public final class FunctionLookupRuntimeHelper {
         Sequence call(List<Sequence> args, DynamicCallContext callContext);
     }
 
+    private static void collectFromFocusSnapshot(FocusSnapshot focus, Set<NodeStore> out, Set<Object> visited) {
+        if (focus == null || out == null || visited == null) {
+            return;
+        }
+        if (focus.store() != null) {
+            out.add(focus.store());
+        }
+        if (focus.contextItem() != null) {
+            TransformResourceTracker.collectFromSequence(focus.contextItem(), out, visited);
+        }
+        if (focus.currentItem() != null) {
+            TransformResourceTracker.collectFromSequence(focus.currentItem(), out, visited);
+        }
+    }
+
     private static FunctionItem namedItem(String prefix, String uri, String local, int arity, ContextAwareFn body) {
+        return namedItem(prefix, uri, local, arity, null, body);
+    }
+
+    private static FunctionItem namedItem(String prefix, String uri, String local, int arity,
+                                          FocusSnapshot capturedFocus, ContextAwareFn body) {
         BuiltinFunctionSignatures.Signature sig = BuiltinFunctionSignatures.lookup(uri, local, arity);
         return new FunctionItem() {
             @Override public Sequence invoke(List<Sequence> args) { return invoke(args, null); }
@@ -701,6 +722,10 @@ public final class FunctionLookupRuntimeHelper {
             @Override public QNameValue functionName() { return QNameValue.of(prefix, uri, local); }
             @Override public List<SequenceType> parameterTypes() { return sig != null ? sig.paramTypes() : null; }
             @Override public SequenceType returnType() { return sig != null ? sig.returnType() : null; }
+            @Override
+            public void collectRetainedNodeStores(Set<NodeStore> out, Set<Object> visited) {
+                collectFromFocusSnapshot(capturedFocus, out, visited);
+            }
         };
     }
 

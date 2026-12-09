@@ -13,6 +13,7 @@ import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator.DynamicContext;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.FunctionLookupRuntimeHelper;
 import de.lyca.dagny.runtime.transform.HofRuntimeHelper;
+import de.lyca.dagny.runtime.transform.TransformResourceTracker;
 import de.lyca.dagny.runtime.transform.TypeValidator;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.DynamicCallContext;
@@ -23,6 +24,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Package-private evaluator for XPath 3.1 Higher-Order Function AST nodes
@@ -120,6 +122,21 @@ final class XPathHofEvaluator {
             @Override
             public SequenceType returnType() {
                 return inlineFn.returnType() != null ? inlineFn.returnType() : SequenceType.ITEM_STAR;
+            }
+
+            @Override
+            public void collectRetainedNodeStores(Set<NodeStore> out, Set<Object> visited) {
+                if (out == null || visited == null) {
+                    return;
+                }
+                if (capturedSlots != null) {
+                    for (Sequence slot : capturedSlots) {
+                        TransformResourceTracker.collectFromSequence(slot, out, visited);
+                    }
+                }
+                for (Sequence val : capturedVars.values()) {
+                    TransformResourceTracker.collectFromSequence(val, out, visited);
+                }
             }
         };
     }

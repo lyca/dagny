@@ -155,8 +155,12 @@ class DagnyTemplatesNamePoolIsolationTest {
         NamePool compiledPool = templates.getNamePool();
         assertThat(compiledPool.findUriCode("urn:reuse:0")).isEqualTo(-1);
         assertThat(compiledPool.findUriCode("urn:reuse:5999")).isEqualTo(-1);
-        assertThat(singleTransformer.getNamePool().findUriCode("urn:reuse:0")).isEqualTo(-1);
-        assertThat(singleTransformer.getNamePool().findUriCode("urn:reuse:5999")).isGreaterThanOrEqualTo(0);
+        NamePool lastDocOverlay = singleTransformer.getController().initialDocument().getNamePool();
+        assertThat(lastDocOverlay.findUriCode("urn:reuse:0")).isEqualTo(-1);
+        assertThat(lastDocOverlay.findUriCode("urn:reuse:5999")).isGreaterThanOrEqualTo(0);
+        NamePool idleOverlay = singleTransformer.getNamePool();
+        assertThat(idleOverlay).isNotSameAs(lastDocOverlay);
+        assertThat(idleOverlay.findUriCode("urn:reuse:5999")).isEqualTo(-1);
     }
 
     @Test
@@ -194,6 +198,7 @@ class DagnyTemplatesNamePoolIsolationTest {
         }
         FlatNodeStore store1 = new XmlTreeLoader(pool1).load(new StringReader(
                 "<x:catalog xmlns:x='urn:ext:alpha'><x:item aux='aux1.xml'><title>First</title></x:item></x:catalog>"));
+        NamePool overlay1 = transformer.getNamePool();
         transformer.setOptions(transformer.options().toBuilder()
                 .initialSourceNode(store1, store1.getDocumentNode())
                 .build());
@@ -201,9 +206,10 @@ class DagnyTemplatesNamePoolIsolationTest {
         transformer.transform(null, new StreamResult(w1));
         assertThat(w1.toString()).contains("<item>First</item>").contains("<docval ns=\"urn:aux:1\">AlphaOne</docval>");
         assertThat(pool1.findUriCode("urn:aux:1")).isEqualTo(-1);
-        NamePool overlay1 = transformer.getNamePool();
         assertThat(overlay1.findUriCode("urn:aux:1")).isGreaterThanOrEqualTo(0);
 
+        NamePool overlay2 = transformer.getNamePool();
+        assertThat(overlay2).isNotSameAs(overlay1);
         NamePool pool2 = new NamePool();
         for (int i = 0; i < 40; i++) {
             pool2.allocate("q" + i, "urn:pad2:" + i, "m" + i);
@@ -217,9 +223,10 @@ class DagnyTemplatesNamePoolIsolationTest {
         StringWriter w2 = new StringWriter();
         transformer.transform(null, new StreamResult(w2));
         assertThat(w2.toString()).contains("<item>Second</item>").contains("<docval ns=\"urn:aux:2\">BetaTwo</docval>");
-        NamePool overlay2 = transformer.getNamePool();
-        assertThat(overlay2).isNotSameAs(overlay1);
         assertThat(overlay2.findUriCode("urn:aux:1")).isEqualTo(-1);
         assertThat(overlay2.findUriCode("urn:aux:2")).isGreaterThanOrEqualTo(0);
+        NamePool idleOverlay = transformer.getNamePool();
+        assertThat(idleOverlay).isNotSameAs(overlay2);
+        assertThat(idleOverlay.findUriCode("urn:aux:2")).isEqualTo(-1);
     }
 }

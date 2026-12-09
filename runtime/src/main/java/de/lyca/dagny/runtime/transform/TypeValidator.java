@@ -6,6 +6,9 @@ package de.lyca.dagny.runtime.transform;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.error.StaticError;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.type.AnyItemType;
 import de.lyca.dagny.runtime.type.AtomicItemType;
 import de.lyca.dagny.runtime.type.FunctionTest;
@@ -15,8 +18,6 @@ import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.type.SequenceTypeParser;
 import de.lyca.dagny.runtime.type.TextTest;
 import de.lyca.dagny.runtime.type.TypedFunctionTest;
-import de.lyca.dagny.runtime.nodestore.NodeKind;
-import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.AtomicType;
 import de.lyca.dagny.runtime.xdm.DecimalValue;
@@ -42,6 +43,7 @@ import de.lyca.dagny.runtime.xdm.XsCastHelper;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Validates and coerces runtime sequences against XDM SequenceTypes.
@@ -342,6 +344,14 @@ public final class TypeValidator {
                         res = coercedRes;
                     }
                     return res;
+                }
+
+                @Override
+                public void collectRetainedNodeStores(Set<NodeStore> out, Set<Object> visited) {
+                    if (out == null || visited == null || fn == null) {
+                        return;
+                    }
+                    TransformResourceTracker.collectFromSequence(fn, out, visited);
                 }
             };
             coercedItems.add(coercedFn);

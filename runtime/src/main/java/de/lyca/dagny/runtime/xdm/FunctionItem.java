@@ -4,8 +4,12 @@
 package de.lyca.dagny.runtime.xdm;
 
 import de.lyca.dagny.runtime.error.TypeError;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.type.SequenceType;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Represents a Function Item in XPath 3.0/3.1 XDM.
@@ -65,4 +69,27 @@ public non-sealed interface FunctionItem extends Item {
     default SequenceType returnType() {
         return null;
     }
+
+    /**
+     * Collects any {@link NodeStore} instances retained by captured closure values or focus
+     * held by this function item so off-heap arenas stay open after transformation ends.
+     *
+     * @param out target set receiving retained node stores
+     */
+    default void collectRetainedNodeStores(Set<NodeStore> out) {
+        if (out == null) {
+            return;
+        }
+        Set<Object> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        visited.add(this);
+        collectRetainedNodeStores(out, visited);
+    }
+
+    /**
+     * Cycle-guarded hook invoked during recursive retention traversal.
+     *
+     * @param out target set receiving retained node stores
+     * @param visited identity-based set of already visited objects to break cycles
+     */
+    default void collectRetainedNodeStores(Set<NodeStore> out, Set<Object> visited) {}
 }

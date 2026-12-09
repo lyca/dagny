@@ -212,6 +212,7 @@ public final class DagnyTransformer extends Transformer {
     private void transformInternal(Source xmlSource, Result xmlResult) throws Exception {
         controller.reset();
         this.lastRawResult = null;
+        boolean rawDelivery = this.options.rawDeliveryFormat();
         boolean completedNormally = false;
         try {
             executeTransform(xmlSource, xmlResult);
@@ -222,6 +223,11 @@ public final class DagnyTransformer extends Transformer {
                         ? TransformResourceTracker.collectNodeStores(this.lastRawResult, controller.rawResultSequence())
                         : Set.of();
                 controller.closeTransformResources(retained);
+            }
+            if (!completedNormally || !rawDelivery) {
+                this.namePool = null;
+                this.overlayUsedInTransform = false;
+                controller.setNamePool(null);
             }
         }
     }

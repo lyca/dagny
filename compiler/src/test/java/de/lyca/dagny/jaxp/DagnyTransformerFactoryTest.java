@@ -167,8 +167,9 @@ class DagnyTransformerFactoryTest {
         DagnyTemplates templates = (DagnyTemplates) factory.newTemplates(new StreamSource(new StringReader(xslt)));
         DagnyTransformer transformer = (DagnyTransformer) templates.newTransformer();
         assertThat(templates.getNamePool().isFrozen()).isTrue();
-        assertThat(transformer.getNamePool()).isNotSameAs(templates.getNamePool());
-        assertThat(transformer.getNamePool().isDescendantOf(templates.getNamePool())).isTrue();
+        NamePool preTransformOverlay = transformer.getNamePool();
+        assertThat(preTransformOverlay).isNotSameAs(templates.getNamePool());
+        assertThat(preTransformOverlay.isDescendantOf(templates.getNamePool())).isTrue();
 
         StringWriter writer = new StringWriter();
         transformer.transform(new StreamSource(new StringReader(xml)), new StreamResult(writer));
@@ -176,7 +177,10 @@ class DagnyTransformerFactoryTest {
         assertThat(writer.toString()).contains("<target-element");
         assertThat(customPool.findLocalNameCode("input-element")).isEqualTo(-1);
         assertThat(templates.getNamePool().findLocalNameCode("input-element")).isEqualTo(-1);
-        assertThat(transformer.getNamePool().findLocalNameCode("input-element")).isGreaterThanOrEqualTo(0);
+        assertThat(preTransformOverlay.findLocalNameCode("input-element")).isGreaterThanOrEqualTo(0);
+        NamePool postTransformOverlay = transformer.getNamePool();
+        assertThat(postTransformOverlay).isNotSameAs(preTransformOverlay);
+        assertThat(postTransformOverlay.findLocalNameCode("input-element")).isEqualTo(-1);
     }
 
     @Test

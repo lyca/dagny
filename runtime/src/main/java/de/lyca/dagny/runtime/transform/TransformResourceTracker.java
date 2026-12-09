@@ -7,6 +7,7 @@ import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.xdm.AbstractVariableSequence;
 import de.lyca.dagny.runtime.xdm.ArrayItem;
 import de.lyca.dagny.runtime.xdm.ErrorSequence;
+import de.lyca.dagny.runtime.xdm.FunctionItem;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.MapItem;
 import de.lyca.dagny.runtime.xdm.NodeItem;
@@ -68,16 +69,18 @@ public final class TransformResourceTracker {
 
     public static Set<NodeStore> collectNodeStores(Sequence... sequences) {
         Set<NodeStore> stores = Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<Object> visited = Collections.newSetFromMap(new IdentityHashMap<>());
         if (sequences != null) {
             for (Sequence seq : sequences) {
-                collectFromSequence(seq, stores);
+                collectFromSequence(seq, stores, visited);
             }
         }
         return stores;
     }
 
-    private static void collectFromSequence(Sequence seq, Set<NodeStore> out) {
-        if (seq == null || seq instanceof ErrorSequence || seq instanceof AbstractVariableSequence || seq.isEmpty()) {
+    public static void collectFromSequence(Sequence seq, Set<NodeStore> out, Set<Object> visited) {
+        if (seq == null || out == null || visited == null
+                || seq instanceof ErrorSequence || seq instanceof AbstractVariableSequence || seq.isEmpty()) {
             return;
         }
         if (seq instanceof NodeItem ni) {
@@ -92,17 +95,24 @@ public final class TransformResourceTracker {
             }
             return;
         }
+        if (!visited.add(seq)) {
+            return;
+        }
         if (seq instanceof ArrayItem arr) {
             int len = arr.arrayLength();
             for (int i = 1; i <= len; i++) {
-                collectFromSequence(arr.get(i), out);
+                collectFromSequence(arr.get(i), out, visited);
             }
             return;
         }
         if (seq instanceof MapItem map) {
             for (Sequence val : map.asMap().values()) {
-                collectFromSequence(val, out);
+                collectFromSequence(val, out, visited);
             }
+            return;
+        }
+        if (seq instanceof FunctionItem fn) {
+            fn.collectRetainedNodeStores(out, visited);
             return;
         }
         SequenceIterator it = seq.iterate();
@@ -112,8 +122,8 @@ public final class TransformResourceTracker {
                 if (ni.nodeStore() != null) {
                     out.add(ni.nodeStore());
                 }
-            } else if (item instanceof ArrayItem || item instanceof MapItem) {
-                collectFromSequence(item, out);
+            } else if (item instanceof ArrayItem || item instanceof MapItem || item instanceof FunctionItem) {
+                collectFromSequence(item, out, visited);
             }
         }
     }
