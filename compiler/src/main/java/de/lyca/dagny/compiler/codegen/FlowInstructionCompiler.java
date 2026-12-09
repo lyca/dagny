@@ -19,6 +19,7 @@ import de.lyca.dagny.compiler.xslt.model.SourceDocumentInstruction;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.compiler.xslt.model.TextInstruction;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
+import de.lyca.dagny.runtime.transform.MergePreparer;
 
 import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
@@ -50,8 +51,8 @@ final class FlowInstructionCompiler {
     private static final ClassDesc cdIterateExecutionState = ClassDesc.of("de.lyca.dagny.runtime.transform.IterateRuntime$IterateExecutionState");
     private static final ClassDesc cdCopyRuntime = ClassDesc.of("de.lyca.dagny.runtime.transform.CopyRuntime");
     private static final ClassDesc cdMergeState = ClassDesc.of("de.lyca.dagny.runtime.transform.MergeExecutionState");
-    private static final ClassDesc cdMergePreparerUtil = ClassDesc.of("de.lyca.dagny.compiler.codegen.MergePreparer");
-    private static final ClassDesc cdMergePlan = ClassDesc.of("de.lyca.dagny.compiler.codegen.MergePreparer$MergePlan");
+    private static final ClassDesc cdMergePreparerUtil = ClassDesc.of("de.lyca.dagny.runtime.transform.MergePreparer");
+    private static final ClassDesc cdMergePlan = ClassDesc.of("de.lyca.dagny.runtime.transform.MergePreparer$MergePlan");
 
     private FlowInstructionCompiler() {}
 

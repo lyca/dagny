@@ -1,36 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 // https://www.apache.org/licenses/LICENSE-2.0
 
-package de.lyca.dagny.compiler.codegen;
+package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.collation.Collation;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.TypeError;
-import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 import de.lyca.dagny.runtime.fn.NodeCopyAndSnapshotFunctions;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
-import de.lyca.dagny.runtime.transform.CompiledStylesheet;
-import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.Controller.MergeGroup;
-import de.lyca.dagny.runtime.transform.DocumentRuntime;
-import de.lyca.dagny.runtime.transform.MergeExecutionState;
-import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
-import de.lyca.dagny.runtime.xdm.AtomicType;
-import de.lyca.dagny.runtime.xdm.BooleanValue;
-import de.lyca.dagny.runtime.xdm.DateTimeValue;
-import de.lyca.dagny.runtime.xdm.DateValue;
-import de.lyca.dagny.runtime.xdm.DecimalValue;
+import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
-import de.lyca.dagny.runtime.xdm.DurationValue;
-import de.lyca.dagny.runtime.xdm.FloatValue;
-import de.lyca.dagny.runtime.xdm.IntegerItem;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.NumericItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
-import de.lyca.dagny.runtime.xdm.TimeValue;
 import de.lyca.dagny.runtime.xdm.UntypedAtomic;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
@@ -442,113 +429,18 @@ public final class MergePreparer {
         Item it2 = k2.head();
 
         if (prop.isNumber()) {
-            double d1 = toDouble(it1);
-            double d2 = toDouble(it2);
-            if (Double.isNaN(d1) && Double.isNaN(d2)) return 0;
-            if (Double.isNaN(d1)) return -1;
-            if (Double.isNaN(d2)) return 1;
-            return Double.compare(d1, d2);
+            return XdmOrderComparator.compareOrder(
+                    DoubleValue.of(toDouble(it1)),
+                    DoubleValue.of(toDouble(it2)),
+                    prop.collation(),
+                    "XTTE2230");
         }
 
-        if (isNumeric(it1) && isNumeric(it2)) {
-            double d1 = toDouble(it1);
-            double d2 = toDouble(it2);
-            if (Double.isNaN(d1) && Double.isNaN(d2)) return 0;
-            if (Double.isNaN(d1)) return -1;
-            if (Double.isNaN(d2)) return 1;
-            return Double.compare(d1, d2);
-        }
-
-        if (isNumeric(it1) && it2 instanceof UntypedAtomic ua2) {
-            double d1 = toDouble(it1);
-            double d2 = toDouble(ua2);
-            if (Double.isNaN(d1) && Double.isNaN(d2)) return 0;
-            if (Double.isNaN(d1)) return -1;
-            if (Double.isNaN(d2)) return 1;
-            return Double.compare(d1, d2);
-        }
-
-        if (it1 instanceof UntypedAtomic ua1 && isNumeric(it2)) {
-            double d1 = toDouble(ua1);
-            double d2 = toDouble(it2);
-            if (Double.isNaN(d1) && Double.isNaN(d2)) return 0;
-            if (Double.isNaN(d1)) return -1;
-            if (Double.isNaN(d2)) return 1;
-            return Double.compare(d1, d2);
-        }
-
-        if (it1 instanceof DateTimeValue dt1 && it2 instanceof DateTimeValue dt2) {
-            return compareDateTimeValues(dt1, dt2);
-        }
-        if (it1 instanceof DateTimeValue dt1 && it2 instanceof UntypedAtomic ua2) {
-            try {
-                return compareDateTimeValues(dt1, DateTimeValue.of(ua2.stringValue()));
-            } catch (Exception ignored) {}
-        }
-        if (it1 instanceof UntypedAtomic ua1 && it2 instanceof DateTimeValue dt2) {
-            try {
-                return compareDateTimeValues(DateTimeValue.of(ua1.stringValue()), dt2);
-            } catch (Exception ignored) {}
-        }
-        if (it1 instanceof DateValue dv1 && it2 instanceof UntypedAtomic ua2) {
-            try {
-                return dv1.asLocalDate().compareTo(DateValue.of(ua2.stringValue()).asLocalDate());
-            } catch (Exception ignored) {}
-        }
-        if (it1 instanceof UntypedAtomic ua1 && it2 instanceof DateValue dv2) {
-            try {
-                return DateValue.of(ua1.stringValue()).asLocalDate().compareTo(dv2.asLocalDate());
-            } catch (Exception ignored) {}
-        }
-        if (it1 instanceof DateValue dv1 && it2 instanceof DateValue dv2) {
-            return dv1.asLocalDate().compareTo(dv2.asLocalDate());
-        }
-        if (it1 instanceof TimeValue tv1 && it2 instanceof TimeValue tv2) {
-            return tv1.asLocalTime().compareTo(tv2.asLocalTime());
-        }
-        if (it1 instanceof BooleanValue bv1 && it2 instanceof BooleanValue bv2) {
-            return Boolean.compare(bv1.asBoolean(), bv2.asBoolean());
-        }
-        if (it1 instanceof DurationValue dur1 && it2 instanceof DurationValue dur2) {
-            return compareDurations(dur1, dur2, "XTTE2230");
-        }
-
-        if (isStringLike(it1) && isStringLike(it2)) {
-            return prop.collation().compare(it1.stringValue(), it2.stringValue());
+        if (it1 instanceof AtomicItem a1 && it2 instanceof AtomicItem a2) {
+            return XdmOrderComparator.compareOrder(a1, a2, prop.collation(), "XTTE2230", true);
         }
 
         throw new DynamicError("XTTE2230", "Cannot compare merge keys of different types: " + it1 + " and " + it2);
-    }
-
-    private static int compareDateTimeValues(DateTimeValue dt1, DateTimeValue dt2) {
-        java.time.ZoneOffset off1 = dt1.offset();
-        java.time.ZoneOffset off2 = dt2.offset();
-        if (off1 != null && off2 != null) {
-            return dt1.asLocalDateTime().atOffset(off1).toInstant()
-                    .compareTo(dt2.asLocalDateTime().atOffset(off2).toInstant());
-        } else if (off1 == null && off2 == null) {
-            return dt1.asLocalDateTime().compareTo(dt2.asLocalDateTime());
-        } else {
-            java.time.ZoneOffset defaultTz = BuiltInFunctions.currentImplicitZoneOffset();
-            java.time.ZoneOffset eff1 = off1 != null ? off1 : defaultTz;
-            java.time.ZoneOffset eff2 = off2 != null ? off2 : defaultTz;
-            return dt1.asLocalDateTime().atOffset(eff1).toInstant()
-                    .compareTo(dt2.asLocalDateTime().atOffset(eff2).toInstant());
-        }
-    }
-
-    private static int compareDurations(DurationValue d1, DurationValue d2, String errorCode) {
-        if (d1.durationType() == AtomicType.YEAR_MONTH_DURATION && d2.durationType() == AtomicType.YEAR_MONTH_DURATION) {
-            int m1 = d1.sign() * (d1.years() * 12 + d1.months());
-            int m2 = d2.sign() * (d2.years() * 12 + d2.months());
-            return Integer.compare(m1, m2);
-        }
-        if (d1.durationType() == AtomicType.DAY_TIME_DURATION && d2.durationType() == AtomicType.DAY_TIME_DURATION) {
-            double s1 = d1.sign() * (d1.days() * 86400.0 + d1.hours() * 3600.0 + d1.minutes() * 60.0 + d1.seconds());
-            double s2 = d2.sign() * (d2.days() * 86400.0 + d2.hours() * 3600.0 + d2.minutes() * 60.0 + d2.seconds());
-            return Double.compare(s1, s2);
-        }
-        throw new DynamicError(errorCode != null ? errorCode : "XTDE1030", "Cannot compare duration types: " + d1.durationType() + " vs " + d2.durationType());
     }
 
     private static String resolveCollationUri(String collation, String baseUri, String defaultCollation) {
@@ -566,24 +458,12 @@ public final class MergePreparer {
         return collation;
     }
 
-    private static boolean isNumeric(Item it) {
-        return it instanceof DoubleValue || it instanceof FloatValue
-                || it instanceof IntegerItem || it instanceof DecimalValue;
-    }
-
     private static double toDouble(Item it) {
-        if (it instanceof DoubleValue dv) return dv.value();
-        if (it instanceof FloatValue fv) return fv.value();
-        if (it instanceof IntegerItem iv) return iv.asDouble();
-        if (it instanceof DecimalValue dec) return dec.asDouble();
+        if (it instanceof NumericItem ni) return ni.asDouble();
         try {
             return Double.parseDouble(it.stringValue().trim());
         } catch (Exception e) {
             return Double.NaN;
         }
-    }
-
-    private static boolean isStringLike(Item it) {
-        return it instanceof StringValue || it instanceof UntypedAtomic || it instanceof AnyUriValue;
     }
 }
