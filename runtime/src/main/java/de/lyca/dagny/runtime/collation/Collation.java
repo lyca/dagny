@@ -24,4 +24,12 @@ public interface Collation extends Comparator<String> {
     String substringAfter(String source, String substring);
     int indexOf(String source, String substring);
     byte[] getCollationKey(String s);
+
+    /**
+     * Returns a hashable canonical key object for {@code s} consistent with {@link #equals(String, String)},
+     * or {@code null} if this collation does not provide a hashable key.
+     */
+    default Object collationKey(String s) {
+        return null;
+    }
 }

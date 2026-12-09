@@ -84,4 +84,9 @@ public final class CodepointCollation implements Collation {
     public byte[] getCollationKey(String s) {
         return s != null ? s.getBytes(StandardCharsets.UTF_8) : new byte[0];
     }
+
+    @Override
+    public Object collationKey(String s) {
+        return s != null ? s : "";
+    }
 }

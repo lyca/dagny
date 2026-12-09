@@ -242,9 +242,10 @@ public final class GroupingRuntime {
             throw e;
         }
 
-        List<GroupRecord> groupList = new ArrayList<>();
+        List<GroupRecord> groupList;
 
         if (groupByAst != null) {
+            GroupingKeyIndex index = new GroupingKeyIndex(collation);
             for (int i = 0; i < nodes.length; i++) {
                 int nodeId = nodes[i];
                 Sequence keySeq = controller != null
@@ -252,54 +253,32 @@ public final class GroupingRuntime {
                         : Sequence.empty();
                 keySeq = XdmCoercion.atomize(keySeq);
                 if (composite) {
-                    GroupRecord target = null;
-                    for (GroupRecord grp : groupList) {
-                        if (groupingKeysMatch(grp.keySeq(), keySeq, collation)) {
-                            target = grp;
-                            break;
-                        }
-                    }
-                    if (target == null) {
-                        target = new GroupRecord(keySeq, new ArrayList<>());
-                        groupList.add(target);
-                    }
-                    target.nodes().add(nodeId);
+                    index.findOrCreateComposite(keySeq).nodes().add(nodeId);
                 } else {
                     if (keySeq.isEmpty()) {
                         continue;
                     }
                     SequenceIterator it = keySeq.iterate();
                     while (it.hasNext()) {
-                        Item item = it.next();
-                        Sequence singleKey = Sequence.of(item);
-                        GroupRecord target = null;
-                        for (GroupRecord grp : groupList) {
-                            if (groupingKeysMatch(grp.keySeq(), singleKey, collation)) {
-                                target = grp;
-                                break;
-                            }
-                        }
-                        if (target == null) {
-                            target = new GroupRecord(singleKey, new ArrayList<>());
-                            groupList.add(target);
-                        }
-                        target.nodes().add(nodeId);
+                        index.findOrCreateSingle(it.next()).nodes().add(nodeId);
                     }
                 }
             }
+            groupList = index.groups();
         } else if (groupAdjacentAst != null) {
-            groupList.addAll(Arrays.stream(nodes).boxed()
+            groupList = new ArrayList<>(Arrays.stream(nodes).boxed()
                     .gather(GroupingGatherers.groupAdjacent(controller, store, groupAdjacentAst, collation, composite, nodes.length))
                     .toList());
         } else if (groupStartingWithAst != null) {
-            groupList.addAll(Arrays.stream(nodes).boxed()
+            groupList = new ArrayList<>(Arrays.stream(nodes).boxed()
                     .gather(GroupingGatherers.groupStartingWith(controller, store, groupStartingWithAst))
                     .toList());
         } else if (groupEndingWithAst != null) {
-            groupList.addAll(Arrays.stream(nodes).boxed()
+            groupList = new ArrayList<>(Arrays.stream(nodes).boxed()
                     .gather(GroupingGatherers.groupEndingWith(controller, store, groupEndingWithAst))
                     .toList());
         } else {
+            groupList = new ArrayList<>(1);
             List<Integer> all = new ArrayList<>(nodes.length);
             for (int n : nodes) all.add(n);
             groupList.add(new GroupRecord(null, all));

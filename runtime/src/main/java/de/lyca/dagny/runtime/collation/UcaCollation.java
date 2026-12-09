@@ -3,6 +3,7 @@
 
 package de.lyca.dagny.runtime.collation;
 
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 
 /**
@@ -156,5 +157,10 @@ public final class UcaCollation implements Collation {
     @Override
     public byte[] getCollationKey(String s) {
         return keyBuilder.buildKey(s);
+    }
+
+    @Override
+    public Object collationKey(String s) {
+        return ByteBuffer.wrap(keyBuilder.buildKey(s));
     }
 }
