@@ -5,6 +5,7 @@ package de.lyca.dagny.jaxp;
 
 import de.lyca.dagny.jaxp.xpath.DagnyXPathCompiler;
 import de.lyca.dagny.jaxp.xpath.DagnyXPathCompiler.CompiledPlan;
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import org.xml.sax.InputSource;
 
@@ -28,6 +29,7 @@ public final class DagnyXPath implements XPath {
     private final NamePool namePool;
     private final XPathVariableResolver initialVariableResolver;
     private final XPathFunctionResolver initialFunctionResolver;
+    private final XmlSecurityPolicy securityPolicy;
 
     private XPathVariableResolver variableResolver;
     private XPathFunctionResolver functionResolver;
@@ -38,9 +40,19 @@ public final class DagnyXPath implements XPath {
             XPathVariableResolver initialVariableResolver,
             XPathFunctionResolver initialFunctionResolver
     ) {
+        this(namePool, initialVariableResolver, initialFunctionResolver, XmlSecurityPolicy.DEFAULT);
+    }
+
+    DagnyXPath(
+            NamePool namePool,
+            XPathVariableResolver initialVariableResolver,
+            XPathFunctionResolver initialFunctionResolver,
+            XmlSecurityPolicy securityPolicy
+    ) {
         this.namePool = Objects.requireNonNull(namePool, "namePool must not be null");
         this.initialVariableResolver = initialVariableResolver;
         this.initialFunctionResolver = initialFunctionResolver;
+        this.securityPolicy = Objects.requireNonNullElse(securityPolicy, XmlSecurityPolicy.DEFAULT);
         this.variableResolver = initialVariableResolver;
         this.functionResolver = initialFunctionResolver;
     }
@@ -92,7 +104,7 @@ public final class DagnyXPath implements XPath {
                 variableResolver,
                 namePool
         );
-        return new DagnyXPathExpression(plan, variableResolver, namePool);
+        return new DagnyXPathExpression(plan, variableResolver, namePool, securityPolicy);
     }
 
     @Override

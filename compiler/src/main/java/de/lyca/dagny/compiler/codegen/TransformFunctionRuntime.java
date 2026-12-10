@@ -10,6 +10,7 @@ import de.lyca.dagny.jaxp.TransformOptions;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.XPathException;
 import de.lyca.dagny.runtime.error.TypeError;
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.fn.NodePathFunctions;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
@@ -90,7 +91,8 @@ public final class TransformFunctionRuntime {
         }
 
         PackageRegistry activePackages = resolveActivePackageRegistry(ctrl);
-        Source xslSource = resolveStylesheetSource(ctrl, map, effectiveBaseUri, stylesheetBaseUri, activePackages);
+        XmlSecurityPolicy securityPolicy = ctrl != null ? ctrl.xmlSecurityPolicy() : XmlSecurityPolicy.DEFAULT;
+        Source xslSource = resolveStylesheetSource(ctrl, map, effectiveBaseUri, stylesheetBaseUri, activePackages, securityPolicy);
         NodeItem sourceNode = optNode(map, "source-node");
         String sourceLoc = optString(map, "source-location");
         if (sourceNode != null && sourceLoc != null) {
@@ -100,6 +102,7 @@ public final class TransformFunctionRuntime {
         Sequence imsSeq = map.get(StringValue.of("initial-match-selection"));
 
         DagnyTransformerFactory factory = new DagnyTransformerFactory(chooseNamePool(ctrl, sourceNode, imsSeq), activePackages);
+        factory.setSecurityPolicy(securityPolicy);
         factory.setURIResolver((href, base) -> resolveUriToSource(ctrl, href, base != null ? base : effectiveBaseUri));
         applyStaticParams(factory, map);
 
@@ -162,7 +165,7 @@ public final class TransformFunctionRuntime {
         factory.setStaticParameters(staticParams);
     }
 
-    private static Source resolveStylesheetSource(Controller ctrl, MapItem map, String effectiveBaseUri, String stylesheetBaseUri, PackageRegistry activePackages) {
+    private static Source resolveStylesheetSource(Controller ctrl, MapItem map, String effectiveBaseUri, String stylesheetBaseUri, PackageRegistry activePackages, XmlSecurityPolicy policy) {
         String loc = optString(map, "stylesheet-location");
         String text = optString(map, "stylesheet-text");
         NodeItem node = optNode(map, "stylesheet-node");
@@ -183,6 +186,11 @@ public final class TransformFunctionRuntime {
 
         String location = loc != null ? loc : pkgLoc;
         if (location != null) {
+            String scheme = resolveScheme(location, effectiveBaseUri);
+            if (!policy.allowsExternalStylesheet(scheme)) {
+                throw new DynamicError("FOXT0002",
+                        "External stylesheet access with protocol '" + scheme + "' is disallowed by security policy: " + location);
+            }
             StreamSource ss = resolveStreamSource(ctrl, location, effectiveBaseUri, "FOXT0002");
             if (stylesheetBaseUri != null) ss.setSystemId(stylesheetBaseUri);
             return ss;
@@ -267,6 +275,18 @@ public final class TransformFunctionRuntime {
         }
     }
 
+    private static String resolveScheme(String href, String baseUri) {
+        try {
+            URI raw = URI.create(href.trim());
+            URI resolved = (!raw.isAbsolute() && baseUri != null && !baseUri.isEmpty()) ? URI.create(baseUri).resolve(raw) : raw;
+            String scheme = resolved.getScheme();
+            if (scheme != null && !scheme.isEmpty()) {
+                return scheme;
+            }
+        } catch (Exception ignored) {}
+        return "file";
+    }
+
     private static Source resolveUriToSource(Controller ctrl, String href, String base) {
         if (href == null || href.isEmpty() || ctrl == null) return null;
         try {
@@ -282,6 +302,7 @@ public final class TransformFunctionRuntime {
 
     private static void copyEnvironmentToController(Controller src, Controller dst) {
         if (src == null || dst == null || src == dst) return;
+        dst.setXmlSecurityPolicy(src.xmlSecurityPolicy());
         if (dst.packageLocator() == PackageLocator.EMPTY
                 && src.packageLocator() != null
                 && src.packageLocator() != PackageLocator.EMPTY) {
@@ -375,7 +396,7 @@ public final class TransformFunctionRuntime {
                     mb.put(StringValue.of(baseOutputUri), StringValue.of(baseOutputUri));
                 }
                 default -> {
-                    Sequence docVal = parseResultDocument(dt.getNamePool(), primaryText, baseOutputUri);
+                    Sequence docVal = parseResultDocument(dt.getNamePool(), primaryText, baseOutputUri, dt.options().securityPolicy());
                     if (docVal == null && dt.getLastRawResult() instanceof NodeItem ni) docVal = ni;
                     mb.put(StringValue.of(primaryKey), docVal != null ? docVal : StringValue.of(primaryText));
                 }
@@ -392,7 +413,7 @@ public final class TransformFunctionRuntime {
                     yield StringValue.of(uri);
                 }
                 default -> {
-                    Sequence parsed = parseResultDocument(dt.getNamePool(), content, uri);
+                    Sequence parsed = parseResultDocument(dt.getNamePool(), content, uri, dt.options().securityPolicy());
                     yield parsed != null ? parsed : StringValue.of(content);
                 }
             };
@@ -401,10 +422,10 @@ public final class TransformFunctionRuntime {
         return mb.build();
     }
 
-    private static Sequence parseResultDocument(NamePool pool, String xmlText, String systemUri) {
+    private static Sequence parseResultDocument(NamePool pool, String xmlText, String systemUri, XmlSecurityPolicy policy) {
         if (xmlText == null || xmlText.isEmpty()) return null;
         try {
-            FlatNodeStore store = new XmlTreeLoader(pool).load(new StringReader(xmlText), null, systemUri, systemUri);
+            FlatNodeStore store = new XmlTreeLoader(pool, policy).load(new StringReader(xmlText), null, systemUri, systemUri);
             return NodeItem.of(store, store.getDocumentNode());
         } catch (Exception e) {
             return null;

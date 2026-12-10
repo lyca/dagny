@@ -7,6 +7,7 @@ import de.lyca.dagny.runtime.collation.CollationResolver;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.fn.DecimalFormatResolver;
 import de.lyca.dagny.runtime.nodestore.FingerprintRemappingTable;
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.OutputProperties;
@@ -182,6 +183,7 @@ public final class Controller {
     private String defaultLanguage = "en";
     private CollationResolver collationResolver;
     private Long randomSeed;
+    private XmlSecurityPolicy xmlSecurityPolicy = XmlSecurityPolicy.DEFAULT;
 
     public Controller(Executable exec, DynamicContext dynamicContext, CompilerServices compilerServices) {
         this.exec = exec;
@@ -580,6 +582,9 @@ public final class Controller {
     public <T> T getAttachment(Object key) { return (T) attachments.get(key); }
     public void setAttachment(Object key, Object value) { if (value == null) attachments.remove(key); else attachments.put(key, value); }
 
+    public XmlSecurityPolicy xmlSecurityPolicy() { return xmlSecurityPolicy; }
+    public void setXmlSecurityPolicy(XmlSecurityPolicy policy) { this.xmlSecurityPolicy = Objects.requireNonNullElse(policy, XmlSecurityPolicy.DEFAULT); }
+
     public List<KeyDefinition> currentKeys() {
         Object pkg = currentPackageStylesheet();
         if (pkg != null && exec != null && exec.hasPackageKeys(pkg)) {
@@ -775,6 +780,7 @@ public final class Controller {
         lastRemapTable = null;
         if (remapTables != null) remapTables.clear();
         packageLocator = PackageLocator.EMPTY;
+        xmlSecurityPolicy = XmlSecurityPolicy.DEFAULT;
         if (this.exec != null && !this.exec.isEmpty()) bindExecutableInternal(this.exec);
     }
 

@@ -5,6 +5,7 @@ package de.lyca.dagny.compiler.xslt.loader;
 
 import de.lyca.dagny.compiler.streaming.StreamingFallbackPolicy;
 import de.lyca.dagny.runtime.collation.CollationResolver;
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
 import javax.xml.transform.URIResolver;
@@ -20,13 +21,15 @@ public record CompileOptions(
         Map<String, Sequence> staticParameters,
         URIResolver uriResolver,
         StreamingFallbackPolicy streamingFallbackPolicy,
-        CollationResolver collationResolver
+        CollationResolver collationResolver,
+        XmlSecurityPolicy securityPolicy
 ) {
     public static final CompileOptions DEFAULT = new CompileOptions(
             Map.of(),
             null,
             StreamingFallbackPolicy.STRICT,
-            null
+            null,
+            XmlSecurityPolicy.DEFAULT
     );
 
     public CompileOptions {
@@ -43,6 +46,7 @@ public record CompileOptions(
         }
         streamingFallbackPolicy = Objects.requireNonNullElse(
                 streamingFallbackPolicy, StreamingFallbackPolicy.STRICT);
+        securityPolicy = Objects.requireNonNullElse(securityPolicy, XmlSecurityPolicy.DEFAULT);
     }
 
     public static Builder builder() {
@@ -54,7 +58,8 @@ public record CompileOptions(
                 .staticParameters(staticParameters)
                 .uriResolver(uriResolver)
                 .streamingFallbackPolicy(streamingFallbackPolicy)
-                .collationResolver(collationResolver);
+                .collationResolver(collationResolver)
+                .securityPolicy(securityPolicy);
     }
 
     public static final class Builder {
@@ -62,6 +67,7 @@ public record CompileOptions(
         private URIResolver uriResolver;
         private StreamingFallbackPolicy streamingFallbackPolicy = StreamingFallbackPolicy.STRICT;
         private CollationResolver collationResolver;
+        private XmlSecurityPolicy securityPolicy = XmlSecurityPolicy.DEFAULT;
 
         private Builder() {}
 
@@ -86,8 +92,13 @@ public record CompileOptions(
             return this;
         }
 
+        public Builder securityPolicy(XmlSecurityPolicy securityPolicy) {
+            this.securityPolicy = Objects.requireNonNullElse(securityPolicy, XmlSecurityPolicy.DEFAULT);
+            return this;
+        }
+
         public CompileOptions build() {
-            return new CompileOptions(staticParameters, uriResolver, streamingFallbackPolicy, collationResolver);
+            return new CompileOptions(staticParameters, uriResolver, streamingFallbackPolicy, collationResolver, securityPolicy);
         }
     }
 }

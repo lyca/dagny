@@ -6,6 +6,7 @@ package de.lyca.dagny.runtime.json;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.transform.Controller;
@@ -109,7 +110,8 @@ public final class JsonToXmlConverter {
             Controller ctrl = Controller.current();
             NamePool pool = ctrl != null ? ctrl.namePool() : NamePool.getDefault();
             String baseUri = DocumentRuntime.currentBaseUri(ctrl);
-            FlatNodeStore store = new XmlTreeLoader(pool).load(new StringReader(xml), null, null, baseUri);
+            XmlSecurityPolicy policy = ctrl != null ? ctrl.xmlSecurityPolicy() : XmlSecurityPolicy.DEFAULT;
+            FlatNodeStore store = new XmlTreeLoader(pool, policy).load(new StringReader(xml), null, null, baseUri);
             return Sequence.of(NodeItem.of(store, store.getDocumentNode()));
         } catch (XMLStreamException e) {
             throw new DynamicError("FOJS0001", "Internal error building XML from JSON: " + e.getMessage());

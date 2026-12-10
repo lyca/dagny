@@ -6,6 +6,7 @@ package de.lyca.dagny.jaxp;
 import de.lyca.dagny.compiler.xslt.loader.PackageRegistry;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.fn.FunctionIntrospectionHelper.ProcessorCapabilities;
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.transform.CompilerServices;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
@@ -20,6 +21,7 @@ import javax.xml.transform.TransformerConfigurationException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Objects;
 
 /**
  * Thread-safe cached representation of a compiled stylesheet in the JAXP architecture.
@@ -34,6 +36,7 @@ public final class DagnyTemplates implements Templates {
     private final NamePool namePool;
     private final ProcessorCapabilities capabilities;
     private final PackageRegistry packageRegistry;
+    private final XmlSecurityPolicy securityPolicy;
 
     public DagnyTemplates(
             CompiledStylesheet compiledStylesheet,
@@ -43,6 +46,19 @@ public final class DagnyTemplates implements Templates {
             NamePool namePool,
             ProcessorCapabilities capabilities,
             PackageRegistry packageRegistry
+    ) {
+        this(compiledStylesheet, stylesheet, outputProperties, staticParameters, namePool, capabilities, packageRegistry, XmlSecurityPolicy.DEFAULT);
+    }
+
+    public DagnyTemplates(
+            CompiledStylesheet compiledStylesheet,
+            Stylesheet stylesheet,
+            Properties outputProperties,
+            Map<String, Sequence> staticParameters,
+            NamePool namePool,
+            ProcessorCapabilities capabilities,
+            PackageRegistry packageRegistry,
+            XmlSecurityPolicy securityPolicy
     ) {
         this.compiledStylesheet = compiledStylesheet;
         this.stylesheet = stylesheet;
@@ -67,6 +83,7 @@ public final class DagnyTemplates implements Templates {
         }
         this.namePool = basePool;
         this.capabilities = capabilities != null ? capabilities : ProcessorCapabilities.DEFAULT;
+        this.securityPolicy = Objects.requireNonNullElse(securityPolicy, XmlSecurityPolicy.DEFAULT);
     }
 
     public DagnyTemplates(CompiledStylesheet compiledStylesheet, Stylesheet stylesheet, Properties outputProperties, Map<String, Sequence> staticParameters, NamePool namePool, ProcessorCapabilities capabilities) {
@@ -102,11 +119,13 @@ public final class DagnyTemplates implements Templates {
         if (packageRegistry != PackageRegistry.empty() && controller.packageLocator() == PackageLocator.EMPTY) {
             controller.setPackageLocator(packageRegistry);
         }
+        controller.setXmlSecurityPolicy(securityPolicy);
         TransformOptions defaultOptions = TransformOptions.builder()
                 .streamingEnabled(capabilities.streamingEnabled())
                 .dynamicEvaluationEnabled(capabilities.dynamicEvaluationEnabled())
                 .backwardsCompatibilityEnabled(capabilities.backwardsCompatibilityEnabled())
                 .packageRegistry(packageRegistry)
+                .securityPolicy(securityPolicy)
                 .build();
         DagnyTransformer transformer = new DagnyTransformer(
                 compiledStylesheet, stylesheet, (Properties) outputProperties.clone(), controller, namePool, defaultOptions);
@@ -151,5 +170,9 @@ public final class DagnyTemplates implements Templates {
 
     public PackageRegistry packageRegistry() {
         return packageRegistry;
+    }
+
+    public XmlSecurityPolicy securityPolicy() {
+        return securityPolicy;
     }
 }

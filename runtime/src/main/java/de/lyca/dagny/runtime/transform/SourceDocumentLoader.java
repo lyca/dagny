@@ -5,6 +5,7 @@ package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.loader.WhitespaceFilter;
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -127,7 +128,8 @@ final class SourceDocumentLoader {
             }
         }
 
-        XmlTreeLoader loader = new XmlTreeLoader(resolveNamePool(ctrl, currentStore)).setSharedOffheapArena(ctrl != null);
+        XmlSecurityPolicy policy = ctrl != null ? ctrl.xmlSecurityPolicy() : XmlSecurityPolicy.DEFAULT;
+        XmlTreeLoader loader = new XmlTreeLoader(resolveNamePool(ctrl, currentStore), policy).setSharedOffheapArena(ctrl != null);
         try {
             NodeStore loadedDoc;
             if (filePath != null) {
@@ -219,7 +221,8 @@ final class SourceDocumentLoader {
             WhitespaceFilter filter = ctrl != null && ctrl.activeCompiledStylesheet() != null
                     ? ctrl.activeCompiledStylesheet().getWhitespaceFilter() : null;
             if (filter == null && ctrl != null) filter = ctrl.getAttachment("whitespaceFilter");
-            XmlTreeLoader loader = new XmlTreeLoader(resolveNamePool(ctrl, currentStore)).setSharedOffheapArena(ctrl != null);
+            XmlSecurityPolicy policy = ctrl != null ? ctrl.xmlSecurityPolicy() : XmlSecurityPolicy.DEFAULT;
+            XmlTreeLoader loader = new XmlTreeLoader(resolveNamePool(ctrl, currentStore), policy).setSharedOffheapArena(ctrl != null);
             Controller.ResourceMapping mapped = UnparsedTextRuntime.findResourceMapping(ctrl, targetUri, uri);
             if (mapped != null && mapped.filePath() != null) {
                 loaded = loader.loadNodeStore(mapped.filePath(), filter);

@@ -3,6 +3,7 @@
 
 package de.lyca.dagny.jaxp.xpath;
 
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NamePool;
@@ -23,6 +24,7 @@ import java.io.Reader;
 import java.net.URI;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Resolves JAXP and native Dagny XPath evaluation inputs into a {@link ResolvedInput}
@@ -38,6 +40,11 @@ public final class DagnyXPathInputResolver {
     private DagnyXPathInputResolver() {}
 
     public static ResolvedInput resolveObject(Object item, NamePool namePool) throws XPathExpressionException {
+        return resolveObject(item, namePool, XmlSecurityPolicy.DEFAULT);
+    }
+
+    public static ResolvedInput resolveObject(Object item, NamePool namePool, XmlSecurityPolicy securityPolicy) throws XPathExpressionException {
+        XmlSecurityPolicy policy = Objects.requireNonNullElse(securityPolicy, XmlSecurityPolicy.DEFAULT);
         if (item == null) {
             return ResolvedInput.ABSENT;
         }
@@ -72,26 +79,31 @@ public final class DagnyXPathInputResolver {
             return new ResolvedInput(loaded.store(), loaded.contextNodeId(), null, loaded.nodeIdToDom());
         }
         if (item instanceof InputSource is) {
-            return resolveInputSource(is, namePool);
+            return resolveInputSource(is, namePool, policy);
         }
         if (item instanceof Source src) {
-            return resolveSource(src, namePool);
+            return resolveSource(src, namePool, policy);
         }
         if (item instanceof Reader reader) {
-            return loadFromReader(reader, null, namePool);
+            return loadFromReader(reader, null, namePool, policy);
         }
         if (item instanceof InputStream in) {
-            return loadFromInputStream(in, null, namePool);
+            return loadFromInputStream(in, null, namePool, policy);
         }
         throw new XPathExpressionException("Unsupported XPath context item type: " + item.getClass().getName());
     }
 
     public static ResolvedInput resolveInputSource(InputSource source, NamePool namePool) throws XPathExpressionException {
+        return resolveInputSource(source, namePool, XmlSecurityPolicy.DEFAULT);
+    }
+
+    public static ResolvedInput resolveInputSource(InputSource source, NamePool namePool, XmlSecurityPolicy securityPolicy) throws XPathExpressionException {
         if (source == null) {
             throw new NullPointerException("source must not be null");
         }
+        XmlSecurityPolicy policy = Objects.requireNonNullElse(securityPolicy, XmlSecurityPolicy.DEFAULT);
         try {
-            XmlTreeLoader loader = new XmlTreeLoader(namePool);
+            XmlTreeLoader loader = new XmlTreeLoader(namePool, policy);
             String sysId = source.getSystemId();
             FlatNodeStore store;
             if (source.getCharacterStream() != null) {
@@ -112,6 +124,11 @@ public final class DagnyXPathInputResolver {
     }
 
     public static ResolvedInput resolveSource(Source source, NamePool namePool) throws XPathExpressionException {
+        return resolveSource(source, namePool, XmlSecurityPolicy.DEFAULT);
+    }
+
+    public static ResolvedInput resolveSource(Source source, NamePool namePool, XmlSecurityPolicy securityPolicy) throws XPathExpressionException {
+        XmlSecurityPolicy policy = Objects.requireNonNullElse(securityPolicy, XmlSecurityPolicy.DEFAULT);
         if (source == null) {
             return ResolvedInput.ABSENT;
         }
@@ -120,11 +137,11 @@ public final class DagnyXPathInputResolver {
             return new ResolvedInput(loaded.store(), loaded.contextNodeId(), null, loaded.nodeIdToDom());
         }
         if (source instanceof SAXSource saxSource && saxSource.getInputSource() != null) {
-            return resolveInputSource(saxSource.getInputSource(), namePool);
+            return resolveInputSource(saxSource.getInputSource(), namePool, policy);
         }
         if (source instanceof StreamSource ss) {
             try {
-                XmlTreeLoader loader = new XmlTreeLoader(namePool);
+                XmlTreeLoader loader = new XmlTreeLoader(namePool, policy);
                 String sysId = ss.getSystemId();
                 FlatNodeStore store;
                 if (ss.getReader() != null) {
@@ -146,18 +163,18 @@ public final class DagnyXPathInputResolver {
         throw new XPathExpressionException("Unsupported javax.xml.transform.Source type: " + source.getClass().getName());
     }
 
-    private static ResolvedInput loadFromReader(Reader reader, String sysId, NamePool namePool) throws XPathExpressionException {
+    private static ResolvedInput loadFromReader(Reader reader, String sysId, NamePool namePool, XmlSecurityPolicy policy) throws XPathExpressionException {
         try {
-            FlatNodeStore store = new XmlTreeLoader(namePool).load(reader, null, sysId);
+            FlatNodeStore store = new XmlTreeLoader(namePool, policy).load(reader, null, sysId);
             return new ResolvedInput(store, store.getDocumentNode(), null, Map.of());
         } catch (Exception e) {
             throw new XPathExpressionException(e);
         }
     }
 
-    private static ResolvedInput loadFromInputStream(InputStream in, String sysId, NamePool namePool) throws XPathExpressionException {
+    private static ResolvedInput loadFromInputStream(InputStream in, String sysId, NamePool namePool, XmlSecurityPolicy policy) throws XPathExpressionException {
         try {
-            FlatNodeStore store = new XmlTreeLoader(namePool).load(in, null, sysId);
+            FlatNodeStore store = new XmlTreeLoader(namePool, policy).load(in, null, sysId);
             return new ResolvedInput(store, store.getDocumentNode(), null, Map.of());
         } catch (Exception e) {
             throw new XPathExpressionException(e);

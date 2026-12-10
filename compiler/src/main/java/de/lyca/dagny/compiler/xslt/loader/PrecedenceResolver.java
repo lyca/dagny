@@ -727,7 +727,7 @@ public final class PrecedenceResolver {
     }
 
     public InputSource resolveSource(String href, String baseUri) throws Exception {
-        return ModuleIncludeHelper.resolveSource(href, baseUri, compileOptions.uriResolver());
+        return ModuleIncludeHelper.resolveSource(href, baseUri, compileOptions.uriResolver(), compileOptions.securityPolicy());
     }
 
     private static final class ModuleState {

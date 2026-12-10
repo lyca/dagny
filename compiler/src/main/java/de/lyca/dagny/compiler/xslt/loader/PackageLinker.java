@@ -540,7 +540,7 @@ public final class PackageLinker {
         CompileOptions effOptions = compileOptions != null ? compileOptions : CompileOptions.DEFAULT.toBuilder().uriResolver(this.uriResolver).build();
         PackageRegistry.Entry entry = packageRegistry.find(uri, ranges);
         if (entry == null && baseUri != null) {
-            scanDirectoryForPackages(baseUri);
+            if (effOptions.securityPolicy().allowsExternalStylesheet("file")) scanDirectoryForPackages(baseUri);
             entry = packageRegistry.find(uri, ranges);
         }
         if (entry == null) {

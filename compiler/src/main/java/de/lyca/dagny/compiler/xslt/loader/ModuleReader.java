@@ -9,6 +9,7 @@ import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.XPathException;
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NamePool;
@@ -29,6 +30,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 public final class ModuleReader {
@@ -61,6 +63,7 @@ public final class ModuleReader {
     private final Map<String, Sequence> staticVars = new HashMap<>();
     private final Map<String, StaticVarMeta> staticVarMeta = new HashMap<>();
     private final NamePool namePool;
+    private final XmlSecurityPolicy securityPolicy;
     private int nextModuleId = 1;
 
     public ModuleReader(URIResolver uriResolver, Map<String, Sequence> staticParameters) {
@@ -68,6 +71,10 @@ public final class ModuleReader {
     }
 
     public ModuleReader(URIResolver uriResolver, Map<String, Sequence> staticParameters, NamePool namePool) {
+        this(uriResolver, staticParameters, namePool, XmlSecurityPolicy.DEFAULT);
+    }
+
+    public ModuleReader(URIResolver uriResolver, Map<String, Sequence> staticParameters, NamePool namePool, XmlSecurityPolicy securityPolicy) {
         this.uriResolver = uriResolver;
         this.staticParameters = staticParameters != null ? new HashMap<>(staticParameters) : new HashMap<>();
         this.staticVars.putAll(this.staticParameters);
@@ -75,6 +82,7 @@ public final class ModuleReader {
             this.staticVarMeta.put(k, new StaticVarMeta(true, -1));
         }
         this.namePool = namePool != null ? namePool : NamePool.getDefault();
+        this.securityPolicy = Objects.requireNonNullElse(securityPolicy, XmlSecurityPolicy.DEFAULT);
     }
 
     public NamePool getNamePool() {
@@ -82,7 +90,7 @@ public final class ModuleReader {
     }
 
     private FlatNodeStore loadSource(InputSource source, String systemId) throws Exception {
-        XmlTreeLoader loader = new XmlTreeLoader(namePool, true).setStripCommentsAndPis(true);
+        XmlTreeLoader loader = new XmlTreeLoader(namePool, true, securityPolicy).setStripCommentsAndPis(true);
         String cleanSystemId = ModuleIncludeHelper.stripFragment(systemId);
         if (source.getCharacterStream() != null) {
             return loader.load(source.getCharacterStream(), null, cleanSystemId, cleanSystemId);
@@ -504,7 +512,7 @@ public final class ModuleReader {
             Map<String, Sequence> staticVars, Set<String> activeIncludeStack,
             Set<String> visitedStaticVarModules, boolean isSecondaryRead, int currentModuleId, Set<Integer> ancestorModuleIds) {
         try {
-            InputSource incSource = ModuleIncludeHelper.resolveSource(href, activeBaseUri, uriResolver);
+            InputSource incSource = ModuleIncludeHelper.resolveSource(href, activeBaseUri, uriResolver, securityPolicy);
             String canonicalInc = incSource.getSystemId() != null && !incSource.getSystemId().isEmpty() ? incSource.getSystemId() : href;
             FlatNodeStore incStore = loadSource(incSource, canonicalInc);
             int incRoot = ModuleIncludeHelper.resolveTargetRoot(incStore, canonicalInc, "XTSE0165");

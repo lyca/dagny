@@ -21,6 +21,7 @@ import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
 import de.lyca.dagny.compiler.xslt.model.WhitespaceRule;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 import de.lyca.dagny.runtime.error.StaticError;
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -64,6 +65,11 @@ final class ModuleIncludeHelper {
     }
 
     static InputSource resolveSource(String href, String baseUri, URIResolver uriResolver) throws Exception {
+        return resolveSource(href, baseUri, uriResolver, XmlSecurityPolicy.DEFAULT);
+    }
+
+    static InputSource resolveSource(String href, String baseUri, URIResolver uriResolver, XmlSecurityPolicy securityPolicy) throws Exception {
+        XmlSecurityPolicy policy = Objects.requireNonNullElse(securityPolicy, XmlSecurityPolicy.DEFAULT);
         String origHref = href != null ? href : "";
         if (uriResolver != null) {
             Source source = uriResolver.resolve(origHref, baseUri);
@@ -98,6 +104,11 @@ final class ModuleIncludeHelper {
                 URI resolvedNoFrag = resolved.getFragment() != null
                         ? new URI(resolved.getScheme(), resolved.getSchemeSpecificPart(), null)
                         : resolved;
+                String scheme = resolvedNoFrag.getScheme() != null && !resolvedNoFrag.getScheme().isEmpty() ? resolvedNoFrag.getScheme() : "file";
+                if (!policy.allowsExternalStylesheet(scheme)) {
+                    throw new StaticError("XTSE0165",
+                            "External stylesheet access with protocol '" + scheme + "' is disallowed by security policy: " + resolvedNoFrag);
+                }
                 if ("file".equals(resolvedNoFrag.getScheme())) {
                     File file = new File(resolvedNoFrag);
                     if (file.exists()) {
@@ -110,11 +121,18 @@ final class ModuleIncludeHelper {
                 InputSource is = new InputSource(url.openStream());
                 is.setSystemId(url.toString() + fragment);
                 return is;
+            } catch (StaticError e) {
+                throw e;
             } catch (Exception ignored) {
             }
         }
 
         if (!hrefNoFrag.isEmpty()) {
+            String scheme = extractStylesheetScheme(hrefNoFrag);
+            if (!policy.allowsExternalStylesheet(scheme)) {
+                throw new StaticError("XTSE0165",
+                        "External stylesheet access with protocol '" + scheme + "' is disallowed by security policy: " + origHref);
+            }
             File file = new File(hrefNoFrag);
             if (file.exists()) {
                 InputSource is = new InputSource(new FileInputStream(file));
@@ -134,6 +152,18 @@ final class ModuleIncludeHelper {
         }
         throw new StaticError("XTSE0165",
                 "Cannot resolve stylesheet module: " + origHref + (baseUri != null ? " (baseUri: " + baseUri + ")" : ""));
+    }
+
+    private static String extractStylesheetScheme(String hrefNoFrag) {
+        try {
+            URI uri = new URI(hrefNoFrag);
+            String scheme = uri.getScheme();
+            if (scheme != null && !scheme.isEmpty()) {
+                return scheme;
+            }
+        } catch (Exception ignored) {
+        }
+        return "file";
     }
 
     static int resolveTargetRoot(FlatNodeStore store, String systemId, String notFoundErrCode) {

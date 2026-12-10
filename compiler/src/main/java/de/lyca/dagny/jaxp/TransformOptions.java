@@ -5,9 +5,12 @@ package de.lyca.dagny.jaxp;
 
 import de.lyca.dagny.compiler.xslt.loader.PackageRegistry;
 import de.lyca.dagny.runtime.collation.CollationResolver;
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.ResultDocumentHandler;
 import de.lyca.dagny.runtime.transform.MessageListener;
+
+import java.util.Objects;
 
 /**
  * Immutable per-transformation processor configuration passed to {@link DagnyTransformer}.
@@ -27,7 +30,8 @@ public record TransformOptions(
         String initialDocumentUri,
         boolean rawDeliveryFormat,
         PackageRegistry packageRegistry,
-        boolean strictBytecodeOnly
+        boolean strictBytecodeOnly,
+        XmlSecurityPolicy securityPolicy
 ) {
 
     public static final TransformOptions DEFAULT = new TransformOptions(
@@ -45,8 +49,13 @@ public record TransformOptions(
             null,
             false,
             null,
-            false
+            false,
+            XmlSecurityPolicy.DEFAULT
     );
+
+    public TransformOptions {
+        securityPolicy = Objects.requireNonNullElse(securityPolicy, XmlSecurityPolicy.DEFAULT);
+    }
 
     public static TransformOptions defaultOptions() {
         return DEFAULT;
@@ -76,6 +85,7 @@ public record TransformOptions(
         private boolean rawDeliveryFormat;
         private PackageRegistry packageRegistry;
         private boolean strictBytecodeOnly;
+        private XmlSecurityPolicy securityPolicy = XmlSecurityPolicy.DEFAULT;
 
         public Builder() {}
 
@@ -95,6 +105,7 @@ public record TransformOptions(
             this.rawDeliveryFormat = source.rawDeliveryFormat();
             this.packageRegistry = source.packageRegistry();
             this.strictBytecodeOnly = source.strictBytecodeOnly();
+            this.securityPolicy = source.securityPolicy();
         }
 
         public Builder defaultLanguage(String defaultLanguage) {
@@ -168,6 +179,11 @@ public record TransformOptions(
             return this;
         }
 
+        public Builder securityPolicy(XmlSecurityPolicy securityPolicy) {
+            this.securityPolicy = Objects.requireNonNullElse(securityPolicy, XmlSecurityPolicy.DEFAULT);
+            return this;
+        }
+
         public TransformOptions build() {
             return new TransformOptions(
                     defaultLanguage,
@@ -184,7 +200,8 @@ public record TransformOptions(
                     initialDocumentUri,
                     rawDeliveryFormat,
                     packageRegistry,
-                    strictBytecodeOnly
+                    strictBytecodeOnly,
+                    securityPolicy
             );
         }
     }

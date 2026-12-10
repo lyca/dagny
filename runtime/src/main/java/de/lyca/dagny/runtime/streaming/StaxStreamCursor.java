@@ -3,7 +3,9 @@
 
 package de.lyca.dagny.runtime.streaming;
 
+import com.ctc.wstx.exc.WstxLazyException;
 import de.lyca.dagny.runtime.loader.WhitespaceFilter;
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.nodestore.DtdMetadata;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.xdm.NodeItem;
@@ -78,6 +80,7 @@ public class StaxStreamCursor implements AutoCloseable {
     private XMLStreamReader reader;
     private AutoCloseable closeableResource;
     private final String baseUri;
+    private final XmlSecurityPolicy securityPolicy;
     private int depth;
     private WhitespaceFilter whitespaceFilter;
     private final List<Boolean> xmlSpacePreserveStack = new ArrayList<>();
@@ -101,9 +104,14 @@ public class StaxStreamCursor implements AutoCloseable {
     }
 
     public StaxStreamCursor(XMLStreamReader reader, AutoCloseable closeableResource, String baseUri) {
+        this(reader, closeableResource, baseUri, XmlSecurityPolicy.DEFAULT);
+    }
+
+    public StaxStreamCursor(XMLStreamReader reader, AutoCloseable closeableResource, String baseUri, XmlSecurityPolicy securityPolicy) {
         this.reader = Objects.requireNonNull(reader, "reader must not be null");
         this.closeableResource = closeableResource;
         this.baseUri = baseUri;
+        this.securityPolicy = Objects.requireNonNullElse(securityPolicy, XmlSecurityPolicy.DEFAULT);
         this.depth = 0;
         if (reader.getEventType() == XMLStreamConstants.START_ELEMENT) {
             this.depth = 1;
@@ -156,7 +164,7 @@ public class StaxStreamCursor implements AutoCloseable {
                 File file = new File(new URI(baseUri));
                 InputStream in = new BufferedInputStream(new FileInputStream(file));
                 this.closeableResource = in;
-                XMLInputFactory2 factory = StreamingSourceRuntime.createInputFactory();
+                XMLInputFactory2 factory = StreamingSourceRuntime.createInputFactory(securityPolicy);
                 this.reader = (XMLStreamReader2) factory.createXMLStreamReader(baseUri, in);
                 this.depth = 0;
                 this.ancestorStack.clear();
@@ -290,7 +298,10 @@ public class StaxStreamCursor implements AutoCloseable {
         try {
             while (reader.hasNext()) {
                 int event = reader.next();
-                if (event == XMLStreamConstants.DTD) {
+                if (event == XMLStreamConstants.ENTITY_REFERENCE && !securityPolicy.allowsAnyExternalDtd()) {
+                    throw new XMLStreamException("Entity reference '" + reader.getLocalName()
+                            + "' is disallowed when external DTD access is disabled");
+                } else if (event == XMLStreamConstants.DTD) {
                     DtdMetadata parsed = DtdMetadata.fromWoodstoxDtd(reader, baseUri);
                     this.dtdMetadata = parsed != null ? parsed : new DtdMetadata();
                     break;
@@ -305,6 +316,9 @@ public class StaxStreamCursor implements AutoCloseable {
                     break;
                 }
             }
+        } catch (WstxLazyException e) {
+            XMLStreamException xse = e.getCause() instanceof XMLStreamException ex ? ex : new XMLStreamException(e.getMessage(), e);
+            throw new RuntimeException("Failed to inspect DTD in stream cursor", xse);
         } catch (XMLStreamException e) {
             throw new RuntimeException("Failed to inspect DTD in stream cursor", e);
         }
@@ -320,9 +334,13 @@ public class StaxStreamCursor implements AutoCloseable {
             }
             return XMLStreamConstants.START_ELEMENT;
         }
-        while (reader.hasNext()) {
+        try {
+            while (reader.hasNext()) {
             int event = reader.next();
-            if (event == XMLStreamConstants.START_ELEMENT) {
+            if (event == XMLStreamConstants.ENTITY_REFERENCE && !securityPolicy.allowsAnyExternalDtd()) {
+                throw new XMLStreamException("Entity reference '" + reader.getLocalName()
+                        + "' is disallowed when external DTD access is disabled");
+            } else if (event == XMLStreamConstants.START_ELEMENT) {
                 depth++;
                 recordCurrentElement();
                 for (AccumulatorHook hook : preDescentHooks) {
@@ -364,8 +382,11 @@ public class StaxStreamCursor implements AutoCloseable {
                 return event;
             }
             return event;
+            }
+            return XMLStreamConstants.END_DOCUMENT;
+        } catch (WstxLazyException e) {
+            throw e.getCause() instanceof XMLStreamException xse ? xse : new XMLStreamException(e.getMessage(), e);
         }
-        return XMLStreamConstants.END_DOCUMENT;
     }
 
     private static boolean isAllWhitespace(char[] chars, int start, int length) {

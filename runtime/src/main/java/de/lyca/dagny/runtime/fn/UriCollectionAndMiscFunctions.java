@@ -6,6 +6,7 @@ package de.lyca.dagny.runtime.fn;
 import de.lyca.dagny.runtime.collation.Collation;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.TypeError;
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NamePool;
@@ -408,7 +409,8 @@ public final class UriCollectionAndMiscFunctions {
             Controller ctrl = Controller.current();
             NamePool pool = ctrl != null ? ctrl.namePool() : NamePool.getDefault();
             String baseUri = DocumentRuntime.currentBaseUri(ctrl);
-            XmlTreeLoader loader = new XmlTreeLoader(pool);
+            XmlSecurityPolicy policy = ctrl != null ? ctrl.xmlSecurityPolicy() : XmlSecurityPolicy.DEFAULT;
+            XmlTreeLoader loader = new XmlTreeLoader(pool, policy);
             FlatNodeStore store = loader.load(new StringReader(xml), null, null, baseUri);
             return new NodeItem(store, 0);
         } catch (DynamicError e) {

@@ -132,7 +132,8 @@ public final class StreamingSourceRuntime {
                 }
             }
             try (InputStream in = new BufferedInputStream(rawIn)) {
-                XMLInputFactory2 factory = createInputFactory();
+                XmlSecurityPolicy policy = ctrl != null ? ctrl.xmlSecurityPolicy() : XmlSecurityPolicy.DEFAULT;
+                XMLInputFactory2 factory = createInputFactory(policy);
                 XMLStreamReader2 reader = (XMLStreamReader2) factory.createXMLStreamReader(systemId, in);
                 try {
                     while (reader.hasNext()) {
@@ -236,9 +237,10 @@ public final class StreamingSourceRuntime {
 
         StaxStreamCursor cursor = null;
         try {
-            XMLInputFactory2 factory = createInputFactory();
+            XmlSecurityPolicy policy = controller != null ? controller.xmlSecurityPolicy() : XmlSecurityPolicy.DEFAULT;
+            XMLInputFactory2 factory = createInputFactory(policy);
             XMLStreamReader2 reader = (XMLStreamReader2) factory.createXMLStreamReader(systemId, in);
-            cursor = new StaxStreamCursor(reader, in, systemId);
+            cursor = new StaxStreamCursor(reader, in, systemId, policy);
             if (controller != null) {
                 WhitespaceFilter filter = null;
                 CompiledStylesheet sheet = controller.activeCompiledStylesheet();

@@ -3,6 +3,7 @@
 
 package de.lyca.dagny.jaxp;
 
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 
 import javax.xml.XMLConstants;
@@ -42,6 +43,10 @@ public final class DagnyXPathFactory extends XPathFactory {
 
     public NamePool getNamePool() {
         return namePool;
+    }
+
+    public XmlSecurityPolicy getSecurityPolicy() {
+        return secureProcessing ? XmlSecurityPolicy.STRICT_SECURE : XmlSecurityPolicy.DEFAULT;
     }
 
     @Override
@@ -90,6 +95,6 @@ public final class DagnyXPathFactory extends XPathFactory {
 
     @Override
     public XPath newXPath() {
-        return new DagnyXPath(namePool, variableResolver, functionResolver);
+        return new DagnyXPath(namePool, variableResolver, functionResolver, getSecurityPolicy());
     }
 }

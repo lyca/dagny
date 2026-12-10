@@ -4,6 +4,7 @@
 package de.lyca.dagny.runtime.serializer;
 
 import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NamePool;
@@ -73,7 +74,9 @@ public final class SerializationParameterParser {
                 resolved = URI.create(baseUri).resolve(hrefUri);
             }
             FlatNodeStore store;
-            XmlTreeLoader loader = new XmlTreeLoader(namePool != null ? namePool : NamePool.getDefault());
+            Controller ctrl = Controller.current();
+            XmlSecurityPolicy policy = ctrl != null ? ctrl.xmlSecurityPolicy() : XmlSecurityPolicy.DEFAULT;
+            XmlTreeLoader loader = new XmlTreeLoader(namePool != null ? namePool : NamePool.getDefault(), policy);
             if (resolved != null && "file".equalsIgnoreCase(resolved.getScheme())) {
                 store = loader.load(Path.of(resolved), null);
             } else if (resolved != null && resolved.getScheme() == null) {

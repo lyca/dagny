@@ -9,6 +9,7 @@ import de.lyca.dagny.jaxp.xpath.DagnyXPathInputResolver;
 import de.lyca.dagny.jaxp.xpath.DagnyXPathInputResolver.ResolvedInput;
 import de.lyca.dagny.jaxp.xpath.DagnyXPathResultConverter;
 import de.lyca.dagny.runtime.error.StructuredQName;
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.CompilerServices;
@@ -36,17 +37,23 @@ public final class DagnyXPathExpression implements XPathExpression {
     private final CompiledPlan plan;
     private final XPathVariableResolver variableResolver;
     private final NamePool namePool;
+    private final XmlSecurityPolicy securityPolicy;
 
     DagnyXPathExpression(CompiledPlan plan, XPathVariableResolver variableResolver, NamePool namePool) {
+        this(plan, variableResolver, namePool, XmlSecurityPolicy.DEFAULT);
+    }
+
+    DagnyXPathExpression(CompiledPlan plan, XPathVariableResolver variableResolver, NamePool namePool, XmlSecurityPolicy securityPolicy) {
         this.plan = Objects.requireNonNull(plan, "plan must not be null");
         this.variableResolver = variableResolver;
         this.namePool = Objects.requireNonNull(namePool, "namePool must not be null");
+        this.securityPolicy = Objects.requireNonNullElse(securityPolicy, XmlSecurityPolicy.DEFAULT);
     }
 
     @Override
     public Object evaluate(Object item, QName returnType) throws XPathExpressionException {
         Objects.requireNonNull(returnType, "returnType must not be null");
-        ResolvedInput input = DagnyXPathInputResolver.resolveObject(item, namePool);
+        ResolvedInput input = DagnyXPathInputResolver.resolveObject(item, namePool, securityPolicy);
         Sequence result = execute(input);
         return DagnyXPathResultConverter.toJaxpQNameResult(result, returnType, input.domNodes());
     }
@@ -60,7 +67,7 @@ public final class DagnyXPathExpression implements XPathExpression {
     public Object evaluate(InputSource source, QName returnType) throws XPathExpressionException {
         Objects.requireNonNull(source, "source must not be null");
         Objects.requireNonNull(returnType, "returnType must not be null");
-        ResolvedInput input = DagnyXPathInputResolver.resolveInputSource(source, namePool);
+        ResolvedInput input = DagnyXPathInputResolver.resolveInputSource(source, namePool, securityPolicy);
         Sequence result = execute(input);
         return DagnyXPathResultConverter.toJaxpQNameResult(result, returnType, input.domNodes());
     }
@@ -73,14 +80,14 @@ public final class DagnyXPathExpression implements XPathExpression {
     @Override
     public <T> T evaluateExpression(Object item, Class<T> type) throws XPathExpressionException {
         Objects.requireNonNull(type, "type must not be null");
-        ResolvedInput input = DagnyXPathInputResolver.resolveObject(item, namePool);
+        ResolvedInput input = DagnyXPathInputResolver.resolveObject(item, namePool, securityPolicy);
         Sequence result = execute(input);
         return DagnyXPathResultConverter.toTypedResult(result, type, input.domNodes());
     }
 
     @Override
     public XPathEvaluationResult<?> evaluateExpression(Object item) throws XPathExpressionException {
-        ResolvedInput input = DagnyXPathInputResolver.resolveObject(item, namePool);
+        ResolvedInput input = DagnyXPathInputResolver.resolveObject(item, namePool, securityPolicy);
         Sequence result = execute(input);
         return DagnyXPathResultConverter.toEvaluationResult(result, input.domNodes());
     }
@@ -89,7 +96,7 @@ public final class DagnyXPathExpression implements XPathExpression {
     public <T> T evaluateExpression(InputSource source, Class<T> type) throws XPathExpressionException {
         Objects.requireNonNull(source, "source must not be null");
         Objects.requireNonNull(type, "type must not be null");
-        ResolvedInput input = DagnyXPathInputResolver.resolveInputSource(source, namePool);
+        ResolvedInput input = DagnyXPathInputResolver.resolveInputSource(source, namePool, securityPolicy);
         Sequence result = execute(input);
         return DagnyXPathResultConverter.toTypedResult(result, type, input.domNodes());
     }
@@ -97,7 +104,7 @@ public final class DagnyXPathExpression implements XPathExpression {
     @Override
     public XPathEvaluationResult<?> evaluateExpression(InputSource source) throws XPathExpressionException {
         Objects.requireNonNull(source, "source must not be null");
-        ResolvedInput input = DagnyXPathInputResolver.resolveInputSource(source, namePool);
+        ResolvedInput input = DagnyXPathInputResolver.resolveInputSource(source, namePool, securityPolicy);
         Sequence result = execute(input);
         return DagnyXPathResultConverter.toEvaluationResult(result, input.domNodes());
     }
@@ -106,7 +113,7 @@ public final class DagnyXPathExpression implements XPathExpression {
      * Evaluates this compiled expression directly to a zero-copy XDM 3.1 {@link Sequence}.
      */
     public Sequence evaluateSequence(Object item) throws XPathExpressionException {
-        ResolvedInput input = DagnyXPathInputResolver.resolveObject(item, namePool);
+        ResolvedInput input = DagnyXPathInputResolver.resolveObject(item, namePool, securityPolicy);
         return execute(input);
     }
 
@@ -117,6 +124,7 @@ public final class DagnyXPathExpression implements XPathExpression {
     private Sequence execute(ResolvedInput input) throws XPathExpressionException {
         Controller controller = new Controller(plan.compilerServices());
         controller.setNamePool(namePool);
+        controller.setXmlSecurityPolicy(securityPolicy);
         controller.setActiveCompiledStylesheet(plan.stylesheet());
         if (!plan.namespaces().isEmpty()) {
             controller.setStylesheetNamespaces(plan.namespaces());

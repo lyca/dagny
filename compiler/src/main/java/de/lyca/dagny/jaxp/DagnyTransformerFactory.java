@@ -11,11 +11,13 @@ import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.fn.FunctionIntrospectionHelper;
 import de.lyca.dagny.runtime.fn.FunctionIntrospectionHelper.ProcessorCapabilities;
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import org.xml.sax.InputSource;
 
+import javax.xml.XMLConstants;
 import javax.xml.transform.ErrorListener;
 import javax.xml.transform.OutputKeys;
 import javax.xml.transform.Source;
@@ -25,6 +27,8 @@ import javax.xml.transform.TransformerConfigurationException;
 import javax.xml.transform.TransformerException;
 import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.URIResolver;
+import javax.xml.transform.sax.SAXSource;
+import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
 import java.io.File;
 import java.io.Reader;
@@ -41,6 +45,7 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     private final NamePool namePool;
     private final PackageRegistry packageRegistry;
     private final BytecodeCompiler bytecodeCompiler;
+    private final Object securityLock = new Object();
     private volatile ConcurrentHashMap<String, Sequence> staticParameters = new ConcurrentHashMap<>();
     private volatile URIResolver uriResolver;
     private volatile ErrorListener errorListener;
@@ -48,6 +53,10 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     private volatile boolean supportsStreaming = true;
     private volatile boolean supportsDynamicEvaluation = true;
     private volatile boolean supportsBackwardsCompatibility = true;
+    private volatile boolean secureProcessing;
+    private volatile String explicitAccessExternalDtd;
+    private volatile String explicitAccessExternalStylesheet;
+    private volatile XmlSecurityPolicy securityPolicy = XmlSecurityPolicy.DEFAULT;
 
     public DagnyTransformerFactory() {
         this(NamePool.getDefault().createChildPool(), null);
@@ -100,6 +109,34 @@ public final class DagnyTransformerFactory extends TransformerFactory {
         return streamingFallbackPolicy;
     }
 
+    public XmlSecurityPolicy getSecurityPolicy() {
+        return securityPolicy;
+    }
+
+    public void setSecurityPolicy(XmlSecurityPolicy policy) {
+        XmlSecurityPolicy effective = Objects.requireNonNullElse(policy, XmlSecurityPolicy.DEFAULT);
+        XmlSecurityPolicy preset = effective.secureProcessing() ? XmlSecurityPolicy.STRICT_SECURE : XmlSecurityPolicy.DEFAULT;
+        synchronized (securityLock) {
+            this.securityPolicy = effective;
+            this.secureProcessing = effective.secureProcessing();
+            this.explicitAccessExternalDtd = Objects.equals(effective.allowedExternalDtdProtocols(), preset.allowedExternalDtdProtocols())
+                    ? null : effective.accessExternalDtd();
+            this.explicitAccessExternalStylesheet = Objects.equals(effective.allowedExternalStylesheetProtocols(), preset.allowedExternalStylesheetProtocols())
+                    ? null : effective.accessExternalStylesheet();
+        }
+    }
+
+    private void rebuildSecurityPolicyLocked() {
+        XmlSecurityPolicy next = secureProcessing ? XmlSecurityPolicy.STRICT_SECURE : XmlSecurityPolicy.DEFAULT;
+        if (explicitAccessExternalDtd != null) {
+            next = next.withAllowedExternalDtd(explicitAccessExternalDtd);
+        }
+        if (explicitAccessExternalStylesheet != null) {
+            next = next.withAllowedExternalStylesheet(explicitAccessExternalStylesheet);
+        }
+        this.securityPolicy = next;
+    }
+
     @Override
     public Transformer newTransformer() throws TransformerConfigurationException {
         String identityXslt = """
@@ -127,10 +164,12 @@ public final class DagnyTransformerFactory extends TransformerFactory {
             if (inputSource.getSystemId() == null && systemId != null) {
                 inputSource.setSystemId(systemId);
             }
+            XmlSecurityPolicy activePolicy = this.securityPolicy;
             CompileOptions compileOptions = CompileOptions.builder()
                     .staticParameters(this.staticParameters)
                     .uriResolver(this.uriResolver)
                     .streamingFallbackPolicy(this.streamingFallbackPolicy)
+                    .securityPolicy(activePolicy)
                     .build();
             ProcessorCapabilities caps = new ProcessorCapabilities(
                     this.supportsStreaming,
@@ -148,7 +187,7 @@ public final class DagnyTransformerFactory extends TransformerFactory {
                     .call(() -> bytecodeCompiler.compile(stylesheet, compilePool, packageSnapshot));
             de.lyca.dagny.runtime.serializer.OutputProperties defaultProps = stylesheet.effectiveOutputProperties(null);
             Properties jaxpProps = toProperties(defaultProps);
-            return new DagnyTemplates(compiled, stylesheet, jaxpProps, compileOptions.staticParameters(), compilePool, caps, packageSnapshot);
+            return new DagnyTemplates(compiled, stylesheet, jaxpProps, compileOptions.staticParameters(), compilePool, caps, packageSnapshot, activePolicy);
         } catch (Exception e) {
             if (errorListener != null) {
                 try {
@@ -207,12 +246,29 @@ public final class DagnyTransformerFactory extends TransformerFactory {
 
     @Override
     public void setFeature(String name, boolean value) throws TransformerConfigurationException {
-        // Feature configuration
+        if (name == null) {
+            throw new NullPointerException("Feature name must not be null");
+        }
+        if (XMLConstants.FEATURE_SECURE_PROCESSING.equals(name)) {
+            synchronized (securityLock) {
+                this.secureProcessing = value;
+                rebuildSecurityPolicyLocked();
+            }
+            return;
+        }
+        throw new TransformerConfigurationException("Unsupported TransformerFactory feature: " + name);
     }
 
     @Override
     public boolean getFeature(String name) {
-        return false;
+        if (name == null) {
+            throw new NullPointerException("Feature name must not be null");
+        }
+        return switch (name) {
+            case StreamSource.FEATURE, StreamResult.FEATURE, SAXSource.FEATURE -> true;
+            case XMLConstants.FEATURE_SECURE_PROCESSING -> secureProcessing;
+            default -> false;
+        };
     }
 
     private static boolean parseBooleanAttribute(Object value) {
@@ -223,7 +279,26 @@ public final class DagnyTransformerFactory extends TransformerFactory {
 
     @Override
     public void setAttribute(String name, Object value) throws IllegalArgumentException {
-        if ("static-parameters".equals(name) && value instanceof Map<?, ?> map) {
+        if (name == null) {
+            throw new IllegalArgumentException("Attribute name must not be null");
+        }
+        if (XMLConstants.ACCESS_EXTERNAL_DTD.equals(name)) {
+            if (value != null && !(value instanceof String)) {
+                throw new IllegalArgumentException("ACCESS_EXTERNAL_DTD attribute must be a String");
+            }
+            synchronized (securityLock) {
+                this.explicitAccessExternalDtd = (String) value;
+                rebuildSecurityPolicyLocked();
+            }
+        } else if (XMLConstants.ACCESS_EXTERNAL_STYLESHEET.equals(name)) {
+            if (value != null && !(value instanceof String)) {
+                throw new IllegalArgumentException("ACCESS_EXTERNAL_STYLESHEET attribute must be a String");
+            }
+            synchronized (securityLock) {
+                this.explicitAccessExternalStylesheet = (String) value;
+                rebuildSecurityPolicyLocked();
+            }
+        } else if ("static-parameters".equals(name) && value instanceof Map<?, ?> map) {
             ConcurrentHashMap<String, Sequence> next = new ConcurrentHashMap<>();
             for (var entry : map.entrySet()) {
                 if (entry.getKey() != null && entry.getValue() instanceof Sequence seq) {
@@ -246,7 +321,14 @@ public final class DagnyTransformerFactory extends TransformerFactory {
 
     @Override
     public Object getAttribute(String name) throws IllegalArgumentException {
-        if ("static-parameters".equals(name)) {
+        if (name == null) {
+            throw new IllegalArgumentException("Attribute name must not be null");
+        }
+        if (XMLConstants.ACCESS_EXTERNAL_DTD.equals(name)) {
+            return securityPolicy.accessExternalDtd();
+        } else if (XMLConstants.ACCESS_EXTERNAL_STYLESHEET.equals(name)) {
+            return securityPolicy.accessExternalStylesheet();
+        } else if ("static-parameters".equals(name)) {
             return Map.copyOf(this.staticParameters);
         } else if ("streaming-fallback".equals(name)) {
             return streamingFallbackPolicy == StreamingFallbackPolicy.FALLBACK_TO_NON_STREAMING;

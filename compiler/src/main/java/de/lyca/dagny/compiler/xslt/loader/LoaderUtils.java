@@ -11,6 +11,7 @@ import de.lyca.dagny.runtime.collation.CollationRegistry;
 import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.error.TypeError;
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -555,6 +556,10 @@ public final class LoaderUtils {
 
     public static InputSource resolveSource(String href, String baseUri, URIResolver uriResolver) throws Exception {
         return ModuleIncludeHelper.resolveSource(href, baseUri, uriResolver);
+    }
+
+    public static InputSource resolveSource(String href, String baseUri, URIResolver uriResolver, XmlSecurityPolicy policy) throws Exception {
+        return ModuleIncludeHelper.resolveSource(href, baseUri, uriResolver, policy);
     }
 
     public static boolean parseDisableOutputEscaping(String val) {

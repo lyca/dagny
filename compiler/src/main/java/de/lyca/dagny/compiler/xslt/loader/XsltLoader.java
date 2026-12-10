@@ -124,7 +124,7 @@ public final class XsltLoader {
             NamePool compilationNamePool) throws Exception {
         CompileOptions effOptions = options != null ? options : CompileOptions.DEFAULT;
         NamePool effectivePool = compilationNamePool != null ? compilationNamePool : this.namePool;
-        ModuleReader moduleReader = new ModuleReader(effOptions.uriResolver(), effOptions.staticParameters(), effectivePool);
+        ModuleReader moduleReader = new ModuleReader(effOptions.uriResolver(), effOptions.staticParameters(), effectivePool, effOptions.securityPolicy());
         PrecedenceResolver precedenceResolver = new PrecedenceResolver(
                 moduleReader,
                 this.modelBuilder,

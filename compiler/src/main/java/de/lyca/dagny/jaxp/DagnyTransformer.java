@@ -234,6 +234,7 @@ public final class DagnyTransformer extends Transformer {
 
     private void executeTransform(Source xmlSource, Result xmlResult) throws Exception {
         TransformOptions currentOptions = this.options;
+        controller.setXmlSecurityPolicy(currentOptions.securityPolicy());
         if (currentOptions.defaultLanguage() != null) {
             controller.setDefaultLanguage(currentOptions.defaultLanguage());
         }
@@ -513,8 +514,8 @@ public final class DagnyTransformer extends Transformer {
             return b.build();
         }
         de.lyca.dagny.runtime.loader.WhitespaceFilter filter = compiledStylesheet != null ? compiledStylesheet.getWhitespaceFilter() : null;
+        XmlTreeLoader loader = new XmlTreeLoader(overlay, this.options.securityPolicy()).setSharedOffheapArena(true);
         if (source instanceof StreamSource streamSource) {
-            XmlTreeLoader loader = new XmlTreeLoader(overlay).setSharedOffheapArena(true);
             NodeStore loaded;
             if (streamSource.getReader() != null) {
                 loaded = loader.loadNodeStore(streamSource.getReader(), filter, streamSource.getSystemId());
@@ -526,6 +527,22 @@ public final class DagnyTransformer extends Transformer {
                 loaded = initialDocumentUri != null
                         ? loader.loadNodeStore(path, filter, initialDocumentUri)
                         : loader.loadNodeStore(path, filter);
+            } else {
+                return FlatNodeStore.builder(overlay).build();
+            }
+            controller.trackResource(loaded);
+            return loaded;
+        } else if (source instanceof javax.xml.transform.sax.SAXSource saxSource && saxSource.getInputSource() != null) {
+            org.xml.sax.InputSource is = saxSource.getInputSource();
+            NodeStore loaded;
+            if (is.getCharacterStream() != null) {
+                loaded = loader.loadNodeStore(is.getCharacterStream(), filter, is.getSystemId());
+            } else if (is.getByteStream() != null) {
+                loaded = loader.loadNodeStore(is.getByteStream(), filter, is.getSystemId());
+            } else if (is.getSystemId() != null) {
+                String sysId = is.getSystemId();
+                java.nio.file.Path path = sysId.startsWith("file:") ? java.nio.file.Path.of(java.net.URI.create(sysId)) : java.nio.file.Path.of(sysId);
+                loaded = loader.loadNodeStore(path, filter);
             } else {
                 return FlatNodeStore.builder(overlay).build();
             }
