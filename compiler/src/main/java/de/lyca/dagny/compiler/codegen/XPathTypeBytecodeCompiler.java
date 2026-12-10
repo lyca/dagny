@@ -6,6 +6,7 @@ package de.lyca.dagny.compiler.codegen;
 import de.lyca.dagny.compiler.xpath.ast.CastExpr;
 import de.lyca.dagny.compiler.xpath.ast.CastableExpr;
 import de.lyca.dagny.compiler.xpath.ast.InstanceOfExpr;
+import de.lyca.dagny.compiler.xpath.ast.SingleType;
 import de.lyca.dagny.compiler.xpath.ast.TreatExpr;
 import de.lyca.dagny.runtime.type.AnyItemType;
 import de.lyca.dagny.runtime.type.AnyNodeType;
@@ -26,7 +27,6 @@ import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.type.TextTest;
 import de.lyca.dagny.runtime.type.TypedFunctionTest;
 import de.lyca.dagny.runtime.xdm.AtomicType;
-import de.lyca.dagny.runtime.xdm.XsCastHelper;
 
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.TypeKind;
@@ -171,24 +171,23 @@ final class XPathTypeBytecodeCompiler {
         cob.astore(seqSlot);
         cob.aload(controllerSlot);
         cob.aload(seqSlot);
-        String targetType = expr.singleType().targetType();
-        String clean = XsCastHelper.stripXsPrefix(targetType);
-        AtomicType primitive = XsCastHelper.toPrimitiveAtomicType(clean);
+        SingleType singleType = expr.singleType();
+        AtomicType primitive = singleType.resolvedAtomicType();
         if (primitive != null) {
             emitLoadAtomicType(cob, primitive, pool);
-            if (expr.singleType().allowsEmpty()) cob.iconst_1(); else cob.iconst_0();
+            if (singleType.allowsEmpty()) cob.iconst_1(); else cob.iconst_0();
             cob.invokestatic(MethodDescriptors.CD_TYPE_VALIDATOR, "castToAtomicType", MTD_CAST_ATOMIC_TYPE);
             return;
         }
-        AtomicItemType derived = AtomicItemType.fromSchemaTypeName(clean);
+        AtomicItemType derived = singleType.resolvedItemType();
         if (derived != null && derived != AtomicItemType.ANY_ATOMIC_TYPE && derived != AtomicItemType.NOTATION) {
             emitLoadAtomicItemType(cob, derived, pool);
-            if (expr.singleType().allowsEmpty()) cob.iconst_1(); else cob.iconst_0();
+            if (singleType.allowsEmpty()) cob.iconst_1(); else cob.iconst_0();
             cob.invokestatic(MethodDescriptors.CD_TYPE_VALIDATOR, "castToAtomicItemType", MTD_CAST_ATOMIC_ITEM_TYPE);
             return;
         }
-        cob.loadConstant(targetType);
-        if (expr.singleType().allowsEmpty()) cob.iconst_1(); else cob.iconst_0();
+        cob.loadConstant(singleType.targetType());
+        if (singleType.allowsEmpty()) cob.iconst_1(); else cob.iconst_0();
         cob.invokestatic(MethodDescriptors.CD_TYPE_VALIDATOR, "castAs", MTD_CAST_AS);
     }
 
@@ -206,24 +205,23 @@ final class XPathTypeBytecodeCompiler {
         cob.astore(seqSlot);
         cob.aload(controllerSlot);
         cob.aload(seqSlot);
-        String targetType = expr.singleType().targetType();
-        String clean = XsCastHelper.stripXsPrefix(targetType);
-        AtomicType primitive = XsCastHelper.toPrimitiveAtomicType(clean);
+        SingleType singleType = expr.singleType();
+        AtomicType primitive = singleType.resolvedAtomicType();
         if (primitive != null) {
             emitLoadAtomicType(cob, primitive, pool);
-            if (expr.singleType().allowsEmpty()) cob.iconst_1(); else cob.iconst_0();
+            if (singleType.allowsEmpty()) cob.iconst_1(); else cob.iconst_0();
             cob.invokestatic(MethodDescriptors.CD_TYPE_VALIDATOR, "castableAsAtomicType", MTD_CASTABLE_ATOMIC_TYPE);
             return;
         }
-        AtomicItemType derived = AtomicItemType.fromSchemaTypeName(clean);
+        AtomicItemType derived = singleType.resolvedItemType();
         if (derived != null && derived != AtomicItemType.ANY_ATOMIC_TYPE && derived != AtomicItemType.NOTATION) {
             emitLoadAtomicItemType(cob, derived, pool);
-            if (expr.singleType().allowsEmpty()) cob.iconst_1(); else cob.iconst_0();
+            if (singleType.allowsEmpty()) cob.iconst_1(); else cob.iconst_0();
             cob.invokestatic(MethodDescriptors.CD_TYPE_VALIDATOR, "castableAsAtomicItemType", MTD_CASTABLE_ATOMIC_ITEM_TYPE);
             return;
         }
-        cob.loadConstant(targetType);
-        if (expr.singleType().allowsEmpty()) cob.iconst_1(); else cob.iconst_0();
+        cob.loadConstant(singleType.targetType());
+        if (singleType.allowsEmpty()) cob.iconst_1(); else cob.iconst_0();
         cob.invokestatic(MethodDescriptors.CD_TYPE_VALIDATOR, "castableAs", MTD_CASTABLE_AS);
     }
 

@@ -255,28 +255,7 @@ public final class XPathParser {
 
         private SingleType parseSingleType(XPath31Parser.SingleTypeContext ctx) {
             String typeName = XPathSyntaxValidator.validatedEqName(ctx.eqName()).trim();
-            String checkName = typeName;
-            if (typeName.startsWith("Q{http://www.w3.org/2001/XMLSchema}")) {
-                checkName = "xs:" + typeName.substring("Q{http://www.w3.org/2001/XMLSchema}".length());
-            } else if (!typeName.startsWith("Q{") && typeName.contains(":")) {
-                int colon = typeName.indexOf(':');
-                String prefix = typeName.substring(0, colon);
-                String local = typeName.substring(colon + 1);
-                String uri = resolvePrefix(prefix);
-                if ("http://www.w3.org/2001/XMLSchema".equals(uri)
-                        || (uri == null && ("xs".equals(prefix) || "xsd".equals(prefix)))) {
-                    if (uri != null) {
-                        typeName = "Q{" + uri + "}" + local;
-                    }
-                    checkName = "xs:" + local;
-                }
-            }
-            if ("xs:anyAtomicType".equals(checkName) || "anyAtomicType".equals(checkName)
-                    || "xs:anySimpleType".equals(checkName) || "anySimpleType".equals(checkName)
-                    || "xs:NOTATION".equals(checkName) || "NOTATION".equals(checkName)) {
-                throw new StaticError("XPST0080", "Target type of cast or castable cannot be " + typeName);
-            }
-            return new SingleType(typeName, ctx.QUESTION() != null);
+            return SingleType.resolve(typeName, ctx.QUESTION() != null, namespaces, defaultElementNamespace);
         }
 
         private BinaryOp parseCompOp(XPath31Parser.ComparisonExprContext ctx) {

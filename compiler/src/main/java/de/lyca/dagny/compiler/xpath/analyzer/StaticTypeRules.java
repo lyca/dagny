@@ -407,20 +407,9 @@ final class StaticTypeRules {
     }
 
     static SequenceType resolveSingleType(SingleType st, boolean allowsEmpty) {
-        String target = st.targetType();
-        String local = extractLocalTypeName(target);
         Occurrence occ = (st.allowsEmpty() && allowsEmpty) ? Occurrence.ZERO_OR_ONE : Occurrence.EXACTLY_ONE;
-        AtomicItemType resolved = AtomicItemType.fromSchemaTypeName(local);
+        AtomicItemType resolved = st.resolvedItemType();
         ItemType itemType = resolved != null ? resolved : AtomicItemType.ANY_ATOMIC_TYPE;
         return new SequenceType(itemType, occ);
-    }
-
-    private static String extractLocalTypeName(String target) {
-        if (target == null) return "";
-        if (target.startsWith("Q{") && target.contains("}")) {
-            return target.substring(target.indexOf('}') + 1);
-        }
-        int colon = target.indexOf(':');
-        return colon >= 0 ? target.substring(colon + 1) : target;
     }
 }

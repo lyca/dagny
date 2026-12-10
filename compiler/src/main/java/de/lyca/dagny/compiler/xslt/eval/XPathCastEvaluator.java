@@ -6,6 +6,7 @@ package de.lyca.dagny.compiler.xslt.eval;
 import de.lyca.dagny.compiler.xpath.ast.SingleType;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator.DynamicContext;
+import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.TypeValidator;
 import de.lyca.dagny.runtime.xdm.AtomicType;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
@@ -20,11 +21,25 @@ final class XPathCastEvaluator {
 
     static Sequence evalCast(XPathNode expr, SingleType singleType, DynamicContext ctx) {
         Sequence seq = XPathEvaluator.eval(expr, ctx);
-        return TypeValidator.castAs(ctx != null ? ctx.controller() : null, seq, singleType.targetType(), singleType.allowsEmpty());
+        Controller ctrl = ctx != null ? ctx.controller() : null;
+        if (singleType.resolvedAtomicType() != null) {
+            return TypeValidator.castToAtomicType(ctrl, seq, singleType.resolvedAtomicType(), singleType.allowsEmpty());
+        }
+        if (singleType.resolvedItemType() != null) {
+            return TypeValidator.castToAtomicItemType(ctrl, seq, singleType.resolvedItemType(), singleType.allowsEmpty());
+        }
+        return TypeValidator.castAs(ctrl, seq, singleType.targetType(), singleType.allowsEmpty());
     }
 
     static Sequence evalCastable(XPathNode expr, SingleType singleType, DynamicContext ctx) {
         Sequence seq = XPathEvaluator.eval(expr, ctx);
-        return BooleanValue.of(TypeValidator.castableAs(ctx != null ? ctx.controller() : null, seq, singleType.targetType(), singleType.allowsEmpty()));
+        Controller ctrl = ctx != null ? ctx.controller() : null;
+        if (singleType.resolvedAtomicType() != null) {
+            return BooleanValue.of(TypeValidator.castableAsAtomicType(ctrl, seq, singleType.resolvedAtomicType(), singleType.allowsEmpty()));
+        }
+        if (singleType.resolvedItemType() != null) {
+            return BooleanValue.of(TypeValidator.castableAsAtomicItemType(ctrl, seq, singleType.resolvedItemType(), singleType.allowsEmpty()));
+        }
+        return BooleanValue.of(TypeValidator.castableAs(ctrl, seq, singleType.targetType(), singleType.allowsEmpty()));
     }
 }

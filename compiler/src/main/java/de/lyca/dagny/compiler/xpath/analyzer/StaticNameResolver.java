@@ -32,6 +32,7 @@ import de.lyca.dagny.compiler.xpath.ast.PathExpr;
 import de.lyca.dagny.compiler.xpath.ast.QuantifiedExpr;
 import de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr;
 import de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr;
+import de.lyca.dagny.compiler.xpath.ast.SingleType;
 import de.lyca.dagny.compiler.xpath.ast.StepExpr;
 import de.lyca.dagny.compiler.xpath.ast.TreatExpr;
 import de.lyca.dagny.compiler.xpath.ast.UnaryExpr;
@@ -437,12 +438,14 @@ public final class StaticNameResolver {
 
     private CastExpr resolveCastExpr(CastExpr ce, StaticVariableScope scope) {
         XPathNode expr = resolve(ce.expr(), scope);
-        return new CastExpr(expr, ce.singleType(), ce.location(), ce.staticType());
+        SingleType singleType = ce.singleType().resolve(staticContext.namespaces(), staticContext.defaultElementNamespace());
+        return new CastExpr(expr, singleType, ce.location(), ce.staticType());
     }
 
     private CastableExpr resolveCastableExpr(CastableExpr ce, StaticVariableScope scope) {
         XPathNode expr = resolve(ce.expr(), scope);
-        return new CastableExpr(expr, ce.singleType(), ce.location(), ce.staticType());
+        SingleType singleType = ce.singleType().resolve(staticContext.namespaces(), staticContext.defaultElementNamespace());
+        return new CastableExpr(expr, singleType, ce.location(), ce.staticType());
     }
 
     private TreatExpr resolveTreatExpr(TreatExpr te, StaticVariableScope scope) {

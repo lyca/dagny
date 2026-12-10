@@ -39,7 +39,7 @@ import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
-import de.lyca.dagny.runtime.transform.TypeValidator;
+import de.lyca.dagny.runtime.type.AtomicItemType;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
@@ -450,13 +450,11 @@ public final class ConstantFolder {
 
     private XPathNode foldCast(CastExpr ce) {
         XPathNode expr = fold(ce.expr());
-        String target = ce.singleType().targetType();
-        String clean = XsCastHelper.stripXsPrefix(target);
-        boolean validNonQNameTarget = (TypeValidator.isNumericUnionType(target) || XsCastHelper.isKnownCastAtomicType(clean))
-                && !"QName".equals(clean);
+        AtomicItemType itemType = ce.singleType().resolvedItemType();
+        boolean validNonQNameTarget = itemType != null && itemType != AtomicItemType.QNAME;
         if (validNonQNameTarget && expr instanceof LiteralExpr lit) {
             try {
-                AtomicItem casted = XsCastHelper.castAtomicItem(lit.value(), target, null);
+                AtomicItem casted = XsCastHelper.castAtomicItem(lit.value(), itemType, null);
                 return new LiteralExpr(casted, ce.location(), ce.staticType());
             } catch (DynamicError | TypeError ignored) {}
         }
@@ -468,13 +466,11 @@ public final class ConstantFolder {
 
     private XPathNode foldCastable(CastableExpr ce) {
         XPathNode expr = fold(ce.expr());
-        String target = ce.singleType().targetType();
-        String clean = XsCastHelper.stripXsPrefix(target);
-        boolean validNonQNameTarget = (TypeValidator.isNumericUnionType(target) || XsCastHelper.isKnownCastAtomicType(clean))
-                && !"QName".equals(clean);
+        AtomicItemType itemType = ce.singleType().resolvedItemType();
+        boolean validNonQNameTarget = itemType != null && itemType != AtomicItemType.QNAME;
         if (validNonQNameTarget && expr instanceof LiteralExpr lit) {
             try {
-                XsCastHelper.castAtomicItem(lit.value(), target, null);
+                XsCastHelper.castAtomicItem(lit.value(), itemType, null);
                 return new LiteralExpr(BooleanValue.TRUE, ce.location(), SequenceType.BOOLEAN);
             } catch (DynamicError | TypeError e) {
                 return new LiteralExpr(BooleanValue.FALSE, ce.location(), SequenceType.BOOLEAN);

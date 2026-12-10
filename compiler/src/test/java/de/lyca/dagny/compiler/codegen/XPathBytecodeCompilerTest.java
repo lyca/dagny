@@ -8,6 +8,8 @@ import de.lyca.dagny.runtime.transform.StaticContext;
 import de.lyca.dagny.compiler.xpath.analyzer.StaticNameResolver;
 import de.lyca.dagny.compiler.xpath.analyzer.StaticVariableScope;
 import de.lyca.dagny.compiler.xpath.ast.Axis;
+import de.lyca.dagny.compiler.xpath.ast.CastExpr;
+import de.lyca.dagny.compiler.xpath.ast.CastableExpr;
 import de.lyca.dagny.compiler.xpath.ast.BinaryExpr;
 import de.lyca.dagny.compiler.xpath.ast.BinaryOp;
 import de.lyca.dagny.compiler.xpath.ast.ContextItemExpr;
@@ -30,6 +32,8 @@ import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.type.AtomicItemType;
+import de.lyca.dagny.runtime.xdm.AtomicType;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.DecimalValue;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
@@ -43,13 +47,18 @@ import org.junit.jupiter.api.Test;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.lang.classfile.ClassFile;
+import java.lang.classfile.ClassModel;
+import java.lang.classfile.MethodModel;
+import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -672,5 +681,82 @@ class XPathBytecodeCompilerTest {
             Sequence res = (Sequence) mh.invokeExact(ctrl, (NodeStore) xmlStore, docElem);
             assertThat(res.head().stringValue()).isIn("true", "a");
         }
+    }
+
+    @Test
+    @DisplayName("Custom XML Schema prefix in cast as and castable as pre-binds to direct TypeValidator atomic methods without String fallback")
+    void testCustomXsdPrefixPreBindingInCastAndCastableBytecode() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:myxsd="http://www.w3.org/2001/XMLSchema"
+                                exclude-result-prefixes="myxsd">
+                    <xsl:template match="/doc">
+                        <out>
+                            <litInt><xsl:value-of select="'42' cast as myxsd:integer"/></litInt>
+                            <litPos><xsl:value-of select="'42' cast as myxsd:positiveInteger?"/></litPos>
+                            <litEmpty><xsl:value-of select="() cast as myxsd:positiveInteger?"/></litEmpty>
+                            <litCastable><xsl:value-of select="'abc' castable as myxsd:date"/></litCastable>
+                            <dynInt><xsl:value-of select="@num cast as myxsd:integer"/></dynInt>
+                            <dynPos><xsl:value-of select="@num cast as myxsd:positiveInteger?"/></dynPos>
+                            <dynCastable><xsl:value-of select="@bad castable as myxsd:date"/></dynCastable>
+                            <dynCastablePos><xsl:value-of select="@num castable as myxsd:positiveInteger?"/></dynCastablePos>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String xml = "<doc num=\"42\" bad=\"abc\"/>";
+        String out = runTransform(xslt, xml);
+        assertThat(out).contains("<litInt>42</litInt>");
+        assertThat(out).contains("<litPos>42</litPos>");
+        assertThat(out).contains("<litEmpty></litEmpty>");
+        assertThat(out).contains("<litCastable>false</litCastable>");
+        assertThat(out).contains("<dynInt>42</dynInt>");
+        assertThat(out).contains("<dynPos>42</dynPos>");
+        assertThat(out).contains("<dynCastable>false</dynCastable>");
+        assertThat(out).contains("<dynCastablePos>true</dynCastablePos>");
+
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        byte[] bytes = new BytecodeCompiler().generateClassBytes(
+                stylesheet, "de.lyca.dagny.runtime.transform.GeneratedCustomXsdCastTest");
+        ClassModel cm = ClassFile.of().parse(bytes);
+        Set<String> validatorCalls = new HashSet<>();
+        for (MethodModel mm : cm.methods()) {
+            mm.code().ifPresent(code -> code.forEach(el -> {
+                if (el instanceof InvokeInstruction inv
+                        && inv.owner().asInternalName().equals("de/lyca/dagny/runtime/transform/TypeValidator")) {
+                    validatorCalls.add(inv.name().stringValue());
+                }
+            }));
+        }
+        assertThat(validatorCalls).contains(
+                "castToAtomicType",
+                "castToAtomicItemType",
+                "castableAsAtomicType",
+                "castableAsAtomicItemType"
+        );
+        assertThat(validatorCalls).doesNotContain("castAs", "castableAs");
+
+        StaticNameResolver customResolver = new StaticNameResolver(
+                new StaticContext(null, Map.of("myxsd", "http://www.w3.org/2001/XMLSchema")));
+        CastExpr resolvedCast = (CastExpr) customResolver.resolve(
+                XPathParser.parse(". cast as myxsd:integer"), new StaticVariableScope());
+        assertThat(resolvedCast.singleType().targetType())
+                .isEqualTo("Q{http://www.w3.org/2001/XMLSchema}integer");
+        assertThat(resolvedCast.singleType().resolvedAtomicType()).isEqualTo(AtomicType.INTEGER);
+        assertThat(resolvedCast.singleType().resolvedItemType()).isEqualTo(AtomicItemType.INTEGER);
+
+        CastableExpr resolvedCastable = (CastableExpr) customResolver.resolve(
+                XPathParser.parse(". castable as myxsd:date"), new StaticVariableScope());
+        assertThat(resolvedCastable.singleType().resolvedAtomicType()).isEqualTo(AtomicType.DATE);
+        assertThat(resolvedCastable.singleType().resolvedItemType()).isEqualTo(AtomicItemType.DATE);
+
+        StaticNameResolver shadowedResolver = new StaticNameResolver(
+                new StaticContext(null, Map.of("xs", "urn:other")));
+        CastExpr shadowedCast = (CastExpr) shadowedResolver.resolve(
+                XPathParser.parse(". cast as xs:integer"), new StaticVariableScope());
+        assertThat(shadowedCast.singleType().targetType()).isEqualTo("Q{urn:other}integer");
+        assertThat(shadowedCast.singleType().resolvedAtomicType()).isNull();
+        assertThat(shadowedCast.singleType().resolvedItemType()).isNull();
     }
 }
