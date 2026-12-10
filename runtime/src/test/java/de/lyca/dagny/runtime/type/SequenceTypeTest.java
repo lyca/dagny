@@ -153,8 +153,8 @@ class SequenceTypeTest {
 
         assertThat(XsCastHelper.castSequence(Sequence.empty(), "xs:error", true, null).isEmpty()).isTrue();
         assertThatThrownBy(() -> XsCastHelper.castSequence(Sequence.empty(), "xs:error", false, null))
-                .isInstanceOf(DynamicError.class)
-                .satisfies(e -> assertThat(((DynamicError) e).errorCode()).isEqualTo("XPTY0004"));
+                .isInstanceOf(TypeError.class)
+                .satisfies(e -> assertThat(((TypeError) e).errorCode()).isEqualTo("XPTY0004"));
         assertThatThrownBy(() -> XsCastHelper.castSequence(StringValue.of("abc"), "xs:error", true, null))
                 .isInstanceOf(DynamicError.class)
                 .satisfies(e -> assertThat(((DynamicError) e).errorCode()).isEqualTo("FORG0001"));

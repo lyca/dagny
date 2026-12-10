@@ -6,6 +6,7 @@ package de.lyca.dagny.runtime.format;
 import de.lyca.dagny.runtime.transform.TransientNodeRegistry;
 
 import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -162,18 +163,18 @@ public final class FormatRuntime {
             if (selectAst != null) {
                 Sequence seq = ctrl != null ? ctrl.evalSequence(store, contextNode, selectAst) : Sequence.empty();
                 if (seq.size() != 1 || !(seq.head() instanceof NodeItem ni)) {
-                    throw new DynamicError("XTTE1000", "Select expression in xsl:number must evaluate to a single node, found: " + (seq.isEmpty() ? "empty" : seq.size() + " items"));
+                    throw new TypeError("XTTE1000", "Select expression in xsl:number must evaluate to a single node, found: " + (seq.isEmpty() ? "empty" : seq.size() + " items"));
                 }
                 store = ni.nodeStore();
                 targetNode = ni.nodeId();
             } else {
                 if (contextNode < 0 || store == null) {
-                    throw new DynamicError("XTTE0990", "Context item is absent or not a node for xsl:number");
+                    throw new TypeError("XTTE0990", "Context item is absent or not a node for xsl:number");
                 }
                 if (ctrl != null && TransientNodeRegistry.isSyntheticId(contextNode)) {
                     Item synth = ctrl.getSyntheticItem(contextNode);
                     if (!(synth instanceof NodeItem ni)) {
-                        throw new DynamicError("XTTE0990", "Context item is not a node for xsl:number: " + synth);
+                        throw new TypeError("XTTE0990", "Context item is not a node for xsl:number: " + synth);
                     }
                     store = ni.nodeStore();
                     targetNode = ni.nodeId();
@@ -184,7 +185,7 @@ public final class FormatRuntime {
                 }
             }
             if (targetNode == NodeStore.NULL_NODE || targetNode < 0 || TransientNodeRegistry.isSyntheticId(targetNode)) {
-                throw new DynamicError("XTTE0990", "Context item is not a node for xsl:number");
+                throw new TypeError("XTTE0990", "Context item is not a node for xsl:number");
             }
 
             String lvl = (level != null && !level.isBlank()) ? level : "single";

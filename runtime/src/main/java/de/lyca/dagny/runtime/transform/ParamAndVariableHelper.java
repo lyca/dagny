@@ -4,6 +4,7 @@
 package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.error.XPathException;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.type.SequenceType;
@@ -67,7 +68,10 @@ public final class ParamAndVariableHelper {
                     val = validateAndCoerce(name, val, asType, "XTTE0570");
                 }
                 bindSlotOrName(ctrl, slotIndex, name, val);
-            } catch (DynamicError e) {
+            } catch (XPathException e) {
+                if (e instanceof StaticError) {
+                    throw e;
+                }
                 boolean declaredOutsideTry = isGlobal || ctrl.tryScopeStack().isEmpty();
                 if (declaredOutsideTry) {
                     e.setCatchable(false);
@@ -133,11 +137,7 @@ public final class ParamAndVariableHelper {
                 if (declaredOutsideTry) {
                     e.setCatchable(false);
                 }
-                DynamicError xde = (e instanceof DynamicError err) ? err : new DynamicError(e.errorCode(), e.getMessage(), e);
-                if (declaredOutsideTry) {
-                    xde.setCatchable(false);
-                }
-                bindSlotOrName(ctrl, slotIndex, name, new ErrorSequence(name, xde));
+                bindSlotOrName(ctrl, slotIndex, name, new ErrorSequence(name, e));
             } else {
                 boolean declaredOutsideTry = isGlobal || ctrl.tryScopeStack().isEmpty();
                 DynamicError de = new DynamicError("FOER0000", t.getMessage(), t);

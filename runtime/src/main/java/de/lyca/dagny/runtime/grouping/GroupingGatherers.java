@@ -4,7 +4,7 @@
 package de.lyca.dagny.runtime.grouping;
 
 import de.lyca.dagny.runtime.collation.Collation;
-import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.grouping.GroupingRuntime.GroupRecord;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.Controller;
@@ -43,7 +43,7 @@ final class GroupingGatherers {
                             : Sequence.empty();
                     keySeq = XdmCoercion.atomize(keySeq);
                     if (!composite && (keySeq.isEmpty() || keySeq.size() > 1)) {
-                        throw new DynamicError("XTTE1100",
+                        throw new TypeError("XTTE1100",
                                 "Result of evaluating group-adjacent expression must be exactly one item when composite=no, got "
                                         + keySeq.size());
                     }

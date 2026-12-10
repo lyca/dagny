@@ -4,6 +4,7 @@
 package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.fn.MathFunctions;
 import de.lyca.dagny.runtime.xdm.BigIntegerValue;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
@@ -185,7 +186,7 @@ public final class PrimitiveMathRuntimeHelper {
                 }
             }
         }
-        throw new DynamicError("XPTY0004", "Expected single xs:long-compatible integer value, found: " + seq);
+        throw new TypeError("XPTY0004", "Expected single xs:long-compatible integer value, found: " + seq);
     }
 
     public static double unboxDouble(Sequence seq) {
@@ -195,6 +196,6 @@ public final class PrimitiveMathRuntimeHelper {
         if (seq != null && seq.size() == 1 && seq.head() instanceof DoubleValue dv) {
             return dv.asDouble();
         }
-        throw new DynamicError("XPTY0004", "Expected single xs:double value, found: " + seq);
+        throw new TypeError("XPTY0004", "Expected single xs:double value, found: " + seq);
     }
 }

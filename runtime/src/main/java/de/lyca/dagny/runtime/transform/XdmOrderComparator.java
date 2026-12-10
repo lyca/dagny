@@ -6,6 +6,8 @@ package de.lyca.dagny.runtime.transform;
 import de.lyca.dagny.runtime.collation.CodepointCollation;
 import de.lyca.dagny.runtime.collation.Collation;
 import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
+import de.lyca.dagny.runtime.error.XPathException;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.AtomicType;
@@ -108,8 +110,8 @@ public final class XdmOrderComparator {
                 yield bin1.compareBytesUnsigned(bin2);
             }
             case QNameValue _, GregorianValue _ ->
-                    throw new DynamicError(incompatibleErrorCode,
-                            "Type " + a1.atomicType() + " does not define an ordering");
+                    throw createError(incompatibleErrorCode,
+                            "Type " + a1.atomicType() + " does not define an ordering", null);
         };
     }
 
@@ -134,14 +136,14 @@ public final class XdmOrderComparator {
                         throw incompatible(ua, target, errorCode);
                 case StringValue _, UntypedAtomic _, AnyUriValue _, DoeStringValue _ -> ua;
             };
-        } catch (DynamicError e) {
+        } catch (XPathException e) {
             if (errorCode.equals(e.getErrorCode())) {
                 throw e;
             }
-            throw new DynamicError(errorCode,
+            throw createError(errorCode,
                     "Cannot promote xs:untypedAtomic '" + ua.stringValue() + "' to " + target.atomicType(), e);
         } catch (RuntimeException e) {
-            throw new DynamicError(errorCode,
+            throw createError(errorCode,
                     "Cannot promote xs:untypedAtomic '" + ua.stringValue() + "' to " + target.atomicType(), e);
         }
     }
@@ -153,12 +155,19 @@ public final class XdmOrderComparator {
         if (d1.durationType() == AtomicType.DAY_TIME_DURATION && d2.durationType() == AtomicType.DAY_TIME_DURATION) {
             return d1.totalSecondsBigDecimal().compareTo(d2.totalSecondsBigDecimal());
         }
-        throw new DynamicError(errorCode,
-                "Cannot compare duration types: " + d1.durationType() + " vs " + d2.durationType());
+        throw createError(errorCode,
+                "Cannot compare duration types: " + d1.durationType() + " vs " + d2.durationType(), null);
     }
 
-    private static DynamicError incompatible(AtomicItem a1, AtomicItem a2, String errorCode) {
-        return new DynamicError(errorCode,
-                "Incomparable key types: " + a1.atomicType() + " vs " + a2.atomicType());
+    private static XPathException incompatible(AtomicItem a1, AtomicItem a2, String errorCode) {
+        return createError(errorCode,
+                "Incomparable key types: " + a1.atomicType() + " vs " + a2.atomicType(), null);
+    }
+
+    private static XPathException createError(String code, String msg, Throwable cause) {
+        if (code != null && (code.startsWith("XTTE") || code.startsWith("XPTY"))) {
+            return cause != null ? new TypeError(code, msg, cause) : new TypeError(code, msg);
+        }
+        return cause != null ? new DynamicError(code, msg, cause) : new DynamicError(code, msg);
     }
 }

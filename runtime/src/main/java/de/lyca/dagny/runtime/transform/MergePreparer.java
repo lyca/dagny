@@ -378,7 +378,7 @@ public final class MergePreparer {
                 }
                 kSeq = XdmCoercion.atomize(kSeq);
                 if (kSeq.size() > 1) {
-                    throw new DynamicError("XTTE1020", "xsl:merge-key evaluated to more than one atomic value");
+                    throw new TypeError("XTTE1020", "xsl:merge-key evaluated to more than one atomic value");
                 }
                 keys[k] = kSeq;
             }
@@ -440,7 +440,7 @@ public final class MergePreparer {
             return XdmOrderComparator.compareOrder(a1, a2, prop.collation(), "XTTE2230", true);
         }
 
-        throw new DynamicError("XTTE2230", "Cannot compare merge keys of different types: " + it1 + " and " + it2);
+        throw new TypeError("XTTE2230", "Cannot compare merge keys of different types: " + it1 + " and " + it2);
     }
 
     private static String resolveCollationUri(String collation, String baseUri, String defaultCollation) {

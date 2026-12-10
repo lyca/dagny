@@ -8,6 +8,7 @@ import de.lyca.dagny.runtime.axis.AxisNavigator;
 import de.lyca.dagny.runtime.axis.NodeFilter;
 import de.lyca.dagny.runtime.axis.NodeFilters;
 import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -72,7 +73,7 @@ public final class PathRuntimeHelper {
                 return ni;
             }
             if (synth != null) {
-                throw new DynamicError("XPTY0020", "Context item is not a node for path expression: " + synth);
+                throw new TypeError("XPTY0020", "Context item is not a node for path expression: " + synth);
             }
         }
         if (contextNode < 0 && effective != null) {
@@ -81,7 +82,7 @@ public final class PathRuntimeHelper {
                 return ni;
             }
             if (iterItem != null) {
-                throw new DynamicError("XPTY0020", "Context item is not a node for path expression: " + iterItem);
+                throw new TypeError("XPTY0020", "Context item is not a node for path expression: " + iterItem);
             }
         }
         if (store != null && contextNode >= 0) {
@@ -116,7 +117,7 @@ public final class PathRuntimeHelper {
                     sameStore = false;
                 }
             } else if (item != null) {
-                throw new DynamicError("XPTY0019", "Path step requires node, found: " + item);
+                throw new TypeError("XPTY0019", "Path step requires node, found: " + item);
             }
         }
         if (list.isEmpty()) {
@@ -179,7 +180,7 @@ public final class PathRuntimeHelper {
         while (it.hasNext()) {
             Item item = it.next();
             if (!(item instanceof NodeItem ni)) {
-                throw new DynamicError("XPTY0019", "Path step requires node, found: " + item);
+                throw new TypeError("XPTY0019", "Path step requires node, found: " + item);
             }
             NodeStore store = ni.nodeStore();
             NodeFilter filter = filterResolver.apply(store);
@@ -228,7 +229,7 @@ public final class PathRuntimeHelper {
         while (it.hasNext()) {
             Item item = it.next();
             if (!(item instanceof NodeItem ni)) {
-                throw new DynamicError("XPTY0019", "Path step requires node, found: " + item);
+                throw new TypeError("XPTY0019", "Path step requires node, found: " + item);
             }
             nodes.add(ni);
             if (firstStore == null) {

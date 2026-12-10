@@ -9,6 +9,7 @@ import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.StaticError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -47,7 +48,7 @@ class CastExprTest {
     void testCastAsErrors() {
         // () cast as xs:integer without ? -> XPTY0004
         assertThatThrownBy(() -> eval("() cast as xs:integer"))
-                .isInstanceOf(DynamicError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XPTY0004");
 
         // Invalid lexical format -> FORG0001
@@ -57,7 +58,7 @@ class CastExprTest {
 
         // Sequence of > 1 items -> XPTY0004
         assertThatThrownBy(() -> eval("(1, 2) cast as xs:integer"))
-                .isInstanceOf(DynamicError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XPTY0004");
     }
 

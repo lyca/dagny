@@ -278,11 +278,11 @@ public final class KeyRuntime {
         if (topSeq != null) {
             SequenceIterator topIt = topSeq.iterate();
             if (!topIt.hasNext()) {
-                throw new DynamicError("XPTY0004", "Second argument to " + fnName + "() must be a single node");
+                throw new TypeError("XPTY0004", "Second argument to " + fnName + "() must be a single node");
             }
             Item topHead = topIt.next();
             if (topIt.hasNext()) {
-                throw new DynamicError("XPTY0004", "Second argument to " + fnName + "() must be a single node");
+                throw new TypeError("XPTY0004", "Second argument to " + fnName + "() must be a single node");
             }
             if (topHead instanceof NodeItem ni) {
                 targetStore = ni.nodeStore();
@@ -292,7 +292,7 @@ public final class KeyRuntime {
                 targetStore = snap.nodeStore();
                 startNode = snap.nodeId();
             } else {
-                throw new DynamicError("XPTY0004", "Second argument to " + fnName + "() must be a node, found: " + topHead);
+                throw new TypeError("XPTY0004", "Second argument to " + fnName + "() must be a node, found: " + topHead);
             }
         } else {
             if (targetStore == null && ctrl != null && ctrl.hasStreamContext() && ctrl.currentStreamedNode() != null) {

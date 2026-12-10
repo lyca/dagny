@@ -7,6 +7,7 @@ import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator.DynamicContext;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.StaticError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
@@ -179,7 +180,7 @@ final class XPathContextFunctionEvaluator {
         if (ci instanceof NodeItem ni) return ni;
         if (ci instanceof StreamedNodeItem sni) return sni.snapshot();
         if (ci != null) {
-            throw new DynamicError("XPTY0004", "Context item for " + fnName + " is not a node");
+            throw new TypeError("XPTY0004", "Context item for " + fnName + " is not a node");
         }
         if (ctx.contextNode() >= 0 && ctx.store() != null) {
             return NodeItem.of(ctx.store(), ctx.contextNode());
@@ -275,7 +276,7 @@ final class XPathContextFunctionEvaluator {
             throw new StaticError("XPST0017", name + "() takes exactly 1 argument");
         }
         if (ctx.isFocusAbsent()) {
-            throw new DynamicError("XTTE3360", "Context item is absent for " + name + "()");
+            throw new TypeError("XTTE3360", "Context item is absent for " + name + "()");
         }
         boolean isAfter = "accumulator-after".equals(name);
         Sequence nameSeq = evalArg(fn, 0, ctx);
@@ -296,7 +297,7 @@ final class XPathContextFunctionEvaluator {
             store = ni.nodeStore();
             nodeId = ni.nodeId();
         } else if (ctx.contextItem() != null || nodeId < 0 || store == null) {
-            throw new DynamicError("XTTE3360", "Context item is not a node for " + name + "()");
+            throw new TypeError("XTTE3360", "Context item is not a node for " + name + "()");
         }
         return isAfter
                 ? ContextFunctionRuntimeHelper.fnAccumulatorAfter(ctx.controller(), store, nodeId, nameSeq)

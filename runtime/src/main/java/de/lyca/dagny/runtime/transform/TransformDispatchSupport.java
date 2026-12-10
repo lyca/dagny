@@ -4,6 +4,7 @@
 package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.CaptureSerializer;
 import de.lyca.dagny.runtime.serializer.RecordingXmlSerializer;
@@ -145,12 +146,12 @@ final class TransformDispatchSupport {
             if (ctrl != null && TransientNodeRegistry.isSyntheticId(contextNode)) {
                 Item synth = ctrl.getSyntheticItem(contextNode);
                 if (synth != null && !(synth instanceof NodeItem)) {
-                    throw new DynamicError("XTTE0510", "Context item is not a node for xsl:apply-templates: " + synth);
+                    throw new TypeError("XTTE0510", "Context item is not a node for xsl:apply-templates: " + synth);
                 }
             }
             if (ctrl != null && contextNode == NodeStore.NULL_NODE && ctrl.currentIterationItem() != null) {
                 if (!(ctrl.currentIterationItem() instanceof NodeItem)) {
-                    throw new DynamicError("XTTE0510", "Context item is not a node for xsl:apply-templates: " + ctrl.currentIterationItem());
+                    throw new TypeError("XTTE0510", "Context item is not a node for xsl:apply-templates: " + ctrl.currentIterationItem());
                 }
             }
             if (contextNode < 0) throw new DynamicError("XPDY0002", "Context item is absent");
@@ -306,7 +307,7 @@ final class TransformDispatchSupport {
 
     static int validateGlobalContextItem(Controller ctrl, NodeStore store, int initNode, String use, SequenceType asType, boolean libraryRequired) {
         if (libraryRequired) {
-            throw new DynamicError("XTTE0590", "Used library package specifies xsl:global-context-item use='required'");
+            throw new TypeError("XTTE0590", "Used library package specifies xsl:global-context-item use='required'");
         }
         Item contextItem = null;
         if (ctrl != null && ctrl.isFocusReset()) {
@@ -330,7 +331,7 @@ final class TransformDispatchSupport {
         if (asType != null) {
             Sequence seq = Sequence.of(contextItem);
             if (!asType.matches(seq)) {
-                throw new DynamicError("XTTE0590", "Global context item does not match required type " + asType + ": " + contextItem);
+                throw new TypeError("XTTE0590", "Global context item does not match required type " + asType + ": " + contextItem);
             }
         }
         return initNode;

@@ -5,7 +5,7 @@ package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
@@ -221,8 +221,8 @@ class MergeOrderTest {
                 """;
 
         assertThatThrownBy(() -> runTransform(xml, xslt, null))
-                .isInstanceOf(DynamicError.class)
-                .extracting(e -> ((DynamicError) e).getErrorCode())
+                .isInstanceOf(TypeError.class)
+                .extracting(e -> ((TypeError) e).getErrorCode())
                 .isEqualTo("XTTE2230");
     }
 

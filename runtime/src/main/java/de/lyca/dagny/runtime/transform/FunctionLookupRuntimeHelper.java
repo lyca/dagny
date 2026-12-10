@@ -298,6 +298,9 @@ public final class FunctionLookupRuntimeHelper {
                 case "unparsed-entity-public-id" -> "XTDE1380";
                 default -> "XPDY0002";
             };
+            if ("XTTE3360".equals(code)) {
+                throw new TypeError(code, "Context item is absent for " + local + "()");
+            }
             throw new DynamicError(code, "Context item is absent for " + local + "()");
         }
         Controller ctrl = eff.controller();
@@ -352,7 +355,7 @@ public final class FunctionLookupRuntimeHelper {
             case "name", "local-name", "namespace-uri", "node-name", "base-uri", "document-uri", "nilled" -> {
                 if (ci == null) throw new DynamicError("XPDY0002", "Context item is absent for fn:" + local + "()");
                 if (!(ci instanceof XdmNode xn)) {
-                    throw new DynamicError("XPTY0004", "Context item for fn:" + local + "() is not a node");
+                    throw new TypeError("XPTY0004", "Context item for fn:" + local + "() is not a node");
                 }
                 return switch (local) {
                     case "name" -> StringValue.of(xn.qName());
@@ -368,28 +371,28 @@ public final class FunctionLookupRuntimeHelper {
             case "root" -> {
                 if (ci == null) throw new DynamicError("XPDY0002", "Context item is absent for fn:root()");
                 if (!(ci instanceof NodeItem || ci instanceof StreamedNodeItem)) {
-                    throw new DynamicError("XPTY0004", "Context item for fn:root() is not a node");
+                    throw new TypeError("XPTY0004", "Context item for fn:root() is not a node");
                 }
                 return BuiltInFunctions.root(ci);
             }
             case "path" -> {
                 if (ci == null) throw new DynamicError("XPDY0002", "Context item is absent for fn:path()");
                 if (!(ci instanceof NodeItem || ci instanceof StreamedNodeItem)) {
-                    throw new DynamicError("XPTY0004", "Context item for fn:path() is not a node");
+                    throw new TypeError("XPTY0004", "Context item for fn:path() is not a node");
                 }
                 return NodePathFunctions.path(ci);
             }
             case "has-children" -> {
                 if (ci == null) throw new DynamicError("XPDY0002", "Context item is absent for fn:has-children()");
                 if (!(ci instanceof NodeItem || ci instanceof StreamedNodeItem)) {
-                    throw new DynamicError("XPTY0004", "Context item for fn:has-children() is not a node");
+                    throw new TypeError("XPTY0004", "Context item for fn:has-children() is not a node");
                 }
                 return BuiltInFunctions.hasChildren(ci);
             }
             case "generate-id" -> {
                 if (ci == null) throw new DynamicError("XPDY0002", "Context item is absent for fn:generate-id()");
                 if (!(ci instanceof NodeItem || ci instanceof StreamedNodeItem)) {
-                    throw new DynamicError("XPTY0004", "Context item for fn:generate-id() is not a node");
+                    throw new TypeError("XPTY0004", "Context item for fn:generate-id() is not a node");
                 }
                 return BuiltInFunctions.generateId(ci);
             }
@@ -458,14 +461,14 @@ public final class FunctionLookupRuntimeHelper {
                     if (ctrl != null && ctrl.hasStreamContext()) {
                         return ctrl.streamContext().getAccumulatorValue(accName, isAfter);
                     }
-                    throw new DynamicError("XTTE3360", "Context item is not a node for " + local + "()");
+                    throw new TypeError("XTTE3360", "Context item is not a node for " + local + "()");
                 }
                 if (isAfter && eff.contextNode() >= 0 && eff.currentNode() >= 0 && eff.contextNode() != eff.currentNode()) {
                     throw new DynamicError("XTDE3350", "accumulator-after cannot be called dynamically on parent/ancestor node: " + accName);
                 }
                 return AccumulatorRuntime.getAccumulatorValue(ctrl, ni.nodeStore(), ni.nodeId(), accName, isAfter);
             }
-            default -> throw new DynamicError("XPST0017", "Unknown context-dependent function: " + local);
+            default -> throw new StaticError("XPST0017", "Unknown context-dependent function: " + local);
         }
     }
 
@@ -604,7 +607,7 @@ public final class FunctionLookupRuntimeHelper {
         if (ci == null) throw new DynamicError(absentCode, "Context item is absent for " + fnName);
         if (ci instanceof NodeItem ni) return ni;
         if (ci instanceof StreamedNodeItem sni) return sni.snapshot();
-        throw new DynamicError("XPTY0004", "Context item for " + fnName + " is not a node");
+        throw new TypeError("XPTY0004", "Context item for " + fnName + " is not a node");
     }
 
     private static Sequence argAt(List<Sequence> args, int idx) {
@@ -732,7 +735,7 @@ public final class FunctionLookupRuntimeHelper {
     private static FunctionItem wrapBuiltin(String prefix, String uri, String local, int arity, XPathFunction builtin, Controller ctrl) {
         return namedItem(prefix, uri, local, arity, (args, cc) -> {
             if (args != null && args.size() != arity) {
-                throw new DynamicError("XPTY0004", "Expected " + arity + " arguments, got " + args.size());
+                throw new TypeError("XPTY0004", "Expected " + arity + " arguments, got " + args.size());
             }
             return callWithCtrl(ctrl, builtin, args != null ? args.toArray(Sequence[]::new) : new Sequence[0]);
         });

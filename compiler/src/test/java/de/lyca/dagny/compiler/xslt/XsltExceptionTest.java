@@ -22,9 +22,13 @@ import java.io.StringWriter;
 import org.junit.jupiter.api.Test;
 import de.lyca.dagny.runtime.error.StructuredQName;
 import de.lyca.dagny.runtime.error.SourceLocation;
+import de.lyca.dagny.runtime.fn.NodePathFunctions;
+import de.lyca.dagny.runtime.xdm.AtomicType;
+import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.QNameValue;
 import de.lyca.dagny.runtime.xdm.StringValue;
 import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.XsCastHelper;
 
 
 public class XsltExceptionTest {
@@ -191,5 +195,16 @@ public class XsltExceptionTest {
         Sequence errVal = Sequence.of(StringValue.of("payload"));
         DynamicError err = new DynamicError(StructuredQName.fromErrorCode("FOER0000"), SourceLocation.UNKNOWN, "Error occurred", errVal, null);
         assertThat(err.errorObject()).isEqualTo(errVal);
+    }
+
+    @Test
+    void testXsCastHelperAndNodePathFunctionsThrowTypeErrorForXPTY0004() {
+        assertThatThrownBy(() -> XsCastHelper.castSequence(Sequence.empty(), AtomicType.INTEGER, false, null))
+                .isInstanceOf(TypeError.class)
+                .satisfies(e -> assertThat(((TypeError) e).errorCode()).isEqualTo("XPTY0004"));
+
+        assertThatThrownBy(() -> NodePathFunctions.name(IntegerValue.of(42)))
+                .isInstanceOf(TypeError.class)
+                .satisfies(e -> assertThat(((TypeError) e).errorCode()).isEqualTo("XPTY0004"));
     }
 }

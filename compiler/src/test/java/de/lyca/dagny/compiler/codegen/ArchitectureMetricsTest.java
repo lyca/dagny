@@ -11,6 +11,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -89,6 +91,38 @@ class ArchitectureMetricsTest {
 
         assertThat(violations)
                 .as("Runtime module source code must not reference compiler or ANTLR")
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("MEDIUM-E3: No production source constructs DynamicError for XPTY/XTTE/XPST/XTSE error codes")
+    void testNoDynamicErrorForTypeOrStaticCodes() throws IOException {
+        Path root = findProjectRoot();
+        Pattern pat = Pattern.compile("new\\s+DynamicError\\s*\\(\\s*\"(XPTY|XTTE|XPST|XTSE)\\d{4}\"");
+        List<String> violations = new ArrayList<>();
+
+        for (String sub : List.of("compiler/src/main/java", "runtime/src/main/java")) {
+            Path srcDir = root.resolve(sub);
+            assertThat(Files.isDirectory(srcDir)).isTrue();
+            try (Stream<Path> stream = Files.walk(srcDir)) {
+                stream.filter(p -> p.toString().endsWith(".java"))
+                        .forEach(p -> {
+                            try {
+                                String content = Files.readString(p);
+                                Matcher m = pat.matcher(content);
+                                while (m.find()) {
+                                    int line = content.substring(0, m.start()).split("\n", -1).length;
+                                    violations.add(root.relativize(p) + ":" + line + " -> " + m.group(0));
+                                }
+                            } catch (IOException e) {
+                                throw new RuntimeException(e);
+                            }
+                        });
+            }
+        }
+
+        assertThat(violations)
+                .as("XPTY/XTTE codes must throw TypeError and XPST/XTSE codes must throw StaticError")
                 .isEmpty();
     }
 }

@@ -106,13 +106,13 @@ public final class XsCastHelper {
             if (allowsEmpty) {
                 return Sequence.empty();
             }
-            throw new DynamicError("XPTY0004", "Empty sequence not allowed for cast as " + targetType);
+            throw new TypeError("XPTY0004", "Empty sequence not allowed for cast as " + targetType);
         }
         if (isList) {
             return constructListType(atomized, clean);
         }
         if (atomized.size() > 1) {
-            throw new DynamicError("XPTY0004", "Sequence of more than one item cannot be cast to atomic type: size=" + atomized.size());
+            throw new TypeError("XPTY0004", "Sequence of more than one item cannot be cast to atomic type: size=" + atomized.size());
         }
         AtomicItem item = (AtomicItem) atomized.head();
         return castAtomicItem(item, clean, namespaces);
@@ -127,10 +127,10 @@ public final class XsCastHelper {
             if (allowsEmpty) {
                 return Sequence.empty();
             }
-            throw new DynamicError("XPTY0004", "Empty sequence not allowed for cast as " + targetType);
+            throw new TypeError("XPTY0004", "Empty sequence not allowed for cast as " + targetType);
         }
         if (atomized.size() > 1) {
-            throw new DynamicError("XPTY0004", "Sequence of more than one item cannot be cast to atomic type: size=" + atomized.size());
+            throw new TypeError("XPTY0004", "Sequence of more than one item cannot be cast to atomic type: size=" + atomized.size());
         }
         AtomicItem item = (AtomicItem) atomized.head();
         return targetType == AtomicType.QNAME ? castToQName(item, namespaces) : XdmCoercion.castAs(item, targetType);
@@ -178,10 +178,10 @@ public final class XsCastHelper {
             if (allowsEmpty) {
                 return Sequence.empty();
             }
-            throw new DynamicError("XPTY0004", "Empty sequence not allowed for cast as " + targetType.typeName());
+            throw new TypeError("XPTY0004", "Empty sequence not allowed for cast as " + targetType.typeName());
         }
         if (atomized.size() > 1) {
-            throw new DynamicError("XPTY0004", "Sequence of more than one item cannot be cast to atomic type: size=" + atomized.size());
+            throw new TypeError("XPTY0004", "Sequence of more than one item cannot be cast to atomic type: size=" + atomized.size());
         }
         AtomicItem item = (AtomicItem) atomized.head();
         return castAtomicItem(item, targetType, namespaces);

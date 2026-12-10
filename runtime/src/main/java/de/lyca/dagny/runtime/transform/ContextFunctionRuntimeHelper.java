@@ -101,7 +101,7 @@ public final class ContextFunctionRuntimeHelper {
         if (ci instanceof XdmNode xn) {
             return xn;
         }
-        throw new DynamicError("XPTY0004", "Context item for " + fnName + " must be a node");
+        throw new TypeError("XPTY0004", "Context item for " + fnName + " must be a node");
     }
 
     private static Item requireFocusNodeItemOrStreamed(Controller ctrl, NodeStore store, int contextNode, String fnName, String absentCode) {
@@ -109,7 +109,7 @@ public final class ContextFunctionRuntimeHelper {
         if (ci instanceof NodeItem || ci instanceof StreamedNodeItem) {
             return ci;
         }
-        throw new DynamicError("XPTY0004", "Context item for " + fnName + " must be a node");
+        throw new TypeError("XPTY0004", "Context item for " + fnName + " must be a node");
     }
 
     // --- 0-Argument Context Node & XSLT Functions ---
@@ -453,11 +453,11 @@ public final class ContextFunctionRuntimeHelper {
             return eff.streamContext().getAccumulatorValue(accName, isAfter);
         }
         if (!(ci instanceof NodeItem ni)) {
-            throw new DynamicError("XTTE3360", "Context item is not a node for " + fnName);
+            throw new TypeError("XTTE3360", "Context item is not a node for " + fnName);
         }
         byte kind = ni.nodeStore().getNodeKind(ni.nodeId());
         if (kind == NodeKind.ATTRIBUTE || kind == NodeKind.NAMESPACE) {
-            throw new DynamicError("XTTE3360", "Context item must not be an attribute or namespace node for " + fnName);
+            throw new TypeError("XTTE3360", "Context item must not be an attribute or namespace node for " + fnName);
         }
         return AccumulatorRuntime.getAccumulatorValue(eff, ni.nodeStore(), ni.nodeId(), accName, isAfter);
     }
@@ -505,7 +505,7 @@ public final class ContextFunctionRuntimeHelper {
     public static Sequence fnLang1(Controller ctrl, NodeStore store, int contextNode, Sequence testSeq) {
         Item ci = requireFocusItem(ctrl, store, contextNode, "fn:lang()", "XPDY0002");
         if (!(ci instanceof NodeItem ni)) {
-            throw new DynamicError("XPTY0004", "Context item for fn:lang() is not a node");
+            throw new TypeError("XPTY0004", "Context item for fn:lang() is not a node");
         }
         return BuiltInFunctions.langNode(testSeq, ni.nodeStore(), ni.nodeId());
     }
@@ -563,7 +563,7 @@ public final class ContextFunctionRuntimeHelper {
             targetStore = snap.nodeStore();
             targetNode = snap.nodeId();
         } else {
-            throw new DynamicError("XPTY0004", "Context item for key() is not a node");
+            throw new TypeError("XPTY0004", "Context item for key() is not a node");
         }
         return KeyRuntime.lookupKey(eff, targetStore, targetNode, keyNameSeq, keyValSeq, null, effectiveNamespaces(eff, nsMap));
     }
@@ -609,7 +609,7 @@ public final class ContextFunctionRuntimeHelper {
         if (ci instanceof StreamedNodeItem sni) {
             return sni.snapshot();
         }
-        throw new DynamicError("XPTY0004", "Context item for " + fnName + " is not a node");
+        throw new TypeError("XPTY0004", "Context item for " + fnName + " is not a node");
     }
 
     // --- System & Introspection Functions ---

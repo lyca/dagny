@@ -4,6 +4,8 @@
 package de.lyca.dagny.runtime.serializer;
 
 import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.StaticError;
+import de.lyca.dagny.runtime.error.XPathException;
 import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
@@ -93,7 +95,7 @@ public final class SerializationParameterParser {
                 store = loader.load(p, null);
             }
             return parseStore(store);
-        } catch (DynamicError e) {
+        } catch (XPathException e) {
             throw e;
         } catch (Exception e) {
             throw new DynamicError("SEPM0016", "Failed to load serialization parameter document '" + href + "': " + e.getMessage(), e);
@@ -291,7 +293,7 @@ public final class SerializationParameterParser {
             try {
                 new BigDecimal(htmlVersion);
             } catch (NumberFormatException e) {
-                throw new DynamicError("XTSE0020", "Invalid html-version: " + htmlVersion);
+                throw new StaticError("XTSE0020", "Invalid html-version: " + htmlVersion);
             }
         } else {
             htmlVersion = baseProps.htmlVersion();

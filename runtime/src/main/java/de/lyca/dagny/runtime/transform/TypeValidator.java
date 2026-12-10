@@ -356,7 +356,7 @@ public final class TypeValidator {
         Sequence seq = result != null ? result : Sequence.empty();
         if (seq.isEmpty()) {
             if (expectedType.allowsEmpty()) return Sequence.empty();
-            throw new DynamicError("XTTE0505", "Template result must not be empty");
+            throw new TypeError("XTTE0505", "Template result must not be empty");
         }
         if (expectedType.matches(seq)) return seq;
         if (expectedType.itemType() instanceof TextTest) {
@@ -448,7 +448,7 @@ public final class TypeValidator {
     }
 
     private static void throwTypeOrDynamicError(String code, String message) {
-        if ("XTTE0505".equals(code) || (code != null && code.startsWith("XTDE"))) {
+        if (code != null && code.startsWith("XTDE")) {
             throw new DynamicError(code, message);
         }
         throw new TypeError(code, message);

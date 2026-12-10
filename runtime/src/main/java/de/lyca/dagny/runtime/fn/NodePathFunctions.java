@@ -36,28 +36,28 @@ public final class NodePathFunctions {
     public static Sequence name(Sequence seq) {
         if (seq == null || seq.isEmpty()) return StringValue.EMPTY;
         Item item = seq.head();
-        if (!(item instanceof XdmNode node)) throw new DynamicError("XPTY0004", "Argument to fn:name must be a node");
+        if (!(item instanceof XdmNode node)) throw new TypeError("XPTY0004", "Argument to fn:name must be a node");
         return StringValue.of(node.qName());
     }
 
     public static Sequence localName(Sequence seq) {
         if (seq == null || seq.isEmpty()) return StringValue.EMPTY;
         Item item = seq.head();
-        if (!(item instanceof XdmNode node)) throw new DynamicError("XPTY0004", "Argument to fn:local-name must be a node");
+        if (!(item instanceof XdmNode node)) throw new TypeError("XPTY0004", "Argument to fn:local-name must be a node");
         return StringValue.of(node.localName());
     }
 
     public static Sequence namespaceUri(Sequence seq) {
         if (seq == null || seq.isEmpty()) return AnyUriValue.EMPTY;
         Item item = seq.head();
-        if (!(item instanceof XdmNode node)) throw new DynamicError("XPTY0004", "Argument to fn:namespace-uri must be a node");
+        if (!(item instanceof XdmNode node)) throw new TypeError("XPTY0004", "Argument to fn:namespace-uri must be a node");
         return AnyUriValue.of(node.uri());
     }
 
     public static Sequence nodeName(Sequence seq) {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         Item item = seq.head();
-        if (!(item instanceof XdmNode node)) throw new DynamicError("XPTY0004", "Argument to fn:node-name must be a node");
+        if (!(item instanceof XdmNode node)) throw new TypeError("XPTY0004", "Argument to fn:node-name must be a node");
         byte kind = node.nodeKind();
         if (kind == NodeKind.DOCUMENT || kind == NodeKind.TEXT || kind == NodeKind.COMMENT) {
             return Sequence.empty();
@@ -72,11 +72,11 @@ public final class NodePathFunctions {
     public static Sequence inScopePrefixes(Sequence seq) {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         Item item = seq.head();
-        if (!(item instanceof NodeItem ni)) throw new DynamicError("XPTY0004", "Argument to fn:in-scope-prefixes must be a node");
+        if (!(item instanceof NodeItem ni)) throw new TypeError("XPTY0004", "Argument to fn:in-scope-prefixes must be a node");
         NodeStore store = ni.nodeStore();
         int nodeId = ni.nodeId();
         if (store.getNodeKind(nodeId) != NodeKind.ELEMENT) {
-            throw new DynamicError("XPTY0004", "Argument to fn:in-scope-prefixes must be an element node");
+            throw new TypeError("XPTY0004", "Argument to fn:in-scope-prefixes must be an element node");
         }
         Map<String, String> inScope = store.getInScopeNamespaces(nodeId);
         List<Item> prefixes = new ArrayList<>();
@@ -98,11 +98,11 @@ public final class NodePathFunctions {
     public static Sequence namespaceUriForPrefix(Sequence prefixSeq, Sequence elementSeq) {
         if (elementSeq == null || elementSeq.isEmpty()) return Sequence.empty();
         Item item = elementSeq.head();
-        if (!(item instanceof NodeItem ni)) throw new DynamicError("XPTY0004", "Argument to fn:namespace-uri-for-prefix must be a node");
+        if (!(item instanceof NodeItem ni)) throw new TypeError("XPTY0004", "Argument to fn:namespace-uri-for-prefix must be a node");
         NodeStore store = ni.nodeStore();
         int nodeId = ni.nodeId();
         if (store.getNodeKind(nodeId) != NodeKind.ELEMENT) {
-            throw new DynamicError("XPTY0004", "Argument to fn:namespace-uri-for-prefix must be an element node");
+            throw new TypeError("XPTY0004", "Argument to fn:namespace-uri-for-prefix must be an element node");
         }
         String prefix = prefixSeq != null && !prefixSeq.isEmpty() ? prefixSeq.head().stringValue() : "";
         if ("xml".equals(prefix)) {
@@ -121,12 +121,12 @@ public final class NodePathFunctions {
             return Sequence.empty();
         }
         if (elementSeq == null || elementSeq.isEmpty() || !(elementSeq.head() instanceof NodeItem ni)) {
-            throw new DynamicError("XPTY0004", "Second argument to fn:resolve-QName must be an element node");
+            throw new TypeError("XPTY0004", "Second argument to fn:resolve-QName must be an element node");
         }
         NodeStore store = ni.nodeStore();
         int nodeId = ni.nodeId();
         if (store.getNodeKind(nodeId) != NodeKind.ELEMENT) {
-            throw new DynamicError("XPTY0004", "Second argument to fn:resolve-QName must be an element node");
+            throw new TypeError("XPTY0004", "Second argument to fn:resolve-QName must be an element node");
         }
         String qname = qnameSeq.head().stringValue().trim();
         String prefix = "";
@@ -175,7 +175,7 @@ public final class NodePathFunctions {
         if (item instanceof StreamedNodeItem sni) {
             return new StreamedNodeItem(sni.streamContext(), NodeKind.DOCUMENT, 0, "", "", "", "");
         }
-        if (!(item instanceof NodeItem ni)) throw new DynamicError("XPTY0004", "Argument to fn:root must be a node");
+        if (!(item instanceof NodeItem ni)) throw new TypeError("XPTY0004", "Argument to fn:root must be a node");
         NodeStore store = ni.nodeStore();
         int cur = ni.nodeId();
         while (true) {
@@ -198,7 +198,7 @@ public final class NodePathFunctions {
             }
             return (bu != null && !bu.isEmpty()) ? AnyUriValue.of(bu) : Sequence.empty();
         }
-        if (!(item instanceof NodeItem ni)) throw new DynamicError("XPTY0004", "Argument to fn:base-uri must be a node");
+        if (!(item instanceof NodeItem ni)) throw new TypeError("XPTY0004", "Argument to fn:base-uri must be a node");
         String uri = ni.nodeStore().getBaseUri(ni.nodeId());
         return (uri != null && !uri.isEmpty()) ? AnyUriValue.of(uri) : Sequence.empty();
     }
@@ -260,7 +260,7 @@ public final class NodePathFunctions {
         while (it.hasNext()) {
             Item item = it.next();
             if (!(item instanceof NodeItem ni)) {
-                throw new DynamicError("XPTY0004", "Expected node, but got " + item.getClass().getSimpleName());
+                throw new TypeError("XPTY0004", "Expected node, but got " + item.getClass().getSimpleName());
             }
             list.add(ni);
         }
@@ -348,7 +348,7 @@ public final class NodePathFunctions {
         } else if (head instanceof XdmNode) {
             return BooleanValue.FALSE;
         }
-        throw new DynamicError("XPTY0004", "Argument to fn:has-children must be a node");
+        throw new TypeError("XPTY0004", "Argument to fn:has-children must be a node");
     }
 
     public static Sequence path(Sequence seq) {
@@ -361,12 +361,12 @@ public final class NodePathFunctions {
             NodeItem snap = sni.snapshot();
             return pathForNode(snap.nodeStore(), snap.nodeId());
         }
-        throw new DynamicError("XPTY0004", "Argument to fn:path must be a node");
+        throw new TypeError("XPTY0004", "Argument to fn:path must be a node");
     }
 
     public static Sequence pathForNode(NodeStore store, int nodeId) {
         if (store == null || nodeId < 0) {
-            throw new DynamicError("XPTY0004", "Argument to fn:path must be a node");
+            throw new TypeError("XPTY0004", "Argument to fn:path must be a node");
         }
         byte kind = store.getNodeKind(nodeId);
         if (kind == NodeKind.DOCUMENT) {
@@ -490,7 +490,7 @@ public final class NodePathFunctions {
             }
             return (uri != null && !uri.isEmpty()) ? AnyUriValue.of(uri) : Sequence.empty();
         }
-        if (!(item instanceof NodeItem ni)) throw new DynamicError("XPTY0004", "Argument to fn:document-uri must be a node");
+        if (!(item instanceof NodeItem ni)) throw new TypeError("XPTY0004", "Argument to fn:document-uri must be a node");
         NodeStore store = ni.nodeStore();
         int nodeId = ni.nodeId();
         if (store.getNodeKind(nodeId) != NodeKind.DOCUMENT) {
@@ -507,7 +507,7 @@ public final class NodePathFunctions {
             if (sni.nodeKind() != NodeKind.ELEMENT) return Sequence.empty();
             return BooleanValue.FALSE;
         }
-        if (!(item instanceof NodeItem ni)) throw new DynamicError("XPTY0004", "Argument to fn:nilled must be a node");
+        if (!(item instanceof NodeItem ni)) throw new TypeError("XPTY0004", "Argument to fn:nilled must be a node");
         NodeStore store = ni.nodeStore();
         int nodeId = ni.nodeId();
         if (store.getNodeKind(nodeId) != NodeKind.ELEMENT) {
@@ -544,19 +544,19 @@ public final class NodePathFunctions {
 
     private static DtdMetadata extractDtdForUnparsedEntity(Sequence nodeSeq, String errCode) {
         if (nodeSeq == null || nodeSeq.isEmpty()) {
-            throw new DynamicError("XPTY0004", "Node argument to unparsed-entity function must be a single node");
+            throw new TypeError("XPTY0004", "Node argument to unparsed-entity function must be a single node");
         }
         SequenceIterator it = nodeSeq.iterate();
         Item item = it.next();
         if (it.hasNext()) {
-            throw new DynamicError("XPTY0004", "Node argument to unparsed-entity function must be a single node");
+            throw new TypeError("XPTY0004", "Node argument to unparsed-entity function must be a single node");
         }
         if (item instanceof StreamedNodeItem sni) {
             return (sni.streamContext() != null && sni.streamContext().cursor() != null)
                     ? sni.streamContext().cursor().getDtdMetadata() : null;
         }
         if (!(item instanceof NodeItem ni)) {
-            throw new DynamicError("XPTY0004", "Argument to unparsed-entity function must be a node");
+            throw new TypeError("XPTY0004", "Argument to unparsed-entity function must be a node");
         }
         NodeStore store = ni.nodeStore();
         int root = getDocRootNodeId(store, ni.nodeId());

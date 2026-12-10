@@ -74,7 +74,7 @@ public final class TransformExpressionHelper {
             Item synth = controller.getSyntheticItem(contextNode);
             if (synth instanceof NodeItem ni) return ni.nodeId();
             if (synth != null) {
-                throw new DynamicError("XPTY0019", "Context item is not a node for axis step: " + synth);
+                throw new TypeError("XPTY0019", "Context item is not a node for axis step: " + synth);
             }
         }
         if (contextNode < 0 && controller != null) {
@@ -83,7 +83,7 @@ public final class TransformExpressionHelper {
                 return ni.nodeId();
             }
             if (it != null) {
-                throw new DynamicError("XPTY0019", "Context item is not a node for axis step: " + it);
+                throw new TypeError("XPTY0019", "Context item is not a node for axis step: " + it);
             }
         }
         if (store == null || contextNode < 0) {

@@ -6,6 +6,7 @@ package de.lyca.dagny.runtime.transform;
 import de.lyca.dagny.runtime.collation.CodepointCollation;
 import de.lyca.dagny.runtime.collation.HtmlAsciiCaseInsensitiveCollation;
 import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.AtomicType;
 import de.lyca.dagny.runtime.xdm.BigIntegerValue;
@@ -94,8 +95,8 @@ class XdmOrderComparatorTest {
 
         DurationValue plainDur = DurationValue.parse("P1Y", AtomicType.DURATION);
         assertThatThrownBy(() -> XdmOrderComparator.compareOrder(plainDur, plainDur, CodepointCollation.INSTANCE, "XTTE2230"))
-                .isInstanceOf(DynamicError.class)
-                .extracting(e -> ((DynamicError) e).getErrorCode())
+                .isInstanceOf(TypeError.class)
+                .extracting(e -> ((TypeError) e).getErrorCode())
                 .isEqualTo("XTTE2230");
     }
 
@@ -163,8 +164,8 @@ class XdmOrderComparatorTest {
 
         UntypedAtomic badDate = UntypedAtomic.of("not-a-date");
         assertThatThrownBy(() -> XdmOrderComparator.compareOrder(badDate, dv, CodepointCollation.INSTANCE, "XTTE2230", true))
-                .isInstanceOf(DynamicError.class)
-                .extracting(e -> ((DynamicError) e).getErrorCode())
+                .isInstanceOf(TypeError.class)
+                .extracting(e -> ((TypeError) e).getErrorCode())
                 .isEqualTo("XTTE2230");
     }
 }

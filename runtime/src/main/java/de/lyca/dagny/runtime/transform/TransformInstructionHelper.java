@@ -535,14 +535,14 @@ public final class TransformInstructionHelper {
         }
         if (contextItem == null) {
             if ("required".equals(use)) {
-                throw new DynamicError("XTTE3090", "Context item is absent for template requiring context item");
+                throw new TypeError("XTTE3090", "Context item is absent for template requiring context item");
             }
             return;
         }
         if (asType != null) {
             Sequence seq = Sequence.of(contextItem);
             if (!asType.matches(seq)) {
-                throw new DynamicError("XTTE0590", "Context item does not match required type " + asType + ": " + contextItem);
+                throw new TypeError("XTTE0590", "Context item does not match required type " + asType + ": " + contextItem);
             }
         }
     }

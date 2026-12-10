@@ -465,7 +465,7 @@ class XPathEvaluatorTest {
         assertThatThrownBy(() -> XPathEvaluator.eval(
                 XPathParser.parse("() | 1"),
                 store, store.getDocumentNode(), Collections.emptyMap()))
-                .isInstanceOf(DynamicError.class)
+                .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XPTY0004");
     }
 }

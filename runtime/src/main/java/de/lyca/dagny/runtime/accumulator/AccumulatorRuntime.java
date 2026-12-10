@@ -6,6 +6,7 @@ package de.lyca.dagny.runtime.accumulator;
 import de.lyca.dagny.runtime.transform.TransientNodeRegistry;
 
 import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.AccumulatorDefinition;
@@ -69,7 +70,7 @@ public final class AccumulatorRuntime {
         if (contextItem instanceof de.lyca.dagny.runtime.streaming.StreamedNodeItem || (controller != null && controller.hasStreamContext())) {
             return controller != null && controller.hasStreamContext() ? controller.streamContext().getAccumulatorValue(accName, isAfter) : Sequence.empty();
         }
-        throw new DynamicError("XTTE3360", "Context item is not a node for accumulator lookup");
+        throw new TypeError("XTTE3360", "Context item is not a node for accumulator lookup");
     }
 
     public static Sequence getAccumulatorValue(Controller controller, NodeStore store, int contextNode, String accName, boolean isAfter) {
@@ -91,7 +92,7 @@ public final class AccumulatorRuntime {
         }
         byte kind = store.getNodeKind(contextNode);
         if (kind == NodeKind.ATTRIBUTE || kind == NodeKind.NAMESPACE) {
-            throw new DynamicError("XTTE3360", "Context item must not be an attribute or namespace node for accumulator lookup");
+            throw new TypeError("XTTE3360", "Context item must not be an attribute or namespace node for accumulator lookup");
         }
 
         List<AccumulatorDefinition> accList = controller != null ? controller.currentAccumulators() : List.of();
