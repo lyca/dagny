@@ -4,23 +4,14 @@
 package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.transform.TransformComparisonHelper;
+import de.lyca.dagny.runtime.transform.XdmKeyIndex;
 import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.ArrayItem;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
-import de.lyca.dagny.runtime.xdm.AtomicType;
-import de.lyca.dagny.runtime.xdm.BigIntegerValue;
-import de.lyca.dagny.runtime.xdm.BinaryValue;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
-import de.lyca.dagny.runtime.xdm.DateTimeValue;
-import de.lyca.dagny.runtime.xdm.DateValue;
-import de.lyca.dagny.runtime.xdm.DecimalValue;
 import de.lyca.dagny.runtime.xdm.DoeStringValue;
-import de.lyca.dagny.runtime.xdm.DoubleValue;
-import de.lyca.dagny.runtime.xdm.DurationValue;
-import de.lyca.dagny.runtime.xdm.FloatValue;
 import de.lyca.dagny.runtime.xdm.FunctionItem;
-import de.lyca.dagny.runtime.xdm.GregorianValue;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.MapItem;
@@ -31,7 +22,6 @@ import de.lyca.dagny.runtime.xdm.QNameValue;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
 import de.lyca.dagny.runtime.xdm.StringValue;
-import de.lyca.dagny.runtime.xdm.TimeValue;
 import de.lyca.dagny.runtime.xdm.UntypedAtomic;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -39,25 +29,12 @@ import de.lyca.dagny.runtime.nodestore.NodeKind;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
-import java.math.BigDecimal;
-import java.math.BigInteger;
-import java.nio.ByteBuffer;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
-import java.util.HashSet;
+import java.util.function.Function;
 import de.lyca.dagny.runtime.collation.Collation;
-import de.lyca.dagny.runtime.collation.CollationKeyWrapper;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
 import java.util.Arrays;
-import static de.lyca.dagny.runtime.fn.BuiltInFunctions.currentImplicitZoneOffset;
-import static de.lyca.dagny.runtime.fn.BuiltInFunctions.distinctValues;
-import static de.lyca.dagny.runtime.fn.BuiltInFunctions.head;
-import static de.lyca.dagny.runtime.fn.BuiltInFunctions.localName;
-import static de.lyca.dagny.runtime.fn.BuiltInFunctions.name;
 import static de.lyca.dagny.runtime.fn.BuiltInFunctions.resolveCollation;
 
 public final class HigherOrderFunctions {
@@ -109,142 +86,20 @@ public final class HigherOrderFunctions {
         return distinctValues(seq, null);
     }
 
-    private static final long DISTINCT_SMALL_INT_LIMIT = (1L << 24) - 1;
-
-    private record DurationKey(long months, BigDecimal seconds) {}
-
-    private record TemporalKey(AtomicType type, Instant instant) {}
-
-    private record QNameKey(String uri, String localName) {}
-
-    private record BinaryKey(AtomicType type, ByteBuffer bytes) {}
-
     public static Sequence distinctValues(Sequence seq, Sequence collationSeq) {
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         Collation collation = resolveCollation(collationSeq);
         Sequence atomSeq = XdmCoercion.atomize(seq);
         if (atomSeq.isEmpty()) return Sequence.empty();
-        List<Item> result = new ArrayList<>();
-        Set<Object> seen = new HashSet<>();
-        Set<Long> seenSmallInts = new HashSet<>();
-        List<NumericItem> seenOtherNumerics = null;
-        boolean seenNaN = false;
-        ZoneOffset implicitTz = null;
+        XdmKeyIndex<Item> index = new XdmKeyIndex<>(collation, true);
         SequenceIterator it = atomSeq.iterate();
         while (it.hasNext()) {
             Item item = it.next();
             if (!(item instanceof AtomicItem ai)) continue;
-            if (ai instanceof NumericItem ni) {
-                if (NumericOperations.isNaN(ni)) {
-                    if (!seenNaN) {
-                        seenNaN = true;
-                        result.add(ai);
-                    }
-                    continue;
-                }
-                Long small = tryExactSmallInt(ni);
-                if (small != null) {
-                    if (seenSmallInts.add(small)) {
-                        result.add(ai);
-                    }
-                    continue;
-                }
-                if (seenOtherNumerics == null) {
-                    seenOtherNumerics = new ArrayList<>();
-                }
-                boolean found = false;
-                for (NumericItem prev : seenOtherNumerics) {
-                    if (NumericOperations.compare(ni, prev) == 0) {
-                        found = true;
-                        break;
-                    }
-                }
-                if (!found) {
-                    seenOtherNumerics.add(ni);
-                    result.add(ai);
-                }
-                continue;
-            }
-            Object key;
-            if (ai instanceof StringValue || ai instanceof UntypedAtomic || ai instanceof AnyUriValue || ai instanceof DoeStringValue) {
-                key = CollationKeyWrapper.of(ai.stringValue(), collation);
-            } else if (ai instanceof BooleanValue bv) {
-                key = Boolean.valueOf(bv.asBoolean());
-            } else if (ai instanceof DurationValue dur) {
-                BigDecimal sec = dur.totalSecondsBigDecimal();
-                key = new DurationKey(dur.totalMonthsLong(), sec.signum() == 0 ? BigDecimal.ZERO : sec.stripTrailingZeros());
-            } else if (ai instanceof DateTimeValue dtv) {
-                ZoneOffset eff = dtv.offset();
-                if (eff == null) {
-                    if (implicitTz == null) implicitTz = currentImplicitZoneOffset();
-                    eff = implicitTz;
-                }
-                key = new TemporalKey(AtomicType.DATE_TIME, dtv.asLocalDateTime().atOffset(eff).toInstant());
-            } else if (ai instanceof DateValue dv) {
-                ZoneOffset eff = dv.offset();
-                if (eff == null) {
-                    if (implicitTz == null) implicitTz = currentImplicitZoneOffset();
-                    eff = implicitTz;
-                }
-                key = new TemporalKey(AtomicType.DATE, dv.asLocalDate().atStartOfDay().atOffset(eff).toInstant());
-            } else if (ai instanceof TimeValue tv) {
-                ZoneOffset eff = tv.offset();
-                if (eff == null) {
-                    if (implicitTz == null) implicitTz = currentImplicitZoneOffset();
-                    eff = implicitTz;
-                }
-                key = new TemporalKey(AtomicType.TIME, LocalDate.of(1972, 1, 1).atTime(tv.asLocalTime()).atOffset(eff).toInstant());
-            } else if (ai instanceof GregorianValue gv) {
-                ZoneOffset eff = gv.offset();
-                if (eff == null) {
-                    if (implicitTz == null) implicitTz = currentImplicitZoneOffset();
-                    eff = implicitTz;
-                }
-                int y = gv.year() != 0 ? gv.year() : 1972;
-                int m = gv.month() != 0 ? gv.month() : 1;
-                int d = gv.day() != 0 ? gv.day() : 1;
-                key = new TemporalKey(gv.type(), LocalDate.of(y, m, d).atStartOfDay().atOffset(eff).toInstant());
-            } else if (ai instanceof QNameValue qv) {
-                key = new QNameKey(qv.namespaceUri(), qv.localName());
-            } else if (ai instanceof BinaryValue bv) {
-                key = new BinaryKey(bv.atomicType(), ByteBuffer.wrap(bv.bytes()));
-            } else {
-                key = CollationKeyWrapper.of(ai.stringValue(), collation);
-            }
-            if (seen.add(key)) {
-                result.add(ai);
-            }
+            index.findOrComputeSingle(ai, Function.identity());
         }
+        List<Item> result = index.values();
         return Sequence.of(result.toArray(Item[]::new));
-    }
-
-    private static Long tryExactSmallInt(NumericItem ni) {
-        if (ni instanceof IntegerValue iv) {
-            long v = iv.asLong();
-            return (v >= -DISTINCT_SMALL_INT_LIMIT && v <= DISTINCT_SMALL_INT_LIMIT) ? v : null;
-        }
-        if (ni instanceof BigIntegerValue bv) {
-            BigInteger bi = bv.value();
-            return bi.abs().compareTo(BigInteger.valueOf(DISTINCT_SMALL_INT_LIMIT)) <= 0 ? bi.longValue() : null;
-        }
-        if (ni instanceof DecimalValue dv) {
-            BigDecimal bd = dv.value();
-            if (bd.signum() == 0) return 0L;
-            BigDecimal norm = bd.stripTrailingZeros();
-            return (norm.scale() <= 0 && norm.abs().compareTo(BigDecimal.valueOf(DISTINCT_SMALL_INT_LIMIT)) <= 0)
-                    ? norm.longValueExact() : null;
-        }
-        if (ni instanceof DoubleValue dv) {
-            double d = dv.value();
-            return (Double.isFinite(d) && d == Math.rint(d) && Math.abs(d) <= DISTINCT_SMALL_INT_LIMIT)
-                    ? (d == 0.0 ? 0L : (long) d) : null;
-        }
-        if (ni instanceof FloatValue fv) {
-            float f = fv.value();
-            return (Float.isFinite(f) && f == (float) Math.rint(f) && Math.abs(f) <= DISTINCT_SMALL_INT_LIMIT)
-                    ? (f == 0.0f ? 0L : (long) f) : null;
-        }
-        return null;
     }
 
     public static Sequence sort(Sequence input) {
