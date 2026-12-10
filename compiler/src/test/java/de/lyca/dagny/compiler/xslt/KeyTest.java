@@ -13,6 +13,7 @@ import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import java.io.StringReader;
 import java.io.StringWriter;
 import org.junit.jupiter.api.Test;
@@ -369,5 +370,64 @@ public class KeyTest {
         assertThat(res).contains("<top-b2>e3,e4</top-b2>");
         assertThat(res).contains("<nan-comp>0</nan-comp>");
         assertThat(res).contains("<attrs>1</attrs>");
+    }
+
+    @Test
+    void testLargeScale10000XmlIdLookupsUnderOneSecond() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out total="{sum(for $r in /doc/ref return number(id($r/@target)/@v))}"/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        final int n = 10_000;
+        FlatNodeStoreBuilder b = FlatNodeStore.builder();
+        b.startDocument();
+        b.startElement("doc");
+        for (int i = 0; i < n; i++) {
+            b.startElement("item");
+            b.addAttribute("xml", NamePool.NS_XML, "id", "id_" + i);
+            b.addAttribute("v", "1");
+            b.endElement();
+        }
+        for (int i = 0; i < n; i++) {
+            b.startElement("ref");
+            b.addAttribute("target", "id_" + ((i * 7919) % n));
+            b.endElement();
+        }
+        b.endElement();
+        b.endDocument();
+        FlatNodeStore store = b.build();
+
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        CompiledStylesheet compiled = new BytecodeCompiler().compile(stylesheet);
+
+        long startNanos = System.nanoTime();
+        StringWriter writer = new StringWriter();
+        compiled.transform(store, new XmlSerializer(writer));
+        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+
+        assertThat(writer.toString()).contains("total=\"10000\"");
+        assertThat(elapsedMs).isLessThan(1000L);
+    }
+
+    @Test
+    void testIdSecondArgResolvesDocumentRootAndElementWithId() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <out>
+                            <via-id><xsl:value-of select="id('target', /root/other/dummy)"/></via-id>
+                            <via-ewi><xsl:value-of select="element-with-id('target')"/></via-ewi>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String xml = "<root><holder xml:id=\"target\">ok</holder><other><dummy/></other></root>";
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        String res = runTransform(stylesheet, xml);
+        assertThat(res).contains("<via-id>ok</via-id>");
+        assertThat(res).contains("<via-ewi>ok</via-ewi>");
     }
 }

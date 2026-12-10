@@ -5,8 +5,10 @@ package de.lyca.dagny.runtime.key;
 
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.TypeError;
+import de.lyca.dagny.runtime.nodestore.DtdMetadata;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.Controller;
@@ -251,6 +253,74 @@ class KeyRuntimeIndexTest {
         assertThat(pkgHit.size()).isEqualTo(1);
         assertThat(pkgHit.head().stringValue()).isEqualTo("three");
         ctrl.popPackageStylesheet();
+    }
+
+    @Test
+    void buildsIdAndIdrefIndexOnceAndClearsOnControllerReset() {
+        FlatNodeStoreBuilder b = FlatNodeStore.builder();
+        b.startDocument();
+        b.startElement("root");
+        b.startElement("sec");
+        int dtdIdAttr = b.addAttribute("key", "x1");
+        b.addAttribute("xml", NamePool.NS_XML, "id", "x1-alt");
+        b.addText("alpha");
+        b.endElement();
+        b.startElement("ref");
+        int dtdRefAttr = b.addAttribute("targets", "x1 x1-alt");
+        b.endElement();
+        b.startElement("dummy");
+        b.endElement();
+        b.endElement();
+        b.endDocument();
+
+        DtdMetadata dtd = new DtdMetadata();
+        dtd.markIdAttribute(dtdIdAttr);
+        dtd.markIdrefAttribute(dtdRefAttr);
+        b.setDtdMetadata(dtd);
+        FlatNodeStore store = b.build();
+
+        Controller ctrl = new Controller();
+        assertThat(ctrl.idIndexCache()).isEmpty();
+
+        int dummyNode = store.getNextSibling(store.getNextSibling(store.getFirstChild(store.getFirstChild(0))));
+        Sequence idHit = KeyRuntime.lookupId(ctrl, store, 0, StringValue.of("x1 x1-alt"), new NodeItem(store, dummyNode));
+        assertThat(idHit.size()).isEqualTo(1);
+        assertThat(idHit.head().stringValue()).isEqualTo("alpha");
+        assertThat(ctrl.idIndexCache()).containsKey(store);
+
+        Sequence elemWithId = KeyRuntime.lookupElementWithId(ctrl, store, 0, StringValue.of("x1"), null);
+        assertThat(elemWithId.size()).isEqualTo(1);
+
+        Sequence idrefHit = KeyRuntime.lookupIdref(ctrl, store, 0, StringValue.of("x1-alt"), null);
+        assertThat(idrefHit.size()).isEqualTo(1);
+        assertThat(idrefHit.head().stringValue()).isEqualTo("x1 x1-alt");
+
+        ctrl.reset();
+        assertThat(ctrl.idIndexCache()).isEmpty();
+    }
+
+    @Test
+    void deeplyNestedIdLookupDoesNotStackOverflow() {
+        final int depth = 3_000;
+        FlatNodeStoreBuilder b = FlatNodeStore.builder();
+        b.startDocument();
+        for (int i = 0; i < depth; i++) {
+            b.startElement("n");
+        }
+        b.startElement("target");
+        b.addAttribute("xml", NamePool.NS_XML, "id", "deep-id");
+        b.addText("found-deep");
+        b.endElement();
+        for (int i = 0; i < depth; i++) {
+            b.endElement();
+        }
+        b.endDocument();
+        FlatNodeStore store = b.build();
+
+        Controller ctrl = new Controller();
+        Sequence hit = KeyRuntime.lookupId(ctrl, store, 0, StringValue.of("deep-id"), null);
+        assertThat(hit.size()).isEqualTo(1);
+        assertThat(hit.head().stringValue()).isEqualTo("found-deep");
     }
 
     @Test

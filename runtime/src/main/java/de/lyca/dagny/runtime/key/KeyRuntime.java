@@ -12,18 +12,16 @@ import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.KeyDefinition;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
-import de.lyca.dagny.runtime.xdm.NodeSequence;
 import de.lyca.dagny.runtime.xdm.NumericOperations;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 
 /**
  * Runtime execution logic for keys and IDs (xsl:key, key(), id(), idref(), element-with-id()).
@@ -204,51 +202,16 @@ public final class KeyRuntime {
         if (idRefsSeq == null || idRefsSeq.isEmpty()) {
             return Sequence.empty();
         }
-
-        Set<String> ids = new LinkedHashSet<>();
+        List<String> ids = new ArrayList<>(idRefsSeq.size());
         SequenceIterator it = idRefsSeq.iterate();
         while (it.hasNext()) {
-            String tokenStr = it.next().stringValue();
-            String[] tokens = tokenStr.trim().split("\\s+");
-            for (String t : tokens) {
-                if (!t.isEmpty()) {
-                    ids.add(t);
-                }
-            }
+            DocumentIdIndex.collectWhitespaceTokens(it.next().stringValue(), ids);
         }
         if (ids.isEmpty()) {
             return Sequence.empty();
         }
-
-        List<Integer> matchedNodes = new ArrayList<>();
-        collectIdMatches(target.store(), target.rootNode(), target.store().getDtdMetadata(), ids, matchedNodes);
-
-        int[] nodeArray = matchedNodes.stream().mapToInt(Integer::intValue).toArray();
-        return NodeSequence.of(target.store(), nodeArray, nodeArray.length);
-    }
-
-    private static void collectIdMatches(NodeStore store, int currentNode,
-                                         de.lyca.dagny.runtime.nodestore.DtdMetadata dtd,
-                                         Set<String> targetIds, List<Integer> matchedNodes) {
-        byte kind = store.getNodeKind(currentNode);
-        if (kind == NodeKind.ELEMENT) {
-            for (int a = store.getFirstAttribute(currentNode); a != -1; a = store.getNextAttribute(a)) {
-                boolean isId = (dtd != null)
-                        ? (dtd.isIdAttribute(a) || isXmlId(store, a))
-                        : (isXmlId(store, a) || "id".equals(store.getNamePool().getLocalName(store.getNameCode(a))));
-                if (isId) {
-                    String attrVal = store.getRawValue(a).toString().trim();
-                    if (targetIds.contains(attrVal)) {
-                        matchedNodes.add(currentNode);
-                        break;
-                    }
-                }
-            }
-        }
-
-        for (int child = store.getFirstChild(currentNode); child != -1; child = store.getNextSibling(child)) {
-            collectIdMatches(store, child, dtd, targetIds, matchedNodes);
-        }
+        DocumentIdIndex index = getOrCreateIdIndex(ctrl, target.store(), target.rootNode());
+        return index.lookupIds(ids);
     }
 
     public static Sequence lookupIdref(NodeStore store, int contextNode, Sequence idRefsSeq, Sequence topSeq) {
@@ -260,8 +223,7 @@ public final class KeyRuntime {
         if (idRefsSeq == null || idRefsSeq.isEmpty()) {
             return Sequence.empty();
         }
-
-        Set<String> ids = new LinkedHashSet<>();
+        List<String> ids = new ArrayList<>(idRefsSeq.size());
         SequenceIterator it = idRefsSeq.iterate();
         while (it.hasNext()) {
             String candidate = it.next().stringValue().trim();
@@ -272,40 +234,40 @@ public final class KeyRuntime {
         if (ids.isEmpty()) {
             return Sequence.empty();
         }
-
-        de.lyca.dagny.runtime.nodestore.DtdMetadata dtd = target.store().getDtdMetadata();
-        if (dtd == null) {
-            return Sequence.empty();
-        }
-
-        List<Integer> matchedNodes = new ArrayList<>();
-        collectIdrefMatches(target.store(), target.rootNode(), dtd, ids, matchedNodes);
-
-        int[] nodeArray = matchedNodes.stream().mapToInt(Integer::intValue).toArray();
-        return NodeSequence.of(target.store(), nodeArray, nodeArray.length);
+        DocumentIdIndex index = getOrCreateIdIndex(ctrl, target.store(), target.rootNode());
+        return index.lookupIdrefs(ids);
     }
 
-    private static void collectIdrefMatches(NodeStore store, int currentNode,
-                                            de.lyca.dagny.runtime.nodestore.DtdMetadata dtd,
-                                            Set<String> targetIds, List<Integer> matchedNodes) {
-        byte kind = store.getNodeKind(currentNode);
-        if (kind == NodeKind.ELEMENT) {
-            for (int a = store.getFirstAttribute(currentNode); a != -1; a = store.getNextAttribute(a)) {
-                if (dtd.isIdrefAttribute(a)) {
-                    String attrVal = store.getRawValue(a).toString().trim();
-                    for (String token : attrVal.split("\\s+")) {
-                        if (targetIds.contains(token)) {
-                            matchedNodes.add(a);
-                            break;
-                        }
-                    }
-                }
+    @SuppressWarnings("unchecked")
+    private static DocumentIdIndex getOrCreateIdIndex(Controller ctrl, NodeStore store, int docRoot) {
+        if (ctrl == null) {
+            return new DocumentIdIndex(store, docRoot);
+        }
+        IdentityHashMap<NodeStore, Object> cache = ctrl.idIndexCache();
+        Object cached = cache.get(store);
+        if (cached instanceof DocumentIdIndex idx) {
+            if (idx.docRoot() == docRoot) {
+                return idx;
             }
+            Map<Integer, DocumentIdIndex> byRoot = new HashMap<>(4);
+            byRoot.put(idx.docRoot(), idx);
+            DocumentIdIndex created = new DocumentIdIndex(store, docRoot);
+            byRoot.put(docRoot, created);
+            cache.put(store, byRoot);
+            return created;
         }
-
-        for (int child = store.getFirstChild(currentNode); child != -1; child = store.getNextSibling(child)) {
-            collectIdrefMatches(store, child, dtd, targetIds, matchedNodes);
+        if (cached instanceof Map<?, ?> rawMap) {
+            Map<Integer, DocumentIdIndex> byRoot = (Map<Integer, DocumentIdIndex>) rawMap;
+            DocumentIdIndex idx = byRoot.get(docRoot);
+            if (idx == null) {
+                idx = new DocumentIdIndex(store, docRoot);
+                byRoot.put(docRoot, idx);
+            }
+            return idx;
         }
+        DocumentIdIndex created = new DocumentIdIndex(store, docRoot);
+        cache.put(store, created);
+        return created;
     }
 
     private record TargetRoot(NodeStore store, int rootNode) {}
@@ -353,12 +315,6 @@ public final class KeyRuntime {
             throw new DynamicError("FODC0001", "Root node of tree passed to " + fnName + "() is not a document node");
         }
         return new TargetRoot(targetStore, rootNode);
-    }
-
-    private static boolean isXmlId(NodeStore store, int attrNodeId) {
-        int aCode = store.getNameCode(attrNodeId);
-        return "id".equals(store.getNamePool().getLocalName(aCode))
-                && "http://www.w3.org/XML/1998/namespace".equals(store.getNamePool().getUri(aCode));
     }
 
     private static boolean containsWhitespace(String s) {
