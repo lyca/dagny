@@ -7,6 +7,7 @@ import com.ctc.wstx.api.WstxInputProperties;
 import com.ctc.wstx.stax.WstxInputFactory;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.loader.WhitespaceFilter;
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.nodestore.DtdMetadata;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
@@ -43,17 +44,33 @@ public final class StreamingSourceRuntime {
      * symbol interning, and entity expansion limits to prevent XML bomb (Billion Laughs) attacks.
      */
     public static XMLInputFactory2 createInputFactory() {
+        XMLInputFactory2 factory = createBaseFactory(XmlSecurityPolicy.DEFAULT);
+        factory.setProperty(WstxInputProperties.P_MAX_ENTITY_COUNT, DEFAULT_MAX_ENTITY_COUNT);
+        factory.setProperty(WstxInputProperties.P_MAX_ENTITY_DEPTH, DEFAULT_MAX_ENTITY_DEPTH);
+        return factory;
+    }
+
+    /**
+     * Creates a Woodstox XMLInputFactory2 instance enforcing the given {@link XmlSecurityPolicy}.
+     */
+    public static XMLInputFactory2 createInputFactory(XmlSecurityPolicy policy) {
+        Objects.requireNonNull(policy, "policy must not be null");
+        XMLInputFactory2 factory = createBaseFactory(policy);
+        factory.setProperty(WstxInputProperties.P_MAX_ENTITY_COUNT, policy.maxEntityCount());
+        factory.setProperty(WstxInputProperties.P_MAX_ENTITY_DEPTH, policy.maxEntityDepth());
+        return factory;
+    }
+
+    private static XMLInputFactory2 createBaseFactory(XmlSecurityPolicy policy) {
         XMLInputFactory2 factory = new WstxInputFactory();
         factory.setProperty(XMLInputFactory2.IS_NAMESPACE_AWARE, Boolean.TRUE);
         factory.setProperty(XMLInputFactory2.IS_COALESCING, Boolean.TRUE);
         factory.setProperty(XMLInputFactory2.P_INTERN_NAMES, Boolean.TRUE);
         factory.setProperty(XMLInputFactory2.P_INTERN_NS_URIS, Boolean.TRUE);
-        factory.setProperty(XMLInputFactory2.IS_SUPPORTING_EXTERNAL_ENTITIES, Boolean.TRUE);
+        factory.setProperty(XMLInputFactory2.IS_SUPPORTING_EXTERNAL_ENTITIES, policy.allowsAnyExternalDtd());
         factory.setProperty(XMLInputFactory2.SUPPORT_DTD, Boolean.TRUE);
-        factory.setXMLResolver(DtdMetadata.createSafeDtdResolver());
-        factory.setProperty(WstxInputProperties.P_MAX_ENTITY_COUNT, DEFAULT_MAX_ENTITY_COUNT);
-        factory.setProperty(WstxInputProperties.P_MAX_ENTITY_DEPTH, DEFAULT_MAX_ENTITY_DEPTH);
-        factory.setProperty(WstxInputProperties.P_MAX_ATTRIBUTE_SIZE, Integer.MAX_VALUE);
+        factory.setXMLResolver(DtdMetadata.createDtdResolver(policy));
+        factory.setProperty(WstxInputProperties.P_MAX_ATTRIBUTE_SIZE, policy.maxAttributeSize());
         return factory;
     }
 

@@ -7,17 +7,19 @@ import com.ctc.wstx.dtd.DTDElement;
 import com.ctc.wstx.dtd.DTDSubset;
 import com.ctc.wstx.ent.EntityDecl;
 import com.ctc.wstx.util.PrefixedName;
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import org.codehaus.stax2.DTDInfo;
 
 import javax.xml.stream.XMLResolver;
+import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
-import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.util.BitSet;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -172,30 +174,41 @@ public final class DtdMetadata {
     }
 
     /**
-     * Creates a safe {@link XMLResolver} that blocks non-local external DTD/entity network fetches (XXE protection)
-     * while allowing Woodstox's native resolver to handle local {@code file:} and relative DTD resources.
+     * Creates a fail-closed {@link XMLResolver} enforcing {@link XmlSecurityPolicy#allowedExternalDtdProtocols()}.
+     * Disallowed or malformed external DTD/entity URIs deterministically throw {@link XMLStreamException};
+     * only explicitly permitted schemes delegate to Woodstox's native resolver (returning {@code null}).
      */
-    public static XMLResolver createSafeDtdResolver() {
+    public static XMLResolver createDtdResolver(XmlSecurityPolicy policy) {
+        Objects.requireNonNull(policy, "policy must not be null");
         return (publicID, systemID, baseURI, namespace) -> {
+            if (!policy.allowsAnyExternalDtd()) {
+                throw new XMLStreamException(
+                        "External DTD/entity access is disallowed by XmlSecurityPolicy (systemId=" + systemID + ")");
+            }
             if (systemID == null || systemID.isEmpty()) {
-                return null;
+                throw new XMLStreamException(
+                        "External DTD/entity with missing systemId is disallowed by XmlSecurityPolicy");
             }
             try {
                 String cleanSys = systemID.replace('\\', '/').replace(" ", "%20");
-                URI target = (baseURI != null && !baseURI.isEmpty())
-                        ? new URI(baseURI.replace('\\', '/').replace(" ", "%20")).resolve(cleanSys)
-                        : new URI(cleanSys);
+                URI rawSys = new URI(cleanSys);
+                URI target = (!rawSys.isAbsolute() && baseURI != null && !baseURI.isEmpty())
+                        ? new URI(baseURI.replace('\\', '/').replace(" ", "%20")).resolve(rawSys)
+                        : rawSys;
                 String scheme = target.getScheme();
-                if (scheme != null && !"file".equalsIgnoreCase(scheme)) {
-                    return new ByteArrayInputStream(new byte[0]);
+                String effectiveScheme = (scheme == null || scheme.isEmpty()) ? "file" : scheme;
+                if (!policy.allowsExternalDtd(effectiveScheme)) {
+                    throw new XMLStreamException(
+                            "External DTD/entity protocol '" + effectiveScheme
+                                    + "' is disallowed by XmlSecurityPolicy: " + target);
                 }
-            } catch (Exception ignored) {
-                // Fall back to empty stream on malformed remote-looking URI
-                if (systemID.contains("://")) {
-                    return new ByteArrayInputStream(new byte[0]);
-                }
+                return null;
+            } catch (XMLStreamException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new XMLStreamException(
+                        "Invalid external DTD/entity URI rejected by XmlSecurityPolicy: " + systemID, e);
             }
-            return null;
         };
     }
 

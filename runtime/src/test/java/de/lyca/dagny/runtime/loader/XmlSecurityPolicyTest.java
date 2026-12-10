@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
+package de.lyca.dagny.runtime.loader;
+
+import com.sun.net.httpserver.HttpServer;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import javax.xml.stream.XMLStreamException;
+import java.io.StringReader;
+import java.net.InetSocketAddress;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class XmlSecurityPolicyTest {
+
+    @Test
+    @DisplayName("Preset policies enforce expected defaults and strict bounds")
+    void testPresetsAndProtocolParsing() {
+        assertThat(XmlSecurityPolicy.DEFAULT.secureProcessing()).isFalse();
+        assertThat(XmlSecurityPolicy.DEFAULT.allowsExternalDtd("file")).isTrue();
+        assertThat(XmlSecurityPolicy.DEFAULT.allowsExternalDtd("FILE")).isTrue();
+        assertThat(XmlSecurityPolicy.DEFAULT.allowsExternalDtd("http")).isFalse();
+        assertThat(XmlSecurityPolicy.DEFAULT.allowsExternalDtd("https")).isFalse();
+        assertThat(XmlSecurityPolicy.DEFAULT.allowsExternalStylesheet("file")).isTrue();
+        assertThat(XmlSecurityPolicy.DEFAULT.allowsExternalStylesheet("http")).isTrue();
+        assertThat(XmlSecurityPolicy.DEFAULT.maxEntityCount()).isEqualTo(10_000);
+        assertThat(XmlSecurityPolicy.DEFAULT.maxEntityDepth()).isEqualTo(64);
+
+        assertThat(XmlSecurityPolicy.STRICT_SECURE.secureProcessing()).isTrue();
+        assertThat(XmlSecurityPolicy.STRICT_SECURE.allowsAnyExternalDtd()).isFalse();
+        assertThat(XmlSecurityPolicy.STRICT_SECURE.allowsExternalDtd("file")).isFalse();
+        assertThat(XmlSecurityPolicy.STRICT_SECURE.allowsExternalDtd("http")).isFalse();
+        assertThat(XmlSecurityPolicy.STRICT_SECURE.allowsAnyExternalStylesheet()).isFalse();
+        assertThat(XmlSecurityPolicy.STRICT_SECURE.allowsExternalStylesheet("file")).isFalse();
+        assertThat(XmlSecurityPolicy.STRICT_SECURE.maxEntityCount()).isEqualTo(1_000);
+        assertThat(XmlSecurityPolicy.STRICT_SECURE.maxEntityDepth()).isEqualTo(16);
+
+        assertThat(XmlSecurityPolicy.parseProtocolList("")).isEmpty();
+        assertThat(XmlSecurityPolicy.parseProtocolList(null)).isEmpty();
+        assertThat(XmlSecurityPolicy.parseProtocolList("  file , HTTPS ")).containsExactlyInAnyOrder("file", "https");
+        assertThat(XmlSecurityPolicy.parseProtocolList("file, all")).isEqualTo(Set.of("all"));
+        assertThat(XmlSecurityPolicy.formatProtocolList(Set.of("https", "file"))).isEqualTo("file,https");
+        assertThat(XmlSecurityPolicy.formatProtocolList(Set.of())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("STRICT_SECURE blocks local file:// and relative external XXE")
+    void testStrictSecureBlocksLocalFileXxe(@TempDir Path tempDir) throws Exception {
+        Path secretFile = tempDir.resolve("secret.txt");
+        Files.writeString(secretFile, "TOP_SECRET_DATA_12345");
+
+        String xxeFileUri = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <!DOCTYPE root [
+                    <!ENTITY xxe SYSTEM "%s">
+                ]>
+                <root>&xxe;</root>
+                """.formatted(secretFile.toUri().toASCIIString());
+
+        XmlTreeLoader strictLoader = new XmlTreeLoader(XmlSecurityPolicy.STRICT_SECURE);
+        assertThatThrownBy(() -> strictLoader.load(new StringReader(xxeFileUri)))
+                .isInstanceOf(XMLStreamException.class);
+
+        String xxeRelative = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <!DOCTYPE root [
+                    <!ENTITY xxe SYSTEM "secret.txt">
+                ]>
+                <root>&xxe;</root>
+                """;
+        assertThatThrownBy(() -> strictLoader.load(new StringReader(xxeRelative), null, tempDir.resolve("doc.xml").toUri().toASCIIString()))
+                .isInstanceOf(XMLStreamException.class);
+
+        // External parameter entity / DTD over file:// must not define entities in STRICT_SECURE
+        Path externalDtd = tempDir.resolve("ext.dtd");
+        Files.writeString(externalDtd, "<!ENTITY extSecret \"LEAKED_FROM_DTD\">");
+        String extDtdDoc = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <!DOCTYPE root SYSTEM "%s">
+                <root>&extSecret;</root>
+                """.formatted(externalDtd.toUri().toASCIIString());
+        assertThatThrownBy(() -> strictLoader.load(new StringReader(extDtdDoc)))
+                .isInstanceOf(XMLStreamException.class);
+
+        // DEFAULT permits local file DTDs/entities needed by W3C DTD tests
+        XmlTreeLoader defaultLoader = new XmlTreeLoader(XmlSecurityPolicy.DEFAULT);
+        FlatNodeStore localAllowed = defaultLoader.load(new StringReader(xxeFileUri));
+        int root = localAllowed.getFirstChild(localAllowed.getDocumentNode());
+        assertThat(localAllowed.getStringValue(root)).isEqualTo("TOP_SECRET_DATA_12345");
+    }
+
+    @Test
+    @DisplayName("DEFAULT and STRICT_SECURE block HTTP SSRF XXE without making any network request")
+    void testSsrfXxeBlockedInDefaultAndStrictSecure() throws Exception {
+        AtomicBoolean serverContacted = new AtomicBoolean(false);
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        try {
+            server.createContext("/secret", exchange -> {
+                serverContacted.set(true);
+                byte[] body = "SSRF_LEAKED".getBytes();
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+                exchange.close();
+            });
+            server.start();
+            int port = server.getAddress().getPort();
+
+            String ssrfEntityXml = """
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <!DOCTYPE root [
+                        <!ENTITY xxe SYSTEM "http://127.0.0.1:%d/secret">
+                    ]>
+                    <root>&xxe;</root>
+                    """.formatted(port);
+
+            XmlTreeLoader defaultLoader = new XmlTreeLoader(XmlSecurityPolicy.DEFAULT);
+            assertThatThrownBy(() -> defaultLoader.load(new StringReader(ssrfEntityXml)))
+                    .isInstanceOf(XMLStreamException.class);
+            assertThat(serverContacted.get()).isFalse();
+
+            XmlTreeLoader strictLoader = new XmlTreeLoader(XmlSecurityPolicy.STRICT_SECURE);
+            assertThatThrownBy(() -> strictLoader.load(new StringReader(ssrfEntityXml)))
+                    .isInstanceOf(XMLStreamException.class);
+            assertThat(serverContacted.get()).isFalse();
+
+            String ssrfDtdXml = """
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <!DOCTYPE root SYSTEM "http://127.0.0.1:%d/secret">
+                    <root>hello</root>
+                    """.formatted(port);
+            assertThatThrownBy(() -> defaultLoader.load(new StringReader(ssrfDtdXml)))
+                    .isInstanceOf(XMLStreamException.class);
+            assertThat(serverContacted.get()).isFalse();
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("Non-file schemes such as jar: and malformed external URIs fail closed")
+    void testNonFileSchemesAndMalformedUrisBlocked() {
+        String jarXxe = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <!DOCTYPE root [
+                    <!ENTITY xxe SYSTEM "jar:file:///nonexistent.jar!/secret.txt">
+                ]>
+                <root>&xxe;</root>
+                """;
+        XmlTreeLoader defaultLoader = new XmlTreeLoader(XmlSecurityPolicy.DEFAULT);
+        assertThatThrownBy(() -> defaultLoader.load(new StringReader(jarXxe)))
+                .isInstanceOf(XMLStreamException.class);
+
+        String malformedXxe = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <!DOCTYPE root [
+                    <!ENTITY xxe SYSTEM "http://[::1">
+                ]>
+                <root>&xxe;</root>
+                """;
+        assertThatThrownBy(() -> defaultLoader.load(new StringReader(malformedXxe)))
+                .isInstanceOf(XMLStreamException.class);
+    }
+
+    @Test
+    @DisplayName("Billion Laughs exponential entity expansion aborts fast in both DEFAULT and STRICT_SECURE")
+    void testBillionLaughsBlocked() {
+        String billionLaughs = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <!DOCTYPE lolz [
+                    <!ENTITY lol "lol">
+                    <!ENTITY lol1 "&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;">
+                    <!ENTITY lol2 "&lol1;&lol1;&lol1;&lol1;&lol1;&lol1;&lol1;&lol1;&lol1;&lol1;">
+                    <!ENTITY lol3 "&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;">
+                    <!ENTITY lol4 "&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;&lol3;">
+                    <!ENTITY lol5 "&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;&lol4;">
+                    <!ENTITY lol6 "&lol5;&lol5;&lol5;&lol5;&lol5;&lol5;&lol5;&lol5;&lol5;&lol5;">
+                    <!ENTITY lol7 "&lol6;&lol6;&lol6;&lol6;&lol6;&lol6;&lol6;&lol6;&lol6;&lol6;">
+                    <!ENTITY lol8 "&lol7;&lol7;&lol7;&lol7;&lol7;&lol7;&lol7;&lol7;&lol7;&lol7;">
+                    <!ENTITY lol9 "&lol8;&lol8;&lol8;&lol8;&lol8;&lol8;&lol8;&lol8;&lol8;&lol8;">
+                ]>
+                <lolz>&lol9;</lolz>
+                """;
+
+        XmlTreeLoader defaultLoader = new XmlTreeLoader(XmlSecurityPolicy.DEFAULT);
+        assertThatThrownBy(() -> defaultLoader.load(new StringReader(billionLaughs)))
+                .isInstanceOf(XMLStreamException.class);
+
+        XmlTreeLoader strictLoader = new XmlTreeLoader(XmlSecurityPolicy.STRICT_SECURE);
+        assertThatThrownBy(() -> strictLoader.load(new StringReader(billionLaughs)))
+                .isInstanceOf(XMLStreamException.class);
+    }
+
+    @Test
+    @DisplayName("Internal entities within limits remain functional in STRICT_SECURE")
+    void testBenignInternalEntitiesAllowedInStrictSecure() throws Exception {
+        String xml = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <!DOCTYPE root [
+                    <!ENTITY greeting "Hello Dagny">
+                ]>
+                <root>&greeting;</root>
+                """;
+        XmlTreeLoader strictLoader = new XmlTreeLoader(XmlSecurityPolicy.STRICT_SECURE);
+        FlatNodeStore store = strictLoader.load(new StringReader(xml));
+        int root = store.getFirstChild(store.getDocumentNode());
+        assertThat(root).isNotEqualTo(NodeStore.NULL_NODE);
+        assertThat(store.getStringValue(root)).isEqualTo("Hello Dagny");
+    }
+}
