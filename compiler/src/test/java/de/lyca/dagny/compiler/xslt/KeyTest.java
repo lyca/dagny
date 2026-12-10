@@ -12,6 +12,7 @@ import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import java.io.StringReader;
 import java.io.StringWriter;
 import org.junit.jupiter.api.Test;
@@ -258,5 +259,115 @@ public class KeyTest {
         assertThat(res).contains("<flt-dbl></flt-dbl>");
         assertThat(res).contains("<nan-hit>0</nan-hit>");
         assertThat(res).contains("<comp-hit>c37</comp-hit>");
+    }
+
+    @Test
+    void testLargeScale10000ElementsAnd10000KeyLookupsUnderOneSecond() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:key name="item-by-id" match="item" use="@id"/>
+                    <xsl:template match="/">
+                        <out total="{sum(for $r in /doc/ref return number(key('item-by-id', $r/@target)/@v))}"/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        final int n = 10_000;
+        FlatNodeStoreBuilder b = FlatNodeStore.builder();
+        b.startDocument();
+        b.startElement("doc");
+        for (int i = 0; i < n; i++) {
+            b.startElement("item");
+            b.addAttribute("id", "k" + i);
+            b.addAttribute("v", "1");
+            b.endElement();
+        }
+        for (int i = 0; i < n; i++) {
+            b.startElement("ref");
+            b.addAttribute("target", "k" + ((i * 7919) % n));
+            b.endElement();
+        }
+        b.endElement();
+        b.endDocument();
+        FlatNodeStore store = b.build();
+
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        CompiledStylesheet compiled = new BytecodeCompiler().compile(stylesheet);
+
+        long startNanos = System.nanoTime();
+        StringWriter writer = new StringWriter();
+        compiled.transform(store, new XmlSerializer(writer));
+        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+
+        assertThat(writer.toString()).contains("total=\"10000\"");
+        assertThat(elapsedMs).isLessThan(1000L);
+    }
+
+    @Test
+    void testDeeplyNestedTree3000LevelsWithoutStackOverflow() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:key name="by-code" match="item" use="@code"/>
+                    <xsl:template match="/">
+                        <out><xsl:value-of select="key('by-code', 'deep')"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        final int depth = 3_000;
+        FlatNodeStoreBuilder b = FlatNodeStore.builder();
+        b.startDocument();
+        for (int i = 0; i < depth; i++) {
+            b.startElement("n");
+        }
+        b.startElement("item");
+        b.addAttribute("code", "deep");
+        b.addText("leaf-ok");
+        b.endElement();
+        for (int i = 0; i < depth; i++) {
+            b.endElement();
+        }
+        b.endDocument();
+        FlatNodeStore store = b.build();
+
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        CompiledStylesheet compiled = new BytecodeCompiler().compile(stylesheet);
+        StringWriter writer = new StringWriter();
+        compiled.transform(store, new XmlSerializer(writer));
+        assertThat(writer.toString()).contains("<out>leaf-ok</out>");
+    }
+
+    @Test
+    void testCompositeKeyAttributesSubtreeAndNanInCompositeKey() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:key name="comp" match="entry" use="(@group, number(@num))" composite="yes"/>
+                    <xsl:key name="attr-key" match="@code" use="."/>
+                    <xsl:template match="/">
+                        <out>
+                            <all><xsl:value-of select="key('comp', ('g1', 10))/@id" separator=","/></all>
+                            <top-b2><xsl:value-of select="key('comp', ('g1', 10), /root/sub[@id='s2'])/@id" separator=","/></top-b2>
+                            <nan-comp><xsl:value-of select="count(key('comp', ('g1', number('NaN'))))"/></nan-comp>
+                            <attrs><xsl:value-of select="count(key('attr-key', 'X', /root/sub[@id='s2']))"/></attrs>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String xml = """
+                <root>
+                    <sub id="s1">
+                        <entry id="e1" group="g1" num="10" code="X"/>
+                        <entry id="e2" group="g1" num="bad" code="X"/>
+                    </sub>
+                    <sub id="s2">
+                        <entry id="e3" group="g1" num="10" code="X"/>
+                        <entry id="e4" group="g1" num="10" code="Y"/>
+                    </sub>
+                </root>
+                """;
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        String res = runTransform(stylesheet, xml);
+        assertThat(res).contains("<all>e1,e3,e4</all>");
+        assertThat(res).contains("<top-b2>e3,e4</top-b2>");
+        assertThat(res).contains("<nan-comp>0</nan-comp>");
+        assertThat(res).contains("<attrs>1</attrs>");
     }
 }

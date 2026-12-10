@@ -152,6 +152,7 @@ public final class Controller {
 
     private final List<KeyDefinition> currentKeys = new ArrayList<>();
     private final Set<String> currentlyEvaluatingKeys = new HashSet<>();
+    private final IdentityHashMap<NodeStore, Map<Object, Object>> keyIndexCache = new IdentityHashMap<>();
     private boolean dynamicEvaluation;
     private boolean dynamicEvaluationEnabled = true;
     private boolean streamingEnabled = true;
@@ -593,8 +594,10 @@ public final class Controller {
     public void setCurrentKeys(List<? extends KeyDefinition> keys) {
         this.currentKeys.clear();
         if (keys != null) this.currentKeys.addAll(keys);
+        this.keyIndexCache.clear();
     }
 
+    public IdentityHashMap<NodeStore, Map<Object, Object>> keyIndexCache() { return keyIndexCache; }
     public Set<String> currentlyEvaluatingKeys() { return currentlyEvaluatingKeys; }
     public Set<String> getCurrentlyEvaluatingKeys() { return currentlyEvaluatingKeys; }
     public boolean isKeyEvaluating(String keyName) { return currentlyEvaluatingKeys.contains(keyName); }
@@ -735,6 +738,7 @@ public final class Controller {
         resourceTracker.closeAll();
         baseOutputUri = null;
         currentlyEvaluatingKeys.clear();
+        keyIndexCache.clear();
         documentCache.clear();
         dynamicEvaluation = false;
         dynamicEvaluationEnabled = true;

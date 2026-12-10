@@ -1,0 +1,263 @@
+// SPDX-License-Identifier: Apache-2.0
+// https://www.apache.org/licenses/LICENSE-2.0
+
+package de.lyca.dagny.runtime.key;
+
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.error.TypeError;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.Executable;
+import de.lyca.dagny.runtime.transform.KeyDefinition;
+import de.lyca.dagny.runtime.transform.RuleBook;
+import de.lyca.dagny.runtime.transform.StaticContext;
+import de.lyca.dagny.runtime.xdm.DoeStringValue;
+import de.lyca.dagny.runtime.xdm.DoubleValue;
+import de.lyca.dagny.runtime.xdm.FloatValue;
+import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.StringValue;
+import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.Method;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class KeyRuntimeIndexTest {
+
+    private static FlatNodeStore buildSampleStore() {
+        FlatNodeStoreBuilder b = FlatNodeStore.builder();
+        b.startDocument();
+        b.startElement("root");
+        b.startElement("branch");
+        b.addAttribute("id", "b1");
+        b.startElement("item");
+        b.addAttribute("code", "alpha");
+        b.addText("one");
+        b.endElement();
+        b.startElement("item");
+        b.addAttribute("code", "beta");
+        b.addText("two");
+        b.endElement();
+        b.endElement();
+        b.startElement("branch");
+        b.addAttribute("id", "b2");
+        b.startElement("item");
+        b.addAttribute("code", "alpha");
+        b.addText("three");
+        b.endElement();
+        b.endElement();
+        b.endElement();
+        b.endDocument();
+        return b.build();
+    }
+
+    @Test
+    void buildsIndexAtMostOncePerDocumentAndResetsOnControllerReset() {
+        FlatNodeStore store = buildSampleStore();
+        AtomicInteger matchEvaluations = new AtomicInteger();
+
+        KeyDefinition def = new KeyDefinition() {
+            @Override public String name() { return "by-code"; }
+            @Override public String match() { return "item"; }
+            @Override public String use() { return "@code"; }
+            @Override public boolean composite() { return false; }
+            @Override public String collation() { return null; }
+            @Override public boolean hasSequenceConstructor() { return false; }
+            @Override
+            public boolean matches(NodeStore s, int node, Controller ctrl) {
+                matchEvaluations.incrementAndGet();
+                return s.getNodeKind(node) == NodeKind.ELEMENT && "item".equals(s.getLocalName(node));
+            }
+            @Override
+            public Sequence evaluateUse(NodeStore s, int node, Controller ctrl) {
+                String code = s.getAttribute(node, "code");
+                return code != null ? DoeStringValue.of(code) : Sequence.empty();
+            }
+        };
+
+        Controller ctrl = new Controller();
+        ctrl.setCurrentKeys(List.of(def));
+
+        int expectedNodesVisited = store.nodeCount();
+        for (int i = 0; i < 500; i++) {
+            Sequence hit = KeyRuntime.lookupKey(ctrl, store, 0, StringValue.of("by-code"), StringValue.of("alpha"), null);
+            assertThat(hit.size()).isEqualTo(2);
+            assertThat(hit.itemAt(0).stringValue()).isEqualTo("one");
+            assertThat(hit.itemAt(1).stringValue()).isEqualTo("three");
+        }
+        assertThat(matchEvaluations.get()).isEqualTo(expectedNodesVisited);
+
+        // DoeStringValue lookup matches DoeStringValue / StringValue index entry
+        Sequence doeHit = KeyRuntime.lookupKey(ctrl, store, 0, StringValue.of("by-code"), DoeStringValue.of("beta"), null);
+        assertThat(doeHit.size()).isEqualTo(1);
+        assertThat(doeHit.head().stringValue()).isEqualTo("two");
+        assertThat(matchEvaluations.get()).isEqualTo(expectedNodesVisited);
+
+        // 3-arg subtree lookup reuses the same index without re-scanning
+        int branch2 = store.getNextSibling(store.getFirstChild(store.getFirstChild(0)));
+        Sequence topHit = KeyRuntime.lookupKey(
+                ctrl, store, 0, StringValue.of("by-code"), StringValue.of("alpha"), new NodeItem(store, branch2));
+        assertThat(topHit.size()).isEqualTo(1);
+        assertThat(topHit.head().stringValue()).isEqualTo("three");
+        assertThat(matchEvaluations.get()).isEqualTo(expectedNodesVisited);
+
+        // Controller.reset() clears key index cache
+        ctrl.reset();
+        ctrl.setCurrentKeys(List.of(def));
+        KeyRuntime.lookupKey(ctrl, store, 0, StringValue.of("by-code"), StringValue.of("alpha"), null);
+        assertThat(matchEvaluations.get()).isEqualTo(expectedNodesVisited * 2);
+    }
+
+    @Test
+    void thirdArgNonNodeThrowsTypeErrorXPTY0004() {
+        FlatNodeStore store = buildSampleStore();
+        KeyDefinition def = new KeyDefinition() {
+            @Override public String name() { return "k"; }
+            @Override public String match() { return "item"; }
+            @Override public String use() { return "@code"; }
+            @Override public boolean composite() { return false; }
+            @Override public String collation() { return null; }
+            @Override public boolean hasSequenceConstructor() { return false; }
+        };
+        Controller ctrl = new Controller();
+        ctrl.setCurrentKeys(List.of(def));
+
+        assertThatThrownBy(() -> KeyRuntime.lookupKey(
+                ctrl, store, 0, StringValue.of("k"), StringValue.of("alpha"), StringValue.of("not-a-node")))
+                .isInstanceOf(TypeError.class)
+                .hasMessageContaining("XPTY0004");
+    }
+
+    @Test
+    void circularDependencyThrowsXTDE0640AndDoesNotCachePartialIndex() {
+        FlatNodeStore store = buildSampleStore();
+        AtomicInteger evalCount = new AtomicInteger();
+        KeyDefinition circular = new KeyDefinition() {
+            @Override public String name() { return "circ"; }
+            @Override public String match() { return "item"; }
+            @Override public String use() { return "key('circ', 'x')"; }
+            @Override public boolean composite() { return false; }
+            @Override public String collation() { return null; }
+            @Override public boolean hasSequenceConstructor() { return false; }
+            @Override
+            public boolean matches(NodeStore s, int node, Controller ctrl) {
+                evalCount.incrementAndGet();
+                return s.getNodeKind(node) == NodeKind.ELEMENT && "item".equals(s.getLocalName(node));
+            }
+            @Override
+            public Sequence evaluateUse(NodeStore s, int node, Controller ctrl) {
+                return KeyRuntime.lookupKey(ctrl, s, node, StringValue.of("circ"), StringValue.of("x"), null);
+            }
+        };
+
+        Controller ctrl = new Controller();
+        ctrl.setCurrentKeys(List.of(circular));
+
+        assertThatThrownBy(() -> KeyRuntime.lookupKey(ctrl, store, 0, StringValue.of("circ"), StringValue.of("x"), null))
+                .isInstanceOf(DynamicError.class)
+                .hasMessageContaining("XTDE0640");
+        assertThat(ctrl.isKeyEvaluating("circ")).isFalse();
+        assertThat(ctrl.keyIndexCache()).isEmpty();
+
+        // Calling again must still throw XTDE0640 (no partial index cached)
+        int afterFirst = evalCount.get();
+        assertThatThrownBy(() -> KeyRuntime.lookupKey(ctrl, store, 0, StringValue.of("circ"), StringValue.of("x"), null))
+                .isInstanceOf(DynamicError.class)
+                .hasMessageContaining("XTDE0640");
+        assertThat(evalCount.get()).isGreaterThan(afterFirst);
+    }
+
+    @Test
+    void isolatesIndexesByPackageAndBackwardsCompatibleMode() {
+        FlatNodeStore store = buildSampleStore();
+        KeyDefinition rootDef = new KeyDefinition() {
+            @Override public String name() { return "k"; }
+            @Override public String match() { return "item"; }
+            @Override public String use() { return "1.0"; }
+            @Override public boolean composite() { return false; }
+            @Override public String collation() { return null; }
+            @Override public boolean hasSequenceConstructor() { return false; }
+            @Override public boolean matches(NodeStore s, int node, Controller ctrl) {
+                return s.getNodeKind(node) == NodeKind.ELEMENT && "item".equals(s.getLocalName(node));
+            }
+            @Override public Sequence evaluateUse(NodeStore s, int node, Controller ctrl) {
+                return DoubleValue.of(1.0);
+            }
+        };
+        KeyDefinition pkgDef = new KeyDefinition() {
+            @Override public String name() { return "k"; }
+            @Override public String match() { return "branch"; }
+            @Override public String use() { return "@id"; }
+            @Override public boolean composite() { return false; }
+            @Override public String collation() { return null; }
+            @Override public boolean hasSequenceConstructor() { return false; }
+            @Override public boolean matches(NodeStore s, int node, Controller ctrl) {
+                return s.getNodeKind(node) == NodeKind.ELEMENT && "branch".equals(s.getLocalName(node));
+            }
+            @Override public Sequence evaluateUse(NodeStore s, int node, Controller ctrl) {
+                return StringValue.of(s.getAttribute(node, "id"));
+            }
+        };
+
+        Object pkgToken = new Object();
+        Executable exec = new Executable(
+                StaticContext.empty(),
+                List.of(),
+                Map.of(),
+                Map.of(),
+                RuleBook.empty(),
+                null,
+                List.of(),
+                Map.of(),
+                Map.of(),
+                null,
+                null,
+                null,
+                null,
+                null,
+                Map.of(),
+                Map.of(),
+                null,
+                Map.of(pkgToken, List.of(pkgDef)),
+                Map.of());
+
+        Controller ctrl = new Controller(exec);
+        ctrl.setCurrentKeys(List.of(rootDef));
+
+        // XSLT 3.0 mode: DoubleValue(1.0) matches FloatValue(1.0f), not StringValue("1")
+        Sequence numHit = KeyRuntime.lookupKey(ctrl, store, 0, StringValue.of("k"), FloatValue.of(1.0f), null);
+        assertThat(numHit.size()).isEqualTo(3);
+        Sequence strMiss = KeyRuntime.lookupKey(ctrl, store, 0, StringValue.of("k"), StringValue.of("1"), null);
+        assertThat(strMiss.isEmpty()).isTrue();
+
+        // XSLT 1.0 backwards-compatible mode: DoubleValue(1.0) matches StringValue("1")
+        ctrl.backwardsCompatibleStack().push(true);
+        Sequence bcHit = KeyRuntime.lookupKey(ctrl, store, 0, StringValue.of("k"), StringValue.of("1"), null);
+        assertThat(bcHit.size()).isEqualTo(3);
+        ctrl.backwardsCompatibleStack().pop();
+
+        // Package switch uses package's own key definitions
+        ctrl.pushPackageStylesheet(pkgToken);
+        Sequence pkgHit = KeyRuntime.lookupKey(ctrl, store, 0, StringValue.of("k"), StringValue.of("b2"), null);
+        assertThat(pkgHit.size()).isEqualTo(1);
+        assertThat(pkgHit.head().stringValue()).isEqualTo("three");
+        ctrl.popPackageStylesheet();
+    }
+
+    @Test
+    void deadNoOpMethodsAreRemovedFromKeyRuntime() {
+        List<String> methodNames = Arrays.stream(KeyRuntime.class.getDeclaredMethods())
+                .map(Method::getName)
+                .toList();
+        assertThat(methodNames).doesNotContain("registerStylesheetKeys", "unregisterStylesheet", "clearAll");
+    }
+}
