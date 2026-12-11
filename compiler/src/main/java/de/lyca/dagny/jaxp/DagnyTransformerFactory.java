@@ -193,7 +193,7 @@ public final class DagnyTransformerFactory extends TransformerFactory {
             CompiledStylesheet compiled = ScopedValue.where(FunctionIntrospectionHelper.CURRENT_CAPABILITIES, caps)
                     .where(PackageRegistry.CURRENT, packageSnapshot)
                     .call(() -> bytecodeCompiler.compile(stylesheet, compilePool, packageSnapshot));
-            de.lyca.dagny.runtime.serializer.OutputProperties defaultProps = stylesheet.effectiveOutputProperties(null);
+            de.lyca.dagny.runtime.serializer.OutputProperties defaultProps = stylesheet.effectiveOutputProperties(null, activePolicy);
             Properties jaxpProps = toProperties(defaultProps);
             return new DagnyTemplates(compiled, stylesheet, jaxpProps, compileOptions.staticParameters(), compilePool, caps, packageSnapshot, activePolicy);
         } catch (Exception e) {

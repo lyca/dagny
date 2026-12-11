@@ -3,6 +3,7 @@
 
 package de.lyca.dagny.jaxp.xpath;
 
+import de.lyca.dagny.runtime.loader.SafeHttpLoader;
 import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
@@ -182,12 +183,28 @@ public final class DagnyXPathInputResolver {
     }
 
     private static FlatNodeStore loadSystemId(XmlTreeLoader loader, String sysId) throws Exception {
-        if (sysId.startsWith("http:") || sysId.startsWith("https:")) {
-            try (InputStream in = URI.create(sysId).toURL().openStream()) {
+        XmlSecurityPolicy policy = loader.getSecurityPolicy();
+        URI uri = null;
+        String scheme = null;
+        try {
+            uri = URI.create(sysId);
+            scheme = uri.getScheme();
+        } catch (IllegalArgumentException ignored) {
+        }
+        String effectiveScheme = (scheme == null || scheme.isEmpty()) ? "file" : scheme;
+        if (!policy.allowsExternalResource(effectiveScheme)) {
+            throw new XPathExpressionException(
+                    "External resource access with protocol '" + effectiveScheme + "' is disallowed by security policy: " + sysId);
+        }
+        if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
+            try (InputStream in = SafeHttpLoader.openStream(uri, policy)) {
                 return loader.load(in, null, sysId);
             }
         }
-        Path path = sysId.startsWith("file:") ? Path.of(URI.create(sysId)) : Path.of(sysId);
-        return loader.load(path, null, sysId);
+        if ("file".equalsIgnoreCase(scheme) || scheme == null) {
+            Path path = "file".equalsIgnoreCase(scheme) ? Path.of(uri) : Path.of(sysId);
+            return loader.load(path, null, sysId);
+        }
+        throw new XPathExpressionException("Unsupported URI scheme for XPath input: " + scheme);
     }
 }

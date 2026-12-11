@@ -7,6 +7,7 @@ import com.ctc.wstx.api.WstxInputProperties;
 import com.ctc.wstx.stax.WstxInputFactory;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.TypeError;
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.transform.Controller;
@@ -27,7 +28,8 @@ import java.util.regex.Pattern;
  */
 public final class ParseXmlFragmentFunction {
 
-    private static final XMLInputFactory2 FRAGMENT_FACTORY = createFragmentFactory();
+    private static final XMLInputFactory2 DEFAULT_FRAGMENT_FACTORY = createFragmentFactory(XmlSecurityPolicy.DEFAULT);
+    private static final XMLInputFactory2 STRICT_FRAGMENT_FACTORY = createFragmentFactory(XmlSecurityPolicy.STRICT_SECURE);
     private static final Pattern TEXT_DECL_BODY = Pattern.compile(
             "^(?:[ \\t\\r\\n]+version[ \\t\\r\\n]*=[ \\t\\r\\n]*(?:\"1\\.[0-9]+\"|'1\\.[0-9]+'))?"
             + "[ \\t\\r\\n]+encoding[ \\t\\r\\n]*=[ \\t\\r\\n]*(?:\"[A-Za-z][A-Za-z0-9._-]*\"|'[A-Za-z][A-Za-z0-9._-]*')[ \\t\\r\\n]*$"
@@ -35,14 +37,25 @@ public final class ParseXmlFragmentFunction {
 
     private ParseXmlFragmentFunction() {}
 
-    private static XMLInputFactory2 createFragmentFactory() {
+    private static XMLInputFactory2 createFragmentFactory(XmlSecurityPolicy policy) {
         WstxInputFactory factory = new WstxInputFactory();
         factory.setProperty(WstxInputProperties.P_INPUT_PARSING_MODE, WstxInputProperties.PARSING_MODE_FRAGMENT);
         factory.setProperty(XMLInputFactory2.SUPPORT_DTD, Boolean.FALSE);
         factory.setProperty(XMLInputFactory2.IS_SUPPORTING_EXTERNAL_ENTITIES, Boolean.FALSE);
         factory.setProperty(XMLInputFactory2.P_INTERN_NAMES, Boolean.TRUE);
         factory.setProperty(XMLInputFactory2.P_INTERN_NS_URIS, Boolean.TRUE);
+        factory.setProperty(WstxInputProperties.P_MAX_ATTRIBUTE_SIZE, policy.maxAttributeSize());
         return factory;
+    }
+
+    private static XMLInputFactory2 fragmentFactoryFor(XmlSecurityPolicy policy) {
+        if (policy == null || policy.equals(XmlSecurityPolicy.DEFAULT)) {
+            return DEFAULT_FRAGMENT_FACTORY;
+        }
+        if (policy.equals(XmlSecurityPolicy.STRICT_SECURE)) {
+            return STRICT_FRAGMENT_FACTORY;
+        }
+        return createFragmentFactory(policy);
     }
 
     public static Sequence parseXmlFragment(Sequence arg) {
@@ -57,6 +70,7 @@ public final class ParseXmlFragmentFunction {
 
         Controller ctrl = Controller.current();
         NamePool pool = ctrl != null ? ctrl.namePool() : NamePool.getDefault();
+        XmlSecurityPolicy policy = ctrl != null ? ctrl.xmlSecurityPolicy() : XmlSecurityPolicy.DEFAULT;
         String baseUri = DocumentRuntime.currentBaseUri(ctrl);
 
         FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(pool);
@@ -71,7 +85,7 @@ public final class ParseXmlFragmentFunction {
         }
 
         try {
-            XMLStreamReader reader = FRAGMENT_FACTORY.createXMLStreamReader(new StringReader(body));
+            XMLStreamReader reader = fragmentFactoryFor(policy).createXMLStreamReader(new StringReader(body));
             readFragmentEvents(reader, builder, pool);
         } catch (DynamicError e) {
             throw e;

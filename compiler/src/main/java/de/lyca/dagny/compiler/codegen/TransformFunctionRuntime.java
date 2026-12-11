@@ -10,6 +10,7 @@ import de.lyca.dagny.jaxp.TransformOptions;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.XPathException;
 import de.lyca.dagny.runtime.error.TypeError;
+import de.lyca.dagny.runtime.loader.SafeHttpLoader;
 import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.fn.NodePathFunctions;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -98,7 +99,7 @@ public final class TransformFunctionRuntime {
         if (sourceNode != null && sourceLoc != null) {
             throw new DynamicError("FOXT0002", "Cannot specify both source-node and source-location");
         }
-        Source xmlSource = sourceLoc != null ? resolveStreamSource(ctrl, sourceLoc, effectiveBaseUri, "FOXT0002") : null;
+        Source xmlSource = sourceLoc != null ? resolveStreamSource(ctrl, sourceLoc, effectiveBaseUri, "FOXT0002", securityPolicy, false) : null;
         Sequence imsSeq = map.get(StringValue.of("initial-match-selection"));
 
         DagnyTransformerFactory factory = new DagnyTransformerFactory(chooseNamePool(ctrl, sourceNode, imsSeq), activePackages);
@@ -186,12 +187,7 @@ public final class TransformFunctionRuntime {
 
         String location = loc != null ? loc : pkgLoc;
         if (location != null) {
-            String scheme = resolveScheme(location, effectiveBaseUri);
-            if (!policy.allowsExternalStylesheet(scheme)) {
-                throw new DynamicError("FOXT0002",
-                        "External stylesheet access with protocol '" + scheme + "' is disallowed by security policy: " + location);
-            }
-            StreamSource ss = resolveStreamSource(ctrl, location, effectiveBaseUri, "FOXT0002");
+            StreamSource ss = resolveStreamSource(ctrl, location, effectiveBaseUri, "FOXT0002", policy, true);
             if (stylesheetBaseUri != null) ss.setSystemId(stylesheetBaseUri);
             return ss;
         }
@@ -248,7 +244,8 @@ public final class TransformFunctionRuntime {
         return PackageRegistry.empty();
     }
 
-    private static StreamSource resolveStreamSource(Controller ctrl, String href, String baseUri, String errCode) {
+    private static StreamSource resolveStreamSource(
+            Controller ctrl, String href, String baseUri, String errCode, XmlSecurityPolicy policy, boolean isStylesheet) {
         try {
             URI raw = URI.create(href.trim());
             URI resolved = (!raw.isAbsolute() && baseUri != null && !baseUri.isEmpty()) ? URI.create(baseUri).resolve(raw) : raw;
@@ -257,34 +254,37 @@ public final class TransformFunctionRuntime {
             if (mapping != null && mapping.filePath() != null && Files.exists(mapping.filePath())) {
                 return new StreamSource(Files.newInputStream(mapping.filePath()), logicalSysId);
             }
-            if ("file".equalsIgnoreCase(resolved.getScheme())) {
+            String scheme = resolved.getScheme();
+            String effectiveScheme = (scheme == null || scheme.isEmpty()) ? "file" : scheme;
+            boolean allowed = isStylesheet
+                    ? policy.allowsExternalStylesheet(effectiveScheme)
+                    : policy.allowsExternalResource(effectiveScheme);
+            if (!allowed) {
+                throw new DynamicError(errCode,
+                        "External " + (isStylesheet ? "stylesheet" : "resource") + " access with protocol '" + effectiveScheme
+                                + "' is disallowed by security policy: " + href);
+            }
+            if ("file".equalsIgnoreCase(scheme)) {
                 Path p = Path.of(resolved);
                 if (!Files.exists(p)) throw new DynamicError(errCode, "File does not exist: " + href);
                 return new StreamSource(Files.newInputStream(p), logicalSysId);
             }
-            if (!resolved.isAbsolute()) {
+            if (!resolved.isAbsolute() && scheme == null) {
                 File f = new File(href);
                 if (!f.exists()) throw new DynamicError(errCode, "File does not exist: " + href);
                 return new StreamSource(Files.newInputStream(f.toPath()), f.toURI().toString());
             }
-            return new StreamSource(logicalSysId);
+            if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
+                return new StreamSource(
+                        SafeHttpLoader.openStream(resolved, policy, isStylesheet ? policy::allowsExternalStylesheet : policy::allowsExternalResource),
+                        logicalSysId);
+            }
+            throw new DynamicError(errCode, "Unsupported URI scheme: " + scheme);
         } catch (DynamicError e) {
             throw e;
         } catch (Exception e) {
             throw new DynamicError(errCode, "Invalid URI or unreadable resource: " + href, e);
         }
-    }
-
-    private static String resolveScheme(String href, String baseUri) {
-        try {
-            URI raw = URI.create(href.trim());
-            URI resolved = (!raw.isAbsolute() && baseUri != null && !baseUri.isEmpty()) ? URI.create(baseUri).resolve(raw) : raw;
-            String scheme = resolved.getScheme();
-            if (scheme != null && !scheme.isEmpty()) {
-                return scheme;
-            }
-        } catch (Exception ignored) {}
-        return "file";
     }
 
     private static Source resolveUriToSource(Controller ctrl, String href, String base) {

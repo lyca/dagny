@@ -5,6 +5,7 @@ package de.lyca.dagny.compiler.xslt.model;
 
 import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.loader.WhitespaceFilter;
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import java.util.LinkedHashMap;
 import de.lyca.dagny.runtime.serializer.OutputProperties;
 import de.lyca.dagny.runtime.type.SequenceType;
@@ -351,10 +352,14 @@ public record Stylesheet(
     }
 
     public OutputProperties effectiveOutputProperties() {
-        return effectiveOutputProperties(null);
+        return effectiveOutputProperties(null, XmlSecurityPolicy.DEFAULT);
     }
 
     public OutputProperties effectiveOutputProperties(String formatName) {
+        return effectiveOutputProperties(formatName, XmlSecurityPolicy.DEFAULT);
+    }
+
+    public OutputProperties effectiveOutputProperties(String formatName, XmlSecurityPolicy securityPolicy) {
         if (outputs == null || outputs.isEmpty()) {
             return OutputProperties.DEFAULT;
         }
@@ -399,7 +404,7 @@ public record Stylesheet(
         for (OutputDefinition def : matching) {
             var pd = (def.parameterDocument() != null && !def.parameterDocument().isBlank())
                     ? de.lyca.dagny.runtime.serializer.SerializationParameterParser.loadParameterDocument(
-                            def.parameterDocument(), def.baseUri() != null ? def.baseUri() : baseUri, null)
+                            def.parameterDocument(), def.baseUri() != null ? def.baseUri() : baseUri, null, securityPolicy)
                     : de.lyca.dagny.runtime.serializer.SerializationParameterParser.ParsedParams.EMPTY;
             if (pd.characterMaps() != null) mergedCharMaps.putAll(pd.characterMaps());
             if (def.useCharacterMaps() != null && !def.useCharacterMaps().isEmpty()) {

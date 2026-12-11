@@ -10,6 +10,7 @@ import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
 import de.lyca.dagny.compiler.xslt.eval.XPathFunctionHelper;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.OutputProperties;
 import de.lyca.dagny.runtime.transform.CompilerServices;
@@ -93,7 +94,8 @@ public final class CompilerRuntimeBridge implements CompilerServices.Provider {
                 }
                 format = resolvedFormat;
             }
-            OutputProperties baseProps = stylesheet != null ? stylesheet.effectiveOutputProperties(format) : OutputProperties.DEFAULT;
+            XmlSecurityPolicy policy = ctrl != null ? ctrl.xmlSecurityPolicy() : XmlSecurityPolicy.DEFAULT;
+            OutputProperties baseProps = stylesheet != null ? stylesheet.effectiveOutputProperties(format, policy) : OutputProperties.DEFAULT;
             Map<String, String> mergedCharMaps = resolveMergedCharMaps(baseProps.characterMaps(), useCharacterMaps, stylesheet);
             return baseProps.withCharacterMaps(mergedCharMaps);
         };

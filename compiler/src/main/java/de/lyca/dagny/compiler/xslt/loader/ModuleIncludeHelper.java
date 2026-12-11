@@ -21,6 +21,7 @@ import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
 import de.lyca.dagny.compiler.xslt.model.WhitespaceRule;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 import de.lyca.dagny.runtime.error.StaticError;
+import de.lyca.dagny.runtime.loader.SafeHttpLoader;
 import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
@@ -34,7 +35,6 @@ import javax.xml.transform.stream.StreamSource;
 import java.io.File;
 import java.io.FileInputStream;
 import java.net.URI;
-import java.net.URL;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -109,18 +109,27 @@ final class ModuleIncludeHelper {
                     throw new StaticError("XTSE0165",
                             "External stylesheet access with protocol '" + scheme + "' is disallowed by security policy: " + resolvedNoFrag);
                 }
-                if ("file".equals(resolvedNoFrag.getScheme())) {
+                if ("file".equalsIgnoreCase(resolvedNoFrag.getScheme())) {
                     File file = new File(resolvedNoFrag);
                     if (file.exists()) {
                         InputSource is = new InputSource(new FileInputStream(file));
                         is.setSystemId(resolvedNoFrag.toString() + fragment);
                         return is;
                     }
+                } else if ("http".equalsIgnoreCase(resolvedNoFrag.getScheme()) || "https".equalsIgnoreCase(resolvedNoFrag.getScheme())) {
+                    InputSource is = new InputSource(SafeHttpLoader.openStream(resolvedNoFrag, policy, policy::allowsExternalStylesheet));
+                    is.setSystemId(resolvedNoFrag.toString() + fragment);
+                    return is;
+                } else if (resolvedNoFrag.getScheme() == null) {
+                    File file = new File(resolvedNoFrag.getPath());
+                    if (file.exists()) {
+                        InputSource is = new InputSource(new FileInputStream(file));
+                        is.setSystemId(file.toURI().toString() + fragment);
+                        return is;
+                    }
+                } else {
+                    throw new StaticError("XTSE0165", "Unsupported URI scheme for stylesheet module: " + resolvedNoFrag.getScheme());
                 }
-                URL url = resolvedNoFrag.toURL();
-                InputSource is = new InputSource(url.openStream());
-                is.setSystemId(url.toString() + fragment);
-                return is;
             } catch (StaticError e) {
                 throw e;
             } catch (Exception ignored) {
@@ -141,10 +150,21 @@ final class ModuleIncludeHelper {
             }
 
             try {
-                URL url = new URI(hrefNoFrag).toURL();
-                InputSource is = new InputSource(url.openStream());
-                is.setSystemId(url.toString() + fragment);
-                return is;
+                URI uri = new URI(hrefNoFrag);
+                if ("file".equalsIgnoreCase(uri.getScheme())) {
+                    File f = new File(uri);
+                    if (f.exists()) {
+                        InputSource is = new InputSource(new FileInputStream(f));
+                        is.setSystemId(uri.toString() + fragment);
+                        return is;
+                    }
+                } else if ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme())) {
+                    InputSource is = new InputSource(SafeHttpLoader.openStream(uri, policy, policy::allowsExternalStylesheet));
+                    is.setSystemId(uri.toString() + fragment);
+                    return is;
+                }
+            } catch (StaticError e) {
+                throw e;
             } catch (Exception e) {
                 throw new StaticError("XTSE0165",
                         "Cannot resolve stylesheet module: " + origHref + (baseUri != null ? " (baseUri: " + baseUri + ")" : ""), e);

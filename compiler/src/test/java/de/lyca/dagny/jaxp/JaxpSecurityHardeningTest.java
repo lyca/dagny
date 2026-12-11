@@ -4,6 +4,8 @@
 package de.lyca.dagny.jaxp;
 
 import com.sun.net.httpserver.HttpServer;
+import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.xml.sax.InputSource;
@@ -46,6 +48,23 @@ class JaxpSecurityHardeningTest {
             <lolz>&lol6;</lolz>
             """;
 
+    private static void assertHasDynamicErrorCode(Throwable throwable, String expectedCode) {
+        Throwable cur = throwable;
+        while (cur != null) {
+            if (cur instanceof DynamicError de && expectedCode.equals(de.getErrorCode())) {
+                return;
+            }
+            cur = cur.getCause();
+        }
+        throw new AssertionError("Expected cause chain to contain DynamicError(" + expectedCode + "), got: " + throwable, throwable);
+    }
+
+    private static String transform(Templates tpl, String inputXml) throws TransformerException {
+        StringWriter out = new StringWriter();
+        tpl.newTransformer().transform(new StreamSource(new StringReader(inputXml)), new StreamResult(out));
+        return out.toString();
+    }
+
     @Test
     void testJaxpFeaturesAndAttributesContract() throws Exception {
         DagnyTransformerFactory factory = new DagnyTransformerFactory();
@@ -62,22 +81,32 @@ class JaxpSecurityHardeningTest {
 
         assertThat(factory.getAttribute(XMLConstants.ACCESS_EXTERNAL_DTD)).isEqualTo("file");
         assertThat(factory.getAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET)).isEqualTo("all");
+        assertThat(factory.getAttribute(DagnyTransformerFactory.ACCESS_EXTERNAL_RESOURCES)).isEqualTo("all");
 
         factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
         assertThat(factory.getFeature(XMLConstants.FEATURE_SECURE_PROCESSING)).isTrue();
         assertThat(factory.getAttribute(XMLConstants.ACCESS_EXTERNAL_DTD)).isEqualTo("");
         assertThat(factory.getAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET)).isEqualTo("");
+        assertThat(factory.getAttribute(DagnyTransformerFactory.ACCESS_EXTERNAL_RESOURCES)).isEqualTo("");
 
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "file");
         assertThat(factory.getAttribute(XMLConstants.ACCESS_EXTERNAL_DTD)).isEqualTo("file");
         assertThat(factory.getSecurityPolicy().secureProcessing()).isTrue();
 
+        factory.setAttribute(DagnyTransformerFactory.ACCESS_EXTERNAL_RESOURCES, "file");
+        assertThat(factory.getAttribute(DagnyTransformerFactory.ACCESS_EXTERNAL_RESOURCES)).isEqualTo("file");
+        assertThat(factory.getSecurityPolicy().allowsExternalResource("file")).isTrue();
+        assertThat(factory.getSecurityPolicy().allowsExternalResource("http")).isFalse();
+
         factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, false);
         assertThat(factory.getAttribute(XMLConstants.ACCESS_EXTERNAL_DTD)).isEqualTo("file");
         assertThat(factory.getAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET)).isEqualTo("all");
+        assertThat(factory.getAttribute(DagnyTransformerFactory.ACCESS_EXTERNAL_RESOURCES)).isEqualTo("file");
 
         factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, null);
+        factory.setAttribute(DagnyTransformerFactory.ACCESS_EXTERNAL_RESOURCES, null);
         assertThat(factory.getAttribute(XMLConstants.ACCESS_EXTERNAL_DTD)).isEqualTo("file");
+        assertThat(factory.getAttribute(DagnyTransformerFactory.ACCESS_EXTERNAL_RESOURCES)).isEqualTo("all");
 
         assertThatThrownBy(() -> factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, 42))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -307,6 +336,9 @@ class JaxpSecurityHardeningTest {
                 </xsl:stylesheet>
                 """, StandardCharsets.UTF_8);
 
+        Path xmlInput = tempDir.resolve("input.xml");
+        Files.writeString(xmlInput, "<data>secret</data>", StandardCharsets.UTF_8);
+
         DagnyTransformerFactory strictFactory = new DagnyTransformerFactory();
         strictFactory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
 
@@ -347,6 +379,302 @@ class JaxpSecurityHardeningTest {
         Transformer tr2 = strictFactory.newTransformer(new StreamSource(new StringReader(callerWithStylesheetLoc)));
         assertThatThrownBy(() -> tr2.transform(
                 new StreamSource(new StringReader("<seed/>")), new StreamResult(new StringWriter())))
+                .isInstanceOf(TransformerException.class);
+
+        String callerWithSourceLoc = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:sequence select="transform(map {
+                            'stylesheet-text': '&lt;xsl:stylesheet version=&quot;3.0&quot; xmlns:xsl=&quot;http://www.w3.org/1999/XSL/Transform&quot;&gt;&lt;xsl:template match=&quot;/&quot;&gt;&lt;out&gt;&lt;xsl:value-of select=&quot;/data&quot;/&gt;&lt;/out&gt;&lt;/xsl:template&gt;&lt;/xsl:stylesheet&gt;',
+                            'source-location': '%s'
+                        })?output"/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """.formatted(xmlInput.toUri());
+        Transformer tr3 = strictFactory.newTransformer(new StreamSource(new StringReader(callerWithSourceLoc)));
+        assertThatThrownBy(() -> tr3.transform(
+                new StreamSource(new StringReader("<seed/>")), new StreamResult(new StringWriter())))
+                .isInstanceOf(TransformerException.class);
+    }
+
+    @Test
+    void testStrictSecureBlocksAllExternalFileAndNetworkResourceReaders(@TempDir Path tempDir) throws Exception {
+        Path secretText = tempDir.resolve("secret.txt");
+        Files.writeString(secretText, "SECRET_TEXT_123\nSECOND_LINE", StandardCharsets.UTF_8);
+        Path benignXml = tempDir.resolve("data.xml");
+        Files.writeString(benignXml, "<root>SECRET_XML_DATA</root>", StandardCharsets.UTF_8);
+        Path jsonFile = tempDir.resolve("data.json");
+        Files.writeString(jsonFile, "{\"secret\": \"SECRET_JSON\"}", StandardCharsets.UTF_8);
+
+        DagnyTransformerFactory strictFactory = new DagnyTransformerFactory();
+        strictFactory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+
+        String unparsedXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/"><out><xsl:value-of select="unparsed-text('%s')"/></out></xsl:template>
+                </xsl:stylesheet>
+                """.formatted(secretText.toUri());
+        Templates unparsedTpl = strictFactory.newTemplates(new StreamSource(new StringReader(unparsedXslt)));
+        assertThatThrownBy(() -> transform(unparsedTpl, "<seed/>"))
+                .isInstanceOf(TransformerException.class)
+                .satisfies(e -> assertHasDynamicErrorCode(e, "FOUT1170"));
+
+        String unparsedLinesXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/"><out><xsl:value-of select="unparsed-text-lines('%s')"/></out></xsl:template>
+                </xsl:stylesheet>
+                """.formatted(secretText.toUri());
+        Templates unparsedLinesTpl = strictFactory.newTemplates(new StreamSource(new StringReader(unparsedLinesXslt)));
+        assertThatThrownBy(() -> transform(unparsedLinesTpl, "<seed/>"))
+                .isInstanceOf(TransformerException.class)
+                .satisfies(e -> assertHasDynamicErrorCode(e, "FOUT1170"));
+
+        String jsonDocXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/"><out><xsl:value-of select="json-doc('%s')?secret"/></out></xsl:template>
+                </xsl:stylesheet>
+                """.formatted(jsonFile.toUri());
+        Templates jsonDocTpl = strictFactory.newTemplates(new StreamSource(new StringReader(jsonDocXslt)));
+        assertThatThrownBy(() -> transform(jsonDocTpl, "<seed/>"))
+                .isInstanceOf(TransformerException.class)
+                .satisfies(e -> assertHasDynamicErrorCode(e, "FOUT1170"));
+
+        String docXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/"><out><xsl:value-of select="doc('%s')/root"/></out></xsl:template>
+                </xsl:stylesheet>
+                """.formatted(benignXml.toUri());
+        Templates docTpl = strictFactory.newTemplates(new StreamSource(new StringReader(docXslt)));
+        assertThatThrownBy(() -> transform(docTpl, "<seed/>"))
+                .isInstanceOf(TransformerException.class)
+                .satisfies(e -> assertHasDynamicErrorCode(e, "FODC0002"));
+
+        String documentXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/"><out><xsl:value-of select="document('%s')/root"/></out></xsl:template>
+                </xsl:stylesheet>
+                """.formatted(benignXml.toUri());
+        Templates documentTpl = strictFactory.newTemplates(new StreamSource(new StringReader(documentXslt)));
+        assertThatThrownBy(() -> transform(documentTpl, "<seed/>"))
+                .isInstanceOf(TransformerException.class)
+                .satisfies(e -> assertHasDynamicErrorCode(e, "FODC0002"));
+
+        String nonStreamSourceDocXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:source-document href="%s" streamable="no">
+                            <out><xsl:value-of select="/root"/></out>
+                        </xsl:source-document>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """.formatted(benignXml.toUri());
+        Templates nonStreamSourceDocTpl = strictFactory.newTemplates(new StreamSource(new StringReader(nonStreamSourceDocXslt)));
+        assertThatThrownBy(() -> transform(nonStreamSourceDocTpl, "<seed/>"))
+                .isInstanceOf(TransformerException.class)
+                .satisfies(e -> assertHasDynamicErrorCode(e, "FODC0002"));
+
+        String availabilityXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <avail text="{unparsed-text-available('%s')}" doc="{doc-available('%s')}" stream="{stream-available('%s')}"/>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """.formatted(secretText.toUri(), benignXml.toUri(), benignXml.toUri());
+        Templates availabilityTpl = strictFactory.newTemplates(new StreamSource(new StringReader(availabilityXslt)));
+        assertThat(transform(availabilityTpl, "<seed/>"))
+                .contains("text=\"false\"")
+                .contains("doc=\"false\"")
+                .contains("stream=\"false\"");
+
+        AtomicInteger httpHits = new AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/res", exchange -> {
+            httpHits.incrementAndGet();
+            byte[] body = "<root>HTTP_DATA</root>".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        try {
+            String httpBase = "http://127.0.0.1:" + server.getAddress().getPort() + "/res";
+            Templates httpDocTpl = strictFactory.newTemplates(new StreamSource(new StringReader("""
+                    <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                        <xsl:template match="/"><out><xsl:value-of select="doc('%s')/root"/></out></xsl:template>
+                    </xsl:stylesheet>
+                    """.formatted(httpBase))));
+            assertThatThrownBy(() -> transform(httpDocTpl, "<seed/>"))
+                    .isInstanceOf(TransformerException.class)
+                    .satisfies(e -> assertHasDynamicErrorCode(e, "FODC0002"));
+
+            Templates httpUnparsedTpl = strictFactory.newTemplates(new StreamSource(new StringReader("""
+                    <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                        <xsl:template match="/"><out><xsl:value-of select="unparsed-text('%s')"/></out></xsl:template>
+                    </xsl:stylesheet>
+                    """.formatted(httpBase))));
+            assertThatThrownBy(() -> transform(httpUnparsedTpl, "<seed/>"))
+                    .isInstanceOf(TransformerException.class)
+                    .satisfies(e -> assertHasDynamicErrorCode(e, "FOUT1170"));
+
+            Templates httpStreamTpl = strictFactory.newTemplates(new StreamSource(new StringReader("""
+                    <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                        <xsl:template match="/">
+                            <xsl:source-document href="%s" streamable="yes">
+                                <out><xsl:value-of select="/root"/></out>
+                            </xsl:source-document>
+                        </xsl:template>
+                    </xsl:stylesheet>
+                    """.formatted(httpBase))));
+            assertThatThrownBy(() -> transform(httpStreamTpl, "<seed/>"))
+                    .isInstanceOf(TransformerException.class)
+                    .satisfies(e -> assertHasDynamicErrorCode(e, "FODC0002"));
+
+            assertThat(httpHits.get()).isZero();
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void testStrictSecureBlocksSerializationParameterDocumentAndXPathExternalInputs(@TempDir Path tempDir) throws Exception {
+        Path paramDoc = tempDir.resolve("ser-params.xml");
+        Files.writeString(paramDoc, """
+                <output:serialization-parameters xmlns:output="http://www.w3.org/2010/xslt-xquery-serialization">
+                    <output:method value="xml"/>
+                </output:serialization-parameters>
+                """, StandardCharsets.UTF_8);
+
+        DagnyTransformerFactory strictFactory = new DagnyTransformerFactory();
+        strictFactory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+
+        String xslOutputParamXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:output parameter-document="%s"/>
+                    <xsl:template match="/"><out/></xsl:template>
+                </xsl:stylesheet>
+                """.formatted(paramDoc.toUri());
+        assertThatThrownBy(() -> strictFactory.newTemplates(new StreamSource(new StringReader(xslOutputParamXslt))))
+                .isInstanceOf(TransformerConfigurationException.class)
+                .satisfies(e -> assertHasDynamicErrorCode(e, "SEPM0016"));
+
+        String resultDocParamXslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <xsl:result-document href="%s" parameter-document="%s">
+                            <out/>
+                        </xsl:result-document>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """.formatted(tempDir.resolve("out.xml").toUri(), paramDoc.toUri());
+        Templates resultDocTpl = strictFactory.newTemplates(new StreamSource(new StringReader(resultDocParamXslt)));
+        assertThatThrownBy(() -> transform(resultDocTpl, "<seed/>"))
+                .isInstanceOf(TransformerException.class)
+                .satisfies(e -> assertHasDynamicErrorCode(e, "SEPM0016"));
+
+        Path xmlFile = tempDir.resolve("xpath-doc.xml");
+        Files.writeString(xmlFile, "<root>XPATH_FILE_SECRET</root>", StandardCharsets.UTF_8);
+
+        DagnyXPathFactory strictXpathFactory = new DagnyXPathFactory();
+        strictXpathFactory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        XPath xpath = strictXpathFactory.newXPath();
+
+        assertThatThrownBy(() -> xpath.evaluate("/root", new StreamSource(xmlFile.toUri().toString())))
+                .isInstanceOf(XPathExpressionException.class);
+        assertThatThrownBy(() -> xpath.evaluate("/root", new InputSource(xmlFile.toUri().toString())))
+                .isInstanceOf(XPathExpressionException.class);
+
+        AtomicInteger xpathHits = new AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/xpath.xml", exchange -> {
+            xpathHits.incrementAndGet();
+            byte[] body = "<root>HTTP_XPATH</root>".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        try {
+            String url = "http://127.0.0.1:" + server.getAddress().getPort() + "/xpath.xml";
+            assertThatThrownBy(() -> xpath.evaluate("/root", new StreamSource(url)))
+                    .isInstanceOf(XPathExpressionException.class);
+            assertThat(xpathHits.get()).isZero();
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void testRegisteredResourcesRemainAccessibleUnderStrictSecure(@TempDir Path tempDir) throws Exception {
+        Path docFile = tempDir.resolve("reg-doc.xml");
+        Files.writeString(docFile, "<root>ALLOWED_REGISTERED_XML</root>", StandardCharsets.UTF_8);
+        Path txtFile = tempDir.resolve("reg-text.txt");
+        Files.writeString(txtFile, "ALLOWED_REGISTERED_TEXT", StandardCharsets.UTF_8);
+
+        DagnyTransformerFactory strictFactory = new DagnyTransformerFactory();
+        strictFactory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:template match="/">
+                        <result>
+                            <doc><xsl:value-of select="doc('urn:dagny:registered.xml')/root"/></doc>
+                            <text avail="{unparsed-text-available('urn:dagny:registered.txt')}"><xsl:value-of select="unparsed-text('urn:dagny:registered.txt')"/></text>
+                            <stream avail="{stream-available('urn:dagny:registered.xml')}">
+                                <xsl:source-document href="urn:dagny:registered.xml" streamable="yes">
+                                    <xsl:value-of select="/root"/>
+                                </xsl:source-document>
+                            </stream>
+                        </result>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        Templates tpl = strictFactory.newTemplates(new StreamSource(new StringReader(xslt)));
+        DagnyTransformer dt = (DagnyTransformer) tpl.newTransformer();
+        dt.getController().registerResource("urn:dagny:registered.xml", docFile, "UTF-8", "application/xml");
+        dt.getController().registerResource("urn:dagny:registered.txt", txtFile, "UTF-8", "text/plain");
+
+        StringWriter out = new StringWriter();
+        dt.transform(new StreamSource(new StringReader("<seed/>")), new StreamResult(out));
+        assertThat(out.toString())
+                .contains("<doc>ALLOWED_REGISTERED_XML</doc>")
+                .contains("<text avail=\"true\">ALLOWED_REGISTERED_TEXT</text>")
+                .contains("<stream avail=\"true\">ALLOWED_REGISTERED_XML</stream>");
+    }
+
+    @Test
+    void testParseXmlFragmentEnforcesPolicyMaxAttributeSize() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:param name="frag" as="xs:string" xmlns:xs="http://www.w3.org/2001/XMLSchema"/>
+                    <xsl:template match="/">
+                        <out><xsl:value-of select="string-length(parse-xml-fragment($frag)/item/@a)"/></out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+
+        DagnyTransformerFactory smallLimitFactory = new DagnyTransformerFactory();
+        smallLimitFactory.setSecurityPolicy(new XmlSecurityPolicy(
+                true, java.util.Set.of(), java.util.Set.of(), java.util.Set.of(),
+                XmlSecurityPolicy.SECURE_MAX_ENTITY_COUNT, XmlSecurityPolicy.SECURE_MAX_ENTITY_DEPTH, 64));
+        Templates smallTpl = smallLimitFactory.newTemplates(new StreamSource(new StringReader(xslt)));
+
+        Transformer okTr = smallTpl.newTransformer();
+        okTr.setParameter("frag", "<item a='" + "x".repeat(32) + "'/>");
+        StringWriter okOut = new StringWriter();
+        okTr.transform(new StreamSource(new StringReader("<seed/>")), new StreamResult(okOut));
+        assertThat(okOut.toString()).contains("<out>32</out>");
+
+        Transformer failTr = smallTpl.newTransformer();
+        failTr.setParameter("frag", "<item a='" + "x".repeat(128) + "'/>");
+        assertThatThrownBy(() -> failTr.transform(new StreamSource(new StringReader("<seed/>")), new StreamResult(new StringWriter())))
+                .isInstanceOf(TransformerException.class);
+
+        DagnyTransformerFactory strictFactory = new DagnyTransformerFactory();
+        strictFactory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        Templates strictTpl = strictFactory.newTemplates(new StreamSource(new StringReader(xslt)));
+        Transformer strictFailTr = strictTpl.newTransformer();
+        strictFailTr.setParameter("frag", "<item a='" + "x".repeat(XmlSecurityPolicy.SECURE_MAX_ATTRIBUTE_SIZE + 1024) + "'/>");
+        assertThatThrownBy(() -> strictFailTr.transform(new StreamSource(new StringReader("<seed/>")), new StreamResult(new StringWriter())))
                 .isInstanceOf(TransformerException.class);
     }
 

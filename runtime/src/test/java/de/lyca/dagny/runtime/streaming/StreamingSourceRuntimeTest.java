@@ -5,6 +5,7 @@ package de.lyca.dagny.runtime.streaming;
 
 import com.ctc.wstx.api.WstxInputProperties;
 import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.transform.Controller;
 import org.codehaus.stax2.XMLInputFactory2;
@@ -39,8 +40,10 @@ class StreamingSourceRuntimeTest {
         XMLInputFactory2 factory = StreamingSourceRuntime.createInputFactory();
         assertThat(factory.isPropertySupported(XMLInputFactory2.IS_NAMESPACE_AWARE)).isTrue();
         assertThat(factory.getProperty(XMLInputFactory2.IS_NAMESPACE_AWARE)).isEqualTo(Boolean.TRUE);
-        assertThat(((Number) factory.getProperty(WstxInputProperties.P_MAX_ENTITY_COUNT)).longValue()).isEqualTo(100_000L);
-        assertThat(((Number) factory.getProperty(WstxInputProperties.P_MAX_ENTITY_DEPTH)).intValue()).isEqualTo(500);
+        assertThat(((Number) factory.getProperty(WstxInputProperties.P_MAX_ENTITY_COUNT)).longValue())
+                .isEqualTo(XmlSecurityPolicy.DEFAULT_MAX_ENTITY_COUNT);
+        assertThat(((Number) factory.getProperty(WstxInputProperties.P_MAX_ENTITY_DEPTH)).intValue())
+                .isEqualTo(XmlSecurityPolicy.DEFAULT_MAX_ENTITY_DEPTH);
     }
 
     @Test

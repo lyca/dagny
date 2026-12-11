@@ -6,6 +6,7 @@ package de.lyca.dagny.runtime.serializer;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.error.XPathException;
+import de.lyca.dagny.runtime.loader.SafeHttpLoader;
 import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
@@ -14,6 +15,7 @@ import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.TypeValidator;
+import de.lyca.dagny.runtime.transform.UnparsedTextRuntime;
 
 import java.math.BigDecimal;
 import java.net.URI;
@@ -22,6 +24,7 @@ import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -64,9 +67,15 @@ public final class SerializationParameterParser {
     private SerializationParameterParser() {}
 
     public static ParsedParams loadParameterDocument(String href, String baseUri, NamePool namePool) {
+        Controller ctrl = Controller.current();
+        return loadParameterDocument(href, baseUri, namePool, ctrl != null ? ctrl.xmlSecurityPolicy() : XmlSecurityPolicy.DEFAULT);
+    }
+
+    public static ParsedParams loadParameterDocument(String href, String baseUri, NamePool namePool, XmlSecurityPolicy securityPolicy) {
         if (href == null || href.isBlank()) {
             return ParsedParams.EMPTY;
         }
+        XmlSecurityPolicy policy = Objects.requireNonNullElse(securityPolicy, XmlSecurityPolicy.DEFAULT);
         try {
             URI resolved = null;
             URI hrefUri = URI.create(href.trim());
@@ -77,22 +86,34 @@ public final class SerializationParameterParser {
             }
             FlatNodeStore store;
             Controller ctrl = Controller.current();
-            XmlSecurityPolicy policy = ctrl != null ? ctrl.xmlSecurityPolicy() : XmlSecurityPolicy.DEFAULT;
             XmlTreeLoader loader = new XmlTreeLoader(namePool != null ? namePool : NamePool.getDefault(), policy);
-            if (resolved != null && "file".equalsIgnoreCase(resolved.getScheme())) {
-                store = loader.load(Path.of(resolved), null);
-            } else if (resolved != null && resolved.getScheme() == null) {
-                store = loader.load(Path.of(resolved.getPath()), null);
-            } else if (resolved != null) {
-                try (var is = resolved.toURL().openStream()) {
-                    store = loader.load(is, null, resolved.toString());
-                }
+            Controller.ResourceMapping mapped = UnparsedTextRuntime.findResourceMapping(ctrl, resolved != null ? resolved : hrefUri, href);
+            if (mapped != null && mapped.filePath() != null) {
+                store = loader.load(mapped.filePath(), null);
             } else {
-                Path p = Path.of(href.trim());
-                if (!Files.exists(p)) {
-                    throw new DynamicError("SEPM0016", "Serialization parameter document not found: " + href);
+                String scheme = resolved != null ? resolved.getScheme() : null;
+                String effectiveScheme = (scheme == null || scheme.isEmpty()) ? "file" : scheme;
+                if (!policy.allowsExternalResource(effectiveScheme)) {
+                    throw new DynamicError("SEPM0016",
+                            "External serialization parameter document access with protocol '" + effectiveScheme + "' is disallowed by security policy: " + href);
                 }
-                store = loader.load(p, null);
+                if (resolved != null && "file".equalsIgnoreCase(scheme)) {
+                    store = loader.load(Path.of(resolved), null);
+                } else if (resolved != null && scheme == null) {
+                    store = loader.load(Path.of(resolved.getPath()), null);
+                } else if (resolved != null && ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) {
+                    try (var is = SafeHttpLoader.openStream(resolved, policy)) {
+                        store = loader.load(is, null, resolved.toString());
+                    }
+                } else if (resolved != null) {
+                    throw new DynamicError("SEPM0016", "Unsupported URI scheme for serialization parameter document: " + scheme);
+                } else {
+                    Path p = Path.of(href.trim());
+                    if (!Files.exists(p)) {
+                        throw new DynamicError("SEPM0016", "Serialization parameter document not found: " + href);
+                    }
+                    store = loader.load(p, null);
+                }
             }
             return parseStore(store);
         } catch (XPathException e) {
@@ -213,7 +234,11 @@ public final class SerializationParameterParser {
             String parameterDocument, String buildTreeStr, String jsonNodeOutputMethod, String baseUri
     ) {
         ParsedParams pd = (parameterDocument != null && !parameterDocument.isBlank())
-                ? loadParameterDocument(parameterDocument, baseUri, ctrl != null ? ctrl.namePool() : NamePool.getDefault())
+                ? loadParameterDocument(
+                        parameterDocument,
+                        baseUri,
+                        ctrl != null ? ctrl.namePool() : NamePool.getDefault(),
+                        ctrl != null ? ctrl.xmlSecurityPolicy() : XmlSecurityPolicy.DEFAULT)
                 : ParsedParams.EMPTY;
         return applyParams(baseProps, pd, format, inScopeNs, method, indent, omitXmlDecl, encoding, byteOrderMark,
                 cdataElementsStr, doctypePublic, doctypeSystem, mediaType, standalone, outputVersion, htmlVersion,

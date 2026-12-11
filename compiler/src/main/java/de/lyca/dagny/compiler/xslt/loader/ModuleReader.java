@@ -9,6 +9,7 @@ import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.XPathException;
+import de.lyca.dagny.runtime.loader.SafeHttpLoader;
 import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
@@ -89,7 +90,7 @@ public final class ModuleReader {
         return this.namePool;
     }
 
-    private FlatNodeStore loadSource(InputSource source, String systemId) throws Exception {
+    private FlatNodeStore loadSource(InputSource source, String systemId, boolean isSecondary) throws Exception {
         XmlTreeLoader loader = new XmlTreeLoader(namePool, true, securityPolicy).setStripCommentsAndPis(true);
         String cleanSystemId = ModuleIncludeHelper.stripFragment(systemId);
         if (source.getCharacterStream() != null) {
@@ -98,31 +99,31 @@ public final class ModuleReader {
             return loader.load(source.getByteStream(), null, cleanSystemId);
         } else if (source.getSystemId() != null) {
             String sysId = ModuleIncludeHelper.stripFragment(source.getSystemId());
-            if (sysId.startsWith("file:") || sysId.startsWith("http:") || sysId.startsWith("https:")) {
-                try {
-                    URI uri = new URI(sysId);
-                    if ("file".equals(uri.getScheme())) {
-                        File f = new File(uri);
-                        if (f.exists()) {
-                            return loader.load(f.toPath());
-                        }
-                    }
-                    try (InputStream in = uri.toURL().openStream()) {
-                        return loader.load(in, null, sysId);
-                    }
-                } catch (Exception e) {
-                    if (e instanceof XPathException) throw e;
-                    throw e;
-                }
-            } else {
+            URI uri = sysId.startsWith("file:") || sysId.startsWith("http:") || sysId.startsWith("https:")
+                    ? new URI(sysId) : null;
+            if (uri == null) {
                 File f = new File(sysId);
                 if (f.exists()) {
+                    if (isSecondary && !securityPolicy.allowsExternalStylesheet("file")) {
+                        throw new StaticError("XTSE0165", "External stylesheet access disallowed: " + sysId);
+                    }
                     return loader.load(f.toPath());
                 }
-                try (InputStream in = new URI(sysId).toURL().openStream()) {
+                uri = new URI(sysId);
+            }
+            String scheme = uri.getScheme() != null ? uri.getScheme() : "file";
+            if ((isSecondary || "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+                    && !securityPolicy.allowsExternalStylesheet(scheme)) {
+                throw new StaticError("XTSE0165", "External stylesheet access with protocol '" + scheme + "' disallowed: " + sysId);
+            }
+            if ("file".equalsIgnoreCase(scheme)) {
+                return loader.load(new File(uri).toPath());
+            } else if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
+                try (InputStream in = SafeHttpLoader.openStream(uri, securityPolicy, securityPolicy::allowsExternalStylesheet)) {
                     return loader.load(in, null, sysId);
                 }
             }
+            throw new StaticError("XTSE0165", "Unsupported URI scheme for stylesheet: " + scheme);
         }
         throw new IllegalArgumentException("InputSource has neither character stream, byte stream, nor systemId");
     }
@@ -146,7 +147,7 @@ public final class ModuleReader {
 
         FlatNodeStore store;
         try {
-            store = loadSource(source, rawSystemId);
+            store = loadSource(source, rawSystemId, isSecondary);
         } catch (Exception e) {
             if (isSecondary) {
                 throw new StaticError("XTSE0165",
@@ -514,7 +515,7 @@ public final class ModuleReader {
         try {
             InputSource incSource = ModuleIncludeHelper.resolveSource(href, activeBaseUri, uriResolver, securityPolicy);
             String canonicalInc = incSource.getSystemId() != null && !incSource.getSystemId().isEmpty() ? incSource.getSystemId() : href;
-            FlatNodeStore incStore = loadSource(incSource, canonicalInc);
+            FlatNodeStore incStore = loadSource(incSource, canonicalInc, true);
             int incRoot = ModuleIncludeHelper.resolveTargetRoot(incStore, canonicalInc, "XTSE0165");
             boolean isInc = "include".equals(store.getLocalName(elemId));
             if (isInc && activeIncludeStack.contains(canonicalInc)) {

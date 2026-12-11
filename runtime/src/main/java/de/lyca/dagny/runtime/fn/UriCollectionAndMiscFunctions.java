@@ -529,7 +529,7 @@ public final class UriCollectionAndMiscFunctions {
             }
             return Sequence.of(res.toArray(new Item[0]));
         }
-        if (uri.contains("?select=")) {
+        if (uri.contains("?select=") && (ctrl == null || ctrl.xmlSecurityPolicy().allowsExternalResource("file"))) {
             int qIdx = uri.indexOf("?select=");
             String basePart = uri.substring(0, qIdx);
             String selectPart = uri.substring(qIdx + 8);

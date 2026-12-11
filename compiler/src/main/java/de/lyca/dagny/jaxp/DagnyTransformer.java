@@ -80,7 +80,9 @@ public final class DagnyTransformer extends Transformer {
     }
 
     public de.lyca.dagny.runtime.serializer.OutputProperties resolveEffectiveOutputProperties() {
-        de.lyca.dagny.runtime.serializer.OutputProperties base = stylesheet != null ? stylesheet.effectiveOutputProperties(null) : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
+        de.lyca.dagny.runtime.serializer.OutputProperties base = stylesheet != null
+                ? stylesheet.effectiveOutputProperties(null, options.securityPolicy())
+                : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
         return resolveOutputProperties(base, outputProperties);
     }
 
@@ -278,7 +280,9 @@ public final class DagnyTransformer extends Transformer {
         controller.setBackwardsCompatibilityEnabled(currentOptions.backwardsCompatibilityEnabled());
         controller.setStrictBytecodeOnly(currentOptions.strictBytecodeOnly());
         Writer writer = getResultWriter(xmlResult);
-        de.lyca.dagny.runtime.serializer.OutputProperties baseProps = stylesheet != null ? stylesheet.effectiveOutputProperties(null) : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
+        de.lyca.dagny.runtime.serializer.OutputProperties baseProps = stylesheet != null
+                ? stylesheet.effectiveOutputProperties(null, currentOptions.securityPolicy())
+                : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
         de.lyca.dagny.runtime.serializer.OutputProperties effectiveProps = resolveOutputProperties(baseProps, outputProperties);
         XmlSerializer serializer;
         CaptureSerializer rawCapture = null;

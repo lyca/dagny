@@ -4,6 +4,7 @@
 package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.loader.SafeHttpLoader;
 import de.lyca.dagny.runtime.loader.WhitespaceFilter;
 import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -82,6 +83,7 @@ final class SourceDocumentLoader {
             ctrl.checkReadUriAllowed(earlyUriKey);
         }
 
+        XmlSecurityPolicy policy = ctrl != null ? ctrl.xmlSecurityPolicy() : XmlSecurityPolicy.DEFAULT;
         Path filePath = null;
         InputStream in = null;
         String systemId = uri.toString();
@@ -92,15 +94,23 @@ final class SourceDocumentLoader {
                 if (!Files.exists(rp) || !Files.isReadable(rp) || Files.isDirectory(rp)) throw new DynamicError("FODC0002", "Resource not found: " + rp);
                 filePath = rp;
                 systemId = rp.toUri().toASCIIString();
-            } else if (uri.getScheme() == null || "file".equalsIgnoreCase(uri.getScheme())) {
-                File file = "file".equalsIgnoreCase(uri.getScheme()) ? new File(uri) : new File(uri.getPath() != null ? uri.getPath() : uri.toString());
-                if (!file.exists() || !file.canRead() || file.isDirectory()) throw new DynamicError("FODC0002", "Resource not found or cannot be read: " + file.getAbsolutePath());
-                filePath = file.toPath();
-                systemId = file.toURI().toASCIIString();
-            } else if ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme())) {
-                in = uri.toURL().openStream();
             } else {
-                throw new DynamicError("FODC0002", "Unsupported URI scheme: " + uri.getScheme());
+                String scheme = uri.getScheme();
+                String effectiveScheme = (scheme == null || scheme.isEmpty()) ? "file" : scheme;
+                if (!policy.allowsExternalResource(effectiveScheme)) {
+                    throw new DynamicError("FODC0002",
+                            "External resource access with protocol '" + effectiveScheme + "' is disallowed by security policy: " + uri);
+                }
+                if (scheme == null || "file".equalsIgnoreCase(scheme)) {
+                    File file = "file".equalsIgnoreCase(scheme) ? new File(uri) : new File(uri.getPath() != null ? uri.getPath() : uri.toString());
+                    if (!file.exists() || !file.canRead() || file.isDirectory()) throw new DynamicError("FODC0002", "Resource not found or cannot be read: " + file.getAbsolutePath());
+                    filePath = file.toPath();
+                    systemId = file.toURI().toASCIIString();
+                } else if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
+                    in = SafeHttpLoader.openStream(uri, policy);
+                } else {
+                    throw new DynamicError("FODC0002", "Unsupported URI scheme: " + scheme);
+                }
             }
         } catch (DynamicError e) {
             throw e;
@@ -112,6 +122,11 @@ final class SourceDocumentLoader {
         if (ctrl != null) {
             NodeStore cachedDoc = ctrl.documentCache().get(uriKey);
             if (cachedDoc != null) {
+                if (in != null) {
+                    try {
+                        in.close();
+                    } catch (Exception ignored) {}
+                }
                 ctrl.recordReadUri(uriKey);
                 return cachedDoc;
             }
@@ -128,7 +143,6 @@ final class SourceDocumentLoader {
             }
         }
 
-        XmlSecurityPolicy policy = ctrl != null ? ctrl.xmlSecurityPolicy() : XmlSecurityPolicy.DEFAULT;
         XmlTreeLoader loader = new XmlTreeLoader(resolveNamePool(ctrl, currentStore), policy).setSharedOffheapArena(ctrl != null);
         try {
             NodeStore loadedDoc;
@@ -226,34 +240,46 @@ final class SourceDocumentLoader {
             Controller.ResourceMapping mapped = UnparsedTextRuntime.findResourceMapping(ctrl, targetUri, uri);
             if (mapped != null && mapped.filePath() != null) {
                 loaded = loader.loadNodeStore(mapped.filePath(), filter);
-            } else if ("file".equalsIgnoreCase(targetUri.getScheme())) {
-                path = Path.of(targetUri);
-                if (!Files.exists(path)) {
-                    String raw = targetUri.toString();
-                    int pctHashIdx = raw.indexOf("%23");
-                    if (pctHashIdx >= 0) {
-                        Path altPath = Path.of(new URI(raw.substring(0, pctHashIdx)));
-                        if (Files.exists(altPath)) {
-                            path = altPath;
-                        }
-                    }
-                }
-                loaded = loader.loadNodeStore(path, filter);
-            } else if (targetUri.getScheme() == null) {
-                path = Path.of(targetUri.getPath());
-                if (!Files.exists(path)) {
-                    String p = targetUri.getPath();
-                    int hashIdx = p.indexOf('#');
-                    if (hashIdx >= 0) {
-                        Path altPath = Path.of(p.substring(0, hashIdx));
-                        if (Files.exists(altPath)) {
-                            path = altPath;
-                        }
-                    }
-                }
-                loaded = loader.loadNodeStore(path, filter);
             } else {
-                loaded = loader.loadNodeStore(targetUri.toURL().openStream(), filter, targetUri.toString());
+                String scheme = targetUri.getScheme();
+                String effectiveScheme = (scheme == null || scheme.isEmpty()) ? "file" : scheme;
+                if (!policy.allowsExternalResource(effectiveScheme)) {
+                    throw new DynamicError("FODC0002",
+                            "External resource access with protocol '" + effectiveScheme + "' is disallowed by security policy: " + targetUri);
+                }
+                if ("file".equalsIgnoreCase(scheme)) {
+                    path = Path.of(targetUri);
+                    if (!Files.exists(path)) {
+                        String raw = targetUri.toString();
+                        int pctHashIdx = raw.indexOf("%23");
+                        if (pctHashIdx >= 0) {
+                            Path altPath = Path.of(new URI(raw.substring(0, pctHashIdx)));
+                            if (Files.exists(altPath)) {
+                                path = altPath;
+                            }
+                        }
+                    }
+                    loaded = loader.loadNodeStore(path, filter);
+                } else if (scheme == null) {
+                    path = Path.of(targetUri.getPath());
+                    if (!Files.exists(path)) {
+                        String p = targetUri.getPath();
+                        int hashIdx = p.indexOf('#');
+                        if (hashIdx >= 0) {
+                            Path altPath = Path.of(p.substring(0, hashIdx));
+                            if (Files.exists(altPath)) {
+                                path = altPath;
+                            }
+                        }
+                    }
+                    loaded = loader.loadNodeStore(path, filter);
+                } else if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
+                    try (InputStream stream = SafeHttpLoader.openStream(targetUri, policy)) {
+                        loaded = loader.loadNodeStore(stream, filter, targetUri.toString());
+                    }
+                } else {
+                    throw new DynamicError("FODC0002", "Unsupported URI scheme: " + scheme);
+                }
             }
             if (ctrl != null) {
                 ctrl.trackResource(loaded); ctrl.documentCache().put(cacheKey, loaded); ctrl.recordReadUri(cacheKey);
