@@ -11,12 +11,14 @@ import java.util.StringJoiner;
 
 /**
  * Immutable XML security policy governing DTD/entity resolution, entity expansion limits,
- * and external stylesheet protocol restrictions across XML parsing and XSLT compilation.
+ * external stylesheet protocol restrictions, and external runtime resource protocol restrictions
+ * across XML parsing, XSLT compilation, and XPath/XSLT execution.
  */
 public record XmlSecurityPolicy(
         boolean secureProcessing,
         Set<String> allowedExternalDtdProtocols,
         Set<String> allowedExternalStylesheetProtocols,
+        Set<String> allowedExternalResourceProtocols,
         int maxEntityCount,
         int maxEntityDepth,
         int maxAttributeSize
@@ -35,11 +37,13 @@ public record XmlSecurityPolicy(
     /**
      * Default policy: enforces Billion Laughs entity expansion limits and blocks non-local
      * external DTD/entity protocols (such as {@code http}/{@code https}) while permitting
-     * local {@code file} DTDs and external stylesheet loading for XSLT compatibility.
+     * local {@code file} DTDs, external stylesheet loading, and external runtime resource loading
+     * for W3C/QT3/JAXP compatibility.
      */
     public static final XmlSecurityPolicy DEFAULT = new XmlSecurityPolicy(
             false,
             Set.of("file"),
+            ALLOW_ALL_PROTOCOLS,
             ALLOW_ALL_PROTOCOLS,
             DEFAULT_MAX_ENTITY_COUNT,
             DEFAULT_MAX_ENTITY_DEPTH,
@@ -48,11 +52,13 @@ public record XmlSecurityPolicy(
 
     /**
      * Strict policy activated by {@code XMLConstants.FEATURE_SECURE_PROCESSING}:
-     * blocks all external DTDs/entities (including {@code file://}) and all external
-     * stylesheet inclusions/imports, with tight entity expansion and attribute size bounds.
+     * blocks all external DTDs/entities (including {@code file://}), all external
+     * stylesheet inclusions/imports, and all external runtime resource reads,
+     * with tight entity expansion and attribute size bounds.
      */
     public static final XmlSecurityPolicy STRICT_SECURE = new XmlSecurityPolicy(
             true,
+            Set.of(),
             Set.of(),
             Set.of(),
             SECURE_MAX_ENTITY_COUNT,
@@ -63,6 +69,7 @@ public record XmlSecurityPolicy(
     public XmlSecurityPolicy {
         allowedExternalDtdProtocols = normalizeProtocolSet(allowedExternalDtdProtocols);
         allowedExternalStylesheetProtocols = normalizeProtocolSet(allowedExternalStylesheetProtocols);
+        allowedExternalResourceProtocols = normalizeProtocolSet(allowedExternalResourceProtocols);
         if (maxEntityCount <= 0) {
             throw new IllegalArgumentException("maxEntityCount must be positive: " + maxEntityCount);
         }
@@ -138,12 +145,20 @@ public record XmlSecurityPolicy(
         return !allowedExternalStylesheetProtocols.isEmpty();
     }
 
+    public boolean allowsAnyExternalResource() {
+        return !allowedExternalResourceProtocols.isEmpty();
+    }
+
     public boolean allowsExternalDtd(String scheme) {
         return allowsScheme(allowedExternalDtdProtocols, scheme);
     }
 
     public boolean allowsExternalStylesheet(String scheme) {
         return allowsScheme(allowedExternalStylesheetProtocols, scheme);
+    }
+
+    public boolean allowsExternalResource(String scheme) {
+        return allowsScheme(allowedExternalResourceProtocols, scheme);
     }
 
     public String accessExternalDtd() {
@@ -154,11 +169,16 @@ public record XmlSecurityPolicy(
         return formatProtocolList(allowedExternalStylesheetProtocols);
     }
 
+    public String accessExternalResources() {
+        return formatProtocolList(allowedExternalResourceProtocols);
+    }
+
     public XmlSecurityPolicy withAllowedExternalDtd(String protocols) {
         return new XmlSecurityPolicy(
                 secureProcessing,
                 parseProtocolList(protocols),
                 allowedExternalStylesheetProtocols,
+                allowedExternalResourceProtocols,
                 maxEntityCount,
                 maxEntityDepth,
                 maxAttributeSize
@@ -169,6 +189,19 @@ public record XmlSecurityPolicy(
         return new XmlSecurityPolicy(
                 secureProcessing,
                 allowedExternalDtdProtocols,
+                parseProtocolList(protocols),
+                allowedExternalResourceProtocols,
+                maxEntityCount,
+                maxEntityDepth,
+                maxAttributeSize
+        );
+    }
+
+    public XmlSecurityPolicy withAllowedExternalResources(String protocols) {
+        return new XmlSecurityPolicy(
+                secureProcessing,
+                allowedExternalDtdProtocols,
+                allowedExternalStylesheetProtocols,
                 parseProtocolList(protocols),
                 maxEntityCount,
                 maxEntityDepth,

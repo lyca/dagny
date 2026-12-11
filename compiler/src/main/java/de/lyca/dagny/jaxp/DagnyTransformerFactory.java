@@ -42,6 +42,8 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class DagnyTransformerFactory extends TransformerFactory {
 
+    public static final String ACCESS_EXTERNAL_RESOURCES = "access-external-resources";
+
     private final NamePool namePool;
     private final PackageRegistry packageRegistry;
     private final BytecodeCompiler bytecodeCompiler;
@@ -56,6 +58,7 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     private volatile boolean secureProcessing;
     private volatile String explicitAccessExternalDtd;
     private volatile String explicitAccessExternalStylesheet;
+    private volatile String explicitAccessExternalResources;
     private volatile XmlSecurityPolicy securityPolicy = XmlSecurityPolicy.DEFAULT;
 
     public DagnyTransformerFactory() {
@@ -123,6 +126,8 @@ public final class DagnyTransformerFactory extends TransformerFactory {
                     ? null : effective.accessExternalDtd();
             this.explicitAccessExternalStylesheet = Objects.equals(effective.allowedExternalStylesheetProtocols(), preset.allowedExternalStylesheetProtocols())
                     ? null : effective.accessExternalStylesheet();
+            this.explicitAccessExternalResources = Objects.equals(effective.allowedExternalResourceProtocols(), preset.allowedExternalResourceProtocols())
+                    ? null : effective.accessExternalResources();
         }
     }
 
@@ -133,6 +138,9 @@ public final class DagnyTransformerFactory extends TransformerFactory {
         }
         if (explicitAccessExternalStylesheet != null) {
             next = next.withAllowedExternalStylesheet(explicitAccessExternalStylesheet);
+        }
+        if (explicitAccessExternalResources != null) {
+            next = next.withAllowedExternalResources(explicitAccessExternalResources);
         }
         this.securityPolicy = next;
     }
@@ -298,6 +306,14 @@ public final class DagnyTransformerFactory extends TransformerFactory {
                 this.explicitAccessExternalStylesheet = (String) value;
                 rebuildSecurityPolicyLocked();
             }
+        } else if (ACCESS_EXTERNAL_RESOURCES.equals(name)) {
+            if (value != null && !(value instanceof String)) {
+                throw new IllegalArgumentException("access-external-resources attribute must be a String");
+            }
+            synchronized (securityLock) {
+                this.explicitAccessExternalResources = (String) value;
+                rebuildSecurityPolicyLocked();
+            }
         } else if ("static-parameters".equals(name) && value instanceof Map<?, ?> map) {
             ConcurrentHashMap<String, Sequence> next = new ConcurrentHashMap<>();
             for (var entry : map.entrySet()) {
@@ -328,6 +344,8 @@ public final class DagnyTransformerFactory extends TransformerFactory {
             return securityPolicy.accessExternalDtd();
         } else if (XMLConstants.ACCESS_EXTERNAL_STYLESHEET.equals(name)) {
             return securityPolicy.accessExternalStylesheet();
+        } else if (ACCESS_EXTERNAL_RESOURCES.equals(name)) {
+            return securityPolicy.accessExternalResources();
         } else if ("static-parameters".equals(name)) {
             return Map.copyOf(this.staticParameters);
         } else if ("streaming-fallback".equals(name)) {

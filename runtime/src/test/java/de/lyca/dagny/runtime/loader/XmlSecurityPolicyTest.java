@@ -11,8 +11,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.xml.stream.XMLStreamException;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.StringReader;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
@@ -33,6 +37,10 @@ class XmlSecurityPolicyTest {
         assertThat(XmlSecurityPolicy.DEFAULT.allowsExternalDtd("https")).isFalse();
         assertThat(XmlSecurityPolicy.DEFAULT.allowsExternalStylesheet("file")).isTrue();
         assertThat(XmlSecurityPolicy.DEFAULT.allowsExternalStylesheet("http")).isTrue();
+        assertThat(XmlSecurityPolicy.DEFAULT.allowsAnyExternalResource()).isTrue();
+        assertThat(XmlSecurityPolicy.DEFAULT.allowsExternalResource("file")).isTrue();
+        assertThat(XmlSecurityPolicy.DEFAULT.allowsExternalResource("http")).isTrue();
+        assertThat(XmlSecurityPolicy.DEFAULT.accessExternalResources()).isEqualTo("all");
         assertThat(XmlSecurityPolicy.DEFAULT.maxEntityCount()).isEqualTo(10_000);
         assertThat(XmlSecurityPolicy.DEFAULT.maxEntityDepth()).isEqualTo(64);
 
@@ -42,8 +50,17 @@ class XmlSecurityPolicyTest {
         assertThat(XmlSecurityPolicy.STRICT_SECURE.allowsExternalDtd("http")).isFalse();
         assertThat(XmlSecurityPolicy.STRICT_SECURE.allowsAnyExternalStylesheet()).isFalse();
         assertThat(XmlSecurityPolicy.STRICT_SECURE.allowsExternalStylesheet("file")).isFalse();
+        assertThat(XmlSecurityPolicy.STRICT_SECURE.allowsAnyExternalResource()).isFalse();
+        assertThat(XmlSecurityPolicy.STRICT_SECURE.allowsExternalResource("file")).isFalse();
+        assertThat(XmlSecurityPolicy.STRICT_SECURE.allowsExternalResource("http")).isFalse();
+        assertThat(XmlSecurityPolicy.STRICT_SECURE.accessExternalResources()).isEmpty();
         assertThat(XmlSecurityPolicy.STRICT_SECURE.maxEntityCount()).isEqualTo(1_000);
         assertThat(XmlSecurityPolicy.STRICT_SECURE.maxEntityDepth()).isEqualTo(16);
+
+        XmlSecurityPolicy customRes = XmlSecurityPolicy.STRICT_SECURE.withAllowedExternalResources("file");
+        assertThat(customRes.allowsExternalResource("file")).isTrue();
+        assertThat(customRes.allowsExternalResource("http")).isFalse();
+        assertThat(customRes.accessExternalResources()).isEqualTo("file");
 
         assertThat(XmlSecurityPolicy.parseProtocolList("")).isEmpty();
         assertThat(XmlSecurityPolicy.parseProtocolList(null)).isEmpty();
@@ -215,5 +232,66 @@ class XmlSecurityPolicyTest {
         int root = store.getFirstChild(store.getDocumentNode());
         assertThat(root).isNotEqualTo(NodeStore.NULL_NODE);
         assertThat(store.getStringValue(root)).isEqualTo("Hello Dagny");
+    }
+
+    @Test
+    @DisplayName("SafeHttpLoader enforces policy, bounded redirects, and scheme validation on redirects")
+    void testSafeHttpLoaderPolicyAndRedirects() throws Exception {
+        AtomicBoolean contacted = new AtomicBoolean(false);
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        try {
+            server.createContext("/ok", exchange -> {
+                contacted.set(true);
+                byte[] body = "<ok/>".getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().add("Content-Type", "application/xml; charset=UTF-8");
+                exchange.sendResponseHeaders(200, body.length);
+                exchange.getResponseBody().write(body);
+                exchange.close();
+            });
+            server.createContext("/redir-ok", exchange -> {
+                exchange.getResponseHeaders().add("Location", "/ok");
+                exchange.sendResponseHeaders(302, -1);
+                exchange.close();
+            });
+            server.createContext("/redir-file", exchange -> {
+                exchange.getResponseHeaders().add("Location", "file:///etc/passwd");
+                exchange.sendResponseHeaders(302, -1);
+                exchange.close();
+            });
+            server.createContext("/redir-loop", exchange -> {
+                exchange.getResponseHeaders().add("Location", "/redir-loop");
+                exchange.sendResponseHeaders(302, -1);
+                exchange.close();
+            });
+            server.start();
+            int port = server.getAddress().getPort();
+
+            URI okUri = URI.create("http://127.0.0.1:" + port + "/ok");
+            assertThatThrownBy(() -> SafeHttpLoader.openStream(okUri, XmlSecurityPolicy.STRICT_SECURE))
+                    .isInstanceOf(IOException.class);
+            assertThat(contacted.get()).isFalse();
+
+            try (InputStream in = SafeHttpLoader.openStream(
+                    URI.create("http://127.0.0.1:" + port + "/redir-ok"), XmlSecurityPolicy.DEFAULT)) {
+                assertThat(new String(in.readAllBytes(), StandardCharsets.UTF_8)).isEqualTo("<ok/>");
+            }
+            assertThat(contacted.get()).isTrue();
+
+            SafeHttpLoader.HttpResponse resp = SafeHttpLoader.readAllBytes(okUri, XmlSecurityPolicy.DEFAULT);
+            assertThat(new String(resp.bytes(), StandardCharsets.UTF_8)).isEqualTo("<ok/>");
+            assertThat(resp.contentType()).contains("UTF-8");
+
+            assertThatThrownBy(() -> SafeHttpLoader.readAllBytes(
+                    URI.create("http://127.0.0.1:" + port + "/redir-file"), XmlSecurityPolicy.DEFAULT))
+                    .isInstanceOf(IOException.class)
+                    .hasMessageContaining("scheme");
+
+            assertThatThrownBy(() -> SafeHttpLoader.readAllBytes(
+                    URI.create("http://127.0.0.1:" + port + "/redir-loop"), XmlSecurityPolicy.DEFAULT))
+                    .isInstanceOf(IOException.class)
+                    .hasMessageContaining("redirects");
+        } finally {
+            server.stop(0);
+        }
     }
 }

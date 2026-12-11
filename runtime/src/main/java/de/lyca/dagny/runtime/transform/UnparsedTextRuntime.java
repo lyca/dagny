@@ -5,6 +5,8 @@ package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.TypeError;
+import de.lyca.dagny.runtime.loader.SafeHttpLoader;
+import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.Item;
@@ -15,8 +17,6 @@ import de.lyca.dagny.runtime.xdm.UntypedAtomic;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 
 import java.io.File;
-import java.io.InputStream;
-import java.net.HttpURLConnection;
 import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
@@ -37,9 +37,6 @@ import java.util.regex.Pattern;
 public final class UnparsedTextRuntime {
 
     private static final Pattern XML_DECL_ENCODING = Pattern.compile("<\\?xml[^>]+encoding=[\"']([^\"']+)[\"']");
-    private static final int HTTP_CONNECT_TIMEOUT_MS = 3000;
-    private static final int HTTP_READ_TIMEOUT_MS = 5000;
-    private static final int MAX_HTTP_REDIRECTS = 5;
 
     private UnparsedTextRuntime() {}
 
@@ -200,9 +197,19 @@ public final class UnparsedTextRuntime {
                 }
                 return new LoadedResource(Files.readAllBytes(path), mapping.encoding());
             }
+            XmlSecurityPolicy policy = ctrl != null ? ctrl.xmlSecurityPolicy() : XmlSecurityPolicy.DEFAULT;
             String scheme = uri.getScheme();
+            String effectiveScheme = (scheme == null || scheme.isEmpty()) ? "file" : scheme;
+            if (!policy.allowsExternalResource(effectiveScheme)) {
+                throw new DynamicError("FOUT1170",
+                        "External resource access with protocol '" + effectiveScheme + "' is disallowed by security policy: " + uri);
+            }
             if (scheme != null && (scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))) {
-                return loadHttpBytes(uri);
+                SafeHttpLoader.HttpResponse response = SafeHttpLoader.readAllBytes(uri, policy);
+                return new LoadedResource(response.bytes(), extractCharsetFromContentType(response.contentType()));
+            }
+            if (scheme != null && !scheme.equalsIgnoreCase("file")) {
+                throw new DynamicError("FOUT1170", "Unsupported URI scheme: " + scheme);
             }
             File file = "file".equalsIgnoreCase(scheme)
                     ? new File(uri)
@@ -216,48 +223,6 @@ public final class UnparsedTextRuntime {
         } catch (Exception e) {
             throw new DynamicError("FOUT1170", "Error reading resource: " + href, e);
         }
-    }
-
-    private static LoadedResource loadHttpBytes(URI startUri) {
-        URI current = startUri;
-        for (int i = 0; i < MAX_HTTP_REDIRECTS; i++) {
-            HttpURLConnection conn = null;
-            try {
-                conn = (HttpURLConnection) current.toURL().openConnection();
-                conn.setConnectTimeout(HTTP_CONNECT_TIMEOUT_MS);
-                conn.setReadTimeout(HTTP_READ_TIMEOUT_MS);
-                conn.setInstanceFollowRedirects(false);
-                int status = conn.getResponseCode();
-                if (status >= 300 && status < 400) {
-                    String location = conn.getHeaderField("Location");
-                    if (location == null || location.isBlank()) {
-                        throw new DynamicError("FOUT1170", "HTTP redirect without Location: " + current);
-                    }
-                    current = current.resolve(location);
-                    String nextScheme = current.getScheme();
-                    if (nextScheme == null || (!nextScheme.equalsIgnoreCase("http") && !nextScheme.equalsIgnoreCase("https"))) {
-                        throw new DynamicError("FOUT1170", "Unsupported redirect scheme: " + current);
-                    }
-                    continue;
-                }
-                if (status < 200 || status >= 300) {
-                    throw new DynamicError("FOUT1170", "HTTP " + status + " reading resource: " + current);
-                }
-                String contentTypeEncoding = extractCharsetFromContentType(conn.getContentType());
-                try (InputStream in = conn.getInputStream()) {
-                    return new LoadedResource(in.readAllBytes(), contentTypeEncoding);
-                }
-            } catch (DynamicError e) {
-                throw e;
-            } catch (Exception e) {
-                throw new DynamicError("FOUT1170", "Cannot read resource from URL: " + current, e);
-            } finally {
-                if (conn != null) {
-                    conn.disconnect();
-                }
-            }
-        }
-        throw new DynamicError("FOUT1170", "Too many HTTP redirects reading resource: " + startUri);
     }
 
     public static Controller.ResourceMapping findResourceMapping(Controller ctrl, URI resolvedUri, String rawHref) {
