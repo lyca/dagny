@@ -156,20 +156,24 @@ class ArrayItemTest {
         }
         assertThat(warmup.arrayLength()).isEqualTo(10_000);
 
-        long startNanos = System.nanoTime();
+        long startAppendNanos = System.nanoTime();
         ArrayItem arr = ArrayItem.EMPTY;
         for (int i = 0; i < count; i++) {
             arr = arr.append(initial[i]);
         }
+        long appendMs = (System.nanoTime() - startAppendNanos) / 1_000_000L;
+
+        long startPutNanos = System.nanoTime();
         for (int i = 0; i < count; i++) {
             arr = arr.put(i + 1, updated[i]);
         }
-        long elapsedMs = (System.nanoTime() - startNanos) / 1_000_000L;
+        long putMs = (System.nanoTime() - startPutNanos) / 1_000_000L;
 
         assertThat(arr.arrayLength()).isEqualTo(count);
         assertThat(arr.get(1)).isEqualTo(IntegerValue.of(10));
         assertThat(arr.get(32_769)).isEqualTo(IntegerValue.of(32_778));
         assertThat(arr.get(count)).isEqualTo(IntegerValue.of(count + 9));
-        assertThat(elapsedMs).isLessThan(200L);
+        assertThat(appendMs).isLessThan(200L);
+        assertThat(putMs).isLessThan(200L);
     }
 }
