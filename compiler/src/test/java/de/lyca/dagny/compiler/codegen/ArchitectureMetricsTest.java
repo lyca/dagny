@@ -125,4 +125,121 @@ class ArchitectureMetricsTest {
                 .as("XPTY/XTTE codes must throw TypeError and XPST/XTSE codes must throw StaticError")
                 .isEmpty();
     }
+
+    @Test
+    @DisplayName("MEDIUM-CONC1: Production code must not use synchronized (Virtual Thread pinning guard)")
+    void testNoSynchronizedInProductionCode() throws IOException {
+        Path root = findProjectRoot();
+        Pattern synchronizedPattern = Pattern.compile("\\bsynchronized\\b");
+        List<String> violations = new ArrayList<>();
+
+        for (String sub : List.of("compiler/src/main/java", "runtime/src/main/java")) {
+            Path srcDir = root.resolve(sub);
+            assertThat(Files.isDirectory(srcDir)).isTrue();
+            try (Stream<Path> stream = Files.walk(srcDir)) {
+                stream.filter(p -> p.toString().endsWith(".java"))
+                        .forEach(p -> {
+                            try {
+                                String stripped = stripCommentsAndStringLiterals(Files.readString(p));
+                                Matcher m = synchronizedPattern.matcher(stripped);
+                                while (m.find()) {
+                                    int line = stripped.substring(0, m.start()).split("\n", -1).length;
+                                    violations.add(root.relativize(p) + ":" + line);
+                                }
+                            } catch (IOException e) {
+                                throw new RuntimeException(e);
+                            }
+                        });
+            }
+        }
+
+        assertThat(violations)
+                .as("Production code must use lock-free snapshots or ReentrantLock instead of synchronized")
+                .isEmpty();
+    }
+
+    private static String stripCommentsAndStringLiterals(String source) {
+        StringBuilder out = new StringBuilder(source.length());
+        int len = source.length();
+        int i = 0;
+        while (i < len) {
+            if (source.startsWith("//", i)) {
+                i += 2;
+                while (i < len && source.charAt(i) != '\n') {
+                    i++;
+                }
+                out.append(' ');
+            } else if (source.startsWith("/*", i)) {
+                i += 2;
+                while (i < len && !source.startsWith("*/", i)) {
+                    if (source.charAt(i) == '\n') {
+                        out.append('\n');
+                    }
+                    i++;
+                }
+                i = Math.min(len, i + 2);
+                out.append(' ');
+            } else if (source.startsWith("\"\"\"", i)) {
+                i += 3;
+                while (i < len) {
+                    char c = source.charAt(i);
+                    if (c == '\\') {
+                        if (i + 1 < len && source.charAt(i + 1) == '\n') {
+                            out.append('\n');
+                        }
+                        i = Math.min(len, i + 2);
+                    } else if (source.startsWith("\"\"\"", i)) {
+                        i += 3;
+                        break;
+                    } else {
+                        if (c == '\n') {
+                            out.append('\n');
+                        }
+                        i++;
+                    }
+                }
+                out.append(' ');
+            } else if (source.charAt(i) == '"') {
+                i++;
+                while (i < len) {
+                    char c = source.charAt(i);
+                    if (c == '\\') {
+                        i = Math.min(len, i + 2);
+                    } else if (c == '"') {
+                        i++;
+                        break;
+                    } else if (c == '\n') {
+                        out.append('\n');
+                        i++;
+                        break;
+                    } else {
+                        i++;
+                    }
+                }
+                out.append(' ');
+            } else if (source.charAt(i) == '\'') {
+                i++;
+                while (i < len) {
+                    char c = source.charAt(i);
+                    if (c == '\\') {
+                        i = Math.min(len, i + 2);
+                    } else if (c == '\'') {
+                        i++;
+                        break;
+                    } else if (c == '\n') {
+                        out.append('\n');
+                        i++;
+                        break;
+                    } else {
+                        i++;
+                    }
+                }
+                out.append(' ');
+            } else {
+                out.append(source.charAt(i));
+                i++;
+            }
+        }
+        return out.toString();
+    }
 }

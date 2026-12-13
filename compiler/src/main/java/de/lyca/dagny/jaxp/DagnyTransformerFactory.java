@@ -36,6 +36,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Standard JAXP {@link TransformerFactory} implementation for the Dagný XSLT 3.0 compiler & engine.
@@ -44,10 +45,70 @@ public final class DagnyTransformerFactory extends TransformerFactory {
 
     public static final String ACCESS_EXTERNAL_RESOURCES = "access-external-resources";
 
+    private record SecurityState(
+            boolean secureProcessing,
+            String explicitAccessExternalDtd,
+            String explicitAccessExternalStylesheet,
+            String explicitAccessExternalResources,
+            XmlSecurityPolicy policy
+    ) {
+        static final SecurityState DEFAULT = new SecurityState(false, null, null, null, XmlSecurityPolicy.DEFAULT);
+
+        static SecurityState fromPolicy(XmlSecurityPolicy effective) {
+            XmlSecurityPolicy preset = effective.secureProcessing() ? XmlSecurityPolicy.STRICT_SECURE : XmlSecurityPolicy.DEFAULT;
+            String dtd = Objects.equals(effective.allowedExternalDtdProtocols(), preset.allowedExternalDtdProtocols())
+                    ? null : effective.accessExternalDtd();
+            String stylesheet = Objects.equals(effective.allowedExternalStylesheetProtocols(), preset.allowedExternalStylesheetProtocols())
+                    ? null : effective.accessExternalStylesheet();
+            String resources = Objects.equals(effective.allowedExternalResourceProtocols(), preset.allowedExternalResourceProtocols())
+                    ? null : effective.accessExternalResources();
+            return new SecurityState(effective.secureProcessing(), dtd, stylesheet, resources, effective);
+        }
+
+        SecurityState withSecureProcessing(boolean value) {
+            return rebuild(value, explicitAccessExternalDtd, explicitAccessExternalStylesheet, explicitAccessExternalResources);
+        }
+
+        SecurityState withExplicitAccessExternalDtd(String value) {
+            return rebuild(secureProcessing, value, explicitAccessExternalStylesheet, explicitAccessExternalResources);
+        }
+
+        SecurityState withExplicitAccessExternalStylesheet(String value) {
+            return rebuild(secureProcessing, explicitAccessExternalDtd, value, explicitAccessExternalResources);
+        }
+
+        SecurityState withExplicitAccessExternalResources(String value) {
+            return rebuild(secureProcessing, explicitAccessExternalDtd, explicitAccessExternalStylesheet, value);
+        }
+
+        private static SecurityState rebuild(
+                boolean secureProcessing,
+                String explicitAccessExternalDtd,
+                String explicitAccessExternalStylesheet,
+                String explicitAccessExternalResources) {
+            XmlSecurityPolicy next = secureProcessing ? XmlSecurityPolicy.STRICT_SECURE : XmlSecurityPolicy.DEFAULT;
+            if (explicitAccessExternalDtd != null) {
+                next = next.withAllowedExternalDtd(explicitAccessExternalDtd);
+            }
+            if (explicitAccessExternalStylesheet != null) {
+                next = next.withAllowedExternalStylesheet(explicitAccessExternalStylesheet);
+            }
+            if (explicitAccessExternalResources != null) {
+                next = next.withAllowedExternalResources(explicitAccessExternalResources);
+            }
+            return new SecurityState(
+                    secureProcessing,
+                    explicitAccessExternalDtd,
+                    explicitAccessExternalStylesheet,
+                    explicitAccessExternalResources,
+                    next);
+        }
+    }
+
     private final NamePool namePool;
     private final PackageRegistry packageRegistry;
     private final BytecodeCompiler bytecodeCompiler;
-    private final Object securityLock = new Object();
+    private final AtomicReference<SecurityState> securityState = new AtomicReference<>(SecurityState.DEFAULT);
     private volatile ConcurrentHashMap<String, Sequence> staticParameters = new ConcurrentHashMap<>();
     private volatile URIResolver uriResolver;
     private volatile ErrorListener errorListener;
@@ -55,11 +116,6 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     private volatile boolean supportsStreaming = true;
     private volatile boolean supportsDynamicEvaluation = true;
     private volatile boolean supportsBackwardsCompatibility = true;
-    private volatile boolean secureProcessing;
-    private volatile String explicitAccessExternalDtd;
-    private volatile String explicitAccessExternalStylesheet;
-    private volatile String explicitAccessExternalResources;
-    private volatile XmlSecurityPolicy securityPolicy = XmlSecurityPolicy.DEFAULT;
 
     public DagnyTransformerFactory() {
         this(NamePool.getDefault().createChildPool(), null);
@@ -113,36 +169,12 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     }
 
     public XmlSecurityPolicy getSecurityPolicy() {
-        return securityPolicy;
+        return securityState.get().policy();
     }
 
     public void setSecurityPolicy(XmlSecurityPolicy policy) {
         XmlSecurityPolicy effective = Objects.requireNonNullElse(policy, XmlSecurityPolicy.DEFAULT);
-        XmlSecurityPolicy preset = effective.secureProcessing() ? XmlSecurityPolicy.STRICT_SECURE : XmlSecurityPolicy.DEFAULT;
-        synchronized (securityLock) {
-            this.securityPolicy = effective;
-            this.secureProcessing = effective.secureProcessing();
-            this.explicitAccessExternalDtd = Objects.equals(effective.allowedExternalDtdProtocols(), preset.allowedExternalDtdProtocols())
-                    ? null : effective.accessExternalDtd();
-            this.explicitAccessExternalStylesheet = Objects.equals(effective.allowedExternalStylesheetProtocols(), preset.allowedExternalStylesheetProtocols())
-                    ? null : effective.accessExternalStylesheet();
-            this.explicitAccessExternalResources = Objects.equals(effective.allowedExternalResourceProtocols(), preset.allowedExternalResourceProtocols())
-                    ? null : effective.accessExternalResources();
-        }
-    }
-
-    private void rebuildSecurityPolicyLocked() {
-        XmlSecurityPolicy next = secureProcessing ? XmlSecurityPolicy.STRICT_SECURE : XmlSecurityPolicy.DEFAULT;
-        if (explicitAccessExternalDtd != null) {
-            next = next.withAllowedExternalDtd(explicitAccessExternalDtd);
-        }
-        if (explicitAccessExternalStylesheet != null) {
-            next = next.withAllowedExternalStylesheet(explicitAccessExternalStylesheet);
-        }
-        if (explicitAccessExternalResources != null) {
-            next = next.withAllowedExternalResources(explicitAccessExternalResources);
-        }
-        this.securityPolicy = next;
+        securityState.set(SecurityState.fromPolicy(effective));
     }
 
     @Override
@@ -172,7 +204,7 @@ public final class DagnyTransformerFactory extends TransformerFactory {
             if (inputSource.getSystemId() == null && systemId != null) {
                 inputSource.setSystemId(systemId);
             }
-            XmlSecurityPolicy activePolicy = this.securityPolicy;
+            XmlSecurityPolicy activePolicy = this.securityState.get().policy();
             CompileOptions compileOptions = CompileOptions.builder()
                     .staticParameters(this.staticParameters)
                     .uriResolver(this.uriResolver)
@@ -258,10 +290,7 @@ public final class DagnyTransformerFactory extends TransformerFactory {
             throw new NullPointerException("Feature name must not be null");
         }
         if (XMLConstants.FEATURE_SECURE_PROCESSING.equals(name)) {
-            synchronized (securityLock) {
-                this.secureProcessing = value;
-                rebuildSecurityPolicyLocked();
-            }
+            securityState.updateAndGet(s -> s.withSecureProcessing(value));
             return;
         }
         throw new TransformerConfigurationException("Unsupported TransformerFactory feature: " + name);
@@ -274,7 +303,7 @@ public final class DagnyTransformerFactory extends TransformerFactory {
         }
         return switch (name) {
             case StreamSource.FEATURE, StreamResult.FEATURE, SAXSource.FEATURE -> true;
-            case XMLConstants.FEATURE_SECURE_PROCESSING -> secureProcessing;
+            case XMLConstants.FEATURE_SECURE_PROCESSING -> securityState.get().secureProcessing();
             default -> false;
         };
     }
@@ -294,26 +323,17 @@ public final class DagnyTransformerFactory extends TransformerFactory {
             if (value != null && !(value instanceof String)) {
                 throw new IllegalArgumentException("ACCESS_EXTERNAL_DTD attribute must be a String");
             }
-            synchronized (securityLock) {
-                this.explicitAccessExternalDtd = (String) value;
-                rebuildSecurityPolicyLocked();
-            }
+            securityState.updateAndGet(s -> s.withExplicitAccessExternalDtd((String) value));
         } else if (XMLConstants.ACCESS_EXTERNAL_STYLESHEET.equals(name)) {
             if (value != null && !(value instanceof String)) {
                 throw new IllegalArgumentException("ACCESS_EXTERNAL_STYLESHEET attribute must be a String");
             }
-            synchronized (securityLock) {
-                this.explicitAccessExternalStylesheet = (String) value;
-                rebuildSecurityPolicyLocked();
-            }
+            securityState.updateAndGet(s -> s.withExplicitAccessExternalStylesheet((String) value));
         } else if (ACCESS_EXTERNAL_RESOURCES.equals(name)) {
             if (value != null && !(value instanceof String)) {
                 throw new IllegalArgumentException("access-external-resources attribute must be a String");
             }
-            synchronized (securityLock) {
-                this.explicitAccessExternalResources = (String) value;
-                rebuildSecurityPolicyLocked();
-            }
+            securityState.updateAndGet(s -> s.withExplicitAccessExternalResources((String) value));
         } else if ("static-parameters".equals(name) && value instanceof Map<?, ?> map) {
             ConcurrentHashMap<String, Sequence> next = new ConcurrentHashMap<>();
             for (var entry : map.entrySet()) {
@@ -341,11 +361,11 @@ public final class DagnyTransformerFactory extends TransformerFactory {
             throw new IllegalArgumentException("Attribute name must not be null");
         }
         if (XMLConstants.ACCESS_EXTERNAL_DTD.equals(name)) {
-            return securityPolicy.accessExternalDtd();
+            return securityState.get().policy().accessExternalDtd();
         } else if (XMLConstants.ACCESS_EXTERNAL_STYLESHEET.equals(name)) {
-            return securityPolicy.accessExternalStylesheet();
+            return securityState.get().policy().accessExternalStylesheet();
         } else if (ACCESS_EXTERNAL_RESOURCES.equals(name)) {
-            return securityPolicy.accessExternalResources();
+            return securityState.get().policy().accessExternalResources();
         } else if ("static-parameters".equals(name)) {
             return Map.copyOf(this.staticParameters);
         } else if ("streaming-fallback".equals(name)) {
