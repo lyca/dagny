@@ -7,8 +7,6 @@ import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.type.SequenceType;
 import java.math.BigInteger;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
@@ -19,28 +17,27 @@ import java.util.Objects;
  */
 public final class ArrayItem implements FunctionItem {
 
-    public static final ArrayItem EMPTY = new ArrayItem(Collections.emptyList());
+    public static final ArrayItem EMPTY = new ArrayItem(PersistentSequenceVector.EMPTY);
     private static final List<SequenceType> ARRAY_PARAM_TYPES = List.of(SequenceType.INTEGER);
 
-    private final List<Sequence> members;
+    private final PersistentSequenceVector members;
 
     public ArrayItem(List<Sequence> members) {
-        this.members = members != null ? Collections.unmodifiableList(new ArrayList<>(members)) : Collections.emptyList();
+        this.members = PersistentSequenceVector.fromList(members);
+    }
+
+    private ArrayItem(PersistentSequenceVector members) {
+        this.members = members;
     }
 
     public static ArrayItem of(Sequence... members) {
         if (members == null || members.length == 0) return EMPTY;
-        return new ArrayItem(List.of(members));
+        return new ArrayItem(PersistentSequenceVector.of(members));
     }
 
     public static ArrayItem ofItems(Sequence sequence) {
         if (sequence == null || sequence.isEmpty()) return EMPTY;
-        List<Sequence> list = new ArrayList<>();
-        SequenceIterator it = sequence.iterate();
-        while (it.hasNext()) {
-            list.add(it.next());
-        }
-        return new ArrayItem(list);
+        return new ArrayItem(PersistentSequenceVector.ofItems(sequence));
     }
 
     @Override
@@ -67,44 +64,39 @@ public final class ArrayItem implements FunctionItem {
         if (oneBasedIndex < 1 || oneBasedIndex > members.size()) {
             throw new DynamicError("FOAY0001", "Array index out of bounds: " + oneBasedIndex + " (size: " + members.size() + ")");
         }
-        List<Sequence> newMembers = new ArrayList<>(members);
-        newMembers.set(oneBasedIndex - 1, member != null ? member : EmptySequence.INSTANCE);
-        return new ArrayItem(newMembers);
+        return new ArrayItem(members.set(oneBasedIndex - 1, member));
     }
 
     public ArrayItem append(Sequence member) {
-        List<Sequence> newMembers = new ArrayList<>(members);
-        newMembers.add(member != null ? member : EmptySequence.INSTANCE);
-        return new ArrayItem(newMembers);
+        return new ArrayItem(members.append(member));
     }
 
     public ArrayItem insertBefore(int oneBasedIndex, Sequence member) {
         if (oneBasedIndex < 1 || oneBasedIndex > members.size() + 1) {
             throw new DynamicError("FOAY0001", "Array index out of bounds: " + oneBasedIndex + " (size: " + members.size() + ")");
         }
-        List<Sequence> newMembers = new ArrayList<>(members);
-        newMembers.add(oneBasedIndex - 1, member != null ? member : EmptySequence.INSTANCE);
-        return new ArrayItem(newMembers);
+        return new ArrayItem(members.insertAt(oneBasedIndex - 1, member));
     }
 
     public ArrayItem remove(int oneBasedIndex) {
         if (oneBasedIndex < 1 || oneBasedIndex > members.size()) {
             throw new DynamicError("FOAY0001", "Array index out of bounds: " + oneBasedIndex + " (size: " + members.size() + ")");
         }
-        List<Sequence> newMembers = new ArrayList<>(members);
-        newMembers.remove(oneBasedIndex - 1);
-        return new ArrayItem(newMembers);
+        return new ArrayItem(members.removeAt(oneBasedIndex - 1));
     }
 
     public ArrayItem subarray(int oneBasedStart, int length) {
-        if (oneBasedStart < 1 || oneBasedStart > members.size() + 1 || length < 0 || (oneBasedStart - 1 + length) > members.size()) {
+        int size = members.size();
+        if (oneBasedStart < 1 || oneBasedStart > size + 1 || length < 0 || length > size - (oneBasedStart - 1)) {
             throw new DynamicError("FOAY0001", "Array subarray out of bounds");
         }
-        return new ArrayItem(members.subList(oneBasedStart - 1, oneBasedStart - 1 + length));
+        if (length == 0) return EMPTY;
+        if (oneBasedStart == 1 && length == size) return this;
+        return new ArrayItem(members.subvector(oneBasedStart - 1, oneBasedStart - 1 + length));
     }
 
     public List<Sequence> members() {
-        return members;
+        return members.asList();
     }
 
     public Sequence flatten() {
@@ -121,7 +113,7 @@ public final class ArrayItem implements FunctionItem {
         while (it.hasNext()) {
             Item item = it.next();
             if (item instanceof ArrayItem nestedArray) {
-                for (Sequence subSeq : nestedArray.members()) {
+                for (Sequence subSeq : nestedArray.members) {
                     flattenSequence(subSeq, builder);
                 }
             } else {
@@ -203,9 +195,11 @@ public final class ArrayItem implements FunctionItem {
     @Override
     public String toString() {
         StringBuilder sb = new StringBuilder("[");
-        for (int i = 0; i < members.size(); i++) {
-            if (i > 0) sb.append(", ");
-            sb.append(members.get(i));
+        boolean first = true;
+        for (Sequence member : members) {
+            if (!first) sb.append(", ");
+            first = false;
+            sb.append(member);
         }
         sb.append("]");
         return sb.toString();
