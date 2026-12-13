@@ -14,9 +14,7 @@ import de.lyca.dagny.runtime.xdm.Sequence;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -47,10 +45,10 @@ public final class XdmKeyIndex<V> {
     private final List<Entry<V>> entries = new ArrayList<>();
     private final List<V> values = new ArrayList<>();
     private final List<V> unmodifiableValues = Collections.unmodifiableList(values);
-    private final Map<Integer, Object> primaryBuckets = new HashMap<>();
+    private final IntObjectHashMap<Object> primaryBuckets = new IntObjectHashMap<>();
 
     // Lazy secondary float-quantized index for mixed xs:float vs xs:integer/xs:decimal rounding boundaries.
-    private Map<Integer, Object> floatBuckets;
+    private IntObjectHashMap<Object> floatBuckets;
     private boolean hasFloat;
     private boolean hasInexactForFloat;
     private ZoneOffset implicitTz;
@@ -234,7 +232,7 @@ public final class XdmKeyIndex<V> {
 
     private void ensureFloatBuckets() {
         if (floatBuckets != null) return;
-        floatBuckets = new HashMap<>();
+        floatBuckets = new IntObjectHashMap<>(entries.size());
         for (Entry<V> e : entries) {
             if (e.compositeKey != null && (nanEqualsNan || !XdmKeyHashing.containsNaN(e.compositeKey))) {
                 putBucket(floatBuckets, sequenceHash(e.compositeKey, true), e);
@@ -245,11 +243,12 @@ public final class XdmKeyIndex<V> {
     }
 
     @SuppressWarnings("unchecked")
-    private static <V> void putBucket(Map<Integer, Object> map, int hash, Entry<V> entry) {
-        Object existing = map.get(hash);
+    private static <V> void putBucket(IntObjectHashMap<Object> map, int hash, Entry<V> entry) {
+        Object existing = map.putIfAbsent(hash, entry);
         if (existing == null) {
-            map.put(hash, entry);
-        } else if (existing instanceof Entry<?> first) {
+            return;
+        }
+        if (existing instanceof Entry<?> first) {
             List<Entry<V>> list = new ArrayList<>(4);
             list.add((Entry<V>) first);
             list.add(entry);
