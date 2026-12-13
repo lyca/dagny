@@ -7,6 +7,7 @@ import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.type.SequenceType;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Collections;
@@ -22,21 +23,21 @@ import java.util.Set;
  */
 public final class MapItem implements FunctionItem {
 
-    public static final MapItem EMPTY = new MapItem(EmptyNode.INSTANCE, 0, Collections.emptyMap());
+    public static final MapItem EMPTY = new MapItem(MapHamtNode.EmptyNode.INSTANCE, 0, Collections.emptyMap());
     private static final List<SequenceType> MAP_PARAM_TYPES = List.of(SequenceType.ANY_ATOMIC_TYPE);
 
-    private final HamtNode root;
+    private final MapHamtNode root;
     private final int size;
     private volatile Map<ItemKey, Sequence> cachedEntries;
 
     public MapItem(Map<ItemKey, Sequence> entries) {
         if (entries == null || entries.isEmpty()) {
-            this.root = EmptyNode.INSTANCE;
+            this.root = MapHamtNode.EmptyNode.INSTANCE;
             this.size = 0;
             this.cachedEntries = Collections.emptyMap();
         } else {
-            HamtNode r = EmptyNode.INSTANCE;
-            Box<Boolean> added = new Box<>(false);
+            MapHamtNode r = MapHamtNode.EmptyNode.INSTANCE;
+            boolean[] added = new boolean[1];
             for (Map.Entry<ItemKey, Sequence> e : entries.entrySet()) {
                 r = r.put(e.getKey(), e.getValue(), e.getKey().hashCode(), 0, added);
             }
@@ -46,7 +47,7 @@ public final class MapItem implements FunctionItem {
         }
     }
 
-    private MapItem(HamtNode root, int size, Map<ItemKey, Sequence> cachedEntries) {
+    private MapItem(MapHamtNode root, int size, Map<ItemKey, Sequence> cachedEntries) {
         this.root = root;
         this.size = size;
         this.cachedEntries = cachedEntries;
@@ -87,9 +88,9 @@ public final class MapItem implements FunctionItem {
             throw new TypeError("XPTY0004", "Function items cannot be used as map keys");
         }
         ItemKey ik = new ItemKey(key);
-        Box<Boolean> added = new Box<>(false);
-        HamtNode newRoot = root.put(ik, value != null ? value : EmptySequence.INSTANCE, ik.hashCode(), 0, added);
-        int newSize = added.value ? size + 1 : size;
+        boolean[] added = new boolean[1];
+        MapHamtNode newRoot = root.put(ik, value != null ? value : EmptySequence.INSTANCE, ik.hashCode(), 0, added);
+        int newSize = added[0] ? size + 1 : size;
         return new MapItem(newRoot, newSize, null);
     }
 
@@ -101,9 +102,9 @@ public final class MapItem implements FunctionItem {
             throw new TypeError("XPTY0004", "Map key cannot be a function item");
         }
         ItemKey ik = new ItemKey(key);
-        Box<Boolean> removed = new Box<>(false);
-        HamtNode newRoot = root.remove(ik, ik.hashCode(), 0, removed);
-        if (!removed.value) {
+        boolean[] removed = new boolean[1];
+        MapHamtNode newRoot = root.remove(ik, ik.hashCode(), 0, removed);
+        if (!removed[0]) {
             return this;
         }
         return new MapItem(newRoot, size - 1, null);
@@ -199,12 +200,29 @@ public final class MapItem implements FunctionItem {
         if (this == o) return true;
         if (!(o instanceof MapItem mapItem)) return false;
         if (this.size != mapItem.size) return false;
-        return Objects.equals(getEntries(), mapItem.getEntries());
+        if (this.size == 0 || this.root == mapItem.root) return true;
+        Map<ItemKey, Sequence> c1 = this.cachedEntries;
+        Map<ItemKey, Sequence> c2 = mapItem.cachedEntries;
+        if (c1 != null && c2 != null) {
+            return c1.equals(c2);
+        }
+        if (c1 != null) {
+            for (var e : c1.entrySet()) {
+                Sequence otherVal = mapItem.root.get(e.getKey(), e.getKey().hashCode(), 0);
+                if (otherVal == null || !Objects.equals(e.getValue(), otherVal)) return false;
+            }
+            return true;
+        }
+        return this.root.entriesMatch(mapItem.root);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(getEntries());
+        Map<ItemKey, Sequence> cached = this.cachedEntries;
+        if (cached != null) {
+            return Objects.hash(cached);
+        }
+        return 31 + root.entriesHashCode();
     }
 
     @Override
@@ -258,8 +276,8 @@ public final class MapItem implements FunctionItem {
 
         public MapItem build() {
             if (entries.isEmpty()) return EMPTY;
-            HamtNode root = EmptyNode.INSTANCE;
-            Box<Boolean> added = new Box<>(false);
+            MapHamtNode root = MapHamtNode.EmptyNode.INSTANCE;
+            boolean[] added = new boolean[1];
             for (var e : entries.entrySet()) {
                 root = root.put(e.getKey(), e.getValue(), e.getKey().hashCode(), 0, added);
             }
@@ -381,6 +399,22 @@ public final class MapItem implements FunctionItem {
             return i1.equals(i2);
         }
 
+        private static final double MIN_LONG_AS_DOUBLE = -0x1.0p63;
+        private static final double MAX_LONG_EXCLUSIVE_AS_DOUBLE = 0x1.0p63;
+        private static final BigDecimal BD_LONG_MIN = BigDecimal.valueOf(Long.MIN_VALUE);
+        private static final BigDecimal BD_LONG_MAX = BigDecimal.valueOf(Long.MAX_VALUE);
+
+        private static int mixInt64(long v) {
+            v ^= (v >>> 33);
+            v *= 0xff51afd7ed558ccdL;
+            v ^= (v >>> 33);
+            return (int) (v ^ (v >>> 32));
+        }
+
+        private static boolean isExactLongDouble(double d) {
+            return d >= MIN_LONG_AS_DOUBLE && d < MAX_LONG_EXCLUSIVE_AS_DOUBLE && Math.rint(d) == d;
+        }
+
         private static boolean numericSameKey(NumericItem n1, NumericItem n2) {
             boolean nan1 = NumericOperations.isNaN(n1);
             boolean nan2 = NumericOperations.isNaN(n2);
@@ -397,8 +431,27 @@ public final class MapItem implements FunctionItem {
             if (negInf1 || negInf2) {
                 return negInf1 && negInf2;
             }
-            if (n1 instanceof IntegerValue ix && n2 instanceof IntegerValue iy) {
-                return ix.value() == iy.value();
+            if (n1 instanceof IntegerValue ix) {
+                return switch (n2) {
+                    case IntegerValue iy -> ix.value() == iy.value();
+                    case DoubleValue(double d) -> isExactLongDouble(d) && ix.value() == (long) d;
+                    case FloatValue(float f) -> isExactLongDouble(f) && ix.value() == (long) (double) f;
+                    case DecimalValue(BigDecimal bd) ->
+                            bd.scale() == 0 && bd.precision() <= 18
+                                    ? ix.value() == bd.longValue()
+                                    : BigDecimal.valueOf(ix.value()).compareTo(bd) == 0;
+                    case BigIntegerValue bv -> {
+                        BigInteger bi = bv.value();
+                        yield bi.bitLength() <= 63 && ix.value() == bi.longValue();
+                    }
+                };
+            }
+            if (n2 instanceof IntegerValue iy) {
+                return numericSameKey(iy, n1);
+            }
+            if ((n1 instanceof DoubleValue || n1 instanceof FloatValue)
+                    && (n2 instanceof DoubleValue || n2 instanceof FloatValue)) {
+                return n1.asDouble() == n2.asDouble();
             }
             return toExactBigDecimal(n1).compareTo(toExactBigDecimal(n2)) == 0;
         }
@@ -429,12 +482,79 @@ public final class MapItem implements FunctionItem {
             };
         }
 
-        private static BigDecimal toCanonicalBigDecimal(NumericItem n) {
-            BigDecimal bd = toExactBigDecimal(n);
-            if (bd.compareTo(BigDecimal.ZERO) == 0) {
-                return BigDecimal.ZERO;
+        private static int numericHash(NumericItem n) {
+            return switch (n) {
+                case IntegerValue iv -> mixInt64(iv.value());
+                case BigIntegerValue bv -> {
+                    BigInteger bi = bv.value();
+                    if (bi.bitLength() <= 63) {
+                        yield mixInt64(bi.longValue());
+                    }
+                    double d = bi.doubleValue();
+                    if (Double.isFinite(d) && new BigDecimal(d).toBigInteger().equals(bi)) {
+                        yield Double.hashCode(d);
+                    }
+                    yield new BigDecimal(bi).stripTrailingZeros().hashCode();
+                }
+                case DoubleValue(double d) -> {
+                    if (Double.isNaN(d)) yield 0x7fc00000;
+                    if (d == Double.POSITIVE_INFINITY) yield 0x7f800000;
+                    if (d == Double.NEGATIVE_INFINITY) yield 0xff800000;
+                    if (isExactLongDouble(d)) yield mixInt64((long) d);
+                    yield Double.hashCode(d);
+                }
+                case FloatValue(float f) -> {
+                    if (Float.isNaN(f)) yield 0x7fc00000;
+                    if (f == Float.POSITIVE_INFINITY) yield 0x7f800000;
+                    if (f == Float.NEGATIVE_INFINITY) yield 0xff800000;
+                    double d = f;
+                    if (isExactLongDouble(d)) yield mixInt64((long) d);
+                    yield Double.hashCode(d);
+                }
+                case DecimalValue(BigDecimal bd) -> decimalHash(bd);
+            };
+        }
+
+        private static int decimalHash(BigDecimal bd) {
+            if (bd.signum() == 0) {
+                return mixInt64(0L);
             }
-            return bd.stripTrailingZeros();
+            int scale = bd.scale();
+            long intDigits = (long) bd.precision() - (long) scale;
+            if (scale <= 0) {
+                if (intDigits < 19 || (intDigits == 19 && bd.compareTo(BD_LONG_MIN) >= 0 && bd.compareTo(BD_LONG_MAX) <= 0)) {
+                    return mixInt64(scale == 0 ? bd.longValue() : bd.longValueExact());
+                }
+                return canonicalNonLongDecimalHash(bd, null);
+            }
+            if (intDigits > 0 && intDigits <= 19) {
+                BigDecimal stripped = bd.stripTrailingZeros();
+                if (stripped.scale() <= 0) {
+                    long sDigits = (long) stripped.precision() - (long) stripped.scale();
+                    if (sDigits < 19 || (sDigits == 19 && stripped.compareTo(BD_LONG_MIN) >= 0 && stripped.compareTo(BD_LONG_MAX) <= 0)) {
+                        return mixInt64(stripped.scale() == 0 ? stripped.longValue() : stripped.longValueExact());
+                    }
+                }
+                return canonicalNonLongDecimalHash(bd, stripped);
+            }
+            return canonicalNonLongDecimalHash(bd, null);
+        }
+
+        private static int canonicalNonLongDecimalHash(BigDecimal bd, BigDecimal preStripped) {
+            double d = bd.doubleValue();
+            if (Double.isFinite(d) && d != 0.0) {
+                long intDigits = (long) bd.precision() - (long) bd.scale();
+                if (intDigits >= -325 && intDigits <= 310) {
+                    BigDecimal stripped = preStripped != null ? preStripped : bd.stripTrailingZeros();
+                    if ((stripped.scale() <= 0 || Math.abs(d) < 0x1.0p52)
+                            && new BigDecimal(d).compareTo(stripped) == 0) {
+                        return Double.hashCode(d);
+                    }
+                    return stripped.hashCode();
+                }
+            }
+            BigDecimal stripped = preStripped != null ? preStripped : bd.stripTrailingZeros();
+            return stripped.hashCode();
         }
 
         private static boolean isStringLike(Item item) {
@@ -448,10 +568,7 @@ public final class MapItem implements FunctionItem {
         private static int computeHash(Item item) {
             if (item instanceof AtomicItem a) {
                 if (a instanceof NumericItem n) {
-                    if (NumericOperations.isNaN(n)) return 0x7fc00000;
-                    if (isPositiveInfinity(n)) return 0x7f800000;
-                    if (isNegativeInfinity(n)) return 0xff800000;
-                    return toCanonicalBigDecimal(n).hashCode();
+                    return numericHash(n);
                 }
 
                 if (isStringLike(a)) {
@@ -507,243 +624,6 @@ public final class MapItem implements FunctionItem {
             int m = g.month() != 0 ? g.month() : 1;
             int d = g.day() != 0 ? g.day() : 1;
             return LocalDate.of(y, m, d).atStartOfDay().atOffset(g.offset()).toInstant();
-        }
-    }
-
-    private static final class Box<T> {
-        T value;
-        Box(T value) { this.value = value; }
-    }
-
-    private sealed interface HamtNode permits EmptyNode, LeafNode, BitmapNode, CollisionNode {
-        Sequence get(ItemKey key, int hash, int shift);
-        HamtNode put(ItemKey key, Sequence value, int hash, int shift, Box<Boolean> added);
-        HamtNode remove(ItemKey key, int hash, int shift, Box<Boolean> removed);
-        void collectEntries(Map<ItemKey, Sequence> map);
-    }
-
-    private static final class EmptyNode implements HamtNode {
-        public static final EmptyNode INSTANCE = new EmptyNode();
-
-        @Override
-        public Sequence get(ItemKey key, int hash, int shift) {
-            return null;
-        }
-
-        @Override
-        public HamtNode put(ItemKey key, Sequence value, int hash, int shift, Box<Boolean> added) {
-            added.value = true;
-            return new LeafNode(key, value, hash);
-        }
-
-        @Override
-        public HamtNode remove(ItemKey key, int hash, int shift, Box<Boolean> removed) {
-            removed.value = false;
-            return this;
-        }
-
-        @Override
-        public void collectEntries(Map<ItemKey, Sequence> map) {
-        }
-    }
-
-    private static final class LeafNode implements HamtNode {
-        final ItemKey key;
-        final Sequence value;
-        final int hash;
-
-        LeafNode(ItemKey key, Sequence value, int hash) {
-            this.key = key;
-            this.value = value;
-            this.hash = hash;
-        }
-
-        @Override
-        public Sequence get(ItemKey key, int hash, int shift) {
-            if (this.hash == hash && this.key.equals(key)) {
-                return this.value;
-            }
-            return null;
-        }
-
-        @Override
-        public HamtNode put(ItemKey newKey, Sequence newValue, int newHash, int shift, Box<Boolean> added) {
-            if (this.hash == newHash && this.key.equals(newKey)) {
-                added.value = false;
-                if (this.value == newValue) return this;
-                return new LeafNode(newKey, newValue, newHash);
-            }
-            if (this.hash == newHash) {
-                added.value = true;
-                return new CollisionNode(newHash, new LeafNode[]{this, new LeafNode(newKey, newValue, newHash)});
-            }
-            int maskThis = 1 << ((this.hash >>> shift) & 0x1F);
-            BitmapNode bn = new BitmapNode(maskThis, new HamtNode[]{this});
-            return bn.put(newKey, newValue, newHash, shift, added);
-        }
-
-        @Override
-        public HamtNode remove(ItemKey key, int hash, int shift, Box<Boolean> removed) {
-            if (this.hash == hash && this.key.equals(key)) {
-                removed.value = true;
-                return EmptyNode.INSTANCE;
-            }
-            removed.value = false;
-            return this;
-        }
-
-        @Override
-        public void collectEntries(Map<ItemKey, Sequence> map) {
-            map.put(key, value);
-        }
-    }
-
-    private static final class CollisionNode implements HamtNode {
-        final int hash;
-        final LeafNode[] leaves;
-
-        CollisionNode(int hash, LeafNode[] leaves) {
-            this.hash = hash;
-            this.leaves = leaves;
-        }
-
-        @Override
-        public Sequence get(ItemKey key, int hash, int shift) {
-            if (this.hash != hash) return null;
-            for (LeafNode leaf : leaves) {
-                if (leaf.key.equals(key)) {
-                    return leaf.value;
-                }
-            }
-            return null;
-        }
-
-        @Override
-        public HamtNode put(ItemKey newKey, Sequence newValue, int newHash, int shift, Box<Boolean> added) {
-            if (this.hash == newHash) {
-                for (int i = 0; i < leaves.length; i++) {
-                    if (leaves[i].key.equals(newKey)) {
-                        added.value = false;
-                        if (leaves[i].value == newValue) return this;
-                        LeafNode[] copy = leaves.clone();
-                        copy[i] = new LeafNode(newKey, newValue, newHash);
-                        return new CollisionNode(hash, copy);
-                    }
-                }
-                added.value = true;
-                LeafNode[] newLeaves = new LeafNode[leaves.length + 1];
-                System.arraycopy(leaves, 0, newLeaves, 0, leaves.length);
-                newLeaves[leaves.length] = new LeafNode(newKey, newValue, newHash);
-                return new CollisionNode(hash, newLeaves);
-            }
-            int maskThis = 1 << ((this.hash >>> shift) & 0x1F);
-            BitmapNode bn = new BitmapNode(maskThis, new HamtNode[]{this});
-            return bn.put(newKey, newValue, newHash, shift, added);
-        }
-
-        @Override
-        public HamtNode remove(ItemKey key, int hash, int shift, Box<Boolean> removed) {
-            if (this.hash != hash) {
-                removed.value = false;
-                return this;
-            }
-            for (int i = 0; i < leaves.length; i++) {
-                if (leaves[i].key.equals(key)) {
-                    removed.value = true;
-                    if (leaves.length == 2) {
-                        return leaves[1 - i];
-                    }
-                    LeafNode[] newLeaves = new LeafNode[leaves.length - 1];
-                    System.arraycopy(leaves, 0, newLeaves, 0, i);
-                    System.arraycopy(leaves, i + 1, newLeaves, i, leaves.length - 1 - i);
-                    return new CollisionNode(hash, newLeaves);
-                }
-            }
-            removed.value = false;
-            return this;
-        }
-
-        @Override
-        public void collectEntries(Map<ItemKey, Sequence> map) {
-            for (LeafNode leaf : leaves) {
-                map.put(leaf.key, leaf.value);
-            }
-        }
-    }
-
-    private static final class BitmapNode implements HamtNode {
-        final int bitmap;
-        final HamtNode[] children;
-
-        BitmapNode(int bitmap, HamtNode[] children) {
-            this.bitmap = bitmap;
-            this.children = children;
-        }
-
-        @Override
-        public Sequence get(ItemKey key, int hash, int shift) {
-            int mask = 1 << ((hash >>> shift) & 0x1F);
-            if ((bitmap & mask) == 0) return null;
-            int index = Integer.bitCount(bitmap & (mask - 1));
-            return children[index].get(key, hash, shift + 5);
-        }
-
-        @Override
-        public HamtNode put(ItemKey newKey, Sequence newValue, int newHash, int shift, Box<Boolean> added) {
-            int mask = 1 << ((newHash >>> shift) & 0x1F);
-            int index = Integer.bitCount(bitmap & (mask - 1));
-            if ((bitmap & mask) == 0) {
-                added.value = true;
-                HamtNode[] newChildren = new HamtNode[children.length + 1];
-                System.arraycopy(children, 0, newChildren, 0, index);
-                newChildren[index] = new LeafNode(newKey, newValue, newHash);
-                System.arraycopy(children, index, newChildren, index + 1, children.length - index);
-                return new BitmapNode(bitmap | mask, newChildren);
-            }
-            HamtNode child = children[index];
-            HamtNode updated = child.put(newKey, newValue, newHash, shift + 5, added);
-            if (updated == child) return this;
-            HamtNode[] newChildren = children.clone();
-            newChildren[index] = updated;
-            return new BitmapNode(bitmap, newChildren);
-        }
-
-        @Override
-        public HamtNode remove(ItemKey key, int hash, int shift, Box<Boolean> removed) {
-            int mask = 1 << ((hash >>> shift) & 0x1F);
-            if ((bitmap & mask) == 0) {
-                removed.value = false;
-                return this;
-            }
-            int index = Integer.bitCount(bitmap & (mask - 1));
-            HamtNode child = children[index];
-            HamtNode updated = child.remove(key, hash, shift + 5, removed);
-            if (!removed.value) return this;
-            if (updated == EmptyNode.INSTANCE) {
-                if (children.length == 1) {
-                    return EmptyNode.INSTANCE;
-                }
-                if (children.length == 2 && shift > 0) {
-                    HamtNode other = children[1 - index];
-                    if (other instanceof LeafNode singleLeaf) {
-                        return singleLeaf;
-                    }
-                }
-                HamtNode[] newChildren = new HamtNode[children.length - 1];
-                System.arraycopy(children, 0, newChildren, 0, index);
-                System.arraycopy(children, index + 1, newChildren, index, children.length - index - 1);
-                return new BitmapNode(bitmap & ~mask, newChildren);
-            }
-            HamtNode[] newChildren = children.clone();
-            newChildren[index] = updated;
-            return new BitmapNode(bitmap, newChildren);
-        }
-
-        @Override
-        public void collectEntries(Map<ItemKey, Sequence> map) {
-            for (HamtNode child : children) {
-                child.collectEntries(map);
-            }
         }
     }
 }

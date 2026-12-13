@@ -14,6 +14,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 public class MapItemTest {
@@ -295,5 +296,123 @@ public class MapItemTest {
         assertThatThrownBy(() -> BuiltInFunctions.mapMerge(Sequence.of(m1, IntegerValue.of(42)), null))
                 .isInstanceOf(TypeError.class)
                 .hasMessageContaining("XPTY0004");
+    }
+
+    @Test
+    void zeroAllocNumericHashAndSameKeyExhaustiveContract() {
+        // 42 across all 5 numeric types
+        List<Item> fortyTwos = List.of(
+                IntegerValue.of(42),
+                BigIntegerValue.of(BigInteger.valueOf(42)),
+                DecimalValue.of("42"),
+                DecimalValue.of("42.00"),
+                DecimalValue.of("4.2e1"),
+                DoubleValue.of(42.0),
+                FloatValue.of(42.0f)
+        );
+        assertAllPairwiseEqualAndSameHash(fortyTwos);
+
+        // 0 across all representations including -0.0 and -0.0f
+        List<Item> zeros = List.of(
+                IntegerValue.ZERO,
+                BigIntegerValue.of(BigInteger.ZERO),
+                DecimalValue.ZERO,
+                DecimalValue.of("0.000"),
+                DoubleValue.ZERO,
+                DoubleValue.of(-0.0),
+                FloatValue.of(0.0f),
+                FloatValue.of(-0.0f)
+        );
+        assertAllPairwiseEqualAndSameHash(zeros);
+
+        // Long.MIN_VALUE across all 5 numeric types
+        List<Item> minLongs = List.of(
+                IntegerValue.of(Long.MIN_VALUE),
+                BigIntegerValue.of(BigInteger.valueOf(Long.MIN_VALUE)),
+                DecimalValue.of("-9223372036854775808"),
+                DecimalValue.of("-9223372036854775808.00"),
+                DoubleValue.of((double) Long.MIN_VALUE),
+                FloatValue.of((float) Long.MIN_VALUE)
+        );
+        assertAllPairwiseEqualAndSameHash(minLongs);
+
+        // Long.MAX_VALUE vs 2^63 (double rounding of Long.MAX_VALUE)
+        MapItem.ItemKey kLongMax = new MapItem.ItemKey(IntegerValue.of(Long.MAX_VALUE));
+        MapItem.ItemKey kDecLongMax = new MapItem.ItemKey(DecimalValue.of("9223372036854775807.0"));
+        MapItem.ItemKey kBigLongMax = new MapItem.ItemKey(BigIntegerValue.of(BigInteger.valueOf(Long.MAX_VALUE)));
+        assertThat(kLongMax).isEqualTo(kDecLongMax).isEqualTo(kBigLongMax);
+        assertThat(kLongMax.hashCode()).isEqualTo(kDecLongMax.hashCode()).isEqualTo(kBigLongMax.hashCode());
+
+        // 2^63 across double, float, BigInteger, Decimal (not equal to Long.MAX_VALUE!)
+        BigInteger two63 = BigInteger.ONE.shiftLeft(63);
+        List<Item> two63Items = List.of(
+                BigIntegerValue.of(two63),
+                DecimalValue.of(two63.toString()),
+                DecimalValue.of(two63 + ".0"),
+                DoubleValue.of((double) Long.MAX_VALUE),
+                FloatValue.of((float) Long.MAX_VALUE)
+        );
+        assertAllPairwiseEqualAndSameHash(two63Items);
+        assertThat(kLongMax).isNotEqualTo(new MapItem.ItemKey(DoubleValue.of((double) Long.MAX_VALUE)));
+
+        // 0.1 across Decimal, Double, Float (all 3 unequal!)
+        MapItem.ItemKey kDec01 = new MapItem.ItemKey(DecimalValue.of("0.1"));
+        MapItem.ItemKey kDbl01 = new MapItem.ItemKey(DoubleValue.of(0.1));
+        MapItem.ItemKey kFlt01 = new MapItem.ItemKey(FloatValue.of(0.1f));
+        assertThat(kDec01).isNotEqualTo(kDbl01).isNotEqualTo(kFlt01);
+        assertThat(kDbl01).isNotEqualTo(kFlt01);
+
+        // 0.5 across Decimal, Double, Float (all 3 equal!)
+        assertAllPairwiseEqualAndSameHash(List.of(
+                DecimalValue.of("0.5"),
+                DecimalValue.of("0.500"),
+                DoubleValue.of(0.5),
+                FloatValue.of(0.5f)
+        ));
+
+        // 10^100 across Decimal and BigInteger (equal, distinct from Double 1e100)
+        BigInteger googol = BigInteger.TEN.pow(100);
+        MapItem.ItemKey kBigGoogol = new MapItem.ItemKey(BigIntegerValue.of(googol));
+        MapItem.ItemKey kDecGoogol = new MapItem.ItemKey(DecimalValue.of("1e100"));
+        MapItem.ItemKey kDecGoogol2 = new MapItem.ItemKey(DecimalValue.of("10e99"));
+        MapItem.ItemKey kDblGoogol = new MapItem.ItemKey(DoubleValue.of(1e100));
+        assertThat(kBigGoogol).isEqualTo(kDecGoogol).isEqualTo(kDecGoogol2);
+        assertThat(kBigGoogol.hashCode()).isEqualTo(kDecGoogol.hashCode()).isEqualTo(kDecGoogol2.hashCode());
+        assertThat(kDblGoogol).isNotEqualTo(kBigGoogol).isNotEqualTo(kDecGoogol);
+    }
+
+    @Test
+    void mapEqualsAndHashCodeWithoutCachedEntriesMaterialization() {
+        MapItem dynamic1 = MapItem.EMPTY
+                .put(IntegerValue.of(1), StringValue.of("one"))
+                .put(DoubleValue.of(2.5), StringValue.of("two-half"))
+                .put(StringValue.of("k"), IntegerValue.of(99));
+        MapItem dynamic2 = MapItem.EMPTY
+                .put(StringValue.of("k"), IntegerValue.of(99))
+                .put(DecimalValue.of("1.0"), StringValue.of("one"))
+                .put(FloatValue.of(2.5f), StringValue.of("two-half"));
+        MapItem built = MapItem.builder()
+                .put(FloatValue.of(1.0f), StringValue.of("one"))
+                .put(DecimalValue.of("2.50"), StringValue.of("two-half"))
+                .put(StringValue.of("k"), IntegerValue.of(99))
+                .build();
+
+        assertThat(dynamic1).isEqualTo(dynamic2).isEqualTo(built);
+        assertThat(built).isEqualTo(dynamic1);
+        assertThat(dynamic1.hashCode()).isEqualTo(dynamic2.hashCode()).isEqualTo(built.hashCode());
+
+        MapItem diffVal = dynamic1.put(StringValue.of("k"), IntegerValue.of(100));
+        MapItem diffSize = dynamic1.remove(StringValue.of("k"));
+        assertThat(dynamic1).isNotEqualTo(diffVal).isNotEqualTo(diffSize);
+    }
+
+    private static void assertAllPairwiseEqualAndSameHash(List<Item> items) {
+        List<MapItem.ItemKey> keys = items.stream().map(MapItem.ItemKey::new).toList();
+        for (int i = 0; i < keys.size(); i++) {
+            for (int j = 0; j < keys.size(); j++) {
+                assertThat(keys.get(i)).isEqualTo(keys.get(j));
+                assertThat(keys.get(i).hashCode()).isEqualTo(keys.get(j).hashCode());
+            }
+        }
     }
 }
