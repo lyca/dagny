@@ -229,7 +229,7 @@ final class FunctionBytecodeCompiler {
 
         cob.aload(1);
         cob.loadConstant(fnIdx);
-        cob.loadConstant(paramCount + 8);
+        cob.loadConstant(paramCount);
         cob.loadConstant(hasPackage ? 1 : 0);
         cob.invokestatic(MethodDescriptors.CD_TRANSFORM_FUNCTION_HELPER, "enterFunction",
                 MethodTypeDesc.of(ConstantDescs.CD_boolean, MethodDescriptors.CD_CONTROLLER, ConstantDescs.CD_int,

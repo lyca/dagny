@@ -54,11 +54,14 @@ public final class RuntimeTemplateHelper {
         ctrl.pushGroupingContext(ruleRank >= 0
                 ? Controller.GroupingContext.ABSENT
                 : (!ctrl.groupingStack().isEmpty() ? ctrl.groupingStack().peek() : Controller.GroupingContext.ABSENT));
-        ctrl.pushTemplateFrame(16);
+        ctrl.pushTemplateFrame(0);
         Deque<Map<String, Sequence>> pendingStack = ctrl.pendingParamsStack();
         if (!pendingStack.isEmpty()) {
-            for (Map.Entry<String, Sequence> e : pendingStack.peek().entrySet()) {
-                ctrl.currentFrame().setParam(e.getKey(), e.getValue());
+            Map<String, Sequence> incoming = pendingStack.peek();
+            if (!incoming.isEmpty()) {
+                for (Map.Entry<String, Sequence> e : incoming.entrySet()) {
+                    ctrl.currentFrame().setParam(e.getKey(), e.getValue());
+                }
             }
         }
         pendingStack.push(new HashMap<>());

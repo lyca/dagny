@@ -15,10 +15,12 @@ import java.util.Map;
  */
 public final class Frame {
 
+    private static final Sequence[] EMPTY_SLOTS = new Sequence[0];
+
     private Sequence[] slots;
-    private final Map<String, Sequence> namedVariables = new HashMap<>();
-    private final Map<String, Sequence> parameters = new HashMap<>();
-    private final Map<String, Sequence> tunnelParameters;
+    private Map<String, Sequence> namedVariables;
+    private Map<String, Sequence> parameters;
+    private Map<String, Sequence> tunnelParameters;
     private final Frame parent;
     private final boolean scopeFrame;
 
@@ -33,18 +35,18 @@ public final class Frame {
     private Frame(Frame parent, int initialSlotCapacity, Map<String, Sequence> initialParams, Map<String, Sequence> tunnelParams, boolean scopeFrame) {
         this.parent = parent;
         this.scopeFrame = scopeFrame;
-        this.slots = new Sequence[Math.max(16, initialSlotCapacity)];
+        this.slots = initialSlotCapacity > 0 ? new Sequence[initialSlotCapacity] : EMPTY_SLOTS;
         if (initialParams != null && !initialParams.isEmpty()) {
             for (Map.Entry<String, Sequence> entry : initialParams.entrySet()) {
                 setParam(entry.getKey(), entry.getValue());
             }
         }
         if (tunnelParams != null) {
-            this.tunnelParameters = new HashMap<>(tunnelParams);
+            this.tunnelParameters = tunnelParams.isEmpty() ? null : new HashMap<>(tunnelParams);
         } else if (parent != null) {
             this.tunnelParameters = parent.tunnelParameters;
         } else {
-            this.tunnelParameters = new HashMap<>();
+            this.tunnelParameters = null;
         }
     }
 
@@ -53,21 +55,21 @@ public final class Frame {
     }
 
     public Frame(Frame parent) {
-        this(parent, 16, null, null, false);
+        this(parent, 0, null, null, false);
     }
 
     public Frame() {
-        this(null, 16, null, null, false);
+        this(null, 0, null, null, false);
     }
 
     public static Frame forClosure(Frame parent, Sequence[] capturedSlots, Map<String, Sequence> capturedVars, int minSlots) {
-        int cap = Math.max(16, Math.max(minSlots, capturedSlots != null ? capturedSlots.length : 0));
+        int cap = Math.max(minSlots, capturedSlots != null ? capturedSlots.length : 0);
         Frame f = new Frame(parent, cap);
         if (capturedSlots != null && capturedSlots.length > 0) {
             System.arraycopy(capturedSlots, 0, f.slots, 0, capturedSlots.length);
         }
         if (capturedVars != null && !capturedVars.isEmpty()) {
-            f.namedVariables.putAll(capturedVars);
+            f.namedVariables = new HashMap<>(capturedVars);
         }
         return f;
     }
@@ -84,7 +86,11 @@ public final class Frame {
      */
     public void setSlot(int slot, Sequence value) {
         if (slot >= slots.length) {
-            slots = Arrays.copyOf(slots, Math.max(slot + 1, slots.length * 2));
+            if (slots.length == 0) {
+                slots = new Sequence[Math.max(4, slot + 1)];
+            } else {
+                slots = Arrays.copyOf(slots, Math.max(slot + 1, slots.length * 2));
+            }
         }
         slots[slot] = value;
     }
@@ -112,27 +118,31 @@ public final class Frame {
     public Sequence[] slotsSnapshot() {
         if (scopeFrame && parent != null) {
             Sequence[] parentSnap = parent.slotsSnapshot();
-            if (parentSnap == null) {
-                return slots != null ? slots.clone() : null;
+            if (parentSnap == null || parentSnap.length == 0) {
+                return slots.length == 0 ? EMPTY_SLOTS : slots.clone();
             }
-            int len = Math.max(parentSnap.length, slots != null ? slots.length : 0);
+            if (slots.length == 0) {
+                return parentSnap;
+            }
+            int len = Math.max(parentSnap.length, slots.length);
             Sequence[] merged = Arrays.copyOf(parentSnap, len);
-            if (slots != null) {
-                for (int i = 0; i < slots.length; i++) {
-                    if (slots[i] != null) {
-                        merged[i] = slots[i];
-                    }
+            for (int i = 0; i < slots.length; i++) {
+                if (slots[i] != null) {
+                    merged[i] = slots[i];
                 }
             }
             return merged;
         }
-        return slots != null ? slots.clone() : null;
+        return slots.length == 0 ? EMPTY_SLOTS : slots.clone();
     }
 
     /**
      * Binds a named variable into this frame. Supports Clark notation and local-name fallbacks.
      */
     public void setVariable(String name, Sequence value) {
+        if (namedVariables == null) {
+            namedVariables = new HashMap<>(4);
+        }
         namedVariables.put(name, value);
         if (name != null) {
             if (name.startsWith("Q{") && name.contains("}")) {
@@ -150,7 +160,11 @@ public final class Frame {
      */
     public Sequence getVariable(String name) {
         for (Frame curr = this; curr != null; curr = curr.parent) {
-            Sequence val = curr.namedVariables.get(name);
+            Map<String, Sequence> vars = curr.namedVariables;
+            if (vars == null) {
+                continue;
+            }
+            Sequence val = vars.get(name);
             if (val != null) {
                 return val;
             }
@@ -159,9 +173,9 @@ public final class Frame {
                     // explicitly qualified EQName: do not fallback to unqualified local name
                 } else if (name.contains(":")) {
                     String local = name.substring(name.indexOf(':') + 1);
-                    val = curr.namedVariables.get("*:" + local);
+                    val = vars.get("*:" + local);
                     if (val == null) {
-                        val = curr.namedVariables.get(local);
+                        val = vars.get(local);
                     }
                     if (val != null) {
                         return val;
@@ -183,14 +197,18 @@ public final class Frame {
      * Checks whether a variable is locally defined in this frame.
      */
     public boolean hasLocalVariable(String name) {
-        if (namedVariables.containsKey(name)) return true;
+        Map<String, Sequence> vars = namedVariables;
+        if (vars == null) {
+            return false;
+        }
+        if (vars.containsKey(name)) return true;
         if (name != null) {
             if (name.startsWith("Q{") && name.contains("}")) {
                 String local = name.substring(name.indexOf('}') + 1);
-                if (namedVariables.containsKey(local)) return true;
+                if (vars.containsKey(local)) return true;
             } else if (name.contains(":")) {
                 String local = name.substring(name.indexOf(':') + 1);
-                if (namedVariables.containsKey(local)) return true;
+                if (vars.containsKey(local)) return true;
             }
         }
         return false;
@@ -200,14 +218,18 @@ public final class Frame {
      * Checks whether a parameter was passed directly to this frame.
      */
     public boolean hasLocalParam(String name) {
-        if (parameters.containsKey(name)) return true;
+        Map<String, Sequence> params = parameters;
+        if (params == null) {
+            return false;
+        }
+        if (params.containsKey(name)) return true;
         if (name != null) {
             if (name.startsWith("Q{") && name.contains("}")) {
                 String local = name.substring(name.indexOf('}') + 1);
-                if (parameters.containsKey(local)) return true;
+                if (params.containsKey(local)) return true;
             } else if (name.contains(":")) {
                 String local = name.substring(name.indexOf(':') + 1);
-                if (parameters.containsKey(local)) return true;
+                if (params.containsKey(local)) return true;
             }
         }
         return false;
@@ -217,6 +239,9 @@ public final class Frame {
      * Sets a template/function parameter in this frame.
      */
     public void setParam(String name, Sequence value) {
+        if (parameters == null) {
+            parameters = new HashMap<>(4);
+        }
         parameters.put(name, value);
         if (name != null) {
             if (name.startsWith("Q{") && name.contains("}")) {
@@ -233,27 +258,30 @@ public final class Frame {
      * Gets a template/function parameter from this frame.
      */
     public Sequence getParam(String name) {
-        return parameters.get(name);
+        return parameters != null ? parameters.get(name) : null;
     }
 
     /**
      * Returns an unmodifiable view of all parameters in this frame.
      */
     public Map<String, Sequence> getParameters() {
-        return Map.copyOf(parameters);
+        return parameters == null || parameters.isEmpty() ? Map.of() : Map.copyOf(parameters);
     }
 
     /**
      * Returns an unmodifiable view of all named variables defined directly in this frame.
      */
     public Map<String, Sequence> getNamedVariables() {
-        return Map.copyOf(namedVariables);
+        return namedVariables == null || namedVariables.isEmpty() ? Map.of() : Map.copyOf(namedVariables);
     }
 
     /**
      * Sets a tunnel parameter into the tunnel parameter map.
      */
     public void setTunnelParam(String name, Sequence value) {
+        if (tunnelParameters == null) {
+            tunnelParameters = new HashMap<>(4);
+        }
         tunnelParameters.put(name, value);
         if (name != null) {
             if (name.startsWith("Q{") && name.contains("}")) {
@@ -270,10 +298,14 @@ public final class Frame {
      * Gets a tunnel parameter.
      */
     public Sequence getTunnelParam(String name) {
-        Sequence val = tunnelParameters.get(name);
+        Map<String, Sequence> tunnels = tunnelParameters;
+        if (tunnels == null) {
+            return null;
+        }
+        Sequence val = tunnels.get(name);
         if (val == null && name != null && name.contains(":")) {
             String local = name.substring(name.indexOf(':') + 1);
-            val = tunnelParameters.get("*:" + local);
+            val = tunnels.get("*:" + local);
         }
         return val;
     }
@@ -282,28 +314,61 @@ public final class Frame {
      * Returns an unmodifiable view of all tunnel parameters in this frame.
      */
     public Map<String, Sequence> getTunnelParameters() {
-        return Map.copyOf(tunnelParameters);
+        return tunnelParameters == null || tunnelParameters.isEmpty() ? Map.of() : Map.copyOf(tunnelParameters);
     }
 
     /**
      * Clears slots, named variables, and parameters in this frame.
      */
     public void clear() {
-        Arrays.fill(slots, null);
-        namedVariables.clear();
-        parameters.clear();
+        if (slots.length > 0) {
+            Arrays.fill(slots, null);
+        }
+        if (namedVariables != null) {
+            namedVariables.clear();
+        }
+        if (parameters != null) {
+            parameters.clear();
+        }
     }
 
     /**
      * Returns a snapshot map of all visible named variables across this frame and all parent frames.
      */
     public Map<String, Sequence> allVariables() {
-        Map<String, Sequence> result = new HashMap<>();
-        if (parent != null) {
-            result.putAll(parent.allVariables());
+        boolean any = false;
+        for (Frame curr = this; curr != null; curr = curr.parent) {
+            if ((curr.parameters != null && !curr.parameters.isEmpty())
+                    || (curr.namedVariables != null && !curr.namedVariables.isEmpty())) {
+                any = true;
+                break;
+            }
         }
-        result.putAll(parameters);
-        result.putAll(namedVariables);
+        if (!any) {
+            return Map.of();
+        }
+        Map<String, Sequence> result = new HashMap<>();
+        collectVariablesInto(result);
         return result;
+    }
+
+    private void collectVariablesInto(Map<String, Sequence> target) {
+        if (parent != null) {
+            parent.collectVariablesInto(target);
+        }
+        if (parameters != null && !parameters.isEmpty()) {
+            target.putAll(parameters);
+        }
+        if (namedVariables != null && !namedVariables.isEmpty()) {
+            target.putAll(namedVariables);
+        }
+    }
+
+    int slotCapacity() {
+        return slots.length;
+    }
+
+    boolean hasAllocatedMaps() {
+        return namedVariables != null || parameters != null || tunnelParameters != null;
     }
 }

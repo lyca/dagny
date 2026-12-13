@@ -150,7 +150,7 @@ public record FunctionDefinition(
 
         boolean prevDynamicEvaluation = ctrl.dynamicEvaluation();
         ctrl.setDynamicEvaluation(false);
-        ctrl.pushTemplateFrame(params.size() + 8);
+        ctrl.pushTemplateFrame(params.size());
         TransformRuntime.pushTunnelParams();
         TransformRuntime.pushMode("#default");
         ctrl.tunnelStack().peek().clear();

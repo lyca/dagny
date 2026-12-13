@@ -13,31 +13,71 @@ import de.lyca.dagny.runtime.xdm.NodeSequence;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
 public final class IterateRuntime {
     private IterateRuntime() {}
 
-    private static final class IterateScope {
-        private final Map<Integer, Sequence> slotParams = new HashMap<>();
-        private final Map<String, Sequence> namedParams = new HashMap<>();
+    static final class IterateScope {
+        private static final int[] EMPTY_INDICES = new int[0];
+        private static final Sequence[] EMPTY_VALUES = new Sequence[0];
+
+        private int[] slotIndices = EMPTY_INDICES;
+        private Sequence[] slotValues = EMPTY_VALUES;
+        private int slotCount;
+        private Map<String, Sequence> namedParams;
 
         void put(int slotIndex, String name, Sequence val) {
             if (slotIndex >= 0) {
-                slotParams.put(slotIndex, val);
+                for (int i = 0; i < slotCount; i++) {
+                    if (slotIndices[i] == slotIndex) {
+                        slotValues[i] = val;
+                        return;
+                    }
+                }
+                if (slotCount == slotIndices.length) {
+                    int newCap = slotIndices.length == 0 ? 4 : slotIndices.length * 2;
+                    slotIndices = slotIndices.length == 0 ? new int[newCap] : Arrays.copyOf(slotIndices, newCap);
+                    slotValues = slotValues.length == 0 ? new Sequence[newCap] : Arrays.copyOf(slotValues, newCap);
+                }
+                slotIndices[slotCount] = slotIndex;
+                slotValues[slotCount] = val;
+                slotCount++;
             } else if (name != null) {
+                if (namedParams == null) {
+                    namedParams = new HashMap<>(4);
+                }
                 namedParams.put(name, val);
             }
         }
 
         void applyTo(Frame frame) {
-            for (var e : slotParams.entrySet()) {
-                frame.setSlot(e.getKey(), e.getValue());
+            for (int i = 0; i < slotCount; i++) {
+                frame.setSlot(slotIndices[i], slotValues[i]);
             }
-            for (var e : namedParams.entrySet()) {
-                frame.setVariable(e.getKey(), e.getValue());
+            if (namedParams != null && !namedParams.isEmpty()) {
+                for (var e : namedParams.entrySet()) {
+                    frame.setVariable(e.getKey(), e.getValue());
+                }
             }
+        }
+
+        void reset() {
+            Arrays.fill(slotValues, 0, slotCount, null);
+            slotCount = 0;
+            if (namedParams != null) {
+                namedParams.clear();
+            }
+        }
+
+        int slotCount() {
+            return slotCount;
+        }
+
+        boolean hasNamedParamsMap() {
+            return namedParams != null;
         }
     }
 

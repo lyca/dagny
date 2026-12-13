@@ -46,7 +46,7 @@ public final class FrameManager {
     public FrameManager(Controller owner, Controller.VariableBinder defaultBinder) {
         this.owner = owner;
         this.variableBinder = defaultBinder != null ? defaultBinder : ParamAndVariableHelper.VARIABLE_BINDER;
-        this.globalFrame = new Frame(null, 32);
+        this.globalFrame = new Frame(null, 0);
         this.frames.push(this.globalFrame);
         this.tunnelStack.push(new HashMap<>());
         this.pendingParamsStack.push(new HashMap<>());
@@ -80,7 +80,7 @@ public final class FrameManager {
         return frame;
     }
 
-    public Frame pushScopeFrame() { return pushScopeFrame(16); }
+    public Frame pushScopeFrame() { return pushScopeFrame(0); }
 
     public void pushScope() {
         pushScopeFrame();
