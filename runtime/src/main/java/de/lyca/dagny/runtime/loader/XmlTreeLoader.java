@@ -3,9 +3,7 @@
 
 package de.lyca.dagny.runtime.loader;
 
-import com.ctc.wstx.api.WstxInputProperties;
 import com.ctc.wstx.exc.WstxLazyException;
-import com.ctc.wstx.stax.WstxInputFactory;
 import de.lyca.dagny.runtime.nodestore.AdaptiveNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.DtdMetadata;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
@@ -86,7 +84,7 @@ public final class XmlTreeLoader {
     public XmlTreeLoader(NamePool namePool, boolean trackSourceLocations, XmlSecurityPolicy securityPolicy) {
         this.namePool = Objects.requireNonNull(namePool);
         this.securityPolicy = Objects.requireNonNull(securityPolicy, "securityPolicy must not be null");
-        this.inputFactory = createFactory(this.securityPolicy);
+        this.inputFactory = WoodstoxFactoryCache.forTree(this.securityPolicy);
         this.trackSourceLocations = trackSourceLocations;
     }
 
@@ -145,20 +143,6 @@ public final class XmlTreeLoader {
             return new AdaptiveNodeStoreBuilder(namePool, offheapThresholdBytes);
         }
         return new FlatNodeStoreBuilder(namePool);
-    }
-
-    private static XMLInputFactory2 createFactory(XmlSecurityPolicy policy) {
-        WstxInputFactory factory = new WstxInputFactory();
-        factory.setProperty(XMLInputFactory2.IS_SUPPORTING_EXTERNAL_ENTITIES, policy.allowsAnyExternalDtd());
-        factory.setProperty(XMLInputFactory2.SUPPORT_DTD, Boolean.TRUE);
-        factory.setXMLResolver(DtdMetadata.createDtdResolver(policy));
-        // Optimize for speed and direct buffer access
-        factory.setProperty(XMLInputFactory2.P_INTERN_NAMES, Boolean.TRUE);
-        factory.setProperty(XMLInputFactory2.P_INTERN_NS_URIS, Boolean.TRUE);
-        factory.setProperty(WstxInputProperties.P_MAX_ENTITY_COUNT, policy.maxEntityCount());
-        factory.setProperty(WstxInputProperties.P_MAX_ENTITY_DEPTH, policy.maxEntityDepth());
-        factory.setProperty(WstxInputProperties.P_MAX_ATTRIBUTE_SIZE, policy.maxAttributeSize());
-        return factory;
     }
 
     public FlatNodeStore load(Reader reader) throws XMLStreamException {

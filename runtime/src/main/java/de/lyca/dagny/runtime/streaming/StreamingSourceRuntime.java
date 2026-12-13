@@ -3,13 +3,11 @@
 
 package de.lyca.dagny.runtime.streaming;
 
-import com.ctc.wstx.api.WstxInputProperties;
-import com.ctc.wstx.stax.WstxInputFactory;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.loader.SafeHttpLoader;
 import de.lyca.dagny.runtime.loader.WhitespaceFilter;
+import de.lyca.dagny.runtime.loader.WoodstoxFactoryCache;
 import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
-import de.lyca.dagny.runtime.nodestore.DtdMetadata;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
@@ -46,22 +44,11 @@ public final class StreamingSourceRuntime {
     }
 
     /**
-     * Creates a Woodstox XMLInputFactory2 instance enforcing the given {@link XmlSecurityPolicy}.
+     * Returns a pre-configured Woodstox XMLInputFactory2 instance enforcing the given {@link XmlSecurityPolicy}.
      */
     public static XMLInputFactory2 createInputFactory(XmlSecurityPolicy policy) {
         Objects.requireNonNull(policy, "policy must not be null");
-        XMLInputFactory2 factory = new WstxInputFactory();
-        factory.setProperty(XMLInputFactory2.IS_NAMESPACE_AWARE, Boolean.TRUE);
-        factory.setProperty(XMLInputFactory2.IS_COALESCING, Boolean.TRUE);
-        factory.setProperty(XMLInputFactory2.P_INTERN_NAMES, Boolean.TRUE);
-        factory.setProperty(XMLInputFactory2.P_INTERN_NS_URIS, Boolean.TRUE);
-        factory.setProperty(XMLInputFactory2.IS_SUPPORTING_EXTERNAL_ENTITIES, policy.allowsAnyExternalDtd());
-        factory.setProperty(XMLInputFactory2.SUPPORT_DTD, Boolean.TRUE);
-        factory.setXMLResolver(DtdMetadata.createDtdResolver(policy));
-        factory.setProperty(WstxInputProperties.P_MAX_ATTRIBUTE_SIZE, policy.maxAttributeSize());
-        factory.setProperty(WstxInputProperties.P_MAX_ENTITY_COUNT, policy.maxEntityCount());
-        factory.setProperty(WstxInputProperties.P_MAX_ENTITY_DEPTH, policy.maxEntityDepth());
-        return factory;
+        return WoodstoxFactoryCache.forStreaming(policy);
     }
 
     /**
