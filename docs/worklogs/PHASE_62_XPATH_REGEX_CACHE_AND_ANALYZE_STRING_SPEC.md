@@ -45,18 +45,15 @@ Beachte zwingend die folgenden **Arbeits- und Architekturregeln**:
    - `./scripts/gradle_compact.py check`
    - Commit: `perf(runtime): add bounded XPathRegexCache and eliminate inline Pattern.compile in hot paths`
 
-### Schritt 62.2: `XTDE1150` & Vereinheitlichung in `GroupingRuntime.doPrepareAnalyzeStringSegments` (`MEDIUM-SPEC2`)
-1. **Umstellung von [`GroupingRuntime.java`](file:///projects/dagny/runtime/src/main/java/de/lyca/dagny/runtime/grouping/GroupingRuntime.java#L449-L506):**
+### Schritt 62.2: Vereinheitlichung in `GroupingRuntime.doPrepareAnalyzeStringSegments` & Spec-Verifikation (`MEDIUM-SPEC2`)
+1. **Spec- & W3C-Audit-Befund (Korrektur gegenüber ursprünglicher Annahme):**
+   - **Zero-Length-Match (`XTDE1150`):** `XTDE1150` war ausschließlich eine XSLT-2.0-Regel und wurde in **XSLT 3.0 §15.2** abgeschafft (vgl. W3C-Testsuite `error-1150a.xsl`: *"regex matches zero-length string. No longer an error in 3.0"*, `spec="XSLT20"`). Die XSLT-3.0-Tests `analyze-string-090b` (`regex="^[\t ]*$"`), `analyze-string-091b` (`regex=""`) und `analyze-string-092` (`spec="XSLT30+"`) verlangen ausdrücklich, dass Zero-Length-Matches in `xsl:analyze-string` erlaubt sind (53/53 = 100 % in `expected-pass.txt`). Daher wird in `GroupingRuntime` **kein** `XTDE1150` geworfen; `FORX0003` bleibt für F&O 3.1 (`fn:replace`, `fn:tokenize`, `fn:analyze-string`) über das gecachte `CompiledRegex.matchesEmpty()` aktiv.
+   - **Wiederholte Flags:** Gemäß **F&O 3.1 §5.6.2** und **XSLT 3.0 §15.2** (*"Letters may appear in any order and may be repeated"*) sowie W3C-Test `analyze-string-071` (`flags="mixxxm"`, `flags="ssmixxxm"`) sind doppelte gültige Flags zulässig; nur unbekannte Zeichen werfen `FORX0001` bzw. `XTDE1145`.
+   - **Leerer Eingabestring (`select=""` / `select="()"`):** Nach Validierung von `regex` (`XTDE1140`) und `flags` (`XTDE1145`) liefert `doPrepareAnalyzeStringSegments` bei leerem Eingabestring sofort eine leere Segmentliste, sodass gemäß XSLT 3.0 §15.2 weder `xsl:matching-substring` noch `xsl:non-matching-substring` ausgeführt werden.
+2. **Umstellung von [`GroupingRuntime.java`](file:///projects/dagny/runtime/src/main/java/de/lyca/dagny/runtime/grouping/GroupingRuntime.java#L430-L500):**
    - Ersetze den duplizierten Flag-/Compile-Block durch `XPathRegexCache.parseFlags(flagsStr, "XTDE1145")` und `XPathRegexCache.compile(regexStr, patternFlags, "XTDE1140")`.
-   - Ergänze den fehlenden XSLT-3.0-§15.2-Check:
-     ```java
-     if (compiled.matchesEmpty()) {
-         throw new DynamicError("XTDE1150",
-                 "Regular expression in xsl:analyze-string must not match a zero-length string: " + regexStr);
-     }
-     ```
-2. **W3C-Verifikation & Tests:**
-   - Prüfe `./scripts/gradle_compact.py :test-harness:w3cTest -PtestSet="analyze-string"` auf neue Progressionen (insb. `XTDE1150`-Tests) und Null Regressionen.
-   - Ergänze dedizierte Tests für `xsl:analyze-string` mit statischem und dynamischem (`regex="{$r}"`) Zero-Length-Pattern (`""`, `"a*"`, `"(foo)?"`) → erwartet `DynamicError("XTDE1150")`, sowie invalide Flags (`XTDE1145`) und invaliden Regex (`XTDE1140`).
+3. **W3C-Verifikation & Tests:**
+   - `./scripts/gradle_compact.py :test-harness:w3cTest -PtestSet="analyze-string"` → 53/53 (100.0 %), Null Regressionen; `error-1140a` und `error-1145a` grün.
+   - Dedizierte Tests in [`AnalyzeStringTest.java`](file:///projects/dagny/compiler/src/test/java/de/lyca/dagny/compiler/codegen/AnalyzeStringTest.java) für statische/dynamische Zero-Length-Pattern (XSLT-3.0-konform erlaubt + leerer Input → leere Ausgabe), wiederholte Flags (`flags="iixx"`), invalide Flags (`XTDE1145`) und invalide Regexes inkl. XPath-Translator-Fehler (`XTDE1140`).
    - `./scripts/gradle_compact.py check`
-   - Commit: `fix(runtime): enforce XTDE1150 zero-length match check and use XPathRegexCache in xsl:analyze-string`
+   - Commit: `refactor(runtime): unify xsl:analyze-string regex caching via XPathRegexCache`

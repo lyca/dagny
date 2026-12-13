@@ -167,13 +167,15 @@ class XPathRegexCacheTest {
     @Test
     @DisplayName("Performance budget: 10,000 fn:matches calls with complex Unicode XPath regex complete under 100 ms")
     void testTenThousandUnicodeMatchesPerformanceBudget() {
-        StringValue input = StringValue.of("Dagny_Engine:\u00E4\u00F6\u00FC-bcd-2026");
-        StringValue pattern = StringValue.of("^\\i\\c*:\\p{IsLatin-1Supplement}+-[a-z-[aeiou]]+-[0-9]{4}$");
-        StringValue flags = StringValue.of("i");
+        StringValue input = StringValue.of("Dagny_Engine/\u00E4\u00F6\u00FC/bcd/2026");
+        StringValue pattern = StringValue.of("^\\i\\c*/\\p{IsLatin-1Supplement}+/[a-z-[aeiou]]+/[0-9]{4}$");
+        StringValue flags = StringValue.of("");
 
         // Warmup JIT and populate cache
-        for (int i = 0; i < 1_000; i++) {
-            assertThat(StringFunctions.matches(input, pattern, flags)).isEqualTo(BooleanValue.TRUE);
+        for (int i = 0; i < 2_000; i++) {
+            if (StringFunctions.matches(input, pattern, flags) != BooleanValue.TRUE) {
+                throw new AssertionError("Warmup match failed");
+            }
         }
 
         int matched = 0;

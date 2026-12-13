@@ -9,7 +9,7 @@ import de.lyca.dagny.runtime.collation.CollationRegistry;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
-import de.lyca.dagny.runtime.fn.regex.XPathRegexTranslator;
+import de.lyca.dagny.runtime.fn.regex.XPathRegexCache;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.CompiledBodyRef;
 import de.lyca.dagny.runtime.transform.Controller;
@@ -431,13 +431,15 @@ public final class GroupingRuntime {
         }
         controller = resolveController(controller);
         Sequence seq = controller != null ? controller.evalSequence(store, contextNode, selectAst) : Sequence.empty();
+        String inputStr;
         if (seq == null || seq.isEmpty()) {
-            return Collections.emptyList();
+            inputStr = "";
+        } else {
+            if (seq.size() > 1) {
+                throw new TypeError("XPTY0004", "select expression in xsl:analyze-string evaluated to a sequence of more than one item");
+            }
+            inputStr = BuiltInFunctions.requireStringOrUntyped(seq);
         }
-        if (seq.size() > 1) {
-            throw new TypeError("XPTY0004", "select expression in xsl:analyze-string evaluated to a sequence of more than one item");
-        }
-        String inputStr = BuiltInFunctions.requireStringOrUntyped(seq);
 
         String regexStr = evaluateAvts
                 ? ((controller != null && regexAvt != null) ? controller.evaluateAvt(store, contextNode, regexAvt) : (regexAvt != null ? regexAvt : ""))
@@ -446,33 +448,11 @@ public final class GroupingRuntime {
                 ? ((flagsAvt != null && !flagsAvt.isEmpty() && controller != null) ? controller.evaluateAvt(store, contextNode, flagsAvt) : (flagsAvt != null ? flagsAvt : ""))
                 : (flagsAvt != null ? flagsAvt : "");
 
-        int patternFlags = 0;
-        boolean quote = false;
-        for (int i = 0; i < flagsStr.length(); i++) {
-            char f = flagsStr.charAt(i);
-            switch (f) {
-                case 's' -> patternFlags |= Pattern.DOTALL;
-                case 'm' -> patternFlags |= Pattern.MULTILINE;
-                case 'i' -> {
-                    patternFlags |= Pattern.CASE_INSENSITIVE;
-                    patternFlags |= Pattern.UNICODE_CASE;
-                }
-                case 'x' -> patternFlags |= Pattern.COMMENTS;
-                case 'q' -> quote = true;
-                default -> throw new DynamicError("XTDE1145", "Invalid regex flag: '" + f + "'");
-            }
-        }
-
-        Pattern pattern;
-        try {
-            if (quote) {
-                pattern = Pattern.compile(regexStr, Pattern.LITERAL | (patternFlags & ~Pattern.COMMENTS) | Pattern.UNIX_LINES);
-            } else {
-                String translated = XPathRegexTranslator.translate(regexStr, patternFlags);
-                pattern = Pattern.compile(translated, (patternFlags & ~Pattern.COMMENTS) | Pattern.UNIX_LINES);
-            }
-        } catch (Exception e) {
-            throw new DynamicError("XTDE1140", "Invalid regular expression: " + regexStr, e);
+        int patternFlags = XPathRegexCache.parseFlags(flagsStr, "XTDE1145");
+        // XSLT 3.0 §15.2 permits regexes that match a zero-length string (XTDE1150 was removed after XSLT 2.0).
+        Pattern pattern = XPathRegexCache.compile(regexStr, patternFlags, "XTDE1140").pattern();
+        if (inputStr.isEmpty()) {
+            return Collections.emptyList();
         }
 
         Matcher m = pattern.matcher(inputStr);
