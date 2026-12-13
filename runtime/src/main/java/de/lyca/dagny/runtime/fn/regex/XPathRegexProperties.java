@@ -4,6 +4,10 @@
 package de.lyca.dagny.runtime.fn.regex;
 
 import java.lang.Character.UnicodeBlock;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
 import java.util.Set;
 import de.lyca.dagny.runtime.error.DynamicError;
 
@@ -189,5 +193,59 @@ public final class XPathRegexProperties {
             }
         }
         return true;
+    }
+
+    /**
+     * Computes the parent capturing-group index for each capturing group (1-based) in an XPath regex.
+     * Index 0 is unused; index {@code g} holds the enclosing capturing group number (or 0 for top-level).
+     */
+    static int[] computeGroupParents(String regex) {
+        List<Integer> parents = new ArrayList<>();
+        parents.add(0);
+        Deque<Integer> openCapturing = new ArrayDeque<>();
+        Deque<Boolean> allGroups = new ArrayDeque<>();
+        int inCharClass = 0;
+        int len = regex.length();
+
+        for (int i = 0; i < len; i++) {
+            char c = regex.charAt(i);
+            if (c == '\\') {
+                i++;
+                continue;
+            }
+            if (inCharClass > 0) {
+                if (c == ']') {
+                    inCharClass--;
+                } else if (c == '-' && i + 1 < len && regex.charAt(i + 1) == '[') {
+                    inCharClass++;
+                    i++;
+                }
+                continue;
+            }
+            if (c == '[') {
+                inCharClass++;
+            } else if (c == '(') {
+                if (i + 2 < len && regex.charAt(i + 1) == '?' && regex.charAt(i + 2) == ':') {
+                    allGroups.push(false);
+                    i += 2;
+                } else {
+                    int gNum = parents.size();
+                    int parent = openCapturing.isEmpty() ? 0 : openCapturing.peek();
+                    parents.add(parent);
+                    openCapturing.push(gNum);
+                    allGroups.push(true);
+                }
+            } else if (c == ')') {
+                if (!allGroups.isEmpty() && allGroups.pop() && !openCapturing.isEmpty()) {
+                    openCapturing.pop();
+                }
+            }
+        }
+
+        int[] result = new int[parents.size()];
+        for (int i = 0; i < parents.size(); i++) {
+            result[i] = parents.get(i);
+        }
+        return result;
     }
 }

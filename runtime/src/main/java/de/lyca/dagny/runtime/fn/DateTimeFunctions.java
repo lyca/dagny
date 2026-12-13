@@ -89,7 +89,7 @@ public final class DateTimeFunctions {
                 hasTz = true;
                 currentOffsetSecs = 0;
             } else {
-                Matcher m = Pattern.compile("([+-])(\\d\\d):(\\d\\d)$").matcher(raw);
+                Matcher m = DateValue.OFFSET_SUFFIX_PATTERN.matcher(raw);
                 if (m.find()) {
                     hasTz = true;
                     int sign = m.group(1).equals("-") ? -1 : 1;
@@ -132,7 +132,7 @@ public final class DateTimeFunctions {
                 hasTz = true;
                 currentOffsetSecs = 0;
             } else {
-                Matcher m = Pattern.compile("([+-])(\\d\\d):(\\d\\d)$").matcher(raw);
+                Matcher m = DateValue.OFFSET_SUFFIX_PATTERN.matcher(raw);
                 if (m.find()) {
                     hasTz = true;
                     int sign = m.group(1).equals("-") ? -1 : 1;
@@ -176,7 +176,7 @@ public final class DateTimeFunctions {
                 hasTz = true;
                 currentOffsetSecs = 0;
             } else {
-                Matcher m = Pattern.compile("([+-])(\\d\\d):(\\d\\d)$").matcher(raw);
+                Matcher m = DateValue.OFFSET_SUFFIX_PATTERN.matcher(raw);
                 if (m.find()) {
                     hasTz = true;
                     int sign = m.group(1).equals("-") ? -1 : 1;

@@ -23,7 +23,7 @@ import de.lyca.dagny.runtime.xdm.SequenceIterator;
 import de.lyca.dagny.runtime.xdm.StringValue;
 import de.lyca.dagny.runtime.xdm.UntypedAtomic;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
-import de.lyca.dagny.runtime.fn.regex.XPathRegexTranslator;
+import de.lyca.dagny.runtime.fn.regex.XPathRegexCache;
 import java.util.regex.Pattern;
 import java.util.regex.Matcher;
 import de.lyca.dagny.runtime.collation.Collation;
@@ -389,30 +389,7 @@ public final class StringFunctions {
     }
 
     public static int parseRegexFlagString(String f) {
-        if (f == null || f.isEmpty()) {
-            return 0;
-        }
-        int flags = 0;
-        boolean[] seen = new boolean[128];
-        for (int i = 0; i < f.length(); i++) {
-            char ch = f.charAt(i);
-            if (ch >= 128 || seen[ch]) {
-                throw new DynamicError("FORX0001", "Invalid or duplicate regex flag: '" + ch + "'");
-            }
-            seen[ch] = true;
-            switch (ch) {
-                case 's' -> flags |= Pattern.DOTALL;
-                case 'm' -> flags |= Pattern.MULTILINE;
-                case 'i' -> {
-                    flags |= Pattern.CASE_INSENSITIVE;
-                    flags |= Pattern.UNICODE_CASE;
-                }
-                case 'x' -> flags |= Pattern.COMMENTS;
-                case 'q' -> flags |= Pattern.LITERAL;
-                default -> throw new DynamicError("FORX0001", "Invalid regex flag: '" + ch + "'");
-            }
-        }
-        return flags;
+        return XPathRegexCache.parseFlags(f, "FORX0001");
     }
 
     private static String requireNonEmptySingleString(Sequence seq, String paramName) {
@@ -422,19 +399,8 @@ public final class StringFunctions {
         return BuiltInFunctions.requireStringOrUntyped(seq);
     }
 
-    private static Pattern compileXPathRegex(String regex, int flags) {
-        int javaFlags = (flags & ~Pattern.COMMENTS) | Pattern.UNIX_LINES;
-        try {
-            if ((flags & Pattern.LITERAL) != 0) {
-                return Pattern.compile(regex, javaFlags);
-            }
-            String translated = XPathRegexTranslator.translate(regex, flags);
-            return Pattern.compile(translated, javaFlags);
-        } catch (DynamicError e) {
-            throw e;
-        } catch (Exception e) {
-            throw new DynamicError("FORX0002", "Invalid regular expression: " + regex, e);
-        }
+    private static XPathRegexCache.CompiledRegex compileXPathRegex(String regex, int flags) {
+        return XPathRegexCache.compile(regex, flags, "FORX0002");
     }
 
     public static Sequence matches(Sequence inputSeq, Sequence patternSeq) {
@@ -450,7 +416,7 @@ public final class StringFunctions {
         String regex = requireNonEmptySingleString(patternSeq, "pattern");
         int flags = parseRegexFlagString(flagsStr);
         String input = (inputSeq == null || inputSeq.isEmpty()) ? "" : BuiltInFunctions.requireStringOrUntyped(inputSeq);
-        Pattern pattern = compileXPathRegex(regex, flags);
+        Pattern pattern = compileXPathRegex(regex, flags).pattern();
         return BooleanValue.of(pattern.matcher(input).find());
     }
 
@@ -469,10 +435,11 @@ public final class StringFunctions {
         int flags = parseRegexFlagString(flagsStr);
         boolean isQuote = (flags & Pattern.LITERAL) != 0;
 
-        Pattern pattern = compileXPathRegex(regex, flags);
-        if (pattern.matcher("").matches()) {
+        XPathRegexCache.CompiledRegex compiled = compileXPathRegex(regex, flags);
+        if (compiled.matchesEmpty()) {
             throw new DynamicError("FORX0003", "Pattern in fn:replace matches a zero-length string: " + regex);
         }
+        Pattern pattern = compiled.pattern();
 
         if (!isQuote) {
             validateReplacementString(replacement);
@@ -586,10 +553,11 @@ public final class StringFunctions {
     private static Sequence tokenizeWithFlags(Sequence inputSeq, Sequence patternSeq, String flagsStr) {
         String pattern = requireNonEmptySingleString(patternSeq, "pattern");
         int flags = parseRegexFlagString(flagsStr);
-        Pattern p = compileXPathRegex(pattern, flags);
-        if (p.matcher("").matches()) {
+        XPathRegexCache.CompiledRegex compiled = compileXPathRegex(pattern, flags);
+        if (compiled.matchesEmpty()) {
             throw new DynamicError("FORX0003", "Pattern in fn:tokenize matches empty string");
         }
+        Pattern p = compiled.pattern();
         if (inputSeq == null || inputSeq.isEmpty()) {
             return EmptySequence.INSTANCE;
         }

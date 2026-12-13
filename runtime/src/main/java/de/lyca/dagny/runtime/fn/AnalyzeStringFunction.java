@@ -5,8 +5,7 @@ package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.TypeError;
-import de.lyca.dagny.runtime.fn.regex.XPathRegexProperties;
-import de.lyca.dagny.runtime.fn.regex.XPathRegexTranslator;
+import de.lyca.dagny.runtime.fn.regex.XPathRegexCache;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NamePool;
@@ -14,10 +13,8 @@ import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.Deque;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -36,32 +33,14 @@ public final class AnalyzeStringFunction {
         String regexStr = extractRequiredString(patternSeq, "second");
         String flagsStr = extractFlagsString(flagsSeq);
 
-        int flags = StringFunctions.parseRegexFlagString(flagsStr);
-        boolean isQuote = (flags & Pattern.LITERAL) != 0;
-        int compileFlags = (flags & ~Pattern.COMMENTS) | Pattern.UNIX_LINES;
-
-        Pattern pattern;
-        try {
-            if (isQuote) {
-                pattern = Pattern.compile(regexStr, compileFlags);
-            } else {
-                String translated = XPathRegexTranslator.translate(regexStr, flags);
-                pattern = Pattern.compile(translated, compileFlags);
-            }
-        } catch (DynamicError e) {
-            throw e;
-        } catch (Exception e) {
-            throw new DynamicError("FORX0002", "Invalid regular expression in fn:analyze-string(): " + regexStr, e);
-        }
-
-        if (pattern.matcher("").matches()) {
+        int flags = XPathRegexCache.parseFlags(flagsStr, "FORX0001");
+        XPathRegexCache.CompiledRegex compiled = XPathRegexCache.compile(regexStr, flags, "FORX0002");
+        if (compiled.matchesEmpty()) {
             throw new DynamicError("FORX0003", "Regular expression in fn:analyze-string() must not match a zero-length string: " + regexStr);
         }
 
-        String groupRegex = (!isQuote && (flags & Pattern.COMMENTS) != 0)
-                ? XPathRegexProperties.stripCommentsWhitespace(regexStr)
-                : regexStr;
-        int[] parentOf = isQuote ? new int[1] : computeGroupParents(groupRegex);
+        Pattern pattern = compiled.pattern();
+        int[] parentOf = compiled.groupParents();
 
         Controller ctrl = Controller.current();
         NamePool pool = ctrl != null ? ctrl.namePool() : NamePool.getDefault();
@@ -177,57 +156,5 @@ public final class AnalyzeStringFunction {
         if (cursor < rangeEnd) {
             builder.addText(input.substring(cursor, rangeEnd));
         }
-    }
-
-    private static int[] computeGroupParents(String regex) {
-        List<Integer> parents = new ArrayList<>();
-        parents.add(0); // index 0 unused
-        Deque<Integer> openCapturing = new ArrayDeque<>();
-        Deque<Boolean> allGroups = new ArrayDeque<>();
-        int inCharClass = 0;
-        int len = regex.length();
-
-        for (int i = 0; i < len; i++) {
-            char c = regex.charAt(i);
-            if (c == '\\') {
-                i++;
-                continue;
-            }
-            if (inCharClass > 0) {
-                if (c == ']') {
-                    inCharClass--;
-                } else if (c == '-' && i + 1 < len && regex.charAt(i + 1) == '[') {
-                    inCharClass++;
-                    i++;
-                }
-                continue;
-            }
-            if (c == '[') {
-                inCharClass++;
-            } else if (c == '(') {
-                if (i + 2 < len && regex.charAt(i + 1) == '?' && regex.charAt(i + 2) == ':') {
-                    allGroups.push(false);
-                    i += 2;
-                } else {
-                    int gNum = parents.size();
-                    int parent = openCapturing.isEmpty() ? 0 : openCapturing.peek();
-                    parents.add(parent);
-                    openCapturing.push(gNum);
-                    allGroups.push(true);
-                }
-            } else if (c == ')') {
-                if (!allGroups.isEmpty() && allGroups.pop()) {
-                    if (!openCapturing.isEmpty()) {
-                        openCapturing.pop();
-                    }
-                }
-            }
-        }
-
-        int[] result = new int[parents.size()];
-        for (int i = 0; i < parents.size(); i++) {
-            result[i] = parents.get(i);
-        }
-        return result;
     }
 }

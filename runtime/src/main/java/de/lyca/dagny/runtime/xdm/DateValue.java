@@ -20,6 +20,8 @@ public record DateValue(LocalDate asLocalDate, ZoneOffset offset, String rawStri
             "^(-?(?:0[0-9]{3}|[1-9][0-9]{3,}))-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])(Z|(?:[+-](?:0[0-9]|1[0-3]):[0-5][0-9])|(?:[+-]14:00))?$"
     );
 
+    public static final Pattern OFFSET_SUFFIX_PATTERN = Pattern.compile("([+-])(\\d\\d):(\\d\\d)$");
+
     public DateValue(LocalDate asLocalDate, String rawString) {
         this(asLocalDate, parseOffset(rawString), rawString);
     }
@@ -73,7 +75,7 @@ public record DateValue(LocalDate asLocalDate, ZoneOffset offset, String rawStri
     public static ZoneOffset parseOffset(String tzStr) {
         if (tzStr == null || tzStr.isEmpty()) return null;
         if ("Z".equals(tzStr)) return ZoneOffset.UTC;
-        Matcher m = Pattern.compile("([+-])(\\d\\d):(\\d\\d)$").matcher(tzStr);
+        Matcher m = OFFSET_SUFFIX_PATTERN.matcher(tzStr);
         if (m.find()) {
             int sign = "-".equals(m.group(1)) ? -1 : 1;
             int h = Integer.parseInt(m.group(2));
