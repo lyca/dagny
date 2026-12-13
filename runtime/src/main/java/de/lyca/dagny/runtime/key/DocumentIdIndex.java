@@ -83,7 +83,7 @@ final class DocumentIdIndex {
         if (idMap != null) {
             return idMap;
         }
-        if (dtd == null && idLocalCode < 0) {
+        if (dtd == null && (idLocalCode < 0 || xmlUriCode < 0)) {
             idMap = Map.of();
             return idMap;
         }
@@ -93,12 +93,11 @@ final class DocumentIdIndex {
             if (store.getNodeKind(nodeId) != NodeKind.ATTRIBUTE) {
                 continue;
             }
-            boolean isId = hasDtd
-                    ? (dtd.isIdAttribute(nodeId)
-                            || (idLocalCode >= 0
-                                    && store.getLocalNameCode(nodeId) == idLocalCode
-                                    && store.getUriCode(nodeId) == xmlUriCode))
-                    : (store.getLocalNameCode(nodeId) == idLocalCode);
+            boolean isXmlId = idLocalCode >= 0
+                    && xmlUriCode >= 0
+                    && store.getLocalNameCode(nodeId) == idLocalCode
+                    && store.getUriCode(nodeId) == xmlUriCode;
+            boolean isId = hasDtd ? (dtd.isIdAttribute(nodeId) || isXmlId) : isXmlId;
             if (!isId) {
                 continue;
             }

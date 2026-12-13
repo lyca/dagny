@@ -452,4 +452,37 @@ class KeyRuntimeIndexTest {
         assertThat(hitP2InSub2.size()).isEqualTo(1);
         assertThat(hitP2InSub2.head().stringValue()).isEqualTo("urn:two");
     }
+
+    @Test
+    void dtdLessDocumentMatchesOnlyXmlIdNotUnqualifiedOrOtherNamespaceId() {
+        FlatNodeStoreBuilder b = FlatNodeStore.builder();
+        b.startDocument();
+        b.startElement("root");
+        b.startElement("a");
+        b.addAttribute("id", "x");
+        b.endElement();
+        b.startElement("b");
+        b.addAttribute("xml", NamePool.NS_XML, "id", "y");
+        b.endElement();
+        b.startElement("c");
+        b.addAttribute("p", "urn:t", "id", "z");
+        b.endElement();
+        b.endElement();
+        b.endDocument();
+        FlatNodeStore store = b.build();
+
+        Controller ctrl = new Controller();
+
+        assertThat(KeyRuntime.lookupId(ctrl, store, 0, StringValue.of("x"), null).isEmpty()).isTrue();
+        assertThat(KeyRuntime.lookupId(ctrl, store, 0, StringValue.of("z"), null).isEmpty()).isTrue();
+        Sequence hitY = KeyRuntime.lookupId(ctrl, store, 0, StringValue.of("y"), null);
+        assertThat(hitY.size()).isEqualTo(1);
+        assertThat(store.getLocalName(((NodeItem) hitY.head()).nodeId())).isEqualTo("b");
+
+        assertThat(KeyRuntime.lookupElementWithId(ctrl, store, 0, StringValue.of("x"), null).isEmpty()).isTrue();
+        assertThat(KeyRuntime.lookupElementWithId(ctrl, store, 0, StringValue.of("z"), null).isEmpty()).isTrue();
+        Sequence ewiY = KeyRuntime.lookupElementWithId(ctrl, store, 0, StringValue.of("y"), null);
+        assertThat(ewiY.size()).isEqualTo(1);
+        assertThat(store.getLocalName(((NodeItem) ewiY.head()).nodeId())).isEqualTo("b");
+    }
 }

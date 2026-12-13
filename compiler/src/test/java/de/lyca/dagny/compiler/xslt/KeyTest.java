@@ -144,6 +144,9 @@ public class KeyTest {
                 """;
 
         String xml = """
+                <!DOCTYPE doc [
+                    <!ATTLIST section id ID #IMPLIED>
+                ]>
                 <doc>
                     <section id="sec1"><title>Section One</title></section>
                     <section id="sec2"><title>Section Two</title></section>
