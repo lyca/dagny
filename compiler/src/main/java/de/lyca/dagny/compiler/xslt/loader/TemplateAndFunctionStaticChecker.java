@@ -135,24 +135,12 @@ final class TemplateAndFunctionStaticChecker {
                 for (XsltInstruction child : target.body()) {
                     if (child instanceof ParamInstruction p && !p.tunnel()) {
                         declaredNonTunnelParams.put(p.name(), p);
-                        if (p.name().contains(":")) {
-                            declaredNonTunnelParams.put(p.name().substring(p.name().indexOf(':') + 1), p);
-                        } else if (p.name().startsWith("Q{") && p.name().contains("}")) {
-                            declaredNonTunnelParams.put(p.name().substring(p.name().indexOf('}') + 1), p);
-                        }
                     }
                 }
                 if (call.withParams() != null) {
                     for (WithParamInstruction wp : call.withParams()) {
                         if (!wp.tunnel()) {
                             ParamInstruction targetParam = declaredNonTunnelParams.get(wp.name());
-                            if (targetParam == null && wp.name() != null) {
-                                if (wp.name().contains(":")) {
-                                    targetParam = declaredNonTunnelParams.get(wp.name().substring(wp.name().indexOf(':') + 1));
-                                } else if (wp.name().startsWith("Q{") && wp.name().contains("}")) {
-                                    targetParam = declaredNonTunnelParams.get(wp.name().substring(wp.name().indexOf('}') + 1));
-                                }
-                            }
                             if (targetParam == null) {
                                 if (backwardsCompatible || target.backwardsCompatible()) {
                                     continue;
@@ -185,19 +173,9 @@ final class TemplateAndFunctionStaticChecker {
                         boolean supplied = false;
                         if (call.withParams() != null) {
                             for (WithParamInstruction wp : call.withParams()) {
-                                if (!wp.tunnel()) {
-                                    String wpName = wp.name();
-                                    String pName = p.name();
-                                    if (wpName.equals(pName)) {
-                                        supplied = true;
-                                        break;
-                                    }
-                                    String wpLocal = wpName.contains(":") ? wpName.substring(wpName.indexOf(':') + 1) : (wpName.startsWith("Q{") && wpName.contains("}") ? wpName.substring(wpName.indexOf('}') + 1) : wpName);
-                                    String pLocal = pName.contains(":") ? pName.substring(pName.indexOf(':') + 1) : (pName.startsWith("Q{") && pName.contains("}") ? pName.substring(pName.indexOf('}') + 1) : pName);
-                                    if (wpLocal.equals(pLocal)) {
-                                        supplied = true;
-                                        break;
-                                    }
+                                if (!wp.tunnel() && wp.name().equals(p.name())) {
+                                    supplied = true;
+                                    break;
                                 }
                             }
                         }

@@ -136,6 +136,13 @@ public final class Frame {
         return slots.length == 0 ? EMPTY_SLOTS : slots.clone();
     }
 
+    private static String normalizeKey(String name) {
+        if (name != null && name.startsWith("Q{}")) {
+            return name.substring(3);
+        }
+        return name;
+    }
+
     /**
      * Binds a named variable into this frame. Supports Clark notation and local-name fallbacks.
      */
@@ -143,13 +150,14 @@ public final class Frame {
         if (namedVariables == null) {
             namedVariables = new HashMap<>(4);
         }
-        namedVariables.put(name, value);
-        if (name != null) {
-            if (name.startsWith("Q{") && name.contains("}")) {
-                String local = name.substring(name.indexOf('}') + 1);
+        String key = normalizeKey(name);
+        namedVariables.put(key, value);
+        if (key != null) {
+            if (key.startsWith("Q{") && key.contains("}")) {
+                String local = key.substring(key.indexOf('}') + 1);
                 namedVariables.putIfAbsent("*:" + local, value);
-            } else if (name.contains(":")) {
-                String local = name.substring(name.indexOf(':') + 1);
+            } else if (key.contains(":")) {
+                String local = key.substring(key.indexOf(':') + 1);
                 namedVariables.putIfAbsent("*:" + local, value);
             }
         }
@@ -159,20 +167,21 @@ public final class Frame {
      * Looks up a named variable in this frame, delegating to parent frames if not present.
      */
     public Sequence getVariable(String name) {
+        String key = normalizeKey(name);
         for (Frame curr = this; curr != null; curr = curr.parent) {
             Map<String, Sequence> vars = curr.namedVariables;
             if (vars == null) {
                 continue;
             }
-            Sequence val = vars.get(name);
+            Sequence val = vars.get(key);
             if (val != null) {
                 return val;
             }
-            if (name != null) {
-                if (name.startsWith("Q{") && name.contains("}")) {
+            if (key != null) {
+                if (key.startsWith("Q{") && key.contains("}")) {
                     // explicitly qualified EQName: do not fallback to unqualified local name
-                } else if (name.contains(":")) {
-                    String local = name.substring(name.indexOf(':') + 1);
+                } else if (key.contains(":")) {
+                    String local = key.substring(key.indexOf(':') + 1);
                     val = vars.get("*:" + local);
                     if (val == null) {
                         val = vars.get(local);
@@ -201,14 +210,17 @@ public final class Frame {
         if (vars == null) {
             return false;
         }
-        if (vars.containsKey(name)) return true;
-        if (name != null) {
-            if (name.startsWith("Q{") && name.contains("}")) {
-                String local = name.substring(name.indexOf('}') + 1);
-                if (vars.containsKey(local)) return true;
-            } else if (name.contains(":")) {
-                String local = name.substring(name.indexOf(':') + 1);
-                if (vars.containsKey(local)) return true;
+        String key = normalizeKey(name);
+        if (vars.containsKey(key)) {
+            return true;
+        }
+        if (key != null) {
+            if (key.startsWith("Q{") && key.contains("}")) {
+                // explicitly qualified EQName: do not fallback to unqualified local name
+                return false;
+            } else if (key.contains(":")) {
+                String local = key.substring(key.indexOf(':') + 1);
+                return vars.containsKey("*:" + local);
             }
         }
         return false;
@@ -222,17 +234,7 @@ public final class Frame {
         if (params == null) {
             return false;
         }
-        if (params.containsKey(name)) return true;
-        if (name != null) {
-            if (name.startsWith("Q{") && name.contains("}")) {
-                String local = name.substring(name.indexOf('}') + 1);
-                if (params.containsKey(local)) return true;
-            } else if (name.contains(":")) {
-                String local = name.substring(name.indexOf(':') + 1);
-                if (params.containsKey(local)) return true;
-            }
-        }
-        return false;
+        return params.containsKey(normalizeKey(name));
     }
 
     /**
@@ -242,23 +244,14 @@ public final class Frame {
         if (parameters == null) {
             parameters = new HashMap<>(4);
         }
-        parameters.put(name, value);
-        if (name != null) {
-            if (name.startsWith("Q{") && name.contains("}")) {
-                String local = name.substring(name.indexOf('}') + 1);
-                parameters.putIfAbsent(local, value);
-            } else if (name.contains(":")) {
-                String local = name.substring(name.indexOf(':') + 1);
-                parameters.putIfAbsent(local, value);
-            }
-        }
+        parameters.put(normalizeKey(name), value);
     }
 
     /**
      * Gets a template/function parameter from this frame.
      */
     public Sequence getParam(String name) {
-        return parameters != null ? parameters.get(name) : null;
+        return parameters != null ? parameters.get(normalizeKey(name)) : null;
     }
 
     /**
@@ -282,16 +275,7 @@ public final class Frame {
         if (tunnelParameters == null) {
             tunnelParameters = new HashMap<>(4);
         }
-        tunnelParameters.put(name, value);
-        if (name != null) {
-            if (name.startsWith("Q{") && name.contains("}")) {
-                String local = name.substring(name.indexOf('}') + 1);
-                tunnelParameters.putIfAbsent("*:" + local, value);
-            } else if (name.contains(":")) {
-                String local = name.substring(name.indexOf(':') + 1);
-                tunnelParameters.putIfAbsent("*:" + local, value);
-            }
-        }
+        tunnelParameters.put(normalizeKey(name), value);
     }
 
     /**
@@ -302,12 +286,7 @@ public final class Frame {
         if (tunnels == null) {
             return null;
         }
-        Sequence val = tunnels.get(name);
-        if (val == null && name != null && name.contains(":")) {
-            String local = name.substring(name.indexOf(':') + 1);
-            val = tunnels.get("*:" + local);
-        }
-        return val;
+        return tunnels.get(normalizeKey(name));
     }
 
     /**

@@ -252,4 +252,56 @@ class FrameTest {
         assertThat(fresh.slotCapacity()).isZero();
         assertThat(fresh.hasAllocatedMaps()).isFalse();
     }
+
+    @Test
+    @DisplayName("Strict QName isolation for Frame parameters, local variables, and tunnel parameters")
+    void testStrictQNameIsolation() {
+        Frame f = new Frame();
+
+        // Qualified param must never pollute unqualified local name or another namespace
+        f.setParam("Q{urn:a}x", StringValue.of("from-a"));
+        assertThat(f.getParam("Q{urn:a}x")).isEqualTo(StringValue.of("from-a"));
+        assertThat(f.hasLocalParam("Q{urn:a}x")).isTrue();
+        assertThat(f.getParam("x")).isNull();
+        assertThat(f.hasLocalParam("x")).isFalse();
+        assertThat(f.getParam("Q{}x")).isNull();
+        assertThat(f.hasLocalParam("Q{}x")).isFalse();
+        assertThat(f.getParam("Q{urn:b}x")).isNull();
+        assertThat(f.hasLocalParam("Q{urn:b}x")).isFalse();
+
+        // Unqualified param and Q{}x are equivalent, and isolated from qualified namespaces
+        f.setParam("y", StringValue.of("plain-y"));
+        assertThat(f.getParam("y")).isEqualTo(StringValue.of("plain-y"));
+        assertThat(f.getParam("Q{}y")).isEqualTo(StringValue.of("plain-y"));
+        assertThat(f.hasLocalParam("y")).isTrue();
+        assertThat(f.hasLocalParam("Q{}y")).isTrue();
+        assertThat(f.getParam("Q{urn:a}y")).isNull();
+        assertThat(f.hasLocalParam("Q{urn:a}y")).isFalse();
+
+        // Q{}z stored normalizes to unqualified z
+        f.setParam("Q{}z", StringValue.of("empty-ns-z"));
+        assertThat(f.getParam("z")).isEqualTo(StringValue.of("empty-ns-z"));
+        assertThat(f.hasLocalParam("z")).isTrue();
+
+        // Local variables: explicit EQName never falls back to unqualified local name or other namespace
+        f.setVariable("x", StringValue.of("unqualified-var"));
+        assertThat(f.hasLocalVariable("x")).isTrue();
+        assertThat(f.hasLocalVariable("Q{}x")).isTrue();
+        assertThat(f.hasLocalVariable("Q{urn:a}x")).isFalse();
+        assertThat(f.hasLocalVariable("Q{urn:b}x")).isFalse();
+        assertThat(f.getVariable("Q{urn:a}x")).isNull();
+
+        f.setVariable("Q{urn:a}v", StringValue.of("ns-a-var"));
+        assertThat(f.hasLocalVariable("Q{urn:a}v")).isTrue();
+        assertThat(f.hasLocalVariable("Q{urn:b}v")).isFalse();
+        assertThat(f.hasLocalVariable("v")).isFalse();
+        assertThat(f.getVariable("Q{urn:b}v")).isNull();
+        assertThat(f.getVariable("v")).isNull();
+
+        // Tunnel parameters: strict QName isolation
+        f.setTunnelParam("Q{urn:a}t", StringValue.of("tunnel-a"));
+        assertThat(f.getTunnelParam("Q{urn:a}t")).isEqualTo(StringValue.of("tunnel-a"));
+        assertThat(f.getTunnelParam("Q{urn:b}t")).isNull();
+        assertThat(f.getTunnelParam("t")).isNull();
+    }
 }
