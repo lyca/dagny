@@ -430,4 +430,38 @@ public class KeyTest {
         assertThat(res).contains("<via-id>ok</via-id>");
         assertThat(res).contains("<via-ewi>ok</via-ewi>");
     }
+
+    @Test
+    void testDotPatternKeyMatchesNamespaceNodesInDocumentAndSubtree() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                    <xsl:key name="ns-dot" match="." use="local-name()"/>
+                    <xsl:key name="ns-pred" match=".[local-name() = 'p2']" use="string(.)"/>
+                    <xsl:key name="ns-union" match="leaf | ." use="local-name()"/>
+                    <xsl:template match="/">
+                        <out>
+                            <all-p1><xsl:value-of select="key('ns-dot', 'p1')"/></all-p1>
+                            <sub2-p1><xsl:value-of select="count(key('ns-dot', 'p1', /root/sub2))"/></sub2-p1>
+                            <sub2-p2><xsl:value-of select="key('ns-dot', 'p2', /root/sub2)"/></sub2-p2>
+                            <pred-p2><xsl:value-of select="local-name(key('ns-pred', 'urn:two'))"/></pred-p2>
+                            <union-p1><xsl:value-of select="key('ns-union', 'p1')"/></union-p1>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String xml = """
+                <root>
+                    <sub1 xmlns:p1="urn:one"><leaf/></sub1>
+                    <sub2 xmlns:p2="urn:two"/>
+                </root>
+                """;
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+        assertThat(stylesheet.keys()).allSatisfy(k -> assertThat(k.mayMatchNamespaceNode()).isTrue());
+        String res = runTransform(stylesheet, xml);
+        assertThat(res).contains("<all-p1>urn:one urn:one</all-p1>");
+        assertThat(res).contains("<sub2-p1>0</sub2-p1>");
+        assertThat(res).contains("<sub2-p2>urn:two</sub2-p2>");
+        assertThat(res).contains("<pred-p2>p2</pred-p2>");
+        assertThat(res).contains("<union-p1>urn:one urn:one</union-p1>");
+    }
 }

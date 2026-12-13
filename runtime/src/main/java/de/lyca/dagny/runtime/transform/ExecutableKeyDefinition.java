@@ -71,6 +71,11 @@ public final class ExecutableKeyDefinition implements KeyDefinition {
     }
 
     @Override
+    public boolean mayMatchNamespaceNode() {
+        return delegate.mayMatchNamespaceNode();
+    }
+
+    @Override
     public Sequence evaluateUse(NodeStore store, int node, Controller ctrl) {
         if (bodyIndex >= 0) {
             Controller effCtrl = ctrl != null ? ctrl : TransformRuntime.getController();

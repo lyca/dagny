@@ -226,4 +226,19 @@ class PatternClassifierTest {
         assertThat(c3.targetNodeKind()).isEqualTo(NodeKind.ANY);
         assertThat(c3.bucketKind()).isEqualTo(BucketKind.ANY_NODE);
     }
+
+    @Test
+    void testMayMatchNamespaceNode() {
+        assertThat(PatternClassifier.mayMatchNamespaceNode(XPathParser.parse("."))).isTrue();
+        assertThat(PatternClassifier.mayMatchNamespaceNode(XPathParser.parse(".[local-name() = 'x']"))).isTrue();
+        assertThat(PatternClassifier.mayMatchNamespaceNode(XPathParser.parse("(a | .)"))).isTrue();
+        assertThat(PatternClassifier.mayMatchNamespaceNode(XPathParser.parse("self::node()"))).isTrue();
+        assertThat(PatternClassifier.mayMatchNamespaceNode(XPathParser.parse("namespace-node()"))).isTrue();
+        assertThat(PatternClassifier.mayMatchNamespaceNode(XPathParser.parse("root/namespace::*"))).isTrue();
+
+        assertThat(PatternClassifier.mayMatchNamespaceNode(XPathParser.parse("node()"))).isFalse();
+        assertThat(PatternClassifier.mayMatchNamespaceNode(XPathParser.parse("item[normalize-space(.) = 'x']"))).isFalse();
+        assertThat(PatternClassifier.mayMatchNamespaceNode(XPathParser.parse("/"))).isFalse();
+        assertThat(PatternClassifier.mayMatchNamespaceNode(XPathParser.parse("@id"))).isFalse();
+    }
 }

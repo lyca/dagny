@@ -61,10 +61,10 @@ final class IntBucket {
                 return NodeSequence.empty(store);
             }
             if (topNode == docRoot) {
-                return NodeSequence.of(store, single.ids, single.size);
+                return NodeSequence.ofCanonical(store, single.ids, single.size);
             }
             int[] filtered = filterSubtree(store, single, topNode, hasVirtualNs);
-            return NodeSequence.of(store, filtered, filtered.length);
+            return NodeSequence.ofCanonical(store, filtered, filtered.length);
         }
         List<int[]> slices = new ArrayList<>(buckets.size());
         for (int i = 0, n = buckets.size(); i < n; i++) {
@@ -82,10 +82,10 @@ final class IntBucket {
         }
         if (slices.size() == 1) {
             int[] only = slices.get(0);
-            return NodeSequence.of(store, only, only.length);
+            return NodeSequence.ofCanonical(store, only, only.length);
         }
         int[] merged = mergeSortedUnique(slices, store, hasVirtualNs);
-        return NodeSequence.of(store, merged, merged.length);
+        return NodeSequence.ofCanonical(store, merged, merged.length);
     }
 
     static int[] filterSubtree(NodeStore store, IntBucket bucket, int topNode, boolean hasVirtualNs) {

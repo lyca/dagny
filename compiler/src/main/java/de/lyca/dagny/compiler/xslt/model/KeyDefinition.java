@@ -4,6 +4,7 @@
 package de.lyca.dagny.compiler.xslt.model;
 
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.compiler.xslt.dispatch.PatternClassifier;
 import de.lyca.dagny.compiler.xslt.dispatch.PatternMatcher;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -43,6 +44,13 @@ public record KeyDefinition(
             return ctrl.activeCompiledStylesheet();
         }
         return TransformRuntime.getActiveStylesheet();
+    }
+
+    @Override
+    public boolean mayMatchNamespaceNode() {
+        return matchAst != null
+                ? PatternClassifier.mayMatchNamespaceNode(matchAst)
+                : de.lyca.dagny.runtime.transform.KeyDefinition.super.mayMatchNamespaceNode();
     }
 
     @Override

@@ -48,4 +48,46 @@ public interface KeyDefinition {
     default Sequence evaluateUse(NodeStore store, int node, Controller ctrl) {
         return Sequence.empty();
     }
+
+    /**
+     * Returns {@code true} if this key's match pattern may match namespace nodes.
+     */
+    default boolean mayMatchNamespaceNode() {
+        String m = match();
+        if (m == null) {
+            return false;
+        }
+        return m.contains("namespace") || containsStandaloneDotOutsidePredicates(m);
+    }
+
+    private static boolean containsStandaloneDotOutsidePredicates(String m) {
+        int bracketDepth = 0;
+        char quote = 0;
+        int len = m.length();
+        for (int i = 0; i < len; i++) {
+            char c = m.charAt(i);
+            if (quote != 0) {
+                if (c == quote) {
+                    quote = 0;
+                }
+                continue;
+            }
+            if (c == '\'' || c == '"') {
+                quote = c;
+            } else if (c == '[') {
+                bracketDepth++;
+            } else if (c == ']' && bracketDepth > 0) {
+                bracketDepth--;
+            } else if (c == '.' && bracketDepth == 0) {
+                char prev = i > 0 ? m.charAt(i - 1) : 0;
+                char next = i + 1 < len ? m.charAt(i + 1) : 0;
+                boolean prevBoundary = prev == 0 || (!Character.isLetterOrDigit(prev) && prev != '.' && prev != '_' && prev != '-' && prev != ':');
+                boolean nextBoundary = next == 0 || (!Character.isLetterOrDigit(next) && next != '.' && next != '_' && next != '-' && next != ':');
+                if (prevBoundary && nextBoundary) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
 }

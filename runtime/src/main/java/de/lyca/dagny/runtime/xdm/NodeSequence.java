@@ -50,6 +50,18 @@ public final class NodeSequence implements Sequence {
         return new NodeSequence(nodeStore, nodeIds, count, count <= 1);
     }
 
+    /**
+     * Wraps a node ID array that is guaranteed to be strictly ascending in document order and deduplicated.
+     * <p>
+     * Contract: {@code nodeIds[0..count-1]} MUST be strictly ascending in document order (consistent with
+     * {@link NodeStore#compareDocumentOrder(int, int)}), contain no duplicates, and MUST NOT be mutated after
+     * this call. Read-only sharing of a finalized {@code IntBucket} buffer is safe because {@code NodeSequence}
+     * never mutates {@code nodeIds}.
+     */
+    public static NodeSequence ofCanonical(NodeStore nodeStore, int[] nodeIds, int count) {
+        return new NodeSequence(nodeStore, nodeIds, count, true);
+    }
+
     public static NodeSequence empty(NodeStore nodeStore) {
         return new NodeSequence(nodeStore, EMPTY_INT_ARRAY, 0, true);
     }
@@ -138,6 +150,10 @@ public final class NodeSequence implements Sequence {
 
     public int[] nodeIds() {
         return nodeIds;
+    }
+
+    public boolean isCanonical() {
+        return canonical;
     }
 
     public boolean isSortedAndDeduplicated() {

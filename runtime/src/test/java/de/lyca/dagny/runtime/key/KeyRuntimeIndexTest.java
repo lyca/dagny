@@ -20,6 +20,7 @@ import de.lyca.dagny.runtime.xdm.DoeStringValue;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
 import de.lyca.dagny.runtime.xdm.FloatValue;
 import de.lyca.dagny.runtime.xdm.NodeItem;
+import de.lyca.dagny.runtime.xdm.NodeSequence;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
 import org.junit.jupiter.api.Test;
@@ -329,5 +330,126 @@ class KeyRuntimeIndexTest {
                 .map(Method::getName)
                 .toList();
         assertThat(methodNames).doesNotContain("registerStylesheetKeys", "unregisterStylesheet", "clearAll");
+    }
+
+    @Test
+    void multiHitKeyAndIdLookupsReturnCanonicalNodeSequences() {
+        FlatNodeStoreBuilder b = FlatNodeStore.builder();
+        b.startDocument();
+        b.startElement("root");
+        b.startElement("branch");
+        b.startElement("item");
+        b.addAttribute("xml", NamePool.NS_XML, "id", "id1");
+        b.addAttribute("code", "dup");
+        b.addText("one");
+        b.endElement();
+        b.startElement("item");
+        b.addAttribute("xml", NamePool.NS_XML, "id", "id2");
+        b.addAttribute("code", "dup");
+        b.addText("two");
+        b.endElement();
+        b.startElement("item");
+        b.addAttribute("xml", NamePool.NS_XML, "id", "id3");
+        b.addAttribute("code", "other");
+        b.addText("three");
+        b.endElement();
+        b.endElement();
+        b.endElement();
+        b.endDocument();
+        FlatNodeStore store = b.build();
+
+        KeyDefinition def = new KeyDefinition() {
+            @Override public String name() { return "by-code"; }
+            @Override public String match() { return "item"; }
+            @Override public String use() { return "@code"; }
+            @Override public boolean composite() { return false; }
+            @Override public String collation() { return null; }
+            @Override public boolean hasSequenceConstructor() { return false; }
+            @Override public boolean matches(NodeStore s, int node, Controller ctrl) {
+                return s.getNodeKind(node) == NodeKind.ELEMENT && "item".equals(s.getLocalName(node));
+            }
+            @Override public Sequence evaluateUse(NodeStore s, int node, Controller ctrl) {
+                String code = s.getAttribute(node, "code");
+                return code != null ? StringValue.of(code) : Sequence.empty();
+            }
+        };
+
+        Controller ctrl = new Controller();
+        ctrl.setCurrentKeys(List.of(def));
+
+        Sequence singleKeyMultiHit = KeyRuntime.lookupKey(ctrl, store, 0, StringValue.of("by-code"), StringValue.of("dup"), null);
+        assertThat(singleKeyMultiHit).isInstanceOf(NodeSequence.class);
+        NodeSequence singleNs = (NodeSequence) singleKeyMultiHit;
+        assertThat(singleNs.size()).isEqualTo(2);
+        assertThat(singleNs.isCanonical()).isTrue();
+        assertThat(singleNs.toCanonicalNodeSequence()).isSameAs(singleNs);
+
+        int branch = store.getFirstChild(store.getFirstChild(0));
+        Sequence topMultiHit = KeyRuntime.lookupKey(ctrl, store, 0, StringValue.of("by-code"), StringValue.of("dup"), new NodeItem(store, branch));
+        assertThat(topMultiHit).isInstanceOf(NodeSequence.class);
+        assertThat(((NodeSequence) topMultiHit).isCanonical()).isTrue();
+        assertThat(topMultiHit.size()).isEqualTo(2);
+
+        Sequence multiValLookup = KeyRuntime.lookupKey(
+                ctrl, store, 0, StringValue.of("by-code"), Sequence.of(StringValue.of("dup"), StringValue.of("other")), null);
+        assertThat(multiValLookup).isInstanceOf(NodeSequence.class);
+        assertThat(((NodeSequence) multiValLookup).isCanonical()).isTrue();
+        assertThat(multiValLookup.size()).isEqualTo(3);
+
+        Sequence multiIdLookup = KeyRuntime.lookupId(ctrl, store, 0, StringValue.of("id1 id2"), null);
+        assertThat(multiIdLookup).isInstanceOf(NodeSequence.class);
+        assertThat(((NodeSequence) multiIdLookup).isCanonical()).isTrue();
+        assertThat(multiIdLookup.size()).isEqualTo(2);
+    }
+
+    @Test
+    void dotPatternIndexesNamespaceNodesInDocumentAndSubtreeLookups() {
+        FlatNodeStoreBuilder b = FlatNodeStore.builder();
+        b.startDocument();
+        b.startElement("root");
+        int sub1Elem = b.startElement("sub1");
+        b.addNamespaceDeclaration(sub1Elem, "p1", "urn:one");
+        b.endElement();
+        int sub2Elem = b.startElement("sub2");
+        b.addNamespaceDeclaration(sub2Elem, "p2", "urn:two");
+        b.endElement();
+        b.endElement();
+        b.endDocument();
+        FlatNodeStore store = b.build();
+
+        KeyDefinition dotDef = new KeyDefinition() {
+            @Override public String name() { return "ns"; }
+            @Override public String match() { return "."; }
+            @Override public String use() { return "local-name()"; }
+            @Override public boolean composite() { return false; }
+            @Override public String collation() { return null; }
+            @Override public boolean hasSequenceConstructor() { return false; }
+            @Override public boolean matches(NodeStore s, int node, Controller ctrl) { return true; }
+            @Override public Sequence evaluateUse(NodeStore s, int node, Controller ctrl) {
+                String local = s.getLocalName(node);
+                return local != null && !local.isEmpty() ? StringValue.of(local) : Sequence.empty();
+            }
+        };
+
+        assertThat(dotDef.mayMatchNamespaceNode()).isTrue();
+
+        Controller ctrl = new Controller();
+        ctrl.setCurrentKeys(List.of(dotDef));
+
+        Sequence hitP1 = KeyRuntime.lookupKey(ctrl, store, 0, StringValue.of("ns"), StringValue.of("p1"), null);
+        assertThat(hitP1.size()).isEqualTo(1);
+        assertThat(store.getNodeKind(((NodeItem) hitP1.head()).nodeId())).isEqualTo(NodeKind.NAMESPACE);
+        assertThat(hitP1.head().stringValue()).isEqualTo("urn:one");
+
+        int root = store.getFirstChild(0);
+        int sub1 = store.getFirstChild(root);
+        int sub2 = store.getNextSibling(sub1);
+
+        Sequence hitP1InSub2 = KeyRuntime.lookupKey(ctrl, store, 0, StringValue.of("ns"), StringValue.of("p1"), new NodeItem(store, sub2));
+        assertThat(hitP1InSub2.isEmpty()).isTrue();
+
+        Sequence hitP2InSub2 = KeyRuntime.lookupKey(ctrl, store, 0, StringValue.of("ns"), StringValue.of("p2"), new NodeItem(store, sub2));
+        assertThat(hitP2InSub2.size()).isEqualTo(1);
+        assertThat(hitP2InSub2.head().stringValue()).isEqualTo("urn:two");
     }
 }

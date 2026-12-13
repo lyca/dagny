@@ -208,10 +208,10 @@ final class DocumentKeyIndex {
             return NodeSequence.empty(store);
         }
         if (topNode == docRoot) {
-            return NodeSequence.of(store, bucket.rawIds(), bucket.size());
+            return NodeSequence.ofCanonical(store, bucket.rawIds(), bucket.size());
         }
         int[] filtered = IntBucket.filterSubtree(store, bucket, topNode, hasVirtualNs);
-        return NodeSequence.of(store, filtered, filtered.length);
+        return NodeSequence.ofCanonical(store, filtered, filtered.length);
     }
 
     private static void collectSingleHits(
@@ -234,8 +234,7 @@ final class DocumentKeyIndex {
 
     private static boolean mayMatchNamespace(KeyDefinition[] defs) {
         for (KeyDefinition def : defs) {
-            String m = def.match();
-            if (m != null && m.contains("namespace")) {
+            if (def.mayMatchNamespaceNode()) {
                 return true;
             }
         }

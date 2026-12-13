@@ -67,7 +67,7 @@ final class DocumentIdIndex {
             if (bucket == null || bucket.size() == 0) {
                 return NodeSequence.empty(store);
             }
-            return NodeSequence.of(store, bucket.rawIds(), bucket.size());
+            return NodeSequence.ofCanonical(store, bucket.rawIds(), bucket.size());
         }
         List<IntBucket> hits = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {

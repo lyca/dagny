@@ -6,12 +6,23 @@ package de.lyca.dagny.compiler.xslt.dispatch;
 import de.lyca.dagny.compiler.xpath.ast.Axis;
 import de.lyca.dagny.compiler.xpath.ast.BinaryExpr;
 import de.lyca.dagny.compiler.xpath.ast.BinaryOp;
+import de.lyca.dagny.compiler.xpath.ast.CastExpr;
+import de.lyca.dagny.compiler.xpath.ast.ContextItemExpr;
+import de.lyca.dagny.compiler.xpath.ast.DynamicFunctionCallExpr;
 import de.lyca.dagny.compiler.xpath.ast.FilterExpr;
+import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
+import de.lyca.dagny.compiler.xpath.ast.IfExpr;
 import de.lyca.dagny.compiler.xpath.ast.KindTest;
+import de.lyca.dagny.compiler.xpath.ast.LetExpr;
+import de.lyca.dagny.compiler.xpath.ast.LookupExpr;
 import de.lyca.dagny.compiler.xpath.ast.NameTest;
 import de.lyca.dagny.compiler.xpath.ast.NodeTest;
 import de.lyca.dagny.compiler.xpath.ast.PathExpr;
+import de.lyca.dagny.compiler.xpath.ast.SequenceConstructorExpr;
+import de.lyca.dagny.compiler.xpath.ast.SimpleMapExpr;
 import de.lyca.dagny.compiler.xpath.ast.StepExpr;
+import de.lyca.dagny.compiler.xpath.ast.TreatExpr;
+import de.lyca.dagny.compiler.xpath.ast.VariableRefExpr;
 import de.lyca.dagny.compiler.xpath.ast.WildcardExpr;
 import de.lyca.dagny.compiler.xpath.ast.WildcardTest;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
@@ -97,6 +108,66 @@ public final class PatternClassifier {
         }
 
         return new PatternClassification(NodeKind.ANY, BucketKind.ANY_NODE, false, "", null, null, -1, -1);
+    }
+
+    /**
+     * Returns {@code true} if the given pattern AST may match namespace nodes according to XSLT 3.0 §5.5.2.
+     */
+    public static boolean mayMatchNamespaceNode(XPathNode patternAst) {
+        if (patternAst == null) {
+            return false;
+        }
+        return switch (patternAst) {
+            case ContextItemExpr _ -> true;
+            case FilterExpr filter -> mayMatchNamespaceNode(filter.expr());
+            case BinaryExpr bin -> switch (bin.op()) {
+                case UNION -> mayMatchNamespaceNode(bin.left()) || mayMatchNamespaceNode(bin.right());
+                case INTERSECT -> mayMatchNamespaceNode(bin.left()) && mayMatchNamespaceNode(bin.right());
+                case EXCEPT -> mayMatchNamespaceNode(bin.left());
+                default -> false;
+            };
+            case StepExpr step -> mayStepMatchNamespaceNode(step);
+            case PathExpr path -> {
+                if (path.steps().isEmpty()) {
+                    yield !path.isAbsolute() && mayMatchNamespaceNode(path.initialExpr());
+                }
+                yield mayStepMatchNamespaceNode(path.steps().getLast());
+            }
+            case SimpleMapExpr sme -> sme.isSlash() && sme.right() instanceof ContextItemExpr
+                    ? mayMatchNamespaceNode(sme.left())
+                    : mayMatchNamespaceNode(sme.right());
+            case SequenceConstructorExpr seq -> {
+                for (XPathNode item : seq.items()) {
+                    if (mayMatchNamespaceNode(item)) {
+                        yield true;
+                    }
+                }
+                yield false;
+            }
+            case VariableRefExpr _, FunctionCallExpr _, DynamicFunctionCallExpr _, LookupExpr _ -> true;
+            case IfExpr ifExpr -> mayMatchNamespaceNode(ifExpr.thenExpr()) || mayMatchNamespaceNode(ifExpr.elseExpr());
+            case LetExpr letExpr -> mayMatchNamespaceNode(letExpr.returnExpr());
+            case TreatExpr treat -> mayMatchNamespaceNode(treat.expr());
+            case CastExpr cast -> mayMatchNamespaceNode(cast.expr());
+            default -> false;
+        };
+    }
+
+    private static boolean mayStepMatchNamespaceNode(StepExpr step) {
+        Axis axis = step.axis();
+        if (axis == Axis.NAMESPACE) {
+            return true;
+        }
+        if (axis == Axis.SELF) {
+            NodeTest test = step.nodeTest();
+            return test instanceof KindTest kt
+                    && (kt.kind() == NodeKind.NAMESPACE || kt.kind() == NodeKind.ANY);
+        }
+        if (axis == Axis.CHILD) {
+            NodeTest test = step.nodeTest();
+            return test instanceof KindTest kt && kt.kind() == NodeKind.NAMESPACE;
+        }
+        return false;
     }
 
     private static XPathNode unwrap(XPathNode node) {
