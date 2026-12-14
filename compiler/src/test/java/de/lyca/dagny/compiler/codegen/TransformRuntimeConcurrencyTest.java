@@ -91,8 +91,8 @@ class TransformRuntimeConcurrencyTest {
                 KeyDefinition keyDef = new KeyDefinition("key-" + index, "node", null, "@val", null);
                 ctrl.setCurrentKeys(List.of(keyDef));
 
-                AccumulatorValues av = new AccumulatorValues();
-                av.before().put(0, StringValue.of("acc-" + index));
+                AccumulatorValues av = new AccumulatorValues(store.nodeCount());
+                av.setBefore(0, StringValue.of("acc-" + index));
                 ctrl.putAccumulatorValues(store, "accQName", av);
 
                 ctrl.run(() -> {
@@ -105,7 +105,7 @@ class TransformRuntimeConcurrencyTest {
 
                     AccumulatorValues cached = ctrl.getAccumulatorValues(store, "accQName");
                     assertThat(cached).isNotNull();
-                    assertThat(cached.before().get(0).head().stringValue()).isEqualTo("acc-" + index);
+                    assertThat(cached.getBefore(0).head().stringValue()).isEqualTo("acc-" + index);
 
                     int synthId = TransformRuntime.registerSyntheticItem(StringValue.of("item-" + index));
                     assertThat(TransformRuntime.getSyntheticItem(synthId).stringValue()).isEqualTo("item-" + index);

@@ -564,6 +564,21 @@ public final class Controller {
     public int temporaryOutputDepth() { return temporaryOutputDepth; }
     public void setTemporaryOutputDepth(int depth) { this.temporaryOutputDepth = depth; }
 
+    public void enterTemporaryOutputState() {
+        temporaryOutputDepth++;
+        frameManager.templateFrameStack().push(new TemplateFrame(null, null, true));
+    }
+
+    public void exitTemporaryOutputState() {
+        if (temporaryOutputDepth > 0) {
+            temporaryOutputDepth--;
+        }
+        Deque<TemplateFrame> stack = frameManager.templateFrameStack();
+        if (!stack.isEmpty() && stack.peek().barrier()) {
+            stack.pop();
+        }
+    }
+
     // --- Template Frames, Packages, Attachments & Keys ---
     public Deque<TemplateFrame> templateFrameStack() { return frameManager.templateFrameStack(); }
     public Deque<Integer> templateContextNodeStack() { return frameManager.templateContextNodeStack(); }

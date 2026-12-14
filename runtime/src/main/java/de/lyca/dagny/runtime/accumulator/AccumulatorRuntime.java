@@ -12,11 +12,12 @@ import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.AccumulatorDefinition;
 import de.lyca.dagny.runtime.transform.AccumulatorValues;
 import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
-import java.util.HashMap;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -138,11 +139,9 @@ public final class AccumulatorRuntime {
 
             AccumulatorValues cached = controller.getAccumulatorValues(store, accCacheKey);
             if (cached != null) {
-                if (isAfter && cached.after().containsKey(contextNode)) {
-                    return cached.after().get(contextNode);
-                }
-                if (!isAfter && cached.before().containsKey(contextNode)) {
-                    return cached.before().get(contextNode);
+                Sequence hit = isAfter ? cached.getAfter(contextNode) : cached.getBefore(contextNode);
+                if (hit != null) {
+                    return hit;
                 }
             }
 
@@ -154,9 +153,7 @@ public final class AccumulatorRuntime {
         }
 
         try {
-            Map<Integer, Sequence> before = new HashMap<>();
-            Map<Integer, Sequence> after = new HashMap<>();
-            AccumulatorValues av = new AccumulatorValues(before, after);
+            AccumulatorValues av = new AccumulatorValues(store.nodeCount());
             if (controller != null) {
                 controller.putAccumulatorValues(store, accCacheKey, av);
             }
@@ -168,10 +165,9 @@ public final class AccumulatorRuntime {
             }
 
             Sequence initialVal = matchedDef.evaluateInitialValue(store, root, controller);
-            Sequence[] currentHolder = new Sequence[]{initialVal};
-            traverseAccumulator(controller, store, root, matchedDef, currentHolder, before, after);
+            traverseAccumulator(controller, store, root, matchedDef, initialVal, accCacheKey, av);
 
-            Sequence res = isAfter ? after.get(contextNode) : before.get(contextNode);
+            Sequence res = isAfter ? av.getAfter(contextNode) : av.getBefore(contextNode);
             return res != null ? res : Sequence.empty();
         } finally {
             if (controller != null) {
@@ -208,43 +204,108 @@ public final class AccumulatorRuntime {
         return false;
     }
 
-    private static void traverseAccumulator(Controller controller, NodeStore store, int node,
-                                            AccumulatorDefinition def, Sequence[] currentHolder,
-                                            Map<Integer, Sequence> before, Map<Integer, Sequence> after) {
-        if (node < 0) return;
+    private static void traverseAccumulator(Controller controller, NodeStore store, int root,
+                                            AccumulatorDefinition def, Sequence initialVal,
+                                            String postDescentKey, AccumulatorValues values) {
+        if (root < 0) return;
 
-        // 1. Start-tag phase
-        de.lyca.dagny.runtime.transform.TransformRuntime.enterTemporaryOutputState();
-        try {
-            currentHolder[0] = def.evaluateStartTag(store, node, currentHolder[0], controller);
-        } finally {
-            de.lyca.dagny.runtime.transform.TransformRuntime.exitTemporaryOutputState();
-        }
-        before.put(node, currentHolder[0]);
+        Sequence current = initialVal != null ? initialVal : Sequence.empty();
+
+        // 1. Root start-tag phase
+        current = evaluateStartTag(controller, store, root, def, current);
+        values.setBefore(root, current);
 
         // Per XSLT 3.0 §19.1: Attribute and namespace nodes are not visited during accumulator traversal.
-
-        // 2. Children
-        int child = store.getFirstChild(node);
-        while (child != -1) {
-            traverseAccumulator(controller, store, child, def, currentHolder, before, after);
-            child = store.getNextSibling(child);
+        int rootFirstChild = store.getFirstChild(root);
+        if (rootFirstChild < 0) {
+            current = evaluateEndTag(controller, store, root, def, current, postDescentKey);
+            values.setAfter(root, current);
+            return;
         }
 
-        // 3. End-tag phase
-        if (controller != null) {
-            controller.setCurrentlyEvaluatingPostDescentAccumulator(System.identityHashCode(def) + "#" + def.qnameKey());
-        }
-        de.lyca.dagny.runtime.transform.TransformRuntime.enterTemporaryOutputState();
-        try {
-            currentHolder[0] = def.evaluateEndTag(store, node, currentHolder[0], controller);
-        } finally {
-            de.lyca.dagny.runtime.transform.TransformRuntime.exitTemporaryOutputState();
-            if (controller != null) {
-                controller.setCurrentlyEvaluatingPostDescentAccumulator(null);
+        int[] nodeStack = new int[64];
+        int[] nextChildStack = new int[64];
+        int sp = 0;
+        nodeStack[sp] = root;
+        nextChildStack[sp] = rootFirstChild;
+        sp++;
+
+        while (sp > 0) {
+            int top = sp - 1;
+            int child = nextChildStack[top];
+            if (child >= 0) {
+                nextChildStack[top] = store.getNextSibling(child);
+
+                // Start-tag phase
+                current = evaluateStartTag(controller, store, child, def, current);
+                values.setBefore(child, current);
+
+                int firstGrandChild = store.getFirstChild(child);
+                if (firstGrandChild >= 0) {
+                    if (sp == nodeStack.length) {
+                        int newLen = nodeStack.length << 1;
+                        nodeStack = Arrays.copyOf(nodeStack, newLen);
+                        nextChildStack = Arrays.copyOf(nextChildStack, newLen);
+                    }
+                    nodeStack[sp] = child;
+                    nextChildStack[sp] = firstGrandChild;
+                    sp++;
+                } else {
+                    // Leaf node: run end-tag phase immediately without stack push/pop
+                    current = evaluateEndTag(controller, store, child, def, current, postDescentKey);
+                    values.setAfter(child, current);
+                }
+            } else {
+                // End-tag phase after all children have been traversed
+                int finishedNode = nodeStack[top];
+                sp--;
+                current = evaluateEndTag(controller, store, finishedNode, def, current, postDescentKey);
+                values.setAfter(finishedNode, current);
             }
         }
-        after.put(node, currentHolder[0]);
+    }
+
+    private static Sequence evaluateStartTag(Controller controller, NodeStore store, int node,
+                                             AccumulatorDefinition def, Sequence current) {
+        if (controller != null) {
+            controller.enterTemporaryOutputState();
+        } else {
+            TransformRuntime.enterTemporaryOutputState();
+        }
+        try {
+            Sequence next = def.evaluateStartTag(store, node, current, controller);
+            return next != null ? next : Sequence.empty();
+        } finally {
+            if (controller != null) {
+                controller.exitTemporaryOutputState();
+            } else {
+                TransformRuntime.exitTemporaryOutputState();
+            }
+        }
+    }
+
+    private static Sequence evaluateEndTag(Controller controller, NodeStore store, int node,
+                                           AccumulatorDefinition def, Sequence current,
+                                           String postDescentKey) {
+        String prevPostDescent = null;
+        if (controller != null) {
+            prevPostDescent = controller.currentlyEvaluatingPostDescentAccumulator();
+            controller.setCurrentlyEvaluatingPostDescentAccumulator(postDescentKey);
+            controller.enterTemporaryOutputState();
+        } else {
+            TransformRuntime.enterTemporaryOutputState();
+        }
+        try {
+            Sequence next = def.evaluateEndTag(store, node, current, controller);
+            return next != null ? next : Sequence.empty();
+        } finally {
+            if (controller != null) {
+                controller.exitTemporaryOutputState();
+                controller.setCurrentlyEvaluatingPostDescentAccumulator(prevPostDescent);
+            } else {
+                TransformRuntime.exitTemporaryOutputState();
+            }
+        }
     }
 
     public static void preEvaluateApplicableAccumulators(Controller controller, NodeStore store, int contextNode) {
@@ -274,24 +335,24 @@ public final class AccumulatorRuntime {
         if (controller == null || srcStore == null || dstStore == null || nodeMap == null || nodeMap.isEmpty()) return;
         Map<String, AccumulatorValues> srcMap = controller.getAllAccumulatorValues(srcStore);
         if (srcMap == null || srcMap.isEmpty()) return;
+        int dstNodeCount = dstStore.nodeCount();
         for (Map.Entry<String, AccumulatorValues> entry : srcMap.entrySet()) {
             String qname = entry.getKey();
             AccumulatorValues srcAv = entry.getValue();
-            Map<Integer, Sequence> dstBefore = new HashMap<>();
-            Map<Integer, Sequence> dstAfter = new HashMap<>();
+            AccumulatorValues dstAv = new AccumulatorValues(dstNodeCount);
             for (Map.Entry<Integer, Integer> mapEntry : nodeMap.entrySet()) {
                 int srcId = mapEntry.getKey();
                 int dstId = mapEntry.getValue();
-                Sequence b = srcAv.before().get(srcId);
+                Sequence b = srcAv.getBefore(srcId);
                 if (b != null) {
-                    dstBefore.put(dstId, b);
+                    dstAv.setBefore(dstId, b);
                 }
-                Sequence a = srcAv.after().get(srcId);
+                Sequence a = srcAv.getAfter(srcId);
                 if (a != null) {
-                    dstAfter.put(dstId, a);
+                    dstAv.setAfter(dstId, a);
                 }
             }
-            controller.putAccumulatorValues(dstStore, qname, new AccumulatorValues(dstBefore, dstAfter));
+            controller.putAccumulatorValues(dstStore, qname, dstAv);
         }
     }
 }

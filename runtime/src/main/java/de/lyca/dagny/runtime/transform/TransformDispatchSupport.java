@@ -215,17 +215,11 @@ final class TransformDispatchSupport {
     }
 
     static void enterTemporaryOutputState() {
-        Controller ctrl = getController();
-        ctrl.setTemporaryOutputDepth(ctrl.temporaryOutputDepth() + 1);
-        ctrl.templateFrameStack().push(new TemplateFrame(null, null, true));
+        getController().enterTemporaryOutputState();
     }
 
     static void exitTemporaryOutputState() {
-        Controller ctrl = getController();
-        if (ctrl.temporaryOutputDepth() > 0) ctrl.setTemporaryOutputDepth(ctrl.temporaryOutputDepth() - 1);
-        if (!ctrl.templateFrameStack().isEmpty() && ctrl.templateFrameStack().peek().barrier()) {
-            ctrl.templateFrameStack().pop();
-        }
+        getController().exitTemporaryOutputState();
     }
 
     static String popValueOfCapture(String separator, String recordedText) {

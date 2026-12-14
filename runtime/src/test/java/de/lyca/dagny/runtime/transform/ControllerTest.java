@@ -272,9 +272,9 @@ class ControllerTest {
         b.endDocument();
         FlatNodeStore store = b.build();
 
-        AccumulatorValues av1 = new AccumulatorValues();
-        av1.before().put(0, StringValue.of("start"));
-        av1.after().put(0, StringValue.of("end"));
+        AccumulatorValues av1 = new AccumulatorValues(store.nodeCount());
+        av1.setBefore(0, StringValue.of("start"));
+        av1.setAfter(0, StringValue.of("end"));
 
         c.putAccumulatorValues(store, "acc1", av1);
 
