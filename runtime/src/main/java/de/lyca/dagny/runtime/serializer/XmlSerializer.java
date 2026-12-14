@@ -736,7 +736,7 @@ public class XmlSerializer {
             }
             out.append(' ').append(attrName).append("=\"");
             if (isHtmlOrXhtml && escapeUris && HtmlSerializationSupport.isUriAttribute(attrName)) {
-                HtmlSerializationSupport.writeEscapedUriAttribute(out, properties, attrVal);
+                HtmlSerializationSupport.writeEscapedUriAttribute(out, properties, textEscaper.getCharMapTable(properties), attrVal);
             } else {
                 textEscaper.writeEscapedAttribute(out, properties, attrVal);
             }

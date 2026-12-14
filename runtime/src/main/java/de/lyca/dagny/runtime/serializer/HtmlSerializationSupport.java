@@ -225,52 +225,137 @@ final class HtmlSerializationSupport {
     }
 
     static void writeEscapedUriAttribute(Appendable out, OutputProperties properties, CharSequence text) throws IOException {
-        if (text == null) return;
-        String normalized = Normalizer.normalize(text.toString(), Normalizer.Form.NFC);
-        int len = normalized.length();
-        Map<String, String> charMaps = properties.characterMaps();
-        boolean hasCharMaps = charMaps != null && !charMaps.isEmpty();
+        writeEscapedUriAttribute(out, properties, CharMapTable.from(properties.characterMaps()), text);
+    }
 
-        for (int i = 0; i < len; i++) {
+    static void writeEscapedUriAttribute(Appendable out, OutputProperties properties, CharMapTable charMaps, CharSequence text)
+            throws IOException {
+        if (text == null) {
+            return;
+        }
+        int len = text.length();
+        if (len == 0) {
+            return;
+        }
+        CharSequence normalized = text;
+        if (!XmlTextEscaper.isPureAscii(text, 0, len) && !Normalizer.isNormalized(text, Normalizer.Form.NFC)) {
+            normalized = Normalizer.normalize(text, Normalizer.Form.NFC);
+            len = normalized.length();
+        }
+
+        int runStart = 0;
+        int i = 0;
+        while (i < len) {
             char c = normalized.charAt(i);
-            if (hasCharMaps) {
-                String repl = charMaps.get(String.valueOf(c));
+            if (charMaps == null && c >= 0x20 && c < 0x7F && c != '<' && c != '>' && c != '&' && c != '"') {
+                i++;
+                continue;
+            }
+
+            int cp;
+            int charCount;
+            if (Character.isHighSurrogate(c) && i + 1 < len && Character.isLowSurrogate(normalized.charAt(i + 1))) {
+                cp = Character.toCodePoint(c, normalized.charAt(i + 1));
+                charCount = 2;
+            } else {
+                cp = c;
+                charCount = 1;
+            }
+
+            if (charMaps != null) {
+                String repl = charMaps.get(cp);
                 if (repl != null) {
+                    if (i > runStart) {
+                        out.append(normalized, runStart, i);
+                    }
                     out.append(repl);
+                    i += charCount;
+                    runStart = i;
                     continue;
                 }
             }
-            if (Character.isHighSurrogate(c) && i + 1 < len && Character.isLowSurrogate(normalized.charAt(i + 1))) {
-                int codePoint = Character.toCodePoint(c, normalized.charAt(i + 1));
-                appendPercentEncodedUtf8(out, new String(Character.toChars(codePoint)));
-                i++;
-            } else if (c > 127) {
-                appendPercentEncodedUtf8(out, Character.toString(c));
+
+            if (cp > 127) {
+                if (i > runStart) {
+                    out.append(normalized, runStart, i);
+                }
+                appendPercentEncodedCodePoint(out, cp);
+                i += charCount;
+                runStart = i;
             } else {
-                switch (c) {
-                    case '<' -> out.append("&lt;");
-                    case '>' -> out.append("&gt;");
-                    case '&' -> out.append("&amp;");
-                    case '"' -> out.append("&#34;");
-                    case 13 -> out.append("&#xD;");
-                    case 10 -> out.append("&#xA;");
-                    case 9 -> out.append("&#x9;");
+                switch (cp) {
+                    case '<' -> {
+                        if (i > runStart) out.append(normalized, runStart, i);
+                        out.append("&lt;");
+                        runStart = i + 1;
+                    }
+                    case '>' -> {
+                        if (i > runStart) out.append(normalized, runStart, i);
+                        out.append("&gt;");
+                        runStart = i + 1;
+                    }
+                    case '&' -> {
+                        if (i > runStart) out.append(normalized, runStart, i);
+                        out.append("&amp;");
+                        runStart = i + 1;
+                    }
+                    case '"' -> {
+                        if (i > runStart) out.append(normalized, runStart, i);
+                        out.append("&#34;");
+                        runStart = i + 1;
+                    }
+                    case 13 -> {
+                        if (i > runStart) out.append(normalized, runStart, i);
+                        out.append("&#xD;");
+                        runStart = i + 1;
+                    }
+                    case 10 -> {
+                        if (i > runStart) out.append(normalized, runStart, i);
+                        out.append("&#xA;");
+                        runStart = i + 1;
+                    }
+                    case 9 -> {
+                        if (i > runStart) out.append(normalized, runStart, i);
+                        out.append("&#x9;");
+                        runStart = i + 1;
+                    }
                     default -> {
-                        if (c < 0x20) {
-                            out.append("&#").append(Integer.toString(c)).append(';');
-                        } else {
-                            out.append(c);
+                        if (cp < 0x20) {
+                            if (i > runStart) out.append(normalized, runStart, i);
+                            XmlTextEscaper.appendDecimalCharRef(out, cp);
+                            runStart = i + 1;
                         }
                     }
                 }
+                i += charCount;
             }
+        }
+        if (runStart < len) {
+            out.append(normalized, runStart, len);
         }
     }
 
-    private static void appendPercentEncodedUtf8(Appendable out, String s) throws IOException {
-        byte[] bytes = s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        for (byte b : bytes) {
-            out.append(String.format("%%%02X", b & 0xFF));
+    private static void appendPercentEncodedCodePoint(Appendable out, int cp) throws IOException {
+        if (cp <= 0x7FF) {
+            appendPercentByte(out, 0xC0 | (cp >>> 6));
+            appendPercentByte(out, 0x80 | (cp & 0x3F));
+        } else if (cp >= 0xD800 && cp <= 0xDFFF) {
+            appendPercentByte(out, 0x3F);
+        } else if (cp <= 0xFFFF) {
+            appendPercentByte(out, 0xE0 | (cp >>> 12));
+            appendPercentByte(out, 0x80 | ((cp >>> 6) & 0x3F));
+            appendPercentByte(out, 0x80 | (cp & 0x3F));
+        } else {
+            appendPercentByte(out, 0xF0 | (cp >>> 18));
+            appendPercentByte(out, 0x80 | ((cp >>> 12) & 0x3F));
+            appendPercentByte(out, 0x80 | ((cp >>> 6) & 0x3F));
+            appendPercentByte(out, 0x80 | (cp & 0x3F));
         }
+    }
+
+    private static void appendPercentByte(Appendable out, int b) throws IOException {
+        out.append('%');
+        out.append(XmlTextEscaper.HEX_UPPER[(b >>> 4) & 0xF]);
+        out.append(XmlTextEscaper.HEX_UPPER[b & 0xF]);
     }
 }

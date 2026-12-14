@@ -19,6 +19,7 @@ import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
 import java.io.StringWriter;
+import java.nio.CharBuffer;
 import java.nio.charset.Charset;
 import java.nio.charset.CharsetEncoder;
 import java.util.HashSet;
@@ -60,15 +61,46 @@ public final class JsonSerializationSupport {
     private static String serializeJson(Item item, boolean allowDuplicateNames, OutputProperties props,
                                         boolean escapeSlash) {
         StringBuilder sb = new StringBuilder();
-        CharsetEncoder encoder = createEncoder(props != null ? props.encoding() : null);
-        appendJson(item, allowDuplicateNames, true, escapeSlash, props, encoder, sb);
+        String encoding = props != null ? props.encoding() : null;
+        int maxEncodable = maxEncodableFor(encoding);
+        CharsetEncoder encoder = maxEncodable == -1 ? createEncoder(encoding) : null;
+        if (maxEncodable == -1) {
+            maxEncodable = 0x10FFFF;
+        }
+        CharMapTable charMapTable = props != null ? CharMapTable.from(props.characterMaps()) : null;
+        appendJson(item, allowDuplicateNames, true, escapeSlash, props, charMapTable, encoder, maxEncodable, sb);
         return sb.toString();
     }
 
     public static String serializeToJson(Item item) {
         StringBuilder sb = new StringBuilder();
-        appendJson(item, true, false, false, OutputProperties.DEFAULT, null, sb);
+        appendJson(item, true, false, false, OutputProperties.DEFAULT, null, null, 0x10FFFF, sb);
         return sb.toString();
+    }
+
+    /**
+     * Returns fast-path max encodable codepoint for common charsets, or {@code -1} if a {@link CharsetEncoder} is needed.
+     */
+    private static int maxEncodableFor(String encoding) {
+        if (encoding == null || encoding.isBlank()) {
+            return 0x10FFFF;
+        }
+        try {
+            Charset cs = Charset.forName(encoding.trim());
+            String canonical = cs.name();
+            if ("UTF-8".equalsIgnoreCase(canonical) || canonical.toUpperCase().startsWith("UTF-")) {
+                return 0x10FFFF;
+            }
+            if ("US-ASCII".equalsIgnoreCase(canonical)) {
+                return 0x7F;
+            }
+            if ("ISO-8859-1".equalsIgnoreCase(canonical)) {
+                return 0xFF;
+            }
+            return -1;
+        } catch (Exception e) {
+            return 0x10FFFF;
+        }
     }
 
     private static CharsetEncoder createEncoder(String encoding) {
@@ -87,18 +119,16 @@ public final class JsonSerializationSupport {
         }
     }
 
-    private static boolean canEncode(CharsetEncoder encoder, int cp) {
-        if (encoder == null) {
-            return true;
+    private static boolean canEncodeWithEncoder(CharsetEncoder encoder, int cp) {
+        if (cp <= 0xFFFF) {
+            return encoder.canEncode((char) cp);
         }
-        return cp <= 0xFFFF
-                ? encoder.canEncode((char) cp)
-                : encoder.canEncode(Character.toString(cp));
+        return encoder.canEncode(CharBuffer.wrap(new char[]{Character.highSurrogate(cp), Character.lowSurrogate(cp)}));
     }
 
     private static void appendJson(Item item, boolean allowDuplicateNames, boolean checkDuplicates,
-                                   boolean escapeSlash, OutputProperties props, CharsetEncoder encoder, StringBuilder sb) {
-        Map<String, String> charMaps = props != null ? props.characterMaps() : Map.of();
+                                   boolean escapeSlash, OutputProperties props, CharMapTable charMaps,
+                                   CharsetEncoder encoder, int maxEncodable, StringBuilder sb) {
         if (item == null) {
             sb.append("null");
             return;
@@ -114,16 +144,18 @@ public final class JsonSerializationSupport {
                 }
                 if (!first) sb.append(',');
                 first = false;
-                escapeJsonString(keyStr, sb, charMaps, escapeSlash, encoder);
+                escapeJsonString(keyStr, sb, charMaps, escapeSlash, encoder, maxEncodable);
                 sb.append(':');
-                appendJsonSequenceValue(entry.getValue(), allowDuplicateNames, checkDuplicates, escapeSlash, props, encoder, sb);
+                appendJsonSequenceValue(entry.getValue(), allowDuplicateNames, checkDuplicates, escapeSlash,
+                        props, charMaps, encoder, maxEncodable, sb);
             }
             sb.append('}');
         } else if (item instanceof ArrayItem arr) {
             sb.append('[');
             for (int i = 1; i <= arr.arrayLength(); i++) {
                 if (i > 1) sb.append(',');
-                appendJsonSequenceValue(arr.get(i), allowDuplicateNames, checkDuplicates, escapeSlash, props, encoder, sb);
+                appendJsonSequenceValue(arr.get(i), allowDuplicateNames, checkDuplicates, escapeSlash,
+                        props, charMaps, encoder, maxEncodable, sb);
             }
             sb.append(']');
         } else if (item instanceof BooleanValue bv) {
@@ -144,11 +176,11 @@ public final class JsonSerializationSupport {
             sb.append(item.stringValue());
         } else if (item instanceof NodeItem || item instanceof StreamedNodeItem) {
             String serializedNode = serializeNodeForJson(item, props);
-            escapeJsonString(serializedNode, sb, charMaps, escapeSlash, encoder);
+            escapeJsonString(serializedNode, sb, charMaps, escapeSlash, encoder, maxEncodable);
         } else if (item instanceof FunctionItem) {
             throw new DynamicError("SERE0021", "Cannot serialize function item with JSON output method");
         } else {
-            escapeJsonString(item.stringValue(), sb, charMaps, escapeSlash, encoder);
+            escapeJsonString(item.stringValue(), sb, charMaps, escapeSlash, encoder, maxEncodable);
         }
     }
 
@@ -175,11 +207,13 @@ public final class JsonSerializationSupport {
     }
 
     private static void appendJsonSequenceValue(Sequence val, boolean allowDuplicateNames, boolean checkDuplicates,
-                                                boolean escapeSlash, OutputProperties props, CharsetEncoder encoder, StringBuilder sb) {
+                                                boolean escapeSlash, OutputProperties props, CharMapTable charMaps,
+                                                CharsetEncoder encoder, int maxEncodable, StringBuilder sb) {
         if (val == null || val.isEmpty()) {
             sb.append("null");
         } else if (val.size() == 1) {
-            appendJson(val.head(), allowDuplicateNames, checkDuplicates, escapeSlash, props, encoder, sb);
+            appendJson(val.head(), allowDuplicateNames, checkDuplicates, escapeSlash,
+                    props, charMaps, encoder, maxEncodable, sb);
         } else {
             throw new DynamicError("SERE0023",
                     "Cannot serialize a sequence of length > 1 with JSON output method");
@@ -187,57 +221,122 @@ public final class JsonSerializationSupport {
     }
 
     public static void escapeJsonString(String s, StringBuilder sb) {
-        escapeJsonString(s, sb, Map.of(), true, null);
+        escapeJsonString(s, sb, (CharMapTable) null, true, null, 0x10FFFF);
     }
 
     public static void escapeJsonString(String s, StringBuilder sb, Map<String, String> charMaps) {
-        escapeJsonString(s, sb, charMaps, true, null);
+        escapeJsonString(s, sb, CharMapTable.from(charMaps), true, null, 0x10FFFF);
     }
 
-    private static void escapeJsonString(String s, StringBuilder sb, Map<String, String> charMaps,
-                                         boolean escapeSlash, CharsetEncoder encoder) {
+    private static void escapeJsonString(String s, StringBuilder sb, CharMapTable charMaps,
+                                         boolean escapeSlash, CharsetEncoder encoder, int maxEncodable) {
         sb.append('"');
         if (s != null) {
-            boolean hasMaps = charMaps != null && !charMaps.isEmpty();
             int len = s.length();
-            for (int i = 0; i < len; ) {
-                int cp = s.codePointAt(i);
-                int count = Character.charCount(cp);
-                String chStr = s.substring(i, i + count);
-                if (hasMaps) {
-                    String mapped = charMaps.get(chStr);
-                    if (mapped != null) {
-                        sb.append(mapped);
-                        i += count;
+            int runStart = 0;
+            int i = 0;
+            while (i < len) {
+                char c = s.charAt(i);
+                if (charMaps == null && c >= 0x20 && c < 0x7F && c != '"' && c != '\\' && (!escapeSlash || c != '/')) {
+                    if (encoder == null || encoder.canEncode(c)) {
+                        i++;
                         continue;
                     }
                 }
+
+                int cp;
+                int count;
+                if (Character.isHighSurrogate(c) && i + 1 < len && Character.isLowSurrogate(s.charAt(i + 1))) {
+                    cp = Character.toCodePoint(c, s.charAt(i + 1));
+                    count = 2;
+                } else {
+                    cp = c;
+                    count = 1;
+                }
+
+                if (charMaps != null) {
+                    String mapped = charMaps.get(cp);
+                    if (mapped != null) {
+                        if (i > runStart) {
+                            sb.append(s, runStart, i);
+                        }
+                        sb.append(mapped);
+                        i += count;
+                        runStart = i;
+                        continue;
+                    }
+                }
+
                 switch (cp) {
-                    case '"' -> sb.append("\\\"");
-                    case '\\' -> sb.append("\\\\");
-                    case '/' -> sb.append(escapeSlash ? "\\/" : "/");
-                    case '\b' -> sb.append("\\b");
-                    case '\f' -> sb.append("\\f");
-                    case '\n' -> sb.append("\\n");
-                    case '\r' -> sb.append("\\r");
-                    case '\t' -> sb.append("\\t");
+                    case '"' -> {
+                        if (i > runStart) sb.append(s, runStart, i);
+                        sb.append("\\\"");
+                        runStart = i + 1;
+                    }
+                    case '\\' -> {
+                        if (i > runStart) sb.append(s, runStart, i);
+                        sb.append("\\\\");
+                        runStart = i + 1;
+                    }
+                    case '/' -> {
+                        if (escapeSlash) {
+                            if (i > runStart) sb.append(s, runStart, i);
+                            sb.append("\\/");
+                            runStart = i + 1;
+                        }
+                    }
+                    case '\b' -> {
+                        if (i > runStart) sb.append(s, runStart, i);
+                        sb.append("\\b");
+                        runStart = i + 1;
+                    }
+                    case '\f' -> {
+                        if (i > runStart) sb.append(s, runStart, i);
+                        sb.append("\\f");
+                        runStart = i + 1;
+                    }
+                    case '\n' -> {
+                        if (i > runStart) sb.append(s, runStart, i);
+                        sb.append("\\n");
+                        runStart = i + 1;
+                    }
+                    case '\r' -> {
+                        if (i > runStart) sb.append(s, runStart, i);
+                        sb.append("\\r");
+                        runStart = i + 1;
+                    }
+                    case '\t' -> {
+                        if (i > runStart) sb.append(s, runStart, i);
+                        sb.append("\\t");
+                        runStart = i + 1;
+                    }
                     default -> {
-                        if (cp < 0x20 || !canEncode(encoder, cp)) {
+                        if (cp < 0x20 || cp > maxEncodable || (encoder != null && !canEncodeWithEncoder(encoder, cp))) {
+                            if (i > runStart) sb.append(s, runStart, i);
                             if (cp <= 0xFFFF) {
-                                sb.append(String.format("\\u%04x", cp));
+                                appendJsonUnicodeEscape(sb, cp);
                             } else {
-                                sb.append(String.format("\\u%04x\\u%04x",
-                                        (int) Character.highSurrogate(cp),
-                                        (int) Character.lowSurrogate(cp)));
+                                appendJsonUnicodeEscape(sb, Character.highSurrogate(cp));
+                                appendJsonUnicodeEscape(sb, Character.lowSurrogate(cp));
                             }
-                        } else {
-                            sb.appendCodePoint(cp);
+                            runStart = i + count;
                         }
                     }
                 }
                 i += count;
             }
+            if (runStart < len) {
+                sb.append(s, runStart, len);
+            }
         }
         sb.append('"');
+    }
+
+    private static void appendJsonUnicodeEscape(StringBuilder sb, int unit) {
+        sb.append("\\u");
+        sb.append(XmlTextEscaper.HEX_LOWER[(unit >>> 12) & 0xF]);
+        sb.append(XmlTextEscaper.HEX_LOWER[(unit >>> 8) & 0xF]);
+        sb.append(XmlTextEscaper.HEX_LOWER[(unit >>> 4) & 0xF]);
+        sb.append(XmlTextEscaper.HEX_LOWER[unit & 0xF]);
     }
 }
