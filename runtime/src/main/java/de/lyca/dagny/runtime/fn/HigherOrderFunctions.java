@@ -24,11 +24,7 @@ import de.lyca.dagny.runtime.xdm.SequenceIterator;
 import de.lyca.dagny.runtime.xdm.StringValue;
 import de.lyca.dagny.runtime.xdm.UntypedAtomic;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
-import de.lyca.dagny.runtime.nodestore.NodeStore;
-import de.lyca.dagny.runtime.nodestore.NodeKind;
-import java.util.HashMap;
 import java.util.Map;
-import java.util.Objects;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
@@ -318,7 +314,7 @@ public final class HigherOrderFunctions {
 
     private static boolean deepEqualItem(Item i1, Item i2, Collation collation) {
         if (i1 instanceof NodeItem n1 && i2 instanceof NodeItem n2) {
-            return nodeDeepEqual(n1.nodeStore(), n1.nodeId(), n2.nodeStore(), n2.nodeId(), collation);
+            return NodeDeepEqual.nodeDeepEqual(n1.nodeStore(), n1.nodeId(), n2.nodeStore(), n2.nodeId(), collation);
         }
         if (i1 instanceof MapItem m1 && i2 instanceof MapItem m2) {
             if (m1.mapSize() != m2.mapSize()) return false;
@@ -364,88 +360,6 @@ public final class HigherOrderFunctions {
         } catch (TypeError e) {
             return false;
         }
-    }
-
-    private static boolean nodeDeepEqual(NodeStore s1, int n1, NodeStore s2, int n2, Collation collation) {
-        byte k1 = s1.getNodeKind(n1);
-        byte k2 = s2.getNodeKind(n2);
-        if (k1 != k2) return false;
-        switch (k1) {
-            case NodeKind.DOCUMENT, NodeKind.ELEMENT -> {
-                if (k1 == NodeKind.ELEMENT) {
-                    int code1 = s1.getNameCode(n1);
-                    int code2 = s2.getNameCode(n2);
-                    String local1 = s1.getNamePool().getLocalName(code1);
-                    String local2 = s2.getNamePool().getLocalName(code2);
-                    String uri1 = s1.getNamePool().getUri(code1);
-                    String uri2 = s2.getNamePool().getUri(code2);
-                    if (!local1.equals(local2) || !Objects.equals(uri1, uri2)) return false;
-
-                    Map<String, String> attrs1 = new HashMap<>();
-                    for (int a = s1.getFirstAttribute(n1); a != -1; a = s1.getNextAttribute(a)) {
-                        int ac = s1.getNameCode(a);
-                        String qn = "{" + Objects.toString(s1.getNamePool().getUri(ac), "") + "}" + s1.getNamePool().getLocalName(ac);
-                        attrs1.put(qn, s1.getRawValue(a).toString());
-                    }
-                    Map<String, String> attrs2 = new HashMap<>();
-                    for (int a = s2.getFirstAttribute(n2); a != -1; a = s2.getNextAttribute(a)) {
-                        int ac = s2.getNameCode(a);
-                        String qn = "{" + Objects.toString(s2.getNamePool().getUri(ac), "") + "}" + s2.getNamePool().getLocalName(ac);
-                        attrs2.put(qn, s2.getRawValue(a).toString());
-                    }
-                    if (attrs1.size() != attrs2.size()) return false;
-                    for (Map.Entry<String, String> entry : attrs1.entrySet()) {
-                        String v2 = attrs2.get(entry.getKey());
-                        if (v2 == null || !collation.equals(entry.getValue(), v2)) return false;
-                    }
-                }
-
-                int c1 = nextSignificantChild(s1, s1.getFirstChild(n1));
-                int c2 = nextSignificantChild(s2, s2.getFirstChild(n2));
-                while (c1 != -1 && c2 != -1) {
-                    if (!nodeDeepEqual(s1, c1, s2, c2, collation)) return false;
-                    c1 = nextSignificantChild(s1, s1.getNextSibling(c1));
-                    c2 = nextSignificantChild(s2, s2.getNextSibling(c2));
-                }
-                return c1 == -1 && c2 == -1;
-            }
-            case NodeKind.TEXT, NodeKind.COMMENT -> {
-                return collation.equals(s1.getRawValue(n1).toString(), s2.getRawValue(n2).toString());
-            }
-            case NodeKind.ATTRIBUTE -> {
-                int code1 = s1.getNameCode(n1);
-                int code2 = s2.getNameCode(n2);
-                String local1 = s1.getNamePool().getLocalName(code1);
-                String local2 = s2.getNamePool().getLocalName(code2);
-                String uri1 = s1.getNamePool().getUri(code1);
-                String uri2 = s2.getNamePool().getUri(code2);
-                return local1.equals(local2) && Objects.equals(uri1, uri2) &&
-                        collation.equals(s1.getRawValue(n1).toString(), s2.getRawValue(n2).toString());
-            }
-            case NodeKind.PROCESSING_INSTRUCTION -> {
-                String t1 = s1.getNamePool().getLocalName(s1.getNameCode(n1));
-                String t2 = s2.getNamePool().getLocalName(s2.getNameCode(n2));
-                return t1.equals(t2) && collation.equals(s1.getRawValue(n1).toString(), s2.getRawValue(n2).toString());
-            }
-            default -> {
-                return collation.equals(s1.getRawValue(n1).toString(), s2.getRawValue(n2).toString());
-            }
-        }
-    }
-
-    private static int nextSignificantChild(NodeStore s, int c) {
-        while (c != -1) {
-            byte k = s.getNodeKind(c);
-            if (k == NodeKind.ELEMENT || k == NodeKind.TEXT) {
-                if (k == NodeKind.TEXT && s.getRawValue(c).length() == 0) {
-                    c = s.getNextSibling(c);
-                    continue;
-                }
-                return c;
-            }
-            c = s.getNextSibling(c);
-        }
-        return -1;
     }
 
     private static boolean containsPlainFunctionItem(Sequence seq) {
