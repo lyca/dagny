@@ -25,12 +25,8 @@ import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
 import de.lyca.dagny.runtime.xdm.UntypedAtomic;
 
-import java.util.ArrayList;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
+import java.util.ArrayDeque;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 
 /**
  * Implements XPath 3.1 fn:parse-json($json as xs:string?, $options as map(*)) as item()?.
@@ -229,128 +225,152 @@ public final class JsonParser {
             }
         }
 
-        private Sequence parseValue() {
-            skipWhitespace();
-            if (pos >= length) {
-                throw new DynamicError("FOJS0001", "Unexpected end of JSON input");
-            }
-            char c = input.charAt(pos);
-            if (c == '{') {
-                return parseObject();
-            } else if (c == '[') {
-                return parseArray();
-            } else if (c == '"') {
-                return StringValue.of(parseStringContent());
-            } else if (c == '-' || (c >= '0' && c <= '9') || (liberal && c == '+')) {
-                return parseNumber();
-            } else if (c == 't' || c == 'f') {
-                return parseBoolean();
-            } else if (c == 'n') {
-                return parseNull();
-            } else {
-                throw new DynamicError("FOJS0001", "Unexpected character in JSON: '" + c + "'");
-            }
+        private sealed interface ContainerFrame permits ObjectFrame, ArrayFrame {}
+
+        private static final class ObjectFrame implements ContainerFrame {
+            final MapItem.Builder builder = MapItem.builder();
+            MapItem.ItemKey pendingKey;
         }
 
-        private MapItem parseObject() {
-            pos++; // consume '{'
-            skipWhitespace();
-            if (pos < length && input.charAt(pos) == '}') {
-                pos++; // consume '}'
-                return MapItem.EMPTY;
-            }
+        private static final class ArrayFrame implements ContainerFrame {
+            final ArrayItem.Builder builder = ArrayItem.builder();
+        }
 
-            Map<MapItem.ItemKey, Sequence> entries = new LinkedHashMap<>();
-            Set<String> seenKeys = new HashSet<>();
-
+        private Sequence parseValue() {
+            ArrayDeque<ContainerFrame> stack = new ArrayDeque<>();
             while (true) {
                 skipWhitespace();
-                if (pos >= length || input.charAt(pos) != '"') {
-                    throw new DynamicError("FOJS0001", "Expected string key in JSON object");
-                }
-                String keyStr = parseStringContent();
-                skipWhitespace();
-                if (pos >= length || input.charAt(pos) != ':') {
-                    throw new DynamicError("FOJS0001", "Expected ':' after key in JSON object");
-                }
-                pos++; // consume ':'
-                skipWhitespace();
-
-                boolean isDup = !seenKeys.add(keyStr);
-                if (isDup && duplicates.equals("reject")) {
-                    throw new DynamicError("FOJS0003", "Duplicate key in JSON object: " + keyStr);
-                }
-
-                Sequence val = parseValue();
-
-                if (!(isDup && duplicates.equals("use-first"))) {
-                    entries.put(new MapItem.ItemKey(StringValue.of(keyStr)), val != null ? val : EmptySequence.INSTANCE);
-                }
-
-                skipWhitespace();
                 if (pos >= length) {
-                    throw new DynamicError("FOJS0001", "Unterminated JSON object");
+                    throw new DynamicError("FOJS0001", "Unexpected end of JSON input");
                 }
-                char next = input.charAt(pos);
-                if (next == ',') {
-                    pos++;
+                Sequence completed;
+                char c = input.charAt(pos);
+                if (c == '{') {
+                    pos++; // consume '{'
                     skipWhitespace();
                     if (pos < length && input.charAt(pos) == '}') {
-                        if (liberal) {
-                            pos++;
-                            break;
-                        } else {
-                            throw new DynamicError("FOJS0001", "Trailing comma in JSON object");
-                        }
+                        pos++; // consume '}'
+                        completed = MapItem.EMPTY;
+                    } else {
+                        ObjectFrame frame = new ObjectFrame();
+                        stack.push(frame);
+                        readObjectKeyAndColon(frame);
+                        continue;
                     }
-                } else if (next == '}') {
-                    pos++;
-                    break;
-                } else {
-                    throw new DynamicError("FOJS0001", "Expected ',' or '}' in JSON object, found '" + next + "'");
-                }
-            }
-            return new MapItem(entries);
-        }
-
-        private ArrayItem parseArray() {
-            pos++; // consume '['
-            skipWhitespace();
-            if (pos < length && input.charAt(pos) == ']') {
-                pos++; // consume ']'
-                return ArrayItem.EMPTY;
-            }
-
-            List<Sequence> members = new ArrayList<>();
-            while (true) {
-                skipWhitespace();
-                Sequence val = parseValue();
-                members.add(val != null ? val : EmptySequence.INSTANCE);
-
-                skipWhitespace();
-                if (pos >= length) {
-                    throw new DynamicError("FOJS0001", "Unterminated JSON array");
-                }
-                char next = input.charAt(pos);
-                if (next == ',') {
-                    pos++;
+                } else if (c == '[') {
+                    pos++; // consume '['
                     skipWhitespace();
                     if (pos < length && input.charAt(pos) == ']') {
-                        if (liberal) {
+                        pos++; // consume ']'
+                        completed = ArrayItem.EMPTY;
+                    } else {
+                        stack.push(new ArrayFrame());
+                        continue;
+                    }
+                } else if (c == '"') {
+                    completed = StringValue.of(parseStringContent());
+                } else if (c == '-' || (c >= '0' && c <= '9') || (liberal && c == '+')) {
+                    completed = parseNumber();
+                } else if (c == 't' || c == 'f') {
+                    completed = parseBoolean();
+                } else if (c == 'n') {
+                    completed = parseNull();
+                } else {
+                    throw new DynamicError("FOJS0001", "Unexpected character in JSON: '" + c + "'");
+                }
+
+                // Deliver completed value up the container stack
+                while (true) {
+                    Sequence val = completed != null ? completed : EmptySequence.INSTANCE;
+                    if (stack.isEmpty()) {
+                        return val;
+                    }
+                    ContainerFrame top = stack.peek();
+                    if (top instanceof ObjectFrame obj) {
+                        if (obj.pendingKey != null) {
+                            obj.builder.put(obj.pendingKey, val);
+                            obj.pendingKey = null;
+                        }
+                        skipWhitespace();
+                        if (pos >= length) {
+                            throw new DynamicError("FOJS0001", "Unterminated JSON object");
+                        }
+                        char next = input.charAt(pos);
+                        if (next == ',') {
                             pos++;
+                            skipWhitespace();
+                            if (pos < length && input.charAt(pos) == '}') {
+                                if (liberal) {
+                                    pos++;
+                                    stack.pop();
+                                    completed = obj.builder.build();
+                                    continue;
+                                } else {
+                                    throw new DynamicError("FOJS0001", "Trailing comma in JSON object");
+                                }
+                            }
+                            readObjectKeyAndColon(obj);
                             break;
+                        } else if (next == '}') {
+                            pos++;
+                            stack.pop();
+                            completed = obj.builder.build();
                         } else {
-                            throw new DynamicError("FOJS0001", "Trailing comma in JSON array");
+                            throw new DynamicError("FOJS0001", "Expected ',' or '}' in JSON object, found '" + next + "'");
+                        }
+                    } else {
+                        ArrayFrame arr = (ArrayFrame) top;
+                        arr.builder.add(val);
+                        skipWhitespace();
+                        if (pos >= length) {
+                            throw new DynamicError("FOJS0001", "Unterminated JSON array");
+                        }
+                        char next = input.charAt(pos);
+                        if (next == ',') {
+                            pos++;
+                            skipWhitespace();
+                            if (pos < length && input.charAt(pos) == ']') {
+                                if (liberal) {
+                                    pos++;
+                                    stack.pop();
+                                    completed = arr.builder.build();
+                                    continue;
+                                } else {
+                                    throw new DynamicError("FOJS0001", "Trailing comma in JSON array");
+                                }
+                            }
+                            break;
+                        } else if (next == ']') {
+                            pos++;
+                            stack.pop();
+                            completed = arr.builder.build();
+                        } else {
+                            throw new DynamicError("FOJS0001", "Expected ',' or ']' in JSON array, found '" + next + "'");
                         }
                     }
-                } else if (next == ']') {
-                    pos++;
-                    break;
-                } else {
-                    throw new DynamicError("FOJS0001", "Expected ',' or ']' in JSON array, found '" + next + "'");
                 }
             }
-            return new ArrayItem(members);
+        }
+
+        private void readObjectKeyAndColon(ObjectFrame obj) {
+            skipWhitespace();
+            if (pos >= length || input.charAt(pos) != '"') {
+                throw new DynamicError("FOJS0001", "Expected string key in JSON object");
+            }
+            String keyStr = parseStringContent();
+            skipWhitespace();
+            if (pos >= length || input.charAt(pos) != ':') {
+                throw new DynamicError("FOJS0001", "Expected ':' after key in JSON object");
+            }
+            pos++; // consume ':'
+            skipWhitespace();
+
+            MapItem.ItemKey itemKey = new MapItem.ItemKey(StringValue.of(keyStr));
+            boolean isDup = obj.builder.containsKey(itemKey);
+            if (isDup && duplicates.equals("reject")) {
+                throw new DynamicError("FOJS0003", "Duplicate key in JSON object: " + keyStr);
+            }
+            obj.pendingKey = (isDup && duplicates.equals("use-first")) ? null : itemKey;
         }
 
         private String parseStringContent() {

@@ -21,9 +21,8 @@ import de.lyca.dagny.runtime.xdm.UntypedAtomic;
 import java.math.BigDecimal;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
-import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -33,6 +32,7 @@ import java.util.Set;
 public final class XmlToJsonConverter {
 
     public static final String FN_URI = "http://www.w3.org/2005/xpath-functions";
+    private static final char[] HEX_UPPER = "0123456789ABCDEF".toCharArray();
 
     private XmlToJsonConverter() {}
 
@@ -121,11 +121,87 @@ public final class XmlToJsonConverter {
         }
 
         StringBuilder sb = new StringBuilder();
-        serializeElement(store, rootElem, sb, indent, 0);
+        serializeTree(store, rootElem, sb, indent);
         return StringValue.of(sb.toString());
     }
 
-    private static void serializeElement(NodeStore store, int elemId, StringBuilder sb, boolean indent, int level) {
+    private static final class ContainerState {
+        final boolean isMap;
+        final int level;
+        int nextChild;
+        boolean first = true;
+        final Set<String> seenKeys;
+
+        ContainerState(boolean isMap, int level, int firstChild) {
+            this.isMap = isMap;
+            this.level = level;
+            this.nextChild = firstChild;
+            this.seenKeys = isMap ? new HashSet<>() : null;
+        }
+    }
+
+    private static void serializeTree(NodeStore store, int rootElem, StringBuilder sb, boolean indent) {
+        ArrayDeque<ContainerState> stack = new ArrayDeque<>();
+        int currentElem = rootElem;
+        int currentLevel = 0;
+
+        while (true) {
+            if (currentElem != NodeStore.NULL_NODE) {
+                ContainerState pushed = startOrSerializeElement(store, currentElem, sb, currentLevel);
+                if (pushed != null) {
+                    stack.push(pushed);
+                }
+                currentElem = NodeStore.NULL_NODE;
+            }
+
+            if (stack.isEmpty()) {
+                return;
+            }
+
+            ContainerState top = stack.peek();
+            if (top.nextChild == NodeStore.NULL_NODE) {
+                stack.pop();
+                if (indent) {
+                    appendIndent(sb, top.level);
+                }
+                sb.append(top.isMap ? '}' : ']');
+                continue;
+            }
+
+            int child = top.nextChild;
+            top.nextChild = findNextElementSibling(store, child);
+
+            if (!top.first) {
+                sb.append(',');
+            }
+            top.first = false;
+
+            if (indent) {
+                appendIndent(sb, top.level + 1);
+            }
+
+            if (top.isMap) {
+                String key = getAttribute(store, child, "key");
+                if (key == null) {
+                    throw new DynamicError("FOJS0006", "Child of <map> missing 'key' attribute");
+                }
+                boolean escapedKey = isAttributeTrue(store, child, "escaped-key");
+                String decodedKey = decodeJsonEscapes(key, escapedKey);
+                if (!top.seenKeys.add(decodedKey)) {
+                    throw new DynamicError("FOJS0006", "Duplicate key in <map>: " + decodedKey);
+                }
+                sb.append('"');
+                appendEscapedStringForJson(sb, key, escapedKey);
+                sb.append('"');
+                sb.append(indent ? ": " : ":");
+            }
+
+            currentElem = child;
+            currentLevel = top.level + 1;
+        }
+    }
+
+    private static ContainerState startOrSerializeElement(NodeStore store, int elemId, StringBuilder sb, int level) {
         String uri = store.getUri(elemId);
         if (!FN_URI.equals(uri)) {
             throw new DynamicError("FOJS0006", "Element namespace is not " + FN_URI + ": " + uri);
@@ -141,6 +217,7 @@ public final class XmlToJsonConverter {
                     throw new DynamicError("FOJS0006", "<null> element contains non-whitespace text: " + text);
                 }
                 sb.append("null");
+                return null;
             }
             case "boolean" -> {
                 validateNoChildElements(store, elemId, "boolean");
@@ -152,6 +229,7 @@ public final class XmlToJsonConverter {
                 } else {
                     throw new DynamicError("FOJS0006", "Invalid boolean value in <boolean>: " + text);
                 }
+                return null;
             }
             case "number" -> {
                 validateNoChildElements(store, elemId, "number");
@@ -166,77 +244,43 @@ public final class XmlToJsonConverter {
                     throw new DynamicError("FOJS0006", "Invalid number syntax in <number>: " + text);
                 }
                 sb.append(formatDoubleForJson(d, text));
+                return null;
             }
             case "string" -> {
                 validateNoChildElements(store, elemId, "string");
                 String text = getConcatenatedText(store, elemId);
                 boolean escaped = isAttributeTrue(store, elemId, "escaped");
                 sb.append('"');
-                sb.append(escapeStringForJson(text, escaped));
+                appendEscapedStringForJson(sb, text, escaped);
                 sb.append('"');
+                return null;
             }
             case "array" -> {
-                List<Integer> children = getChildElements(store, elemId);
-                if (children.isEmpty()) {
+                int firstChild = findFirstElementChild(store, elemId);
+                if (firstChild == NodeStore.NULL_NODE) {
                     sb.append("[]");
-                } else {
-                    sb.append('[');
-                    for (int i = 0; i < children.size(); i++) {
-                        if (indent) {
-                            sb.append('\n').append("  ".repeat(level + 1));
-                        }
-                        serializeElement(store, children.get(i), sb, indent, level + 1);
-                        if (i < children.size() - 1) {
-                            sb.append(',');
-                        }
-                    }
-                    if (indent) {
-                        sb.append('\n').append("  ".repeat(level));
-                    }
-                    sb.append(']');
+                    return null;
                 }
+                sb.append('[');
+                return new ContainerState(false, level, firstChild);
             }
             case "map" -> {
-                List<Integer> children = getChildElements(store, elemId);
-                if (children.isEmpty()) {
+                int firstChild = findFirstElementChild(store, elemId);
+                if (firstChild == NodeStore.NULL_NODE) {
                     sb.append("{}");
-                } else {
-                    // Check duplicate keys
-                    Set<String> seenKeys = new HashSet<>();
-                    for (int child : children) {
-                        String key = getAttribute(store, child, "key");
-                        if (key == null) {
-                            throw new DynamicError("FOJS0006", "Child of <map> missing 'key' attribute");
-                        }
-                        boolean escapedKey = isAttributeTrue(store, child, "escaped-key");
-                        String decodedKey = decodeJsonEscapes(key, escapedKey);
-                        if (!seenKeys.add(decodedKey)) {
-                            throw new DynamicError("FOJS0006", "Duplicate key in <map>: " + decodedKey);
-                        }
-                    }
-
-                    sb.append('{');
-                    for (int i = 0; i < children.size(); i++) {
-                        int child = children.get(i);
-                        if (indent) {
-                            sb.append('\n').append("  ".repeat(level + 1));
-                        }
-                        String key = getAttribute(store, child, "key");
-                        boolean escapedKey = isAttributeTrue(store, child, "escaped-key");
-                        sb.append('"').append(escapeStringForJson(key, escapedKey)).append('"');
-                        sb.append(indent ? ": " : ":");
-                        serializeElement(store, child, sb, indent, level + 1);
-                        if (i < children.size() - 1) {
-                            sb.append(',');
-                        }
-                    }
-                    if (indent) {
-                        sb.append('\n').append("  ".repeat(level));
-                    }
-                    sb.append('}');
+                    return null;
                 }
+                sb.append('{');
+                return new ContainerState(true, level, firstChild);
             }
             default -> throw new DynamicError("FOJS0006", "Unknown element in JSON representation: " + local);
+        }
+    }
+
+    private static void appendIndent(StringBuilder sb, int level) {
+        sb.append('\n');
+        if (level > 0) {
+            sb.repeat(' ', level * 2);
         }
     }
 
@@ -280,25 +324,43 @@ public final class XmlToJsonConverter {
     }
 
     private static String getConcatenatedText(NodeStore store, int elemId) {
-        StringBuilder sb = new StringBuilder();
+        String first = null;
+        StringBuilder sb = null;
         int child = store.getFirstChild(elemId);
         while (child != NodeStore.NULL_NODE) {
-            byte k = store.getNodeKind(child);
-            if (k == NodeKind.TEXT) {
-                sb.append(store.getStringValue(child));
+            if (store.getNodeKind(child) == NodeKind.TEXT) {
+                String text = store.getStringValue(child);
+                if (first == null) {
+                    first = text;
+                } else {
+                    if (sb == null) {
+                        sb = new StringBuilder(first.length() + text.length());
+                        sb.append(first);
+                    }
+                    sb.append(text);
+                }
             }
             child = store.getNextSibling(child);
         }
-        return sb.toString();
+        if (sb != null) {
+            return sb.toString();
+        }
+        return first != null ? first : "";
     }
 
-    private static List<Integer> getChildElements(NodeStore store, int elemId) {
-        List<Integer> elements = new ArrayList<>();
-        int child = store.getFirstChild(elemId);
+    private static int findFirstElementChild(NodeStore store, int elemId) {
+        return findElementFrom(store, store.getFirstChild(elemId));
+    }
+
+    private static int findNextElementSibling(NodeStore store, int nodeId) {
+        return findElementFrom(store, store.getNextSibling(nodeId));
+    }
+
+    private static int findElementFrom(NodeStore store, int child) {
         while (child != NodeStore.NULL_NODE) {
             byte k = store.getNodeKind(child);
             if (k == NodeKind.ELEMENT) {
-                elements.add(child);
+                return child;
             } else if (k == NodeKind.TEXT) {
                 String text = store.getStringValue(child);
                 if (!text.isBlank()) {
@@ -307,7 +369,7 @@ public final class XmlToJsonConverter {
             }
             child = store.getNextSibling(child);
         }
-        return elements;
+        return NodeStore.NULL_NODE;
     }
 
     private static String getAttribute(NodeStore store, int elemId, String localName) {
@@ -360,86 +422,113 @@ public final class XmlToJsonConverter {
         }
     }
 
-    private static String escapeStringForJson(String str, boolean isEscaped) {
-        StringBuilder sb = new StringBuilder(str.length() + 8);
+    private static void appendEscapedStringForJson(StringBuilder sb, String str, boolean isEscaped) {
         int len = str.length();
+        int runStart = 0;
         int i = 0;
 
         while (i < len) {
-            char c = str.charAt(i++);
+            char c = str.charAt(i);
             if (isEscaped) {
                 if (c == '\\') {
-                    if (i >= len) {
+                    if (i + 1 >= len) {
                         throw new DynamicError("FOJS0007", "Trailing backslash in escaped string");
                     }
-                    char next = str.charAt(i++);
+                    char next = str.charAt(i + 1);
                     switch (next) {
-                        case '"' -> sb.append("\\\"");
-                        case '\\' -> sb.append("\\\\");
-                        case '/' -> sb.append("\\/");
-                        case 'b' -> sb.append("\\b");
-                        case 'f' -> sb.append("\\f");
-                        case 'n' -> sb.append("\\n");
-                        case 'r' -> sb.append("\\r");
-                        case 't' -> sb.append("\\t");
+                        case '"', '\\', '/', 'b', 'f', 'n', 'r', 't' -> i += 2;
                         case 'u' -> {
-                            if (i + 4 > len) {
+                            if (i + 6 > len) {
                                 throw new DynamicError("FOJS0007", "Short unicode escape sequence in escaped string");
                             }
-                            String hex = str.substring(i, i + 4);
-                            int cp;
-                            try {
-                                cp = Integer.parseInt(hex, 16);
-                            } catch (NumberFormatException e) {
-                                throw new DynamicError("FOJS0007", "Invalid hex in unicode escape: " + hex);
+                            if (parseHex4(str, i + 2) < 0) {
+                                throw new DynamicError("FOJS0007", "Invalid hex in unicode escape: " + str.substring(i + 2, i + 6));
                             }
-                            i += 4;
-                            sb.append("\\u").append(hex);
+                            i += 6;
                         }
                         default -> throw new DynamicError("FOJS0007", "Invalid escape sequence in escaped string: \\" + next);
                     }
-                } else if (c == '"') {
-                    sb.append("\\\"");
-                } else if (c == '/') {
-                    sb.append("\\/");
-                } else if (c == '\b') {
-                    sb.append("\\b");
-                } else if (c == '\f') {
-                    sb.append("\\f");
-                } else if (c == '\n') {
-                    sb.append("\\n");
-                } else if (c == '\r') {
-                    sb.append("\\r");
-                } else if (c == '\t') {
-                    sb.append("\\t");
+                    continue;
+                }
+                String repl = switch (c) {
+                    case '"' -> "\\\"";
+                    case '/' -> "\\/";
+                    case '\b' -> "\\b";
+                    case '\f' -> "\\f";
+                    case '\n' -> "\\n";
+                    case '\r' -> "\\r";
+                    case '\t' -> "\\t";
+                    default -> null;
+                };
+                if (repl != null) {
+                    if (i > runStart) sb.append(str, runStart, i);
+                    sb.append(repl);
+                    i++;
+                    runStart = i;
                 } else if (c < 0x20 || (c >= 0x7F && c <= 0x9F)) {
-                    sb.append(String.format("\\u%04X", (int) c));
+                    if (i > runStart) sb.append(str, runStart, i);
+                    appendUnicodeEscapeUpper(sb, c);
+                    i++;
+                    runStart = i;
                 } else {
-                    sb.append(c);
+                    i++;
                 }
             } else {
-                if (c == '"') {
-                    sb.append("\\\"");
-                } else if (c == '\\') {
-                    sb.append("\\\\");
-                } else if (c == '\b') {
-                    sb.append("\\b");
-                } else if (c == '\f') {
-                    sb.append("\\f");
-                } else if (c == '\n') {
-                    sb.append("\\n");
-                } else if (c == '\r') {
-                    sb.append("\\r");
-                } else if (c == '\t') {
-                    sb.append("\\t");
+                String repl = switch (c) {
+                    case '"' -> "\\\"";
+                    case '\\' -> "\\\\";
+                    case '\b' -> "\\b";
+                    case '\f' -> "\\f";
+                    case '\n' -> "\\n";
+                    case '\r' -> "\\r";
+                    case '\t' -> "\\t";
+                    default -> null;
+                };
+                if (repl != null) {
+                    if (i > runStart) sb.append(str, runStart, i);
+                    sb.append(repl);
+                    i++;
+                    runStart = i;
                 } else if (c < 0x20 || (c >= 0x7F && c <= 0x9F)) {
-                    sb.append(String.format("\\u%04X", (int) c));
+                    if (i > runStart) sb.append(str, runStart, i);
+                    appendUnicodeEscapeUpper(sb, c);
+                    i++;
+                    runStart = i;
                 } else {
-                    sb.append(c);
+                    i++;
                 }
             }
         }
-        return sb.toString();
+        if (runStart < len) {
+            sb.append(str, runStart, len);
+        }
+    }
+
+    private static void appendUnicodeEscapeUpper(StringBuilder sb, int cp) {
+        sb.append("\\u")
+                .append(HEX_UPPER[(cp >>> 12) & 0xF])
+                .append(HEX_UPPER[(cp >>> 8) & 0xF])
+                .append(HEX_UPPER[(cp >>> 4) & 0xF])
+                .append(HEX_UPPER[cp & 0xF]);
+    }
+
+    private static int parseHex4(String s, int offset) {
+        int val = 0;
+        for (int k = 0; k < 4; k++) {
+            char ch = s.charAt(offset + k);
+            int d;
+            if (ch >= '0' && ch <= '9') {
+                d = ch - '0';
+            } else if (ch >= 'a' && ch <= 'f') {
+                d = ch - 'a' + 10;
+            } else if (ch >= 'A' && ch <= 'F') {
+                d = ch - 'A' + 10;
+            } else {
+                return -1;
+            }
+            val = (val << 4) | d;
+        }
+        return val;
     }
 
     private static String decodeJsonEscapes(String str, boolean escapedKey) {
@@ -470,25 +559,19 @@ public final class XmlToJsonConverter {
                         if (i + 4 > len) {
                             throw new DynamicError("FOJS0007", "Short unicode escape sequence in key");
                         }
-                        String hex = str.substring(i, i + 4);
-                        int cp;
-                        try {
-                            cp = Integer.parseInt(hex, 16);
-                        } catch (NumberFormatException e) {
-                            throw new DynamicError("FOJS0007", "Invalid hex in unicode escape in key: " + hex);
+                        int cp = parseHex4(str, i);
+                        if (cp < 0) {
+                            throw new DynamicError("FOJS0007", "Invalid hex in unicode escape in key: " + str.substring(i, i + 4));
                         }
                         i += 4;
                         if (Character.isHighSurrogate((char) cp)) {
                             if (i + 6 <= len && str.charAt(i) == '\\' && str.charAt(i + 1) == 'u') {
-                                String hexLow = str.substring(i + 2, i + 6);
-                                try {
-                                    int low = Integer.parseInt(hexLow, 16);
-                                    if (Character.isLowSurrogate((char) low)) {
-                                        i += 6;
-                                        sb.appendCodePoint(Character.toCodePoint((char) cp, (char) low));
-                                        continue;
-                                    }
-                                } catch (NumberFormatException ignored) {}
+                                int low = parseHex4(str, i + 2);
+                                if (low >= 0 && Character.isLowSurrogate((char) low)) {
+                                    i += 6;
+                                    sb.appendCodePoint(Character.toCodePoint((char) cp, (char) low));
+                                    continue;
+                                }
                             }
                         }
                         sb.appendCodePoint(cp);

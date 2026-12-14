@@ -40,6 +40,24 @@ public final class ArrayItem implements FunctionItem {
         return new ArrayItem(PersistentSequenceVector.ofItems(sequence));
     }
 
+    public static Builder builder() {
+        return new Builder();
+    }
+
+    public static final class Builder {
+        private final PersistentSequenceVector.Builder vecBuilder = new PersistentSequenceVector.Builder();
+
+        public Builder add(Sequence member) {
+            vecBuilder.add(member);
+            return this;
+        }
+
+        public ArrayItem build() {
+            PersistentSequenceVector vec = vecBuilder.build();
+            return vec.isEmpty() ? EMPTY : new ArrayItem(vec);
+        }
+    }
+
     @Override
     public int size() {
         return 1;
