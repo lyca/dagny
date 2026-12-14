@@ -6,6 +6,7 @@ package de.lyca.dagny.runtime.serializer;
 import de.lyca.dagny.runtime.error.DynamicError;
 
 import java.io.IOException;
+import java.nio.CharBuffer;
 import java.nio.charset.Charset;
 import java.nio.charset.CharsetEncoder;
 import java.text.Normalizer;
@@ -16,15 +17,24 @@ import java.util.Map;
  * CDATA section splitting, and XML/HTML/text escaping for {@link XmlSerializer}.
  */
 final class XmlTextEscaper {
+    static final char[] HEX_UPPER = "0123456789ABCDEF".toCharArray();
+    static final char[] HEX_LOWER = "0123456789abcdef".toCharArray();
+
     private boolean cdataOpen = false;
     private int trailingCdataBrackets = 0;
     private CharsetEncoder charsetEncoder;
     private int maxEncodableChar = 0x10FFFF;
+    private boolean allEncodable = true;
+    private final char[] surrogateBuf = new char[2];
+    private final CharBuffer surrogateCharBuf = CharBuffer.wrap(surrogateBuf);
+    private Map<String, String> cachedCharMapsRef;
+    private CharMapTable cachedCharMapTable;
 
     void initCharsetEncoder(String encoding) {
         if (encoding == null || encoding.isEmpty()) {
             this.charsetEncoder = null;
             this.maxEncodableChar = 0x10FFFF;
+            this.allEncodable = true;
             return;
         }
         try {
@@ -33,19 +43,24 @@ final class XmlTextEscaper {
             if ("UTF-8".equalsIgnoreCase(canonicalName) || canonicalName.startsWith("UTF-")) {
                 this.charsetEncoder = null;
                 this.maxEncodableChar = 0x10FFFF;
+                this.allEncodable = true;
             } else if ("US-ASCII".equalsIgnoreCase(canonicalName)) {
                 this.charsetEncoder = null;
                 this.maxEncodableChar = 0x7F;
+                this.allEncodable = false;
             } else if ("ISO-8859-1".equalsIgnoreCase(canonicalName)) {
                 this.charsetEncoder = null;
                 this.maxEncodableChar = 0xFF;
+                this.allEncodable = false;
             } else {
                 this.charsetEncoder = cs.newEncoder();
                 this.maxEncodableChar = 0x10FFFF;
+                this.allEncodable = false;
             }
         } catch (Exception e) {
             this.charsetEncoder = null;
             this.maxEncodableChar = 0x10FFFF;
+            this.allEncodable = true;
         }
     }
 
@@ -54,11 +69,40 @@ final class XmlTextEscaper {
             return false;
         }
         if (charsetEncoder != null) {
-            return cp <= 0xFFFF
-                    ? charsetEncoder.canEncode((char) cp)
-                    : charsetEncoder.canEncode(Character.toString(cp));
+            return canEncodeWithEncoder(cp);
         }
         return true;
+    }
+
+    private boolean canEncodeWithEncoder(int cp) {
+        if (cp <= 0xFFFF) {
+            return charsetEncoder.canEncode((char) cp);
+        }
+        surrogateBuf[0] = Character.highSurrogate(cp);
+        surrogateBuf[1] = Character.lowSurrogate(cp);
+        surrogateCharBuf.position(0).limit(2);
+        return charsetEncoder.canEncode(surrogateCharBuf);
+    }
+
+    CharMapTable getCharMapTable(OutputProperties properties) {
+        Map<String, String> charMaps = properties.characterMaps();
+        if (charMaps == null || charMaps.isEmpty()) {
+            return null;
+        }
+        if (charMaps == cachedCharMapsRef) {
+            return cachedCharMapTable;
+        }
+        CharMapTable table = CharMapTable.from(charMaps);
+        cachedCharMapsRef = charMaps;
+        cachedCharMapTable = table;
+        return table;
+    }
+
+    private void ensureCdataOpen(Appendable out) throws IOException {
+        if (!cdataOpen) {
+            out.append("<![CDATA[");
+            cdataOpen = true;
+        }
     }
 
     void closeCdataIfNeeded(Appendable out) throws IOException {
@@ -71,48 +115,54 @@ final class XmlTextEscaper {
 
     void writeCdataText(Appendable out, CharSequence text) throws IOException {
         int len = text.length();
-        for (int i = 0; i < len; i++) {
+        int runStart = 0;
+        int i = 0;
+        while (i < len) {
             char c = text.charAt(i);
             int cp;
             int charCount;
-            String charStr;
             if (Character.isHighSurrogate(c) && i + 1 < len && Character.isLowSurrogate(text.charAt(i + 1))) {
                 cp = Character.toCodePoint(c, text.charAt(i + 1));
                 charCount = 2;
-                charStr = text.subSequence(i, i + 2).toString();
             } else {
                 cp = c;
                 charCount = 1;
-                charStr = String.valueOf(c);
             }
 
             if (!canEncode(cp)) {
+                if (i > runStart) {
+                    ensureCdataOpen(out);
+                    out.append(text, runStart, i);
+                }
                 closeCdataIfNeeded(out);
-                out.append("&#x").append(Integer.toHexString(cp)).append(';');
-                if (charCount == 2) i++;
+                appendHexCharRef(out, cp, HEX_LOWER);
+                i += charCount;
+                runStart = i;
                 continue;
-            }
-
-            if (!cdataOpen) {
-                out.append("<![CDATA[");
-                cdataOpen = true;
-                trailingCdataBrackets = 0;
             }
 
             if (charCount == 2) {
                 trailingCdataBrackets = 0;
-                out.append(charStr);
-                i++;
             } else if (c == ']') {
                 trailingCdataBrackets++;
-                out.append(']');
             } else if (c == '>' && trailingCdataBrackets >= 2) {
+                ensureCdataOpen(out);
+                if (i > runStart) {
+                    out.append(text, runStart, i);
+                }
                 out.append("]]><![CDATA[>");
                 trailingCdataBrackets = 0;
+                i += 1;
+                runStart = i;
+                continue;
             } else {
                 trailingCdataBrackets = 0;
-                out.append(c);
             }
+            i += charCount;
+        }
+        if (runStart < len) {
+            ensureCdataOpen(out);
+            out.append(text, runStart, len);
         }
     }
 
@@ -131,175 +181,384 @@ final class XmlTextEscaper {
     private enum Mode { TEXT, XML_TEXT, ATTRIBUTE }
 
     private void writeWithCharMaps(Appendable out, OutputProperties properties, CharSequence text, Mode mode) throws IOException {
-        if (text == null || text.length() == 0) return;
-        Map<String, String> charMaps = properties.characterMaps();
-        boolean hasCharMaps = charMaps != null && !charMaps.isEmpty();
+        if (text == null) {
+            return;
+        }
+        int len = text.length();
+        if (len == 0) {
+            return;
+        }
+        CharMapTable charMapTable = getCharMapTable(properties);
         Normalizer.Form nForm = getNormalizerForm(properties);
 
-        StringBuilder unmappedBuf = new StringBuilder();
-        int len = text.length();
+        if (charMapTable == null) {
+            if (nForm == null) {
+                flushMode(out, properties, text, 0, len, mode);
+            } else {
+                flushUnmapped(out, properties, text, 0, len, nForm, mode);
+            }
+            return;
+        }
+
+        int spanStart = 0;
         int i = 0;
         while (i < len) {
-            int cp = Character.codePointAt(text, i);
-            int charCount = Character.charCount(cp);
-            String matchKey = text.subSequence(i, i + charCount).toString();
-            String repl = hasCharMaps ? charMaps.get(matchKey) : null;
+            char c = text.charAt(i);
+            int cp;
+            int charCount;
+            if (Character.isHighSurrogate(c) && i + 1 < len && Character.isLowSurrogate(text.charAt(i + 1))) {
+                cp = Character.toCodePoint(c, text.charAt(i + 1));
+                charCount = 2;
+            } else {
+                cp = c;
+                charCount = 1;
+            }
+            String repl = charMapTable.get(cp);
             if (repl != null) {
-                if (unmappedBuf.length() > 0) {
-                    flushUnmapped(out, properties, unmappedBuf, nForm, mode);
-                    unmappedBuf.setLength(0);
+                if (i > spanStart) {
+                    flushUnmapped(out, properties, text, spanStart, i, nForm, mode);
                 }
                 writeCharMapReplacement(out, repl, mode == Mode.TEXT);
+                i += charCount;
+                spanStart = i;
             } else {
-                unmappedBuf.append(matchKey);
+                i += charCount;
             }
-            i += charCount;
         }
-        if (unmappedBuf.length() > 0) {
-            flushUnmapped(out, properties, unmappedBuf, nForm, mode);
+        if (spanStart < len) {
+            flushUnmapped(out, properties, text, spanStart, len, nForm, mode);
         }
     }
 
     private void writeCharMapReplacement(Appendable out, String repl, boolean strictTextMethod) throws IOException {
-        for (int i = 0; i < repl.length(); ) {
-            int cp = Character.codePointAt(repl, i);
-            if (!canEncode(cp)) {
-                if (strictTextMethod) {
-                    throw new DynamicError("SERE0008", "Character in character-map replacement cannot be encoded: 0x" + Integer.toHexString(cp));
-                }
-                out.append("&#x").append(Integer.toHexString(cp).toUpperCase()).append(';');
-            } else {
-                if (!strictTextMethod) {
-                    appendCodePoint(out, cp);
-                }
-            }
-            i += Character.charCount(cp);
+        int len = repl.length();
+        if (len == 0) {
+            return;
+        }
+        if (allEncodable) {
+            out.append(repl);
+            return;
         }
         if (strictTextMethod) {
-            out.append(repl);
-        }
-    }
-
-    private void flushUnmapped(Appendable out, OutputProperties properties, CharSequence buf, Normalizer.Form form, Mode mode) throws IOException {
-        String s = (form != null) ? Normalizer.normalize(buf, form) : buf.toString();
-        switch (mode) {
-            case TEXT -> flushTextUnmapped(out, s);
-            case XML_TEXT -> flushEscapedTextUnmapped(out, properties, s);
-            case ATTRIBUTE -> flushAttributeUnmapped(out, properties, s);
-        }
-    }
-
-    private void flushTextUnmapped(Appendable out, String s) throws IOException {
-        for (int i = 0; i < s.length(); ) {
-            int cp = Character.codePointAt(s, i);
-            if (!canEncode(cp)) {
-                throw new DynamicError("SERE0008", "Character cannot be encoded in text output method: 0x" + Integer.toHexString(cp));
+            for (int i = 0; i < len; ) {
+                int cp = repl.codePointAt(i);
+                if (!canEncode(cp)) {
+                    throw new DynamicError("SERE0008",
+                            "Character in character-map replacement cannot be encoded: 0x" + Integer.toHexString(cp));
+                }
+                i += Character.charCount(cp);
             }
-            i += Character.charCount(cp);
+            out.append(repl);
+            return;
         }
-        out.append(s);
+        int runStart = 0;
+        for (int i = 0; i < len; ) {
+            int cp = repl.codePointAt(i);
+            int charCount = Character.charCount(cp);
+            if (!canEncode(cp)) {
+                if (i > runStart) {
+                    out.append(repl, runStart, i);
+                }
+                appendHexCharRef(out, cp, HEX_UPPER);
+                runStart = i + charCount;
+            }
+            i += charCount;
+        }
+        if (runStart < len) {
+            out.append(repl, runStart, len);
+        }
     }
 
-    private void flushEscapedTextUnmapped(Appendable out, OutputProperties properties, String s) throws IOException {
-        boolean isXml11 = "1.1".equals(properties.version());
-        boolean isXml = "xml".equalsIgnoreCase(properties.method()) || "adaptive".equalsIgnoreCase(properties.method());
-        boolean isHtml = "html".equalsIgnoreCase(properties.method());
+    private void flushUnmapped(Appendable out, OutputProperties properties, CharSequence text, int start, int end,
+                               Normalizer.Form form, Mode mode) throws IOException {
+        if (form != null && !isPureAscii(text, start, end)) {
+            CharSequence slice = (start == 0 && end == text.length()) ? text : text.subSequence(start, end);
+            if (!Normalizer.isNormalized(slice, form)) {
+                String normalized = Normalizer.normalize(slice, form);
+                flushMode(out, properties, normalized, 0, normalized.length(), mode);
+                return;
+            }
+        }
+        flushMode(out, properties, text, start, end, mode);
+    }
 
-        int len = s.length();
-        for (int i = 0; i < len; ) {
-            int cp = Character.codePointAt(s, i);
-            int charCount = Character.charCount(cp);
+    private void flushMode(Appendable out, OutputProperties properties, CharSequence s, int start, int end, Mode mode)
+            throws IOException {
+        switch (mode) {
+            case TEXT -> flushTextUnmapped(out, s, start, end);
+            case XML_TEXT -> flushEscapedTextUnmapped(out, properties, s, start, end);
+            case ATTRIBUTE -> flushAttributeUnmapped(out, properties, s, start, end);
+        }
+    }
+
+    private void flushTextUnmapped(Appendable out, CharSequence s, int start, int end) throws IOException {
+        if (!allEncodable) {
+            for (int i = start; i < end; ) {
+                char c = s.charAt(i);
+                int cp;
+                int charCount;
+                if (Character.isHighSurrogate(c) && i + 1 < end && Character.isLowSurrogate(s.charAt(i + 1))) {
+                    cp = Character.toCodePoint(c, s.charAt(i + 1));
+                    charCount = 2;
+                } else {
+                    cp = c;
+                    charCount = 1;
+                }
+                if (!canEncode(cp)) {
+                    throw new DynamicError("SERE0008", "Character cannot be encoded in text output method: 0x" + Integer.toHexString(cp));
+                }
+                i += charCount;
+            }
+        }
+        out.append(s, start, end);
+    }
+
+    private void flushEscapedTextUnmapped(Appendable out, OutputProperties properties, CharSequence s, int start, int end)
+            throws IOException {
+        String method = properties.method();
+        boolean isXml11 = "1.1".equals(properties.version());
+        boolean isXml = "xml".equalsIgnoreCase(method) || "adaptive".equalsIgnoreCase(method);
+        boolean isHtml = "html".equalsIgnoreCase(method);
+        boolean hasCustomEncoder = this.charsetEncoder != null;
+        int maxEnc = this.maxEncodableChar;
+
+        int runStart = start;
+        int i = start;
+        while (i < end) {
+            char c = s.charAt(i);
+            if (c < 0x7F) {
+                if ((c >= 0x20 && c != '<' && c != '>' && c != '&') || c == '\n' || c == '\t') {
+                    if (!hasCustomEncoder || charsetEncoder.canEncode(c)) {
+                        i++;
+                        continue;
+                    }
+                }
+            }
+
+            int cp;
+            int charCount;
+            if (Character.isHighSurrogate(c) && i + 1 < end && Character.isLowSurrogate(s.charAt(i + 1))) {
+                cp = Character.toCodePoint(c, s.charAt(i + 1));
+                charCount = 2;
+            } else {
+                cp = c;
+                charCount = 1;
+            }
 
             if (isHtml && cp >= 0x7F && cp <= 0x9F) {
                 if (!HtmlSerializationSupport.isHtml5(properties)) {
                     throw new DynamicError("SERE0014", "HTML output method does not allow characters in range 0x7F-0x9F: 0x" + Integer.toHexString(cp));
                 }
-                out.append("&#x").append(Integer.toHexString(cp).toUpperCase()).append(';');
+                if (i > runStart) {
+                    out.append(s, runStart, i);
+                }
+                appendHexCharRef(out, cp, HEX_UPPER);
                 i += charCount;
+                runStart = i;
                 continue;
-            } else if (isXml && emitXmlControlCharIfHandled(out, cp, isXml11)) {
+            } else if (isXml && isXmlControlCharHandled(cp, isXml11)) {
+                if (i > runStart) {
+                    out.append(s, runStart, i);
+                }
+                appendDecimalCharRef(out, cp);
                 i += charCount;
+                runStart = i;
                 continue;
             }
 
             switch (cp) {
-                case '<' -> out.append("&lt;");
-                case '>' -> out.append("&gt;");
-                case '&' -> out.append("&amp;");
-                case 13 -> out.append("&#xD;");
+                case '<' -> {
+                    if (i > runStart) out.append(s, runStart, i);
+                    out.append("&lt;");
+                    runStart = i + 1;
+                }
+                case '>' -> {
+                    if (i > runStart) out.append(s, runStart, i);
+                    out.append("&gt;");
+                    runStart = i + 1;
+                }
+                case '&' -> {
+                    if (i > runStart) out.append(s, runStart, i);
+                    out.append("&amp;");
+                    runStart = i + 1;
+                }
+                case 13 -> {
+                    if (i > runStart) out.append(s, runStart, i);
+                    out.append("&#xD;");
+                    runStart = i + 1;
+                }
                 default -> {
-                    if (!canEncode(cp)) {
-                        out.append("&#x").append(Integer.toHexString(cp).toUpperCase()).append(';');
+                    if (cp > maxEnc || (hasCustomEncoder && !canEncodeWithEncoder(cp))) {
+                        if (i > runStart) out.append(s, runStart, i);
+                        appendHexCharRef(out, cp, HEX_UPPER);
+                        runStart = i + charCount;
                     } else if (cp < 0x20 && cp != 9 && cp != 10) {
-                        out.append("&#").append(Integer.toString(cp)).append(';');
-                    } else {
-                        appendCodePoint(out, cp);
+                        if (i > runStart) out.append(s, runStart, i);
+                        appendDecimalCharRef(out, cp);
+                        runStart = i + charCount;
                     }
                 }
             }
             i += charCount;
         }
+        if (runStart < end) {
+            out.append(s, runStart, end);
+        }
     }
 
-    private void flushAttributeUnmapped(Appendable out, OutputProperties properties, String s) throws IOException {
+    private void flushAttributeUnmapped(Appendable out, OutputProperties properties, CharSequence s, int start, int end)
+            throws IOException {
+        String method = properties.method();
         boolean isXml11 = "1.1".equals(properties.version());
-        boolean isXml = "xml".equalsIgnoreCase(properties.method()) || "adaptive".equalsIgnoreCase(properties.method());
+        boolean isXml = "xml".equalsIgnoreCase(method) || "adaptive".equalsIgnoreCase(method);
         boolean isHtmlOrXhtml = HtmlSerializationSupport.isHtmlOrXhtml(properties);
+        boolean hasCustomEncoder = this.charsetEncoder != null;
+        int maxEnc = this.maxEncodableChar;
 
-        int len = s.length();
-        for (int i = 0; i < len; ) {
-            int cp = Character.codePointAt(s, i);
-            int charCount = Character.charCount(cp);
+        int runStart = start;
+        int i = start;
+        while (i < end) {
+            char c = s.charAt(i);
+            if (c >= 0x20 && c < 0x7F && c != '<' && c != '>' && c != '&' && c != '"') {
+                if (!hasCustomEncoder || charsetEncoder.canEncode(c)) {
+                    i++;
+                    continue;
+                }
+            }
 
-            if (isXml && emitXmlControlCharIfHandled(out, cp, isXml11)) {
+            int cp;
+            int charCount;
+            if (Character.isHighSurrogate(c) && i + 1 < end && Character.isLowSurrogate(s.charAt(i + 1))) {
+                cp = Character.toCodePoint(c, s.charAt(i + 1));
+                charCount = 2;
+            } else {
+                cp = c;
+                charCount = 1;
+            }
+
+            if (isXml && isXmlControlCharHandled(cp, isXml11)) {
+                if (i > runStart) {
+                    out.append(s, runStart, i);
+                }
+                appendDecimalCharRef(out, cp);
                 i += charCount;
+                runStart = i;
                 continue;
             }
 
             switch (cp) {
-                case '<' -> out.append("&lt;");
-                case '>' -> out.append("&gt;");
-                case '&' -> out.append("&amp;");
-                case '"' -> out.append(isHtmlOrXhtml ? "&#34;" : "&quot;");
-                case 13 -> out.append("&#xD;");
-                case 10 -> out.append("&#xA;");
-                case 9 -> out.append("&#x9;");
+                case '<' -> {
+                    if (i > runStart) out.append(s, runStart, i);
+                    out.append("&lt;");
+                    runStart = i + 1;
+                }
+                case '>' -> {
+                    if (i > runStart) out.append(s, runStart, i);
+                    out.append("&gt;");
+                    runStart = i + 1;
+                }
+                case '&' -> {
+                    if (i > runStart) out.append(s, runStart, i);
+                    out.append("&amp;");
+                    runStart = i + 1;
+                }
+                case '"' -> {
+                    if (i > runStart) out.append(s, runStart, i);
+                    out.append(isHtmlOrXhtml ? "&#34;" : "&quot;");
+                    runStart = i + 1;
+                }
+                case 13 -> {
+                    if (i > runStart) out.append(s, runStart, i);
+                    out.append("&#xD;");
+                    runStart = i + 1;
+                }
+                case 10 -> {
+                    if (i > runStart) out.append(s, runStart, i);
+                    out.append("&#xA;");
+                    runStart = i + 1;
+                }
+                case 9 -> {
+                    if (i > runStart) out.append(s, runStart, i);
+                    out.append("&#x9;");
+                    runStart = i + 1;
+                }
                 default -> {
-                    if (!canEncode(cp)) {
-                        out.append("&#x").append(Integer.toHexString(cp).toUpperCase()).append(';');
+                    if (cp > maxEnc || (hasCustomEncoder && !canEncodeWithEncoder(cp))) {
+                        if (i > runStart) out.append(s, runStart, i);
+                        appendHexCharRef(out, cp, HEX_UPPER);
+                        runStart = i + charCount;
                     } else if (cp < 0x20 || (cp >= 0x7F && cp <= 0x9F)) {
-                        out.append("&#").append(Integer.toString(cp)).append(';');
-                    } else {
-                        appendCodePoint(out, cp);
+                        if (i > runStart) out.append(s, runStart, i);
+                        appendDecimalCharRef(out, cp);
+                        runStart = i + charCount;
                     }
                 }
             }
             i += charCount;
         }
+        if (runStart < end) {
+            out.append(s, runStart, end);
+        }
     }
 
-    private static boolean emitXmlControlCharIfHandled(Appendable out, int cp, boolean isXml11) throws IOException {
+    private static boolean isXmlControlCharHandled(int cp, boolean isXml11) {
         if (!isXml11) {
             if (cp < 0x20 && cp != 9 && cp != 10 && cp != 13) {
                 throw new DynamicError("SERE0006", "Character 0x" + Integer.toHexString(cp) + " is not allowed in XML 1.0");
             }
             return false;
         }
-        if ((cp >= 1 && cp <= 0x1F && cp != 9 && cp != 10 && cp != 13)
+        return (cp >= 1 && cp <= 0x1F && cp != 9 && cp != 10 && cp != 13)
                 || (cp >= 0x7F && cp <= 0x84) || cp == 0x85
-                || (cp >= 0x86 && cp <= 0x9F) || cp == 0x2028) {
-            out.append("&#").append(Integer.toString(cp)).append(';');
-            return true;
-        }
-        return false;
+                || (cp >= 0x86 && cp <= 0x9F) || cp == 0x2028;
     }
 
-    private static void appendCodePoint(Appendable out, int cp) throws IOException {
-        if (Character.isBmpCodePoint(cp)) {
-            out.append((char) cp);
-        } else {
-            out.append(Character.highSurrogate(cp)).append(Character.lowSurrogate(cp));
+    static boolean isPureAscii(CharSequence cs, int start, int end) {
+        for (int i = start; i < end; i++) {
+            if (cs.charAt(i) >= 0x80) {
+                return false;
+            }
         }
+        return true;
+    }
+
+    static void appendHexCharRef(Appendable out, int cp, char[] hexDigits) throws IOException {
+        out.append("&#x");
+        if (cp == 0) {
+            out.append('0');
+        } else {
+            int shift = (31 - Integer.numberOfLeadingZeros(cp)) & ~3;
+            for (; shift >= 0; shift -= 4) {
+                out.append(hexDigits[(cp >>> shift) & 0xF]);
+            }
+        }
+        out.append(';');
+    }
+
+    static void appendDecimalCharRef(Appendable out, int cp) throws IOException {
+        out.append("&#");
+        if (cp < 10) {
+            out.append((char) ('0' + cp));
+        } else if (cp < 100) {
+            out.append((char) ('0' + (cp / 10)));
+            out.append((char) ('0' + (cp % 10)));
+        } else if (cp < 1000) {
+            out.append((char) ('0' + (cp / 100)));
+            out.append((char) ('0' + ((cp / 10) % 10)));
+            out.append((char) ('0' + (cp % 10)));
+        } else {
+            int div = 1000;
+            while (div <= cp / 10) {
+                div *= 10;
+            }
+            int rem = cp;
+            while (div > 0) {
+                out.append((char) ('0' + (rem / div)));
+                rem %= div;
+                div /= 10;
+            }
+        }
+        out.append(';');
     }
 
     private static Normalizer.Form getNormalizerForm(OutputProperties properties) {
