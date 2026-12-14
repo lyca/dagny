@@ -20,6 +20,7 @@ import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.CopyRuntime;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
+import de.lyca.dagny.runtime.transform.TransientNodeRegistry;
 import de.lyca.dagny.runtime.transform.TypeValidator;
 import de.lyca.dagny.runtime.xdm.FunctionItem;
 import de.lyca.dagny.runtime.xdm.Item;
@@ -147,11 +148,11 @@ public final class AstDynamicEvaluator {
         }
 
         Object baseUriTarget = inst.baseUriTemplate() != null ? inst.baseUriTemplate() : inst.baseUriAvt();
-        String baseUri = baseUriTarget != null ? TransformRuntime.evaluateAvt(store, contextNode, baseUriTarget) : null;
+        String baseUri = baseUriTarget != null ? evaluateEvaluateAvt(ctrl, store, contextNode, baseUriTarget) : null;
         boolean isSchemaAware = false;
         Object schemaAwareTarget = inst.schemaAwareTemplate() != null ? inst.schemaAwareTemplate() : inst.schemaAwareAvt();
         if (schemaAwareTarget != null) {
-            String saVal = TransformRuntime.evaluateAvt(store, contextNode, schemaAwareTarget).trim();
+            String saVal = evaluateEvaluateAvt(ctrl, store, contextNode, schemaAwareTarget).trim();
             if ("yes".equals(saVal) || "true".equals(saVal) || "1".equals(saVal)) {
                 isSchemaAware = true;
             } else if ("no".equals(saVal) || "false".equals(saVal) || "0".equals(saVal)) {
@@ -222,6 +223,23 @@ public final class AstDynamicEvaluator {
             result = TypeValidator.validateAndCoerceFunctionReturn("xsl:evaluate as", result, inst.asType());
         }
         return result;
+    }
+
+    private static String evaluateEvaluateAvt(Controller ctrl, NodeStore store, int contextNode, Object avt) {
+        if (avt == null) return "";
+        if (avt instanceof String s && !s.contains("{")) return s;
+        if (ctrl != null && TransientNodeRegistry.isSyntheticId(contextNode)) {
+            Item item = ctrl.getSyntheticItem(contextNode);
+            if (item != null) return AstAvtEvaluator.evaluateAvtItem(ctrl, item, avt);
+        }
+        if (ctrl != null && contextNode == NodeStore.NULL_NODE && ctrl.currentIterationItem() != null) {
+            return AstAvtEvaluator.evaluateAvtItem(ctrl, ctrl.currentIterationItem(), avt);
+        }
+        if (ctrl != null && (store == null || contextNode < 0) && ctrl.hasStreamContext()) {
+            Item sni = ctrl.currentStreamedNode();
+            if (sni != null) return AstAvtEvaluator.evaluateAvtItem(ctrl, sni, avt);
+        }
+        return AstAvtEvaluator.evaluateAvtObject(store, contextNode, avt);
     }
 
     public static void evaluateDynamic(NodeStore store, int contextNode, EvaluateInstruction inst, XmlSerializer serializer) {

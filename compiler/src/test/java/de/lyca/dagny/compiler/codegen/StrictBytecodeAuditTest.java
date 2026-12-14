@@ -7,13 +7,18 @@ import de.lyca.dagny.compiler.xpath.XPathParser;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.model.AccumulatorDefinition;
 import de.lyca.dagny.compiler.xslt.model.AccumulatorRule;
+import de.lyca.dagny.compiler.xslt.model.AttributeInstruction;
+import de.lyca.dagny.compiler.xslt.model.AttributeSetDefinition;
+import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
 import de.lyca.dagny.compiler.xslt.model.KeyDefinition;
 import de.lyca.dagny.jaxp.DagnyTransformer;
 import de.lyca.dagny.jaxp.DagnyTransformerFactory;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.serializer.RecordingXmlSerializer;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
+import de.lyca.dagny.runtime.xdm.StringValue;
 import org.junit.jupiter.api.Test;
 
 import javax.xml.transform.Templates;
@@ -72,6 +77,11 @@ class StrictBytecodeAuditTest {
                         <xsl:sequence select="function($x as xs:integer) as xs:integer { $base + $x }"/>
                     </xsl:function>
 
+                    <xsl:attribute-set name="dyn-attrs">
+                        <xsl:attribute name="{'a-' || @cat}" namespace="{'urn:ns:' || @cat}" select="(@val, 'ok')" separator="{','}"/>
+                        <xsl:attribute name="static-attr" select="'yes'"/>
+                    </xsl:attribute-set>
+
                     <xsl:template match="document-node(element(root))">
                         <out>
                             <templates>
@@ -115,6 +125,14 @@ class StrictBytecodeAuditTest {
                                     <ge n="{count(current-group())}"/>
                                 </xsl:for-each-group>
                             </group-bounds>
+                            <group-atomic-bounds>
+                                <xsl:for-each-group select="('H', 'x', 'y', 'H', 'z')" group-starting-with=".[. = 'H']">
+                                    <ags><xsl:value-of select="string-join(current-group(), '-')"/></ags>
+                                </xsl:for-each-group>
+                                <xsl:for-each-group select="(1, 2, 3, 4)" group-ending-with=".[. mod 2 = 0]">
+                                    <age><xsl:value-of select="string-join(current-group() ! string(.), ':')"/></age>
+                                </xsl:for-each-group>
+                            </group-atomic-bounds>
                             <sort-atomics>
                                 <xsl:for-each select="(3, 1, 2)">
                                     <xsl:sort select="." data-type="number"/>
@@ -159,10 +177,27 @@ class StrictBytecodeAuditTest {
                             <arrays>
                                 <xsl:apply-templates select="array { 'u', 'v' }"/>
                             </arrays>
-                            <avt-elem><xsl:element name="tag-{'ok'}">hi</xsl:element></avt-elem>
+                            <avt-elem>
+                                <xsl:element name="tag-{'ok'}" namespace="{'urn:elem'}">
+                                    <xsl:attribute name="{'k-' || '1'}" select="'v1'"/>
+                                    <xsl:processing-instruction name="{'pi-' || 'target'}">body</xsl:processing-instruction>
+                                    <xsl:text>hi</xsl:text>
+                                </xsl:element>
+                            </avt-elem>
+                            <attr-set>
+                                <xsl:for-each select="root/list/item[1]">
+                                    <xsl:element name="box" use-attribute-sets="dyn-attrs"/>
+                                </xsl:for-each>
+                            </attr-set>
+                            <analyze>
+                                <xsl:analyze-string select="'a1B2'" regex="{'[a-z]'}" flags="{'i'}">
+                                    <xsl:matching-substring><m><xsl:value-of select="."/></m></xsl:matching-substring>
+                                    <xsl:non-matching-substring><u-char><xsl:value-of select="."/></u-char></xsl:non-matching-substring>
+                                </xsl:analyze-string>
+                            </analyze>
                             <numbers>
                                 <xsl:for-each select="root/list/item">
-                                    <n><xsl:number count="item" from="list" format="1"/></n>
+                                    <n><xsl:number count="item" from="list" format="{if (position() = 1) then 'A' else '1'}"/></n>
                                 </xsl:for-each>
                             </numbers>
                         </out>
@@ -211,13 +246,18 @@ class StrictBytecodeAuditTest {
         assertThat(result).contains("<group-atomics><ga k=\"z\" n=\"1\"></ga><ga k=\"y\" n=\"1\"></ga><ga k=\"x\" n=\"2\"></ga></group-atomics>");
         assertThat(result).contains("<group-adj><adj k=\"a\" n=\"1\"></adj><adj k=\"b\" n=\"1\"></adj><adj k=\"a\" n=\"1\"></adj></group-adj>");
         assertThat(result).contains("<group-bounds><gs n=\"2\"></gs><gs n=\"1\"></gs><ge n=\"2\"></ge><ge n=\"1\"></ge></group-bounds>");
+        assertThat(result).contains("<group-atomic-bounds><ags>H-x-y</ags><ags>H-z</ags><age>1:2</age><age>3:4</age></group-atomic-bounds>");
         assertThat(result).contains("<sort-atomics><v>1</v><v>2</v><v>3</v></sort-atomics>");
         assertThat(result).contains("<merge><m k=\"a\" c=\"3\"></m><m k=\"b\" c=\"1\"></m></merge>");
         assertThat(result).contains("<iterate>60</iterate>");
         assertThat(result).contains("<hof>6,7,8</hof>");
         assertThat(result).contains("<arrays>uv</arrays>");
-        assertThat(result).contains("<avt-elem><tag-ok>hi</tag-ok></avt-elem>");
-        assertThat(result).contains("<numbers><n>1</n><n>2</n><n>3</n></numbers>");
+        assertThat(result).contains("<avt-elem><tag-ok k-1=\"v1\" xmlns=\"urn:elem\"><?pi-target body?>hi</tag-ok></avt-elem>");
+        assertThat(result).contains("a-a=\"10,ok\"");
+        assertThat(result).contains("urn:ns:a");
+        assertThat(result).contains("static-attr=\"yes\"");
+        assertThat(result).contains("<analyze><m>a</m><u-char>1</u-char><m>B</m><u-char>2</u-char></analyze>");
+        assertThat(result).contains("<numbers><n>A</n><n>2</n><n>3</n></numbers>");
         assertThat(result).contains("after=\"11\"");
     }
 
@@ -257,7 +297,8 @@ class StrictBytecodeAuditTest {
                 <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
                     <xsl:template match="/doc">
                         <out>
-                            <xsl:evaluate xpath="concat('sum(', @expr, ')')" context-item="."/>
+                            <xsl:evaluate xpath="concat('sum(', @expr, ')')" context-item="."
+                                          base-uri="{'http://example.com/'}" schema-aware="{'no'}"/>
                         </out>
                     </xsl:template>
                 </xsl:stylesheet>
@@ -310,5 +351,31 @@ class StrictBytecodeAuditTest {
         assertThatThrownBy(() -> accDef.evaluateStartTag(store, docNode, IntegerValue.of(0), ctrl))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("Unexpected AST interpreter fallback");
+
+        AttributeValueTemplate dynAvt = AttributeValueTemplate.parse("a-{doc/@a}");
+        assertThatThrownBy(() -> ctrl.evaluateAvt(store, docNode, dynAvt))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Unexpected AST AVT interpreter fallback in strictBytecodeOnly mode");
+        assertThatThrownBy(() -> ctrl.evaluateAvt(store, docNode, "a-{doc/@a}"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Unexpected AST AVT interpreter fallback in strictBytecodeOnly mode");
+        assertThatThrownBy(() -> ctrl.evaluateAvt(StringValue.of("x"), dynAvt))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Unexpected AST AVT interpreter fallback in strictBytecodeOnly mode");
+
+        assertThatThrownBy(() -> ctrl.matchesPattern(store, docNode, matchAst))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Unexpected AST pattern matcher fallback in strictBytecodeOnly mode");
+        assertThatThrownBy(() -> ctrl.matchesPattern(StringValue.of("x"), XPathParser.parse(".[. = 'x']")))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Unexpected AST pattern matcher fallback in strictBytecodeOnly mode");
+
+        AttributeInstruction uncompiledAttr = new AttributeInstruction(
+                1, "a-{doc/@a}", null, java.util.Map.of(), "'v'", XPathParser.parse("'v'"),
+                List.of(), " ", dynAvt, null, null);
+        AttributeSetDefinition uncompiledSet = new AttributeSetDefinition("s", List.of(), List.of(uncompiledAttr));
+        assertThatThrownBy(() -> uncompiledSet.apply(store, docNode, new RecordingXmlSerializer(), ctrl))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Unexpected AST AVT interpreter fallback in strictBytecodeOnly mode");
     }
 }

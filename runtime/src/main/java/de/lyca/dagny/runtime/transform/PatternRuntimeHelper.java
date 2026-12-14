@@ -50,6 +50,19 @@ public final class PatternRuntimeHelper {
         return NodeStore.isVirtualNamespace(nodeId);
     }
 
+    public static boolean hasMatchTarget(Controller ctrl, NodeStore store, int nodeId) {
+        if (isValidNode(store, nodeId)) {
+            return true;
+        }
+        if (ctrl == null) {
+            return false;
+        }
+        if (TransientNodeRegistry.isSyntheticId(nodeId)) {
+            return ctrl.getSyntheticItem(nodeId) != null;
+        }
+        return nodeId == NodeStore.NULL_NODE && ctrl.currentIterationItem() != null;
+    }
+
     public static boolean sequenceContainsNode(Sequence seq, NodeStore targetStore, int targetNode) {
         if (seq == null || targetStore == null || targetNode == NodeStore.NULL_NODE) {
             return false;
@@ -329,6 +342,11 @@ public final class PatternRuntimeHelper {
         if (t instanceof DynamicError de && "XTDE0640".equals(de.errorCode())) {
             throw de;
         }
+        if (t instanceof IllegalStateException ise
+                && ise.getMessage() != null
+                && ise.getMessage().startsWith("Unexpected AST")) {
+            throw ise;
+        }
         if (t instanceof Error err) {
             throw err;
         }
@@ -429,5 +447,87 @@ public final class PatternRuntimeHelper {
             next = store.getNextSibling(next);
         }
         return true;
+    }
+
+    public static int pushChildStepIterationName(
+            Controller ctrl, NodeStore store, int nodeId, String uri, String localName) {
+        int pos = 1;
+        int total = 1;
+        if (isValidNode(store, nodeId)) {
+            int prev = store.getPrevSibling(nodeId);
+            while (prev != NodeStore.NULL_NODE) {
+                if (matchesName(store, prev, uri, localName, NodeKind.ELEMENT)) {
+                    pos++;
+                }
+                prev = store.getPrevSibling(prev);
+            }
+            total = pos;
+            int next = store.getNextSibling(nodeId);
+            while (next != NodeStore.NULL_NODE) {
+                if (matchesName(store, next, uri, localName, NodeKind.ELEMENT)) {
+                    total++;
+                }
+                next = store.getNextSibling(next);
+            }
+        }
+        if (ctrl != null) {
+            ctrl.pushIteration(pos, total);
+        }
+        return pos;
+    }
+
+    public static int pushChildStepIterationWildcard(
+            Controller ctrl, NodeStore store, int nodeId, int mode, String matchStr) {
+        int pos = 1;
+        int total = 1;
+        if (isValidNode(store, nodeId)) {
+            int prev = store.getPrevSibling(nodeId);
+            while (prev != NodeStore.NULL_NODE) {
+                if (matchesWildcard(store, prev, NodeKind.ELEMENT, mode, matchStr)) {
+                    pos++;
+                }
+                prev = store.getPrevSibling(prev);
+            }
+            total = pos;
+            int next = store.getNextSibling(nodeId);
+            while (next != NodeStore.NULL_NODE) {
+                if (matchesWildcard(store, next, NodeKind.ELEMENT, mode, matchStr)) {
+                    total++;
+                }
+                next = store.getNextSibling(next);
+            }
+        }
+        if (ctrl != null) {
+            ctrl.pushIteration(pos, total);
+        }
+        return pos;
+    }
+
+    public static int pushChildStepIterationKind(
+            Controller ctrl, NodeStore store, int nodeId, byte kind, String name,
+            byte elemKind, String elemName, String typeName) {
+        int pos = 1;
+        int total = 1;
+        if (isValidNode(store, nodeId)) {
+            int prev = store.getPrevSibling(nodeId);
+            while (prev != NodeStore.NULL_NODE) {
+                if (matchesKind(store, prev, AXIS_MODE_CHILD, kind, name, elemKind, elemName, typeName)) {
+                    pos++;
+                }
+                prev = store.getPrevSibling(prev);
+            }
+            total = pos;
+            int next = store.getNextSibling(nodeId);
+            while (next != NodeStore.NULL_NODE) {
+                if (matchesKind(store, next, AXIS_MODE_CHILD, kind, name, elemKind, elemName, typeName)) {
+                    total++;
+                }
+                next = store.getNextSibling(next);
+            }
+        }
+        if (ctrl != null) {
+            ctrl.pushIteration(pos, total);
+        }
+        return pos;
     }
 }

@@ -201,6 +201,9 @@ public final class ControllerEvaluationHelper {
             }
         }
         Object fallbackPattern = unwrapAst(patternAst);
+        if (fallbackPattern != null && effCtrl != null && effCtrl.isStrictBytecodeOnly() && !effCtrl.dynamicEvaluation()) {
+            throw new IllegalStateException("Unexpected AST pattern matcher fallback in strictBytecodeOnly mode: " + fallbackPattern);
+        }
         Controller.PatternMatcherBridge bridge = effCtrl != null ? effCtrl.patternMatcherBridge() : null;
         if (bridge != null && fallbackPattern != null) {
             return bridge.matches(fallbackPattern, store, contextNode, current);
@@ -214,7 +217,22 @@ public final class ControllerEvaluationHelper {
             return matchesPattern(ctrl, ni.nodeStore(), ni.nodeId(), patternAst);
         }
         Controller effCtrl = TransformFunctionHelper.ensureController(ctrl);
+        if (!(item instanceof StreamedNodeItem) && patternAst instanceof CompiledPatternRef ref && ref.index() >= 0) {
+            CompiledStylesheet cs = resolveCompiledStylesheet(effCtrl);
+            if (cs != null && effCtrl != null) {
+                effCtrl.pushIteration(1, 1, item);
+                try {
+                    return cs.invokeCompiledPattern(ref.index(), effCtrl, null, NodeStore.NULL_NODE);
+                } finally {
+                    effCtrl.popIteration();
+                }
+            }
+        }
         Object fallbackPattern = unwrapAst(patternAst);
+        if (fallbackPattern != null && effCtrl != null && effCtrl.isStrictBytecodeOnly()
+                && !effCtrl.dynamicEvaluation() && !(item instanceof StreamedNodeItem)) {
+            throw new IllegalStateException("Unexpected AST pattern matcher fallback in strictBytecodeOnly mode: " + fallbackPattern);
+        }
         Controller.PatternMatcherBridge bridge = effCtrl != null ? effCtrl.patternMatcherBridge() : null;
         if (bridge != null && fallbackPattern != null) {
             return bridge.matchesItem(effCtrl, fallbackPattern, item);
@@ -225,18 +243,21 @@ public final class ControllerEvaluationHelper {
     public static String evaluateAvt(Controller ctrl, NodeStore store, int contextNode, Object avt) {
         if (avt == null) return "";
         if (avt instanceof String s && !s.contains("{")) return s;
-        if (TransientNodeRegistry.isSyntheticId(contextNode)) {
+        if (ctrl != null && TransientNodeRegistry.isSyntheticId(contextNode)) {
             Item item = ctrl.getSyntheticItem(contextNode);
             if (item != null) return evaluateAvt(ctrl, item, avt);
         }
-        if (contextNode == NodeStore.NULL_NODE && ctrl.currentIterationItem() != null) {
+        if (ctrl != null && contextNode == NodeStore.NULL_NODE && ctrl.currentIterationItem() != null) {
             return evaluateAvt(ctrl, ctrl.currentIterationItem(), avt);
         }
-        if ((store == null || contextNode < 0) && ctrl.hasStreamContext()) {
+        if (ctrl != null && (store == null || contextNode < 0) && ctrl.hasStreamContext()) {
             StreamedNodeItem sni = ctrl.currentStreamedNode();
             if (sni != null) return evaluateAvt(ctrl, sni, avt);
         }
-        Controller.AvtEvaluator eval = ctrl.avtEvaluator();
+        if (ctrl != null && ctrl.isStrictBytecodeOnly() && !ctrl.dynamicEvaluation()) {
+            throw new IllegalStateException("Unexpected AST AVT interpreter fallback in strictBytecodeOnly mode: " + avt);
+        }
+        Controller.AvtEvaluator eval = ctrl != null ? ctrl.avtEvaluator() : null;
         if (eval != null) {
             return eval.evaluate(store, contextNode, avt);
         }
@@ -249,7 +270,10 @@ public final class ControllerEvaluationHelper {
         if (item instanceof NodeItem ni) {
             return evaluateAvt(ctrl, ni.nodeStore(), ni.nodeId(), avt);
         }
-        Controller.AvtEvaluator eval = ctrl.avtEvaluator();
+        if (ctrl != null && ctrl.isStrictBytecodeOnly() && !ctrl.dynamicEvaluation()) {
+            throw new IllegalStateException("Unexpected AST AVT interpreter fallback in strictBytecodeOnly mode: " + avt);
+        }
+        Controller.AvtEvaluator eval = ctrl != null ? ctrl.avtEvaluator() : null;
         if (eval != null) {
             return eval.evaluateItem(ctrl, item, avt);
         }

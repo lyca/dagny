@@ -437,10 +437,11 @@ final class AuxExprPatternBytecodeCompiler {
                         MethodTypeDesc.of(MethodDescriptors.CD_CONTROLLER, MethodDescriptors.CD_CONTROLLER));
                 cob.astore(1);
                 Label failLabel = cob.newLabel();
+                cob.aload(1);
                 cob.aload(2);
                 cob.iload(3);
-                cob.invokestatic(CD_PATTERN_HELPER, "isValidNode",
-                        MethodTypeDesc.of(ConstantDescs.CD_boolean, MethodDescriptors.CD_NODE_STORE, ConstantDescs.CD_int));
+                cob.invokestatic(CD_PATTERN_HELPER, "hasMatchTarget",
+                        MethodTypeDesc.of(ConstantDescs.CD_boolean, MethodDescriptors.CD_CONTROLLER, MethodDescriptors.CD_NODE_STORE, ConstantDescs.CD_int));
                 cob.ifeq(failLabel);
                 boolean emitted = PatternBytecodeCompiler.tryEmitDirectPatternMatch(
                         cob, pattern, (byte) -1, false, failLabel, MethodDescriptors.CD_NODE_STORE, constantPool);
