@@ -11,12 +11,14 @@ import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.transform.AccumulatorDefinition;
 import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.CopyNodeStoreHelper;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -71,18 +73,10 @@ public final class NodeCopyAndSnapshotFunctions {
         FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder();
         int rootId;
         switch (sni.nodeKind()) {
-            case NodeKind.ATTRIBUTE -> {
-                rootId = builder.addRootAttribute(sni.prefix(), sni.uri(), sni.localName(), sni.stringValue());
-            }
-            case NodeKind.TEXT -> {
-                rootId = builder.addRootText(sni.stringValue());
-            }
-            case NodeKind.COMMENT -> {
-                rootId = builder.addRootComment(sni.stringValue());
-            }
-            case NodeKind.PROCESSING_INSTRUCTION -> {
-                rootId = builder.addRootProcessingInstruction(sni.localName(), sni.stringValue());
-            }
+            case NodeKind.ATTRIBUTE -> rootId = builder.addRootAttribute(sni.prefix(), sni.uri(), sni.localName(), sni.stringValue());
+            case NodeKind.TEXT -> rootId = builder.addRootText(sni.stringValue());
+            case NodeKind.COMMENT -> rootId = builder.addRootComment(sni.stringValue());
+            case NodeKind.PROCESSING_INSTRUCTION -> rootId = builder.addRootProcessingInstruction(sni.localName(), sni.stringValue());
             default -> {
                 return sni.materializeSubtree();
             }
@@ -96,54 +90,63 @@ public final class NodeCopyAndSnapshotFunctions {
         int srcId = ni.nodeId();
         byte kind = src.getNodeKind(srcId);
 
+        Controller ctrl = Controller.current();
+        Map<Integer, Integer> nodeMap = (ctrl != null && ctrl.hasAccumulatorValues(src)) ? new HashMap<>() : null;
         FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(src.getNamePool());
-        Map<Integer, Integer> nodeMap = new HashMap<>();
         int rootId;
         switch (kind) {
             case NodeKind.DOCUMENT -> {
                 builder.startDocument();
-                nodeMap.put(srcId, 0);
-                copyChildren(src, srcId, builder, nodeMap);
+                if (nodeMap != null) {
+                    nodeMap.put(srcId, 0);
+                }
+                CopyNodeStoreHelper.copyChildrenToBuilder(src, srcId, builder, nodeMap, true);
                 builder.endDocument();
                 if (src.getDtdMetadata() != null) {
                     builder.setDtdMetadata(src.getDtdMetadata().copyEntitiesOnly());
                 }
                 FlatNodeStore store = builder.build();
-                propagateAccumulators(src, srcId, store, nodeMap);
+                propagateAccumulators(ctrl, src, srcId, store, nodeMap);
                 return NodeItem.of(store, 0);
             }
             case NodeKind.ELEMENT -> {
-                rootId = copyElementSubtree(src, srcId, builder, true, nodeMap);
+                rootId = CopyNodeStoreHelper.copyRootElementToBuilder(src, srcId, builder, nodeMap, true);
                 FlatNodeStore store = builder.build();
-                propagateAccumulators(src, srcId, store, nodeMap);
+                propagateAccumulators(ctrl, src, srcId, store, nodeMap);
                 return NodeItem.of(store, rootId);
             }
             case NodeKind.ATTRIBUTE -> {
-                rootId = copyStandaloneAttribute(src, srcId, builder);
+                rootId = builder.addRootAttribute(src.getNameCode(srcId), src.getRawValue(srcId));
                 FlatNodeStore store = builder.build();
                 return NodeItem.of(store, rootId);
             }
             case NodeKind.TEXT -> {
                 rootId = builder.addRootText(src.getRawValue(srcId));
-                nodeMap.put(srcId, rootId);
+                if (nodeMap != null) {
+                    nodeMap.put(srcId, rootId);
+                }
                 FlatNodeStore store = builder.build();
-                propagateAccumulators(src, srcId, store, nodeMap);
+                propagateAccumulators(ctrl, src, srcId, store, nodeMap);
                 return NodeItem.of(store, rootId);
             }
             case NodeKind.COMMENT -> {
                 rootId = builder.addRootComment(src.getRawValue(srcId));
-                nodeMap.put(srcId, rootId);
+                if (nodeMap != null) {
+                    nodeMap.put(srcId, rootId);
+                }
                 FlatNodeStore store = builder.build();
-                propagateAccumulators(src, srcId, store, nodeMap);
+                propagateAccumulators(ctrl, src, srcId, store, nodeMap);
                 return NodeItem.of(store, rootId);
             }
             case NodeKind.PROCESSING_INSTRUCTION -> {
                 int code = src.getNameCode(srcId);
                 String target = src.getNamePool().getLocalName(code);
                 rootId = builder.addRootProcessingInstruction(target, src.getRawValue(srcId));
-                nodeMap.put(srcId, rootId);
+                if (nodeMap != null) {
+                    nodeMap.put(srcId, rootId);
+                }
                 FlatNodeStore store = builder.build();
-                propagateAccumulators(src, srcId, store, nodeMap);
+                propagateAccumulators(ctrl, src, srcId, store, nodeMap);
                 return NodeItem.of(store, rootId);
             }
             default -> {
@@ -182,125 +185,107 @@ public final class NodeCopyAndSnapshotFunctions {
             return deepCopyNode(ni);
         }
 
-        List<Integer> ancestors = new ArrayList<>();
-        int p = src.getParent(srcId);
-        while (p != -1 && p != NodeStore.NULL_NODE) {
-            ancestors.add(0, p);
-            p = src.getParent(p);
+        int[] ancestors = new int[16];
+        int ancestorCount = 0;
+        for (int p = src.getParent(srcId); p != -1 && p != NodeStore.NULL_NODE; p = src.getParent(p)) {
+            if (ancestorCount == ancestors.length) {
+                ancestors = Arrays.copyOf(ancestors, ancestors.length * 2);
+            }
+            ancestors[ancestorCount++] = p;
         }
 
+        Controller ctrl = Controller.current();
+        Map<Integer, Integer> nodeMap = (ctrl != null && ctrl.hasAccumulatorValues(src)) ? new HashMap<>() : null;
         FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(src.getNamePool());
-        Map<Integer, Integer> nodeMap = new HashMap<>();
         boolean hasDoc = false;
-        for (int a : ancestors) {
+        int lastAncestorElemId = -1;
+        for (int i = ancestorCount - 1; i >= 0; i--) {
+            int a = ancestors[i];
             byte ak = src.getNodeKind(a);
             if (ak == NodeKind.DOCUMENT) {
                 builder.startDocument();
-                nodeMap.put(a, 0);
+                if (nodeMap != null) {
+                    nodeMap.put(a, 0);
+                }
                 hasDoc = true;
             } else if (ak == NodeKind.ELEMENT) {
                 int code = src.getNameCode(a);
-                String prefix = src.getNamePool().getPrefix(code);
-                String uri = src.getNamePool().getUri(code);
-                String local = src.getNamePool().getLocalName(code);
-                int aid;
-                if (builder.stackDepth() == 0 && !hasDoc) {
-                    aid = builder.startRootElement(prefix, uri, local);
-                } else {
-                    aid = builder.startElement(prefix, uri, local);
+                int aid = (builder.stackDepth() == 0 && !hasDoc)
+                        ? builder.startRootElement(code)
+                        : builder.startElement(code);
+                lastAncestorElemId = aid;
+                if (nodeMap != null) {
+                    nodeMap.put(a, aid);
                 }
-                nodeMap.put(a, aid);
-                Map<String, String> ns = src.getInScopeNamespaces(a);
-                if (ns != null && !ns.isEmpty()) {
-                    for (Map.Entry<String, String> entry : ns.entrySet()) {
-                        builder.addNamespaceDeclaration(aid, entry.getKey(), entry.getValue());
-                    }
-                }
-                for (int at = src.getFirstAttribute(a); at != -1; at = src.getNextAttribute(at)) {
+                CopyNodeStoreHelper.copyDeclaredNamespaces(src, a, builder, aid);
+                for (int at = src.getFirstAttribute(a); at != NodeStore.NULL_NODE; at = src.getNextAttribute(at)) {
                     if (at == srcId) {
                         continue;
                     }
-                    int atc = src.getNameCode(at);
-                    String ap = src.getNamePool().getPrefix(atc);
-                    String au = src.getNamePool().getUri(atc);
-                    String al = src.getNamePool().getLocalName(atc);
-                    builder.addAttribute(ap, au, al, src.getRawValue(at));
+                    int dstAttrId = builder.addAttribute(src.getNameCode(at), src.getRawValue(at));
+                    if (nodeMap != null) {
+                        nodeMap.put(at, dstAttrId);
+                    }
                 }
             }
         }
 
         int targetNodeId;
-        byte nk = src.getNodeKind(srcId);
-        if (nk == NodeKind.ELEMENT) {
+        if (kind == NodeKind.ELEMENT) {
             int code = src.getNameCode(srcId);
-            String prefix = src.getNamePool().getPrefix(code);
-            String uri = src.getNamePool().getUri(code);
-            String local = src.getNamePool().getLocalName(code);
-            if (builder.stackDepth() == 0 && !hasDoc) {
-                targetNodeId = builder.startRootElement(prefix, uri, local);
-            } else {
-                targetNodeId = builder.startElement(prefix, uri, local);
+            targetNodeId = (builder.stackDepth() == 0 && !hasDoc)
+                    ? builder.startRootElement(code)
+                    : builder.startElement(code);
+            if (nodeMap != null) {
+                nodeMap.put(srcId, targetNodeId);
             }
-            nodeMap.put(srcId, targetNodeId);
-            Map<String, String> ns = src.getInScopeNamespaces(srcId);
-            if (ns != null && !ns.isEmpty()) {
-                for (Map.Entry<String, String> entry : ns.entrySet()) {
-                    builder.addNamespaceDeclaration(targetNodeId, entry.getKey(), entry.getValue());
+            CopyNodeStoreHelper.copyDeclaredNamespaces(src, srcId, builder, targetNodeId);
+            for (int at = src.getFirstAttribute(srcId); at != NodeStore.NULL_NODE; at = src.getNextAttribute(at)) {
+                int dstAttrId = builder.addAttribute(src.getNameCode(at), src.getRawValue(at));
+                if (nodeMap != null) {
+                    nodeMap.put(at, dstAttrId);
                 }
             }
-            for (int at = src.getFirstAttribute(srcId); at != -1; at = src.getNextAttribute(at)) {
-                int atc = src.getNameCode(at);
-                String ap = src.getNamePool().getPrefix(atc);
-                String au = src.getNamePool().getUri(atc);
-                String al = src.getNamePool().getLocalName(atc);
-                builder.addAttribute(ap, au, al, src.getRawValue(at));
-            }
-            for (int c = src.getFirstChild(srcId); c != -1; c = src.getNextSibling(c)) {
-                copySubtree(src, c, builder, nodeMap);
-            }
+            CopyNodeStoreHelper.copyChildrenToBuilder(src, srcId, builder, nodeMap, true);
             builder.endElement();
-        } else if (nk == NodeKind.ATTRIBUTE) {
+        } else if (kind == NodeKind.ATTRIBUTE) {
             int atc = src.getNameCode(srcId);
-            String ap = src.getNamePool().getPrefix(atc);
-            String au = src.getNamePool().getUri(atc);
-            String al = src.getNamePool().getLocalName(atc);
-            if (builder.stackDepth() > 0) {
-                targetNodeId = builder.addAttribute(ap, au, al, src.getRawValue(srcId));
-            } else {
-                targetNodeId = builder.addRootAttribute(ap, au, al, src.getRawValue(srcId));
-            }
-        } else if (nk == NodeKind.TEXT) {
+            targetNodeId = builder.stackDepth() > 0
+                    ? builder.addAttribute(atc, src.getRawValue(srcId))
+                    : builder.addRootAttribute(atc, src.getRawValue(srcId));
+        } else if (kind == NodeKind.TEXT) {
             targetNodeId = builder.addText(src.getRawValue(srcId));
-            nodeMap.put(srcId, targetNodeId);
-        } else if (nk == NodeKind.COMMENT) {
+            if (nodeMap != null) {
+                nodeMap.put(srcId, targetNodeId);
+            }
+        } else if (kind == NodeKind.COMMENT) {
             targetNodeId = builder.addComment(src.getRawValue(srcId));
-            nodeMap.put(srcId, targetNodeId);
-        } else if (nk == NodeKind.PROCESSING_INSTRUCTION) {
-            int code = src.getNameCode(srcId);
-            String target = src.getNamePool().getLocalName(code);
-            targetNodeId = builder.addProcessingInstruction(target, src.getRawValue(srcId));
-            nodeMap.put(srcId, targetNodeId);
-        } else if (nk == NodeKind.NAMESPACE) {
+            if (nodeMap != null) {
+                nodeMap.put(srcId, targetNodeId);
+            }
+        } else if (kind == NodeKind.PROCESSING_INSTRUCTION) {
+            targetNodeId = builder.addProcessingInstruction(src.getNameCode(srcId), src.getRawValue(srcId));
+            if (nodeMap != null) {
+                nodeMap.put(srcId, targetNodeId);
+            }
+        } else if (kind == NodeKind.NAMESPACE) {
             int code = src.getNameCode(srcId);
             String nsPrefix = src.getNamePool().getLocalName(code);
             if (nsPrefix == null) nsPrefix = "";
             String nsUri = src.getStringValue(srcId);
-            if (ancestors.isEmpty()) {
+            if (ancestorCount == 0) {
                 targetNodeId = builder.addRootNamespace(nsPrefix, nsUri);
             } else {
-                int parentElemId = nodeMap.getOrDefault(ancestors.get(ancestors.size() - 1), -1);
+                int parentElemId = lastAncestorElemId;
                 if (!"xml".equals(nsPrefix)) {
                     builder.addNamespaceDeclaration(parentElemId, nsPrefix, nsUri);
                 }
-                for (int i = ancestors.size() - 1; i >= 0; i--) {
-                    int a = ancestors.get(i);
-                    byte ak = src.getNodeKind(a);
-                    if (ak == NodeKind.ELEMENT) builder.endElement();
-                    else if (ak == NodeKind.DOCUMENT) builder.endDocument();
+                closeAncestors(src, ancestors, ancestorCount, builder);
+                if (hasDoc && src.getDtdMetadata() != null) {
+                    builder.setDtdMetadata(src.getDtdMetadata().copyEntitiesOnly());
                 }
-                if (hasDoc && src.getDtdMetadata() != null) builder.setDtdMetadata(src.getDtdMetadata().copyEntitiesOnly());
                 FlatNodeStore store = builder.build();
-                propagateAccumulators(src, srcId, store, nodeMap);
+                propagateAccumulators(ctrl, src, srcId, store, nodeMap);
                 int[] foundNsId = { parentElemId };
                 String targetPrefix = nsPrefix;
                 store.iterateNamespaces(parentElemId, id -> {
@@ -313,118 +298,36 @@ public final class NodeCopyAndSnapshotFunctions {
             return ni;
         }
 
-        for (int i = ancestors.size() - 1; i >= 0; i--) {
-            int a = ancestors.get(i);
-            byte ak = src.getNodeKind(a);
+        closeAncestors(src, ancestors, ancestorCount, builder);
+        if (hasDoc && src.getDtdMetadata() != null) {
+            builder.setDtdMetadata(src.getDtdMetadata().copyEntitiesOnly());
+        }
+        FlatNodeStore store = builder.build();
+        propagateAccumulators(ctrl, src, srcId, store, nodeMap);
+        return NodeItem.of(store, targetNodeId);
+    }
+
+    private static void closeAncestors(NodeStore src, int[] ancestors, int ancestorCount, FlatNodeStoreBuilder builder) {
+        for (int i = 0; i < ancestorCount; i++) {
+            byte ak = src.getNodeKind(ancestors[i]);
             if (ak == NodeKind.ELEMENT) {
                 builder.endElement();
             } else if (ak == NodeKind.DOCUMENT) {
                 builder.endDocument();
             }
         }
-        if (hasDoc && src.getDtdMetadata() != null) {
-            builder.setDtdMetadata(src.getDtdMetadata().copyEntitiesOnly());
-        }
-        FlatNodeStore store = builder.build();
-        propagateAccumulators(src, srcId, store, nodeMap);
-        return NodeItem.of(store, targetNodeId);
     }
 
-    private static void propagateAccumulators(NodeStore src, int srcId, FlatNodeStore dst, Map<Integer, Integer> nodeMap) {
-        Controller ctrl = Controller.current();
-        if (ctrl == null || src == null || dst == null || nodeMap.isEmpty()) return;
+    private static void propagateAccumulators(Controller ctrl, NodeStore src, int srcId, FlatNodeStore dst, Map<Integer, Integer> nodeMap) {
+        if (ctrl == null || src == null || dst == null) return;
         if (ctrl.hasApplicableAccumulators(src)) {
             ctrl.setApplicableAccumulators(dst, ctrl.getApplicableAccumulators(src));
         }
+        if (nodeMap == null || nodeMap.isEmpty()) return;
         List<AccumulatorDefinition> accList = ctrl.currentAccumulators();
         if (accList != null && !accList.isEmpty()) {
             AccumulatorRuntime.preEvaluateApplicableAccumulators(ctrl, src, srcId);
             AccumulatorRuntime.copyAccumulatorValues(ctrl, src, dst, nodeMap);
         }
-    }
-
-    private static void copySubtree(NodeStore src, int srcId, FlatNodeStoreBuilder builder, Map<Integer, Integer> nodeMap) {
-        byte kind = src.getNodeKind(srcId);
-        switch (kind) {
-            case NodeKind.ELEMENT -> {
-                int code = src.getNameCode(srcId);
-                String prefix = src.getNamePool().getPrefix(code);
-                String uri = src.getNamePool().getUri(code);
-                String local = src.getNamePool().getLocalName(code);
-                int elemId = builder.startElement(prefix, uri, local);
-                nodeMap.put(srcId, elemId);
-                Map<String, String> ns = src.getInScopeNamespaces(srcId);
-                if (ns != null && !ns.isEmpty()) {
-                    for (Map.Entry<String, String> entry : ns.entrySet()) {
-                        builder.addNamespaceDeclaration(elemId, entry.getKey(), entry.getValue());
-                    }
-                }
-                for (int a = src.getFirstAttribute(srcId); a != -1; a = src.getNextAttribute(a)) {
-                    int ac = src.getNameCode(a);
-                    String ap = src.getNamePool().getPrefix(ac);
-                    String au = src.getNamePool().getUri(ac);
-                    String al = src.getNamePool().getLocalName(ac);
-                    builder.addAttribute(ap, au, al, src.getRawValue(a));
-                }
-                for (int c = src.getFirstChild(srcId); c != -1; c = src.getNextSibling(c)) {
-                    copySubtree(src, c, builder, nodeMap);
-                }
-                builder.endElement();
-            }
-            case NodeKind.TEXT -> nodeMap.put(srcId, builder.addText(src.getRawValue(srcId)));
-            case NodeKind.COMMENT -> nodeMap.put(srcId, builder.addComment(src.getRawValue(srcId)));
-            case NodeKind.PROCESSING_INSTRUCTION -> {
-                int code = src.getNameCode(srcId);
-                String target = src.getNamePool().getLocalName(code);
-                nodeMap.put(srcId, builder.addProcessingInstruction(target, src.getRawValue(srcId)));
-            }
-            default -> {}
-        }
-    }
-
-    private static void copyChildren(NodeStore src, int srcId, FlatNodeStoreBuilder builder, Map<Integer, Integer> nodeMap) {
-        for (int c = src.getFirstChild(srcId); c != -1; c = src.getNextSibling(c)) {
-            copySubtree(src, c, builder, nodeMap);
-        }
-    }
-
-    private static int copyStandaloneAttribute(NodeStore src, int srcId, FlatNodeStoreBuilder builder) {
-        int code = src.getNameCode(srcId);
-        String prefix = src.getNamePool().getPrefix(code);
-        String uri = src.getNamePool().getUri(code);
-        String local = src.getNamePool().getLocalName(code);
-        return builder.addRootAttribute(prefix, uri, local, src.getRawValue(srcId));
-    }
-
-    private static int copyElementSubtree(NodeStore src, int srcId, FlatNodeStoreBuilder builder, boolean isRoot, Map<Integer, Integer> nodeMap) {
-        int code = src.getNameCode(srcId);
-        String prefix = src.getNamePool().getPrefix(code);
-        String uri = src.getNamePool().getUri(code);
-        String local = src.getNamePool().getLocalName(code);
-        int elemId;
-        if (isRoot) {
-            elemId = builder.startRootElement(prefix, uri, local);
-        } else {
-            elemId = builder.startElement(prefix, uri, local);
-        }
-        nodeMap.put(srcId, elemId);
-        Map<String, String> ns = src.getInScopeNamespaces(srcId);
-        if (ns != null && !ns.isEmpty()) {
-            for (Map.Entry<String, String> entry : ns.entrySet()) {
-                builder.addNamespaceDeclaration(elemId, entry.getKey(), entry.getValue());
-            }
-        }
-        for (int a = src.getFirstAttribute(srcId); a != -1; a = src.getNextAttribute(a)) {
-            int ac = src.getNameCode(a);
-            String ap = src.getNamePool().getPrefix(ac);
-            String au = src.getNamePool().getUri(ac);
-            String al = src.getNamePool().getLocalName(ac);
-            builder.addAttribute(ap, au, al, src.getRawValue(a));
-        }
-        for (int c = src.getFirstChild(srcId); c != -1; c = src.getNextSibling(c)) {
-            copySubtree(src, c, builder, nodeMap);
-        }
-        builder.endElement();
-        return elemId;
     }
 }

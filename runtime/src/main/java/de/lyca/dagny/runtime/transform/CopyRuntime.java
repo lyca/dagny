@@ -445,27 +445,33 @@ public final class CopyRuntime {
                     if (item instanceof NodeItem ni) {
                         byte kind = ni.nodeStore().getNodeKind(ni.nodeId());
                         if (kind == NodeKind.ELEMENT) {
-                            Map<Integer, Integer> nodeMap = new HashMap<>();
+                            Map<Integer, Integer> nodeMap = (ctrl != null && copyAccumulators && ctrl.hasAccumulatorValues(ni.nodeStore()))
+                                    ? new HashMap<>() : null;
                             NodeStore newStore = CopyNodeStoreHelper.createRootlessElementStore(ctrl, ni.nodeStore(), ni.nodeId(), nodeMap, copyNamespaces);
                             if (ctrl != null && copyAccumulators) {
                                 Set<String> srcAccs = ctrl.getApplicableAccumulators(ni.nodeStore());
                                 if (srcAccs != null) {
                                     ctrl.setApplicableAccumulators(newStore, srcAccs);
                                 }
-                                AccumulatorRuntime.preEvaluateApplicableAccumulators(ctrl, ni.nodeStore(), ni.nodeId());
-                                AccumulatorRuntime.copyAccumulatorValues(ctrl, ni.nodeStore(), newStore, nodeMap);
+                                if (nodeMap != null && !nodeMap.isEmpty()) {
+                                    AccumulatorRuntime.preEvaluateApplicableAccumulators(ctrl, ni.nodeStore(), ni.nodeId());
+                                    AccumulatorRuntime.copyAccumulatorValues(ctrl, ni.nodeStore(), newStore, nodeMap);
+                                }
                             }
                             copiedItems.add(NodeItem.of(newStore, 0));
                         } else if (kind == NodeKind.DOCUMENT) {
-                            Map<Integer, Integer> nodeMap = new HashMap<>();
+                            Map<Integer, Integer> nodeMap = (ctrl != null && copyAccumulators && ctrl.hasAccumulatorValues(ni.nodeStore()))
+                                    ? new HashMap<>() : null;
                             NodeStore newStore = CopyNodeStoreHelper.createDocumentCopyStore(ctrl, ni.nodeStore(), ni.nodeId(), nodeMap, copyNamespaces);
                             if (ctrl != null && copyAccumulators) {
                                 Set<String> srcAccs = ctrl.getApplicableAccumulators(ni.nodeStore());
                                 if (srcAccs != null) {
                                     ctrl.setApplicableAccumulators(newStore, srcAccs);
                                 }
-                                AccumulatorRuntime.preEvaluateApplicableAccumulators(ctrl, ni.nodeStore(), ni.nodeId());
-                                AccumulatorRuntime.copyAccumulatorValues(ctrl, ni.nodeStore(), newStore, nodeMap);
+                                if (nodeMap != null && !nodeMap.isEmpty()) {
+                                    AccumulatorRuntime.preEvaluateApplicableAccumulators(ctrl, ni.nodeStore(), ni.nodeId());
+                                    AccumulatorRuntime.copyAccumulatorValues(ctrl, ni.nodeStore(), newStore, nodeMap);
+                                }
                             }
                             copiedItems.add(NodeItem.of(newStore, 0));
                         } else {

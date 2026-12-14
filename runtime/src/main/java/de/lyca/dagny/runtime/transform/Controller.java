@@ -429,6 +429,18 @@ public final class Controller {
     public void setApplicableAccumulators(NodeStore store, Set<String> accNames) { accumulators.setApplicableAccumulators(store, accNames); }
     public Set<String> getApplicableAccumulators(NodeStore store) { return accumulators.getApplicableAccumulators(store); }
     public boolean hasApplicableAccumulators(NodeStore store) { return accumulators.hasApplicableAccumulators(store); }
+    public boolean hasAccumulatorValues(NodeStore store) {
+        if (store == null) return false;
+        Map<String, AccumulatorValues> cached = accumulators.getAllAccumulatorValues(store);
+        if (cached != null && !cached.isEmpty()) return true;
+        List<AccumulatorDefinition> accList = currentAccumulators();
+        if (accList == null || accList.isEmpty()) return false;
+        if (accumulators.hasApplicableAccumulators(store)) {
+            Set<String> applicable = accumulators.getApplicableAccumulators(store);
+            return applicable != null && !applicable.isEmpty();
+        }
+        return true;
+    }
     public AccumulatorValues getAccumulatorValues(NodeStore store, String qname) { return accumulators.getAccumulatorValues(store, qname); }
     public Map<String, AccumulatorValues> getAllAccumulatorValues(NodeStore store) { return accumulators.getAllAccumulatorValues(store); }
     public void putAccumulatorValues(NodeStore store, String qname, AccumulatorValues values) { accumulators.putAccumulatorValues(store, qname, values); }
