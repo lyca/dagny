@@ -29,8 +29,11 @@ import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.type.SequenceType;
 import org.xml.sax.InputSource;
 
+import de.lyca.dagny.jaxp.xpath.DagnyDomBridge;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import javax.xml.transform.Source;
 import javax.xml.transform.URIResolver;
+import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.stream.StreamSource;
 import java.io.File;
 import java.io.FileInputStream;
@@ -85,6 +88,12 @@ final class ModuleIncludeHelper {
                         is.setSystemId(ss.getSystemId() != null ? ss.getSystemId() : origHref);
                         return is;
                     }
+                } else if (source instanceof DOMSource ds && ds.getNode() != null) {
+                    InputSource is = DagnyDomBridge.toInputSource(ds, NamePool.getDefault().createChildPool());
+                    if (is.getSystemId() == null) {
+                        is.setSystemId(origHref);
+                    }
+                    return is;
                 }
                 if (source.getSystemId() != null) {
                     origHref = source.getSystemId();

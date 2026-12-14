@@ -9,6 +9,7 @@ import de.lyca.dagny.compiler.xslt.loader.CompileOptions;
 import de.lyca.dagny.compiler.xslt.loader.PackageRegistry;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
+import de.lyca.dagny.jaxp.xpath.DagnyDomBridge;
 import de.lyca.dagny.runtime.fn.FunctionIntrospectionHelper;
 import de.lyca.dagny.runtime.fn.FunctionIntrospectionHelper.ProcessorCapabilities;
 import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
@@ -27,6 +28,8 @@ import javax.xml.transform.TransformerConfigurationException;
 import javax.xml.transform.TransformerException;
 import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.URIResolver;
+import javax.xml.transform.dom.DOMResult;
+import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.sax.SAXSource;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
@@ -199,7 +202,8 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     @Override
     public Templates newTemplates(Source source) throws TransformerConfigurationException {
         try {
-            InputSource inputSource = toInputSource(source);
+            NamePool compilePool = this.namePool.createChildPool();
+            InputSource inputSource = toInputSource(source, compilePool);
             String systemId = source != null ? source.getSystemId() : null;
             if (inputSource.getSystemId() == null && systemId != null) {
                 inputSource.setSystemId(systemId);
@@ -216,7 +220,6 @@ public final class DagnyTransformerFactory extends TransformerFactory {
                     this.supportsDynamicEvaluation,
                     this.supportsBackwardsCompatibility
             );
-            NamePool compilePool = this.namePool.createChildPool();
             PackageRegistry packageSnapshot = this.packageRegistry.snapshot();
             XsltLoader loader = new XsltLoader(this.packageRegistry, compileOptions.uriResolver(), compilePool);
             Stylesheet stylesheet = ScopedValue.where(FunctionIntrospectionHelper.CURRENT_CAPABILITIES, caps)
@@ -238,7 +241,7 @@ public final class DagnyTransformerFactory extends TransformerFactory {
         }
     }
 
-    private InputSource toInputSource(Source source) throws Exception {
+    private InputSource toInputSource(Source source, NamePool compilePool) throws Exception {
         if (source instanceof StreamSource streamSource) {
             if (streamSource.getReader() != null) {
                 return new InputSource(stripBom(streamSource.getReader()));
@@ -255,6 +258,8 @@ public final class DagnyTransformerFactory extends TransformerFactory {
             }
         } else if (source instanceof javax.xml.transform.sax.SAXSource saxSource) {
             return saxSource.getInputSource();
+        } else if (source instanceof DOMSource domSource) {
+            return DagnyDomBridge.toInputSource(domSource, compilePool);
         }
         throw new UnsupportedOperationException("Unsupported JAXP Source type: " + (source != null ? source.getClass().getName() : "null"));
     }
@@ -302,7 +307,8 @@ public final class DagnyTransformerFactory extends TransformerFactory {
             throw new NullPointerException("Feature name must not be null");
         }
         return switch (name) {
-            case StreamSource.FEATURE, StreamResult.FEATURE, SAXSource.FEATURE -> true;
+            case StreamSource.FEATURE, StreamResult.FEATURE, SAXSource.FEATURE,
+                 DOMSource.FEATURE, DOMResult.FEATURE -> true;
             case XMLConstants.FEATURE_SECURE_PROCESSING -> securityState.get().secureProcessing();
             default -> false;
         };
