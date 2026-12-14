@@ -5,9 +5,8 @@ package de.lyca.dagny.runtime.json;
 
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.TypeError;
-import de.lyca.dagny.runtime.loader.XmlTreeLoader;
-import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.DocumentRuntime;
@@ -19,8 +18,7 @@ import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
 
-import javax.xml.stream.XMLStreamException;
-import java.io.StringReader;
+import java.util.ArrayDeque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -31,6 +29,7 @@ import java.util.Set;
 public final class JsonToXmlConverter {
 
     public static final String FN_URI = "http://www.w3.org/2005/xpath-functions";
+    private static final char[] HEX_UPPER = "0123456789ABCDEF".toCharArray();
 
     private JsonToXmlConverter() {}
 
@@ -103,52 +102,96 @@ public final class JsonToXmlConverter {
             throw new DynamicError("FOJS0005", "Cannot specify both escape=true() and fallback in fn:json-to-xml");
         }
 
-        Parser parser = new Parser(json, liberal, duplicates, escape, fallback);
-        String xml = parser.parse();
+        Controller ctrl = Controller.current();
+        NamePool pool = ctrl != null ? ctrl.namePool() : NamePool.getDefault();
+        String baseUri = DocumentRuntime.currentBaseUri(ctrl);
 
-        try {
-            Controller ctrl = Controller.current();
-            NamePool pool = ctrl != null ? ctrl.namePool() : NamePool.getDefault();
-            String baseUri = DocumentRuntime.currentBaseUri(ctrl);
-            XmlSecurityPolicy policy = ctrl != null ? ctrl.xmlSecurityPolicy() : XmlSecurityPolicy.DEFAULT;
-            FlatNodeStore store = new XmlTreeLoader(pool, policy).load(new StringReader(xml), null, null, baseUri);
-            return Sequence.of(NodeItem.of(store, store.getDocumentNode()));
-        } catch (XMLStreamException e) {
-            throw new DynamicError("FOJS0001", "Internal error building XML from JSON: " + e.getMessage());
+        Parser parser = new Parser(json, liberal, duplicates, escape, fallback, pool, baseUri);
+        FlatNodeStore store = parser.parse();
+        return Sequence.of(NodeItem.of(store, store.getDocumentNode()));
+    }
+
+    private static final class ContainerFrame {
+        final boolean isObject;
+        final boolean emit;
+        final Set<String> seenKeys;
+
+        ContainerFrame(boolean isObject, boolean emit, boolean trackDuplicates) {
+            this.isObject = isObject;
+            this.emit = emit;
+            this.seenKeys = (isObject && emit && trackDuplicates) ? new HashSet<>() : null;
         }
     }
+
+    private record ParsedString(String content, String decoded, boolean escaped) {}
 
     private static final class Parser {
         private final String input;
         private final int length;
         private final boolean liberal;
         private final String duplicates;
+        private final boolean trackDuplicates;
         private final boolean escape;
         private final FunctionItem fallback;
+        private final FlatNodeStoreBuilder builder;
+
+        private final int mapCode;
+        private final int arrayCode;
+        private final int stringCode;
+        private final int numberCode;
+        private final int booleanCode;
+        private final int nullCode;
+        private final int keyAttrCode;
+        private final int escapedAttrCode;
+        private final int escapedKeyAttrCode;
+        private final int emptyPrefixCode;
+        private final int fnUriCode;
+
         private int pos = 0;
 
-        Parser(String input, boolean liberal, String duplicates, boolean escape, FunctionItem fallback) {
+        private String nextKey;
+        private boolean nextEscapedKey;
+        private boolean nextEmit = true;
+
+        Parser(String input, boolean liberal, String duplicates, boolean escape, FunctionItem fallback,
+               NamePool pool, String baseUri) {
             this.input = input;
             this.length = input.length();
             this.liberal = liberal;
             this.duplicates = duplicates;
+            this.trackDuplicates = !duplicates.equals("retain");
             this.escape = escape;
             this.fallback = fallback;
+            this.builder = new FlatNodeStoreBuilder(pool);
+            if (baseUri != null) {
+                this.builder.setBaseUri(baseUri);
+            }
+            this.mapCode = pool.allocate("", FN_URI, "map");
+            this.arrayCode = pool.allocate("", FN_URI, "array");
+            this.stringCode = pool.allocate("", FN_URI, "string");
+            this.numberCode = pool.allocate("", FN_URI, "number");
+            this.booleanCode = pool.allocate("", FN_URI, "boolean");
+            this.nullCode = pool.allocate("", FN_URI, "null");
+            this.keyAttrCode = pool.allocate("", "", "key");
+            this.escapedAttrCode = pool.allocate("", "", "escaped");
+            this.escapedKeyAttrCode = pool.allocate("", "", "escaped-key");
+            this.emptyPrefixCode = pool.allocatePrefixCode("");
+            this.fnUriCode = pool.allocateUriCode(FN_URI);
         }
 
-        String parse() {
+        FlatNodeStore parse() {
             skipWhitespace();
             if (pos >= length) {
                 throw new DynamicError("FOJS0001", "JSON input is empty");
             }
-            StringBuilder sb = new StringBuilder();
-            sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
-            parseValue(sb, null, false, true);
+            builder.startDocument();
+            parseRootIterative();
             skipWhitespace();
             if (pos < length) {
                 throw new DynamicError("FOJS0001", "Extra content after JSON value: " + input.substring(pos));
             }
-            return sb.toString();
+            builder.endDocument();
+            return builder.build();
         }
 
         private void skipWhitespace() {
@@ -162,172 +205,215 @@ public final class JsonToXmlConverter {
             }
         }
 
-        private void parseValue(StringBuilder sb, String key, boolean escapedKey, boolean isRoot) {
-            skipWhitespace();
-            if (pos >= length) {
-                throw new DynamicError("FOJS0001", "Unexpected end of JSON input");
-            }
-            char c = input.charAt(pos);
-            if (c == '{') {
-                parseObject(sb, key, escapedKey, isRoot);
-            } else if (c == '[') {
-                parseArray(sb, key, escapedKey, isRoot);
-            } else if (c == '"') {
-                parseString(sb, key, escapedKey, isRoot);
-            } else if (c == '-' || (c >= '0' && c <= '9') || (liberal && c == '+')) {
-                parseNumber(sb, key, escapedKey, isRoot);
-            } else if (c == 't' || c == 'f') {
-                parseBoolean(sb, key, escapedKey, isRoot);
-            } else if (c == 'n') {
-                parseNull(sb, key, escapedKey, isRoot);
-            } else {
-                throw new DynamicError("FOJS0001", "Unexpected character in JSON: '" + c + "'");
-            }
-        }
-
-        private void appendElementStart(StringBuilder sb, String elemName, String key, boolean escapedKey, boolean isRoot) {
-            sb.append('<').append(elemName);
+        private void startElement(int elemCode, String key, boolean escapedKey, boolean isRoot) {
+            int elemId = builder.startElement(elemCode);
             if (isRoot) {
-                sb.append(" xmlns=\"").append(FN_URI).append("\"");
+                builder.addNamespaceDeclaration(elemId, emptyPrefixCode, fnUriCode);
             }
             if (key != null) {
-                sb.append(" key=\"").append(escapeXmlAttribute(key)).append("\"");
+                builder.addAttribute(keyAttrCode, key);
                 if (escapedKey) {
-                    sb.append(" escaped-key=\"true\"");
+                    builder.addAttribute(escapedKeyAttrCode, "true");
                 }
             }
         }
 
-        private void parseObject(StringBuilder sb, String key, boolean escapedKey, boolean isRoot) {
-            pos++; // consume '{'
-            appendElementStart(sb, "map", key, escapedKey, isRoot);
-            skipWhitespace();
-            if (pos < length && input.charAt(pos) == '}') {
-                pos++; // consume '}'
-                sb.append("/>");
-                return;
-            }
-            sb.append('>');
+        private void parseRootIterative() {
+            ArrayDeque<ContainerFrame> stack = new ArrayDeque<>();
+            boolean isRoot = true;
+            nextKey = null;
+            nextEscapedKey = false;
+            nextEmit = true;
 
-            Set<String> seenKeys = new HashSet<>();
             while (true) {
                 skipWhitespace();
-                if (pos >= length || input.charAt(pos) != '"') {
-                    throw new DynamicError("FOJS0001", "Expected string key in JSON object");
-                }
-                ParsedString parsedKey = parseStringContent();
-                skipWhitespace();
-                if (pos >= length || input.charAt(pos) != ':') {
-                    throw new DynamicError("FOJS0001", "Expected ':' after key in JSON object");
-                }
-                pos++; // consume ':'
-                skipWhitespace();
-
-                boolean isDup = !seenKeys.add(parsedKey.decoded);
-                if (isDup && duplicates.equals("reject")) {
-                    throw new DynamicError("FOJS0003", "Duplicate key in JSON map: " + parsedKey.decoded);
-                }
-
-                if (isDup && duplicates.equals("use-first")) {
-                    // Parse into dummy to advance parser
-                    StringBuilder dummy = new StringBuilder();
-                    parseValue(dummy, null, false, false);
-                } else {
-                    parseValue(sb, parsedKey.content, parsedKey.escaped, false);
-                }
-
-                skipWhitespace();
                 if (pos >= length) {
-                    throw new DynamicError("FOJS0001", "Unterminated JSON object");
+                    throw new DynamicError("FOJS0001", "Unexpected end of JSON input");
                 }
-                char next = input.charAt(pos);
-                if (next == ',') {
-                    pos++;
+
+                String key = nextKey;
+                boolean escapedKey = nextEscapedKey;
+                boolean emit = nextEmit;
+                boolean root = isRoot;
+                isRoot = false;
+
+                char c = input.charAt(pos);
+                if (c == '{') {
+                    pos++; // consume '{'
+                    if (emit) {
+                        startElement(mapCode, key, escapedKey, root);
+                    }
                     skipWhitespace();
                     if (pos < length && input.charAt(pos) == '}') {
-                        if (liberal) {
-                            pos++;
-                            break;
-                        } else {
-                            throw new DynamicError("FOJS0001", "Trailing comma in JSON object");
+                        pos++; // consume '}'
+                        if (emit) {
+                            builder.endElement();
                         }
+                    } else {
+                        ContainerFrame frame = new ContainerFrame(true, emit, trackDuplicates);
+                        stack.push(frame);
+                        prepareNextObjectEntry(frame);
+                        continue;
                     }
-                } else if (next == '}') {
-                    pos++;
-                    break;
-                } else {
-                    throw new DynamicError("FOJS0001", "Expected ',' or '}' in JSON object, found '" + next + "'");
-                }
-            }
-            sb.append("</map>");
-        }
-
-        private void parseArray(StringBuilder sb, String key, boolean escapedKey, boolean isRoot) {
-            pos++; // consume '['
-            appendElementStart(sb, "array", key, escapedKey, isRoot);
-            skipWhitespace();
-            if (pos < length && input.charAt(pos) == ']') {
-                pos++; // consume ']'
-                sb.append("/>");
-                return;
-            }
-            sb.append('>');
-
-            while (true) {
-                skipWhitespace();
-                parseValue(sb, null, false, false);
-                skipWhitespace();
-                if (pos >= length) {
-                    throw new DynamicError("FOJS0001", "Unterminated JSON array");
-                }
-                char next = input.charAt(pos);
-                if (next == ',') {
-                    pos++;
+                } else if (c == '[') {
+                    pos++; // consume '['
+                    if (emit) {
+                        startElement(arrayCode, key, escapedKey, root);
+                    }
                     skipWhitespace();
                     if (pos < length && input.charAt(pos) == ']') {
-                        if (liberal) {
-                            pos++;
-                            break;
-                        } else {
-                            throw new DynamicError("FOJS0001", "Trailing comma in JSON array");
+                        pos++; // consume ']'
+                        if (emit) {
+                            builder.endElement();
                         }
+                    } else {
+                        stack.push(new ContainerFrame(false, emit, false));
+                        nextKey = null;
+                        nextEscapedKey = false;
+                        nextEmit = emit;
+                        continue;
                     }
-                } else if (next == ']') {
-                    pos++;
-                    break;
+                } else if (c == '"') {
+                    ParsedString parsed = parseStringContent(false);
+                    if (emit) {
+                        startElement(stringCode, key, escapedKey, root);
+                        if (parsed.escaped) {
+                            builder.addAttribute(escapedAttrCode, "true");
+                        }
+                        if (!parsed.content.isEmpty()) {
+                            builder.addText(parsed.content);
+                        }
+                        builder.endElement();
+                    }
+                } else if (c == '-' || (c >= '0' && c <= '9') || (liberal && c == '+')) {
+                    String numStr = parseNumber();
+                    if (emit) {
+                        startElement(numberCode, key, escapedKey, root);
+                        builder.addText(numStr);
+                        builder.endElement();
+                    }
+                } else if (c == 't' || c == 'f') {
+                    String boolStr = parseBoolean();
+                    if (emit) {
+                        startElement(booleanCode, key, escapedKey, root);
+                        builder.addText(boolStr);
+                        builder.endElement();
+                    }
+                } else if (c == 'n') {
+                    parseNull();
+                    if (emit) {
+                        startElement(nullCode, key, escapedKey, root);
+                        builder.endElement();
+                    }
                 } else {
-                    throw new DynamicError("FOJS0001", "Expected ',' or ']' in JSON array, found '" + next + "'");
+                    throw new DynamicError("FOJS0001", "Unexpected character in JSON: '" + c + "'");
+                }
+
+                // Close completed containers or advance to next sibling in top container
+                while (true) {
+                    if (stack.isEmpty()) {
+                        return;
+                    }
+                    ContainerFrame top = stack.peek();
+                    skipWhitespace();
+                    if (pos >= length) {
+                        throw new DynamicError("FOJS0001",
+                                top.isObject ? "Unterminated JSON object" : "Unterminated JSON array");
+                    }
+                    char next = input.charAt(pos);
+                    char closeChar = top.isObject ? '}' : ']';
+                    if (next == ',') {
+                        pos++;
+                        skipWhitespace();
+                        if (pos < length && input.charAt(pos) == closeChar) {
+                            if (liberal) {
+                                pos++;
+                                stack.pop();
+                                if (top.emit) {
+                                    builder.endElement();
+                                }
+                                continue;
+                            } else {
+                                throw new DynamicError("FOJS0001",
+                                        top.isObject ? "Trailing comma in JSON object" : "Trailing comma in JSON array");
+                            }
+                        }
+                        if (top.isObject) {
+                            prepareNextObjectEntry(top);
+                        } else {
+                            nextKey = null;
+                            nextEscapedKey = false;
+                            nextEmit = top.emit;
+                        }
+                        break;
+                    } else if (next == closeChar) {
+                        pos++;
+                        stack.pop();
+                        if (top.emit) {
+                            builder.endElement();
+                        }
+                    } else {
+                        throw new DynamicError("FOJS0001", top.isObject
+                                ? "Expected ',' or '}' in JSON object, found '" + next + "'"
+                                : "Expected ',' or ']' in JSON array, found '" + next + "'");
+                    }
                 }
             }
-            sb.append("</array>");
         }
 
-        private void parseString(StringBuilder sb, String key, boolean escapedKey, boolean isRoot) {
-            ParsedString parsed = parseStringContent();
-            appendElementStart(sb, "string", key, escapedKey, isRoot);
-            if (parsed.escaped) {
-                sb.append(" escaped=\"true\"");
+        private void prepareNextObjectEntry(ContainerFrame obj) {
+            skipWhitespace();
+            if (pos >= length || input.charAt(pos) != '"') {
+                throw new DynamicError("FOJS0001", "Expected string key in JSON object");
             }
-            sb.append('>');
-            sb.append(escapeXmlContent(parsed.content));
-            sb.append("</string>");
+            ParsedString parsedKey = parseStringContent(obj.seenKeys != null);
+            skipWhitespace();
+            if (pos >= length || input.charAt(pos) != ':') {
+                throw new DynamicError("FOJS0001", "Expected ':' after key in JSON object");
+            }
+            pos++; // consume ':'
+            skipWhitespace();
+
+            if (!obj.emit) {
+                nextKey = null;
+                nextEscapedKey = false;
+                nextEmit = false;
+                return;
+            }
+
+            if (obj.seenKeys != null) {
+                boolean isDup = !obj.seenKeys.add(parsedKey.decoded);
+                if (isDup) {
+                    if (duplicates.equals("reject")) {
+                        throw new DynamicError("FOJS0003", "Duplicate key in JSON map: " + parsedKey.decoded);
+                    }
+                    if (duplicates.equals("use-first")) {
+                        nextKey = null;
+                        nextEscapedKey = false;
+                        nextEmit = false;
+                        return;
+                    }
+                }
+            }
+
+            nextKey = parsedKey.content;
+            nextEscapedKey = parsedKey.escaped;
+            nextEmit = true;
         }
 
-        private record ParsedString(String content, String decoded, boolean escaped) {}
-
-        private ParsedString parseStringContent() {
+        private ParsedString parseStringContent(boolean needDecoded) {
             if (pos >= length || input.charAt(pos) != '"') {
                 throw new DynamicError("FOJS0001", "Expected '\"' at start of string");
             }
             pos++; // consume '"'
             StringBuilder content = new StringBuilder();
-            StringBuilder decoded = new StringBuilder();
+            StringBuilder decoded = needDecoded ? new StringBuilder() : null;
             boolean hasEscaped = false;
 
             while (pos < length) {
                 char c = input.charAt(pos++);
                 if (c == '"') {
-                    return new ParsedString(content.toString(), decoded.toString(), hasEscaped);
+                    return new ParsedString(content.toString(), decoded != null ? decoded.toString() : null, hasEscaped);
                 }
                 if (c < 0x20) {
                     throw new DynamicError("FOJS0001", "Unescaped control character in JSON string: " + (int) c);
@@ -338,7 +424,10 @@ public final class JsonToXmlConverter {
                     }
                     char esc = input.charAt(pos++);
                     switch (esc) {
-                        case '"' -> { content.append('"'); decoded.append('"'); }
+                        case '"' -> {
+                            content.append('"');
+                            if (decoded != null) decoded.append('"');
+                        }
                         case '\\' -> {
                             if (escape) {
                                 content.append("\\\\");
@@ -346,9 +435,12 @@ public final class JsonToXmlConverter {
                             } else {
                                 content.append('\\');
                             }
-                            decoded.append('\\');
+                            if (decoded != null) decoded.append('\\');
                         }
-                        case '/' -> { content.append('/'); decoded.append('/'); }
+                        case '/' -> {
+                            content.append('/');
+                            if (decoded != null) decoded.append('/');
+                        }
                         case 'b' -> {
                             if (escape) {
                                 content.append("\\b");
@@ -358,7 +450,7 @@ public final class JsonToXmlConverter {
                             } else {
                                 content.append('\uFFFD');
                             }
-                            decoded.append('\b');
+                            if (decoded != null) decoded.append('\b');
                         }
                         case 'f' -> {
                             if (escape) {
@@ -369,7 +461,7 @@ public final class JsonToXmlConverter {
                             } else {
                                 content.append('\uFFFD');
                             }
-                            decoded.append('\f');
+                            if (decoded != null) decoded.append('\f');
                         }
                         case 'n' -> {
                             if (escape) {
@@ -378,7 +470,7 @@ public final class JsonToXmlConverter {
                             } else {
                                 content.append('\n');
                             }
-                            decoded.append('\n');
+                            if (decoded != null) decoded.append('\n');
                         }
                         case 'r' -> {
                             if (escape) {
@@ -387,7 +479,7 @@ public final class JsonToXmlConverter {
                             } else {
                                 content.append('\r');
                             }
-                            decoded.append('\r');
+                            if (decoded != null) decoded.append('\r');
                         }
                         case 't' -> {
                             if (escape) {
@@ -396,44 +488,40 @@ public final class JsonToXmlConverter {
                             } else {
                                 content.append('\t');
                             }
-                            decoded.append('\t');
+                            if (decoded != null) decoded.append('\t');
                         }
                         case 'u' -> {
                             if (pos + 4 > length) {
                                 throw new DynamicError("FOJS0001", "Short unicode escape sequence in JSON string");
                             }
-                            String hex = input.substring(pos, pos + 4);
-                            int cp;
-                            try {
-                                cp = Integer.parseInt(hex, 16);
-                            } catch (NumberFormatException e) {
-                                throw new DynamicError("FOJS0001", "Invalid hex digits in unicode escape: " + hex);
+                            int cp = parseHex4(input, pos);
+                            if (cp < 0) {
+                                throw new DynamicError("FOJS0001",
+                                        "Invalid hex digits in unicode escape: " + input.substring(pos, pos + 4));
                             }
                             pos += 4;
 
-                            // High surrogate?
-                            if (Character.isHighSurrogate((char) cp)) {
-                                if (pos + 6 <= length && input.charAt(pos) == '\\' && input.charAt(pos + 1) == 'u') {
-                                    String hexLow = input.substring(pos + 2, pos + 6);
-                                    try {
-                                        int low = Integer.parseInt(hexLow, 16);
-                                        if (Character.isLowSurrogate((char) low)) {
-                                            pos += 6;
-                                            int fullCp = Character.toCodePoint((char) cp, (char) low);
-                                            decoded.appendCodePoint(fullCp);
-                                            if (escape) {
-                                                content.append("\\u").append(hex.toUpperCase()).append("\\u").append(hexLow.toUpperCase());
-                                                hasEscaped = true;
-                                            } else {
-                                                content.appendCodePoint(fullCp);
-                                            }
-                                            continue;
-                                        }
-                                    } catch (NumberFormatException ignored) {}
+                            if (Character.isHighSurrogate((char) cp)
+                                    && pos + 6 <= length
+                                    && input.charAt(pos) == '\\'
+                                    && input.charAt(pos + 1) == 'u') {
+                                int low = parseHex4(input, pos + 2);
+                                if (low >= 0 && Character.isLowSurrogate((char) low)) {
+                                    pos += 6;
+                                    int fullCp = Character.toCodePoint((char) cp, (char) low);
+                                    if (decoded != null) decoded.appendCodePoint(fullCp);
+                                    if (escape) {
+                                        appendUnicodeEscapeUpper(content, cp);
+                                        appendUnicodeEscapeUpper(content, low);
+                                        hasEscaped = true;
+                                    } else {
+                                        content.appendCodePoint(fullCp);
+                                    }
+                                    continue;
                                 }
                             }
 
-                            decoded.appendCodePoint(cp);
+                            if (decoded != null) decoded.appendCodePoint(cp);
                             boolean validXml = isValidXml10(cp);
                             if (escape) {
                                 if (cp == '\\') {
@@ -455,7 +543,7 @@ public final class JsonToXmlConverter {
                                     content.append("\\t");
                                     hasEscaped = true;
                                 } else if (!validXml || isControlChar(cp)) {
-                                    content.append(String.format("\\u%04X", cp));
+                                    appendUnicodeEscapeUpper(content, cp);
                                     hasEscaped = true;
                                 } else {
                                     content.appendCodePoint(cp);
@@ -463,7 +551,7 @@ public final class JsonToXmlConverter {
                             } else {
                                 if (!validXml) {
                                     if (fallback != null) {
-                                        content.append(callFallback(String.format("\\u%04X", cp)));
+                                        content.append(callFallback(formatUnicodeEscapeUpper(cp)));
                                     } else {
                                         content.append('\uFFFD');
                                     }
@@ -476,7 +564,7 @@ public final class JsonToXmlConverter {
                     }
                 } else {
                     content.append(c);
-                    decoded.append(c);
+                    if (decoded != null) decoded.append(c);
                 }
             }
             throw new DynamicError("FOJS0001", "Unclosed string in JSON");
@@ -503,7 +591,44 @@ public final class JsonToXmlConverter {
                     || (cp >= 0x7F && cp <= 0x9F);
         }
 
-        private void parseNumber(StringBuilder sb, String key, boolean escapedKey, boolean isRoot) {
+        private static int parseHex4(String s, int offset) {
+            int val = 0;
+            for (int k = 0; k < 4; k++) {
+                char ch = s.charAt(offset + k);
+                int d;
+                if (ch >= '0' && ch <= '9') {
+                    d = ch - '0';
+                } else if (ch >= 'a' && ch <= 'f') {
+                    d = ch - 'a' + 10;
+                } else if (ch >= 'A' && ch <= 'F') {
+                    d = ch - 'A' + 10;
+                } else {
+                    return -1;
+                }
+                val = (val << 4) | d;
+            }
+            return val;
+        }
+
+        private static void appendUnicodeEscapeUpper(StringBuilder sb, int cp) {
+            sb.append("\\u")
+                    .append(HEX_UPPER[(cp >>> 12) & 0xF])
+                    .append(HEX_UPPER[(cp >>> 8) & 0xF])
+                    .append(HEX_UPPER[(cp >>> 4) & 0xF])
+                    .append(HEX_UPPER[cp & 0xF]);
+        }
+
+        private static String formatUnicodeEscapeUpper(int cp) {
+            return new String(new char[]{
+                    '\\', 'u',
+                    HEX_UPPER[(cp >>> 12) & 0xF],
+                    HEX_UPPER[(cp >>> 8) & 0xF],
+                    HEX_UPPER[(cp >>> 4) & 0xF],
+                    HEX_UPPER[cp & 0xF]
+            });
+        }
+
+        private String parseNumber() {
             int start = pos;
             if (pos < length && input.charAt(pos) == '+') {
                 if (!liberal) {
@@ -555,70 +680,31 @@ public final class JsonToXmlConverter {
                 throw new DynamicError("FOJS0001", "Invalid alphanumeric character in JSON number");
             }
 
-            String numStr = input.substring(start, pos);
-            // If leading +, strip it for XML
-            if (numStr.startsWith("+")) {
-                numStr = numStr.substring(1);
+            // If leading '+', strip it for XML
+            if (input.charAt(start) == '+') {
+                return input.substring(start + 1, pos);
             }
-            appendElementStart(sb, "number", key, escapedKey, isRoot);
-            sb.append('>').append(numStr).append("</number>");
+            return input.substring(start, pos);
         }
 
-        private void parseBoolean(StringBuilder sb, String key, boolean escapedKey, boolean isRoot) {
+        private String parseBoolean() {
             if (input.startsWith("true", pos)) {
                 pos += 4;
-                appendElementStart(sb, "boolean", key, escapedKey, isRoot);
-                sb.append(">true</boolean>");
+                return "true";
             } else if (input.startsWith("false", pos)) {
                 pos += 5;
-                appendElementStart(sb, "boolean", key, escapedKey, isRoot);
-                sb.append(">false</boolean>");
+                return "false";
             } else {
                 throw new DynamicError("FOJS0001", "Unexpected token in JSON: " + input.substring(pos, Math.min(pos + 5, length)));
             }
         }
 
-        private void parseNull(StringBuilder sb, String key, boolean escapedKey, boolean isRoot) {
+        private void parseNull() {
             if (input.startsWith("null", pos)) {
                 pos += 4;
-                appendElementStart(sb, "null", key, escapedKey, isRoot);
-                sb.append("/>");
             } else {
                 throw new DynamicError("FOJS0001", "Unexpected token in JSON: " + input.substring(pos, Math.min(pos + 5, length)));
             }
-        }
-
-        private static String escapeXmlContent(String s) {
-            StringBuilder sb = new StringBuilder(s.length() + 8);
-            for (int i = 0; i < s.length(); i++) {
-                char c = s.charAt(i);
-                switch (c) {
-                    case '&' -> sb.append("&amp;");
-                    case '<' -> sb.append("&lt;");
-                    case '>' -> sb.append("&gt;");
-                    case '\r' -> sb.append("&#xD;");
-                    default -> sb.append(c);
-                }
-            }
-            return sb.toString();
-        }
-
-        private static String escapeXmlAttribute(String s) {
-            StringBuilder sb = new StringBuilder(s.length() + 8);
-            for (int i = 0; i < s.length(); i++) {
-                char c = s.charAt(i);
-                switch (c) {
-                    case '&' -> sb.append("&amp;");
-                    case '<' -> sb.append("&lt;");
-                    case '>' -> sb.append("&gt;");
-                    case '"' -> sb.append("&quot;");
-                    case '\r' -> sb.append("&#xD;");
-                    case '\n' -> sb.append("&#xA;");
-                    case '\t' -> sb.append("&#x9;");
-                    default -> sb.append(c);
-                }
-            }
-            return sb.toString();
         }
     }
 }
