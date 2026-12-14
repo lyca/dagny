@@ -32,12 +32,14 @@ import javax.xml.transform.TransformerException;
 import javax.xml.transform.URIResolver;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
-import java.io.File;
-import java.io.FileWriter;
 import java.io.IOException;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
+import java.net.URI;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -279,24 +281,47 @@ public final class DagnyTransformer extends Transformer {
         controller.setStreamingEnabled(currentOptions.streamingEnabled());
         controller.setBackwardsCompatibilityEnabled(currentOptions.backwardsCompatibilityEnabled());
         controller.setStrictBytecodeOnly(currentOptions.strictBytecodeOnly());
-        Writer writer = getResultWriter(xmlResult);
         de.lyca.dagny.runtime.serializer.OutputProperties baseProps = stylesheet != null
                 ? stylesheet.effectiveOutputProperties(null, currentOptions.securityPolicy())
                 : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
         de.lyca.dagny.runtime.serializer.OutputProperties effectiveProps = resolveOutputProperties(baseProps, outputProperties);
-        XmlSerializer serializer;
-        CaptureSerializer rawCapture = null;
         boolean rawDelivery = currentOptions.rawDeliveryFormat();
-        if (rawDelivery) {
-            rawCapture = new CaptureSerializer(true);
-            rawCapture.setTemporaryOutputState(false);
-            serializer = rawCapture;
-        } else {
-            serializer = new XmlSerializer(writer, effectiveProps);
-            if (stylesheet != null && "1.0".equals(stylesheet.version())) {
-                serializer.setSuppressImplicitXhtmlDefault(true);
-            }
+        OpenedWriter openedWriter = null;
+        if (!rawDelivery) {
+            effectiveProps.validate();
+            Charset charset = resolveCharset(effectiveProps.encoding());
+            openedWriter = openResultWriter(xmlResult, charset);
         }
+        try (OpenedWriter managedWriter = openedWriter) {
+            XmlSerializer serializer;
+            CaptureSerializer rawCapture = null;
+            if (rawDelivery) {
+                rawCapture = new CaptureSerializer(true);
+                rawCapture.setTemporaryOutputState(false);
+                serializer = rawCapture;
+            } else {
+                if (effectiveProps.byteOrderMark() && managedWriter.byteBacked() && needsExplicitBom(managedWriter.charset())) {
+                    managedWriter.writer().write('\uFEFF');
+                }
+                serializer = new XmlSerializer(managedWriter.writer(), effectiveProps);
+                if (stylesheet != null && "1.0".equals(stylesheet.version())) {
+                    serializer.setSuppressImplicitXhtmlDefault(true);
+                }
+            }
+            executeWithSerializer(xmlSource, xmlResult, currentOptions, store, serializer, rawCapture, managedWriter);
+        }
+    }
+
+    private void executeWithSerializer(
+            Source xmlSource,
+            Result xmlResult,
+            TransformOptions currentOptions,
+            NodeStore store,
+            XmlSerializer serializer,
+            CaptureSerializer rawCapture,
+            OpenedWriter managedWriter
+    ) throws Exception {
+        boolean rawDelivery = rawCapture != null;
         controller.setSerializer(serializer);
         if (stylesheet != null) {
             controller.setAttachment("stylesheet", stylesheet);
@@ -304,7 +329,7 @@ public final class DagnyTransformer extends Transformer {
                 controller.setStylesheetStore(stylesheet.stylesheetStore());
             }
         }
-        if (xmlResult.getSystemId() != null && !xmlResult.getSystemId().isEmpty()) {
+        if (xmlResult != null && xmlResult.getSystemId() != null && !xmlResult.getSystemId().isEmpty()) {
             controller.setBaseOutputUri(xmlResult.getSystemId());
         } else if (parameters.get("base-output-uri") instanceof String bou) {
             controller.setBaseOutputUri(bou);
@@ -426,7 +451,7 @@ public final class DagnyTransformer extends Transformer {
             if (!rawDelivery) {
                 TransformRuntime.emitSequence(result, serializer);
                 serializer.ensureDocumentEnded();
-                writer.flush();
+                managedWriter.flush();
                 this.primaryOutputWritten = serializer.hasWrittenContent() || controller.primaryWrittenByResultDoc();
             } else {
                 this.primaryOutputWritten = (result != null && !result.isEmpty()) || controller.primaryWrittenByResultDoc();
@@ -472,7 +497,7 @@ public final class DagnyTransformer extends Transformer {
                     controller.removeSyntheticItem(synthId);
                 }
             }
-            finishTransformOutput(serializer, rawCapture, writer);
+            finishTransformOutput(serializer, rawCapture, managedWriter);
             return;
         }
 
@@ -480,10 +505,10 @@ public final class DagnyTransformer extends Transformer {
                 ? ExecutionEntry.NAMED_TEMPLATE
                 : ExecutionEntry.MATCH;
         compiledStylesheet.transform(controller, store, initialMode, entry, initialTemplate, serializer);
-        finishTransformOutput(serializer, rawCapture, writer);
+        finishTransformOutput(serializer, rawCapture, managedWriter);
     }
 
-    private void finishTransformOutput(XmlSerializer serializer, CaptureSerializer rawCapture, Writer writer) throws IOException {
+    private void finishTransformOutput(XmlSerializer serializer, CaptureSerializer rawCapture, OpenedWriter managedWriter) throws IOException {
         if (rawCapture != null) {
             Sequence captured = rawCapture.getCapturedSequence();
             if (captured == null || captured.isEmpty()) {
@@ -493,7 +518,7 @@ public final class DagnyTransformer extends Transformer {
             this.primaryOutputWritten = !this.lastRawResult.isEmpty() || controller.primaryWrittenByResultDoc();
         } else {
             serializer.ensureDocumentEnded();
-            writer.flush();
+            managedWriter.flush();
             this.primaryOutputWritten = serializer.hasWrittenContent() || controller.primaryWrittenByResultDoc();
             this.lastRawResult = controller.rawResultSequence();
         }
@@ -556,17 +581,62 @@ public final class DagnyTransformer extends Transformer {
         throw new UnsupportedOperationException("Unsupported JAXP Source type: " + (source != null ? source.getClass().getName() : "null"));
     }
 
-    private Writer getResultWriter(Result result) throws IOException {
+    private record OpenedWriter(Writer writer, boolean ownsResource, boolean byteBacked, Charset charset) implements AutoCloseable {
+        void flush() throws IOException {
+            if (writer != null) {
+                writer.flush();
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            if (ownsResource && writer != null) {
+                writer.close();
+            }
+        }
+    }
+
+    private static Charset resolveCharset(String encoding) {
+        if (encoding == null || encoding.isBlank()) {
+            return StandardCharsets.UTF_8;
+        }
+        try {
+            return Charset.forName(encoding.trim());
+        } catch (Exception e) {
+            throw new de.lyca.dagny.runtime.error.DynamicError("SESU0007", "Unsupported encoding: " + encoding);
+        }
+    }
+
+    private static boolean needsExplicitBom(Charset charset) {
+        if (charset == null) {
+            return false;
+        }
+        if (StandardCharsets.UTF_16.equals(charset) || "X-UTF-16LE-BOM".equalsIgnoreCase(charset.name())) {
+            return false;
+        }
+        return charset.newEncoder().canEncode('\uFEFF');
+    }
+
+    private static Path resolveResultPath(String systemId) {
+        if (systemId.regionMatches(true, 0, "file:", 0, 5)) {
+            return Path.of(URI.create(systemId));
+        }
+        return Path.of(systemId);
+    }
+
+    private OpenedWriter openResultWriter(Result result, Charset charset) throws IOException {
         if (result instanceof StreamResult streamResult) {
             if (streamResult.getWriter() != null) {
-                return streamResult.getWriter();
+                return new OpenedWriter(streamResult.getWriter(), false, false, charset);
             }
             if (streamResult.getOutputStream() != null) {
-                return new OutputStreamWriter(streamResult.getOutputStream(), StandardCharsets.UTF_8);
+                return new OpenedWriter(new OutputStreamWriter(streamResult.getOutputStream(), charset), false, true, charset);
             }
-            if (streamResult.getSystemId() != null) {
-                return new FileWriter(new File(streamResult.getSystemId()), StandardCharsets.UTF_8);
+            if (streamResult.getSystemId() != null && !streamResult.getSystemId().isEmpty()) {
+                Path path = resolveResultPath(streamResult.getSystemId());
+                return new OpenedWriter(Files.newBufferedWriter(path, charset), true, true, charset);
             }
+            throw new IllegalArgumentException("StreamResult has no Writer, OutputStream, or systemId");
         }
         throw new UnsupportedOperationException("Unsupported JAXP Result type: " + (result != null ? result.getClass().getName() : "null"));
     }
@@ -653,11 +723,15 @@ public final class DagnyTransformer extends Transformer {
         String itemSep = p.containsKey("item-separator") ? p.getProperty("item-separator") : base.itemSeparator();
         String buildTreeStr = p.getProperty("build-tree");
         Boolean buildTree = buildTreeStr != null ? Boolean.valueOf("yes".equalsIgnoreCase(buildTreeStr.trim()) || "true".equalsIgnoreCase(buildTreeStr.trim()) || "1".equals(buildTreeStr.trim())) : base.buildTree();
+        String bomStr = p.getProperty("byte-order-mark");
+        boolean isBom = bomStr != null
+                ? ("yes".equalsIgnoreCase(bomStr.trim()) || "true".equalsIgnoreCase(bomStr.trim()) || "1".equals(bomStr.trim()))
+                : base.byteOrderMark();
         String jsonNodeMethod = p.getProperty("json-node-output-method", base.jsonNodeOutputMethod());
 
         return new de.lyca.dagny.runtime.serializer.OutputProperties(
                 method,
-                base.byteOrderMark(),
+                isBom,
                 base.cdataSectionElements(),
                 doctypePublic,
                 doctypeSystem,

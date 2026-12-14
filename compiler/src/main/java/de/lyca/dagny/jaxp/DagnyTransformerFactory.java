@@ -395,6 +395,7 @@ public final class DagnyTransformerFactory extends TransformerFactory {
         if (props == null) return p;
         if (props.isMethodExplicit() && props.method() != null) p.setProperty(OutputKeys.METHOD, props.method());
         if (props.encoding() != null) p.setProperty(OutputKeys.ENCODING, props.encoding());
+        if (props.byteOrderMark()) p.setProperty("byte-order-mark", "yes");
         p.setProperty(OutputKeys.INDENT, props.indent() ? "yes" : "no");
         p.setProperty(OutputKeys.OMIT_XML_DECLARATION, props.omitXmlDeclaration() ? "yes" : "no");
         if (props.standalone() != null) p.setProperty(OutputKeys.STANDALONE, props.standalone());
