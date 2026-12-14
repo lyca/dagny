@@ -9,6 +9,7 @@ import de.lyca.dagny.compiler.xslt.model.AccumulatorRule;
 import de.lyca.dagny.compiler.xslt.model.ApplyTemplatesInstruction;
 import de.lyca.dagny.compiler.xslt.model.AttributeInstruction;
 import de.lyca.dagny.compiler.xslt.model.AttributeSetDefinition;
+import de.lyca.dagny.compiler.xslt.model.AttributeValueTemplate;
 import de.lyca.dagny.compiler.xslt.model.ForEachGroupInstruction;
 import de.lyca.dagny.compiler.xslt.model.ForEachInstruction;
 import de.lyca.dagny.compiler.xslt.model.KeyDefinition;
@@ -67,17 +68,32 @@ final class AuxExprPatternBytecodeCompiler {
             MethodDescriptors.CD_CONTROLLER,
             MethodDescriptors.CD_NODE_STORE,
             ConstantDescs.CD_int);
+    private static final MethodTypeDesc MTD_COMPILED_AVT = MethodTypeDesc.of(
+            ConstantDescs.CD_String,
+            MethodDescriptors.CD_CONTROLLER,
+            MethodDescriptors.CD_NODE_STORE,
+            ConstantDescs.CD_int);
+    private static final MethodTypeDesc MTD_INVOKE_COMPILED_AVT = MethodTypeDesc.of(
+            ConstantDescs.CD_String,
+            ConstantDescs.CD_int,
+            MethodDescriptors.CD_CONTROLLER,
+            MethodDescriptors.CD_NODE_STORE,
+            ConstantDescs.CD_int);
 
     private AuxExprPatternBytecodeCompiler() {}
+
+    record AvtEntry(AttributeValueTemplate template, String rawFallback, SourceLocation location) {}
 
     record AuxCollection(
             List<XPathNode> xpathExprs,
             List<SourceLocation> xpathLocations,
             List<XPathNode> patternExprs,
             List<SourceLocation> patternLocations,
+            List<AvtEntry> avtEntries,
             IdentityHashMap<Object, int[]> xpathIndices,
             IdentityHashMap<Object, int[]> patternSlots,
-            IdentityHashMap<Object, Integer> runtimePatternIndices
+            IdentityHashMap<Object, Integer> runtimePatternIndices,
+            IdentityHashMap<Object, int[]> avtIndices
     ) {
         int xpathIndex(Object key, int slot) {
             if (key == null || slot < 0) return -1;
@@ -97,12 +113,15 @@ final class AuxExprPatternBytecodeCompiler {
         List<SourceLocation> xpathLocations = new ArrayList<>();
         List<XPathNode> patternExprs = new ArrayList<>();
         List<SourceLocation> patternLocations = new ArrayList<>();
+        List<AvtEntry> avtEntries = new ArrayList<>();
         IdentityHashMap<Object, int[]> xpathIndices = new IdentityHashMap<>();
         IdentityHashMap<Object, int[]> patternSlots = new IdentityHashMap<>();
         IdentityHashMap<Object, Integer> runtimePatternIndices = new IdentityHashMap<>();
+        IdentityHashMap<Object, int[]> avtIndices = new IdentityHashMap<>();
 
         if (stylesheet == null) {
-            return new AuxCollection(xpathExprs, xpathLocations, patternExprs, patternLocations, xpathIndices, patternSlots, runtimePatternIndices);
+            return new AuxCollection(xpathExprs, xpathLocations, patternExprs, patternLocations, avtEntries,
+                    xpathIndices, patternSlots, runtimePatternIndices, avtIndices);
         }
 
         if (allInstructionBodies != null) {
@@ -111,22 +130,37 @@ final class AuxExprPatternBytecodeCompiler {
             }
         }
 
-        if (stylesheet.attributeSets() != null) {
-            for (AttributeSetDefinition asd : stylesheet.attributeSets()) {
-                if (asd.attributes() != null) {
-                    for (AttributeInstruction attr : asd.attributes()) {
-                        registerXPath(attr.selectAst(), attr, 0, 1, stylesheet.sourceLocationOf(attr), xpathExprs, xpathLocations, xpathIndices);
-                    }
-                }
-            }
-        }
+        collectAttributeSets(stylesheet, xpathExprs, xpathLocations, xpathIndices, avtEntries, avtIndices);
 
         collectKeysAndAccumulators(stylesheet, xpathExprs, xpathLocations, patternExprs, patternLocations, xpathIndices, patternSlots, runtimePatternIndices);
         for (Stylesheet pkg : AuxBodyBytecodeCompiler.collectUsedPackageStylesheets(stylesheet)) {
+            collectAttributeSets(pkg, xpathExprs, xpathLocations, xpathIndices, avtEntries, avtIndices);
             collectKeysAndAccumulators(pkg, xpathExprs, xpathLocations, patternExprs, patternLocations, xpathIndices, patternSlots, runtimePatternIndices);
         }
 
-        return new AuxCollection(xpathExprs, xpathLocations, patternExprs, patternLocations, xpathIndices, patternSlots, runtimePatternIndices);
+        return new AuxCollection(xpathExprs, xpathLocations, patternExprs, patternLocations, avtEntries,
+                xpathIndices, patternSlots, runtimePatternIndices, avtIndices);
+    }
+
+    private static void collectAttributeSets(
+            Stylesheet ss,
+            List<XPathNode> xpathExprs,
+            List<SourceLocation> xpathLocations,
+            IdentityHashMap<Object, int[]> xpathIndices,
+            List<AvtEntry> avtEntries,
+            IdentityHashMap<Object, int[]> avtIndices
+    ) {
+        if (ss.attributeSets() == null) return;
+        for (AttributeSetDefinition asd : ss.attributeSets()) {
+            if (asd.attributes() == null) continue;
+            for (AttributeInstruction attr : asd.attributes()) {
+                SourceLocation attrLoc = ss.sourceLocationOf(attr);
+                registerXPath(attr.selectAst(), attr, 0, 1, attrLoc, xpathExprs, xpathLocations, xpathIndices);
+                registerDynamicAvt(attr.nameTemplate(), attr.nameAvt(), attr, 0, 3, attrLoc, avtEntries, avtIndices);
+                registerDynamicAvt(attr.namespaceTemplate(), attr.namespaceAvt(), attr, 1, 3, attrLoc, avtEntries, avtIndices);
+                registerDynamicAvt(attr.separatorTemplate(), attr.separator(), attr, 2, 3, attrLoc, avtEntries, avtIndices);
+            }
+        }
     }
 
     private static void collectKeysAndAccumulators(
@@ -274,6 +308,28 @@ final class AuxExprPatternBytecodeCompiler {
         if (exposeInRuntimeTable) {
             runtimePatternIndices.put(key, idx);
         }
+    }
+
+    private static void registerDynamicAvt(
+            AttributeValueTemplate tpl,
+            String rawFallback,
+            Object key,
+            int slot,
+            int slotCount,
+            SourceLocation loc,
+            List<AvtEntry> avtEntries,
+            IdentityHashMap<Object, int[]> avtIndices
+    ) {
+        if (key == null) return;
+        boolean dynamic = tpl != null
+                ? tpl.hasExpressions()
+                : (rawFallback != null && (rawFallback.contains("{") || rawFallback.contains("}")));
+        if (!dynamic) return;
+        int[] slots = avtIndices.computeIfAbsent(key, _ -> newSlots(slotCount));
+        if (slots[slot] >= 0) return;
+        int idx = avtEntries.size();
+        avtEntries.add(new AvtEntry(tpl, rawFallback, loc));
+        slots[slot] = idx;
     }
 
     private static int[] newSlots(int count) {
@@ -429,6 +485,56 @@ final class AuxExprPatternBytecodeCompiler {
             BytecodeCompiler.emitLoadConstant(cob, lookupIdx, CD_COMPILED_BODY_INDEX_TABLE);
             cob.aload(1);
             cob.invokevirtual(CD_COMPILED_BODY_INDEX_TABLE, "patternIndexOf", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_Object));
+            cob.ireturn();
+        });
+
+        List<AvtEntry> avtEntries = collection.avtEntries();
+        for (int i = 0; i < avtEntries.size(); i++) {
+            final int idx = i;
+            final AvtEntry entry = avtEntries.get(i);
+            clb.withMethodBody("compiledAvt_" + i, MTD_COMPILED_AVT, ClassFile.ACC_PRIVATE, cob -> {
+                constantPool.locationTable().enterMethod("compiledAvt_" + idx);
+                constantPool.locationTable().emitLocation(cob, entry.location());
+                cob.aload(1);
+                cob.invokestatic(MethodDescriptors.CD_TRANSFORM_FUNCTION_HELPER, "ensureController",
+                        MethodTypeDesc.of(MethodDescriptors.CD_CONTROLLER, MethodDescriptors.CD_CONTROLLER));
+                cob.astore(1);
+                AvtBytecodeCompiler.emitAvtEvaluation(cob, entry.template(), entry.rawFallback(), constantPool, 1, 2, 3);
+                constantPool.locationTable().exitMethod();
+                cob.areturn();
+            });
+        }
+
+        PartitionedSwitchEmitter.emit(
+                clb,
+                thisClass,
+                "invokeCompiledAvt",
+                MTD_INVOKE_COMPILED_AVT,
+                avtEntries.size(),
+                (cob, i) -> {
+                    cob.aload(0);
+                    cob.aload(2);
+                    cob.aload(3);
+                    cob.iload(4);
+                    cob.invokevirtual(thisClass, "compiledAvt_" + i, MTD_COMPILED_AVT);
+                    cob.areturn();
+                },
+                cob -> {
+                    cob.loadConstant("");
+                    cob.areturn();
+                });
+
+        clb.withMethodBody("compiledAvtIndex", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_Object, ConstantDescs.CD_int), ClassFile.ACC_PUBLIC, cob -> {
+            if (collection.avtIndices().isEmpty()) {
+                cob.iconst_m1();
+                cob.ireturn();
+                return;
+            }
+            int lookupIdx = constantPool.registerObject(unifiedIndexTable);
+            BytecodeCompiler.emitLoadConstant(cob, lookupIdx, CD_COMPILED_BODY_INDEX_TABLE);
+            cob.aload(1);
+            cob.iload(2);
+            cob.invokevirtual(CD_COMPILED_BODY_INDEX_TABLE, "avtIndexOf", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_Object, ConstantDescs.CD_int));
             cob.ireturn();
         });
     }

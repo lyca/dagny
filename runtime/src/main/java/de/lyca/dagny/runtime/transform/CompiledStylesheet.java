@@ -129,4 +129,12 @@ public interface CompiledStylesheet {
     default int compiledPatternIndex(Object key) {
         return -1;
     }
+
+    default String invokeCompiledAvt(int index, Controller controller, NodeStore store, int contextNode) {
+        return "";
+    }
+
+    default int compiledAvtIndex(Object key, int slot) {
+        return -1;
+    }
 }

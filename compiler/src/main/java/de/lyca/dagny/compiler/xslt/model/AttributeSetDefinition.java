@@ -58,21 +58,15 @@ public record AttributeSetDefinition(
                 TransformRuntime.pushBaseUri(attr.baseUri());
             }
             try {
-                String attrName = c != null
-                        ? c.evaluateAvt(store, contextNode, attr.nameTemplate() != null ? attr.nameTemplate() : attr.nameAvt())
-                        : attr.nameAvt();
-                String nsUri = null;
-                if (attr.namespaceTemplate() != null || attr.namespaceAvt() != null) {
-                    nsUri = c != null
-                            ? c.evaluateAvt(store, contextNode, attr.namespaceTemplate() != null ? attr.namespaceTemplate() : attr.namespaceAvt())
-                            : attr.namespaceAvt();
+                String attrName = evaluateAttrAvt(compiled, c, store, contextNode, attr, 0, attr.nameTemplate(), attr.nameAvt());
+                if (attrName == null) {
+                    attrName = "";
                 }
+                String nsUri = evaluateAttrAvt(compiled, c, store, contextNode, attr, 1, attr.namespaceTemplate(), attr.namespaceAvt());
                 String defaultSep = attr.selectAst() != null || attr.select() != null ? " " : "";
-                String sep = defaultSep;
-                if (attr.separatorTemplate() != null || attr.separator() != null) {
-                    sep = c != null
-                            ? c.evaluateAvt(store, contextNode, attr.separatorTemplate() != null ? attr.separatorTemplate() : attr.separator())
-                            : (attr.separator() != null ? attr.separator() : defaultSep);
+                String sep = evaluateAttrAvt(compiled, c, store, contextNode, attr, 2, attr.separatorTemplate(), attr.separator());
+                if (sep == null) {
+                    sep = defaultSep;
                 }
                 String val = "";
                 if (attr.selectAst() != null && c != null) {
@@ -94,5 +88,36 @@ public record AttributeSetDefinition(
                 }
             }
         }
+    }
+
+    private static String evaluateAttrAvt(
+            CompiledStylesheet compiled,
+            Controller c,
+            NodeStore store,
+            int contextNode,
+            AttributeInstruction attr,
+            int slot,
+            AttributeValueTemplate tpl,
+            String rawFallback
+    ) {
+        if (tpl == null && rawFallback == null) {
+            return null;
+        }
+        if (tpl != null && !tpl.hasExpressions()) {
+            String literal = tpl.evaluateStatic();
+            return literal != null ? literal : "";
+        }
+        if (tpl == null && !rawFallback.contains("{") && !rawFallback.contains("}")) {
+            return rawFallback;
+        }
+        if (compiled != null) {
+            int avtIdx = compiled.compiledAvtIndex(attr, slot);
+            if (avtIdx >= 0) {
+                return compiled.invokeCompiledAvt(avtIdx, c, store, contextNode);
+            }
+        }
+        return c != null
+                ? c.evaluateAvt(store, contextNode, tpl != null ? tpl : rawFallback)
+                : rawFallback;
     }
 }
