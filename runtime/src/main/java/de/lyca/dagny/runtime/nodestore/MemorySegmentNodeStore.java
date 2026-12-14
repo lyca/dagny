@@ -17,6 +17,7 @@ import java.util.BitSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiConsumer;
 import java.util.function.IntConsumer;
 
 /**
@@ -349,6 +350,23 @@ public final class MemorySegmentNodeStore implements NodeStore, AutoCloseable {
     @Override
     public String getQName(int nodeId) {
         return NodeStore.isVirtualNamespace(nodeId) ? getLocalName(nodeId) : NodeStore.super.getQName(nodeId);
+    }
+
+    @Override
+    public boolean hasDeclaredNamespaces(int elemId) {
+        return elemId >= 0 && !NodeStore.isVirtualNamespace(elemId) && elemId < nodeCount
+                && nsTotalCount > 0 && nodeKindAt(elemId) == NodeKind.ELEMENT
+                && intAt(layout.nsDeclCountOff(), elemId) > 0;
+    }
+
+    @Override
+    public void forEachDeclaredNamespace(int elemId, BiConsumer<String, String> consumer) {
+        OffHeapMetadataHelper.forEachDeclaredNamespace(this, data, layout, namePool, nsTotalCount, elemId, consumer);
+    }
+
+    @Override
+    public String lookupNamespaceUri(int nodeId, String prefix) {
+        return OffHeapMetadataHelper.lookupNamespaceUri(this, data, layout, namePool, nsTotalCount, nodeId, prefix);
     }
 
     @Override

@@ -4,6 +4,7 @@
 package de.lyca.dagny.runtime.transform;
 
 import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.CaptureSerializer;
@@ -18,6 +19,7 @@ import de.lyca.dagny.runtime.xdm.StringValue;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiFunction;
@@ -349,76 +351,142 @@ public final class RuntimeCopyAndAttributeHelper {
             return;
         }
         byte kind = store.getNodeKind(nodeId);
-        switch (kind) {
-            case NodeKind.DOCUMENT -> {
-                serializer.propagateUnparsedEntities(store.getDtdMetadata());
-                for (int c = store.getFirstChild(nodeId); c != -1; c = store.getNextSibling(c)) {
-                    serializeNodeSubtree(store, c, copyNamespaces, serializer, topLevel);
-                }
-            }
-            case NodeKind.ELEMENT -> {
-                boolean inheritFromParent = topLevel && serializer.isInsideElement() && serializer.isCurrentElementInheritNamespaces();
-                int code = store.getNameCode(nodeId);
-                String local = store.getNamePool().getLocalName(code);
-                String prefix = store.getNamePool().getPrefix(code);
-                String elemUri = store.getNamePool().getUri(code);
-                serializer.startElement(prefix, local, elemUri);
-                if ((serializer.hasAsType() || serializer instanceof CaptureSerializer) && serializer.getElementDepth() == 1) {
-                    if (CopyNodeStoreHelper.findXmlBaseAttribute(store, nodeId) == null) {
-                        String base = store.getBaseUri(nodeId);
-                        if (base != null && !base.isEmpty()) {
-                            serializer.setBaseUri(base);
-                        }
-                    }
-                }
-
-                Map<String, String> inScope = store.getInScopeNamespaces(nodeId);
-                if (copyNamespaces) {
-                    if (inScope != null) {
-                        for (var entry : inScope.entrySet()) {
-                            if (!"xml".equals(entry.getKey())) serializer.namespace(entry.getKey(), entry.getValue());
-                        }
-                    }
-                    if (!inheritFromParent) {
-                        serializer.undeclareMissingNamespaces(inScope);
-                    }
+        if (kind == NodeKind.DOCUMENT) {
+            serializer.propagateUnparsedEntities(store.getDtdMetadata());
+            for (int c = store.getFirstChild(nodeId); c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
+                byte ck = store.getNodeKind(c);
+                if (ck == NodeKind.ELEMENT) {
+                    serializeElementSubtreeIterative(store, c, copyNamespaces, serializer, topLevel);
                 } else {
-                    String uri = store.getNamePool().getUri(code);
-                    if (uri != null && !uri.isEmpty()) {
-                        serializer.namespace(prefix, uri);
-                    } else if (prefix != null && inScope.containsKey(prefix)) {
-                        serializer.namespace(prefix, inScope.get(prefix));
-                    } else if ((prefix == null || prefix.isEmpty()) && (uri == null || uri.isEmpty())) {
-                        if (serializer.hasActiveDefaultNamespace()) {
-                            serializer.namespace("", "");
-                        }
-                    }
+                    serializeLeafNode(store, c, ck, serializer);
                 }
-
-                for (int a = store.getFirstAttribute(nodeId); a != -1; a = store.getNextAttribute(a)) {
-                    int aCode = store.getNameCode(a);
-                    String aLocal = store.getNamePool().getLocalName(aCode);
-                    String aPrefix = store.getNamePool().getPrefix(aCode);
-                    String aUri = store.getNamePool().getUri(aCode);
-                    if (!copyNamespaces && aPrefix != null && !aPrefix.isEmpty() && !"xml".equals(aPrefix)) {
-                        if (aUri != null && !aUri.isEmpty()) {
-                            serializer.namespace(aPrefix, aUri);
-                        }
-                    }
-                    String aName = (aPrefix != null && !aPrefix.isEmpty()) ? aPrefix + ":" + aLocal : aLocal;
-                    serializer.attribute(aName, store.getRawValue(a).toString());
-                }
-
-                for (int c = store.getFirstChild(nodeId); c != -1; c = store.getNextSibling(c)) {
-                    serializeNodeSubtree(store, c, copyNamespaces, serializer, false);
-                }
-
-                serializer.endElement(prefix, local);
             }
+        } else if (kind == NodeKind.ELEMENT) {
+            serializeElementSubtreeIterative(store, nodeId, copyNamespaces, serializer, topLevel);
+        } else {
+            serializeLeafNode(store, nodeId, kind, serializer);
+        }
+    }
+
+    private static void serializeElementSubtreeIterative(NodeStore store, int rootElemId, boolean copyNamespaces,
+                                                         XmlSerializer serializer, boolean rootTopLevel) {
+        NamePool pool = store.getNamePool();
+        emitStartElementAndAttributes(store, pool, rootElemId, copyNamespaces, serializer, rootTopLevel);
+        int firstChild = store.getFirstChild(rootElemId);
+        if (firstChild == NodeStore.NULL_NODE) {
+            int code = store.getNameCode(rootElemId);
+            serializer.endElement(pool.getPrefix(code), pool.getLocalName(code));
+            return;
+        }
+        int[] elemStack = new int[32];
+        int[] nextStack = new int[32];
+        int top = 0;
+        elemStack[0] = rootElemId;
+        nextStack[0] = firstChild;
+        while (top >= 0) {
+            int curr = nextStack[top];
+            if (curr == NodeStore.NULL_NODE) {
+                int closingElem = elemStack[top--];
+                int code = store.getNameCode(closingElem);
+                serializer.endElement(pool.getPrefix(code), pool.getLocalName(code));
+                continue;
+            }
+            nextStack[top] = store.getNextSibling(curr);
+            byte ck = store.getNodeKind(curr);
+            if (ck == NodeKind.ELEMENT) {
+                emitStartElementAndAttributes(store, pool, curr, copyNamespaces, serializer, false);
+                int child = store.getFirstChild(curr);
+                if (child == NodeStore.NULL_NODE) {
+                    int code = store.getNameCode(curr);
+                    serializer.endElement(pool.getPrefix(code), pool.getLocalName(code));
+                } else {
+                    top++;
+                    if (top == elemStack.length) {
+                        elemStack = Arrays.copyOf(elemStack, elemStack.length * 2);
+                        nextStack = Arrays.copyOf(nextStack, nextStack.length * 2);
+                    }
+                    elemStack[top] = curr;
+                    nextStack[top] = child;
+                }
+            } else {
+                serializeLeafNode(store, curr, ck, serializer);
+            }
+        }
+    }
+
+    private static void emitStartElementAndAttributes(NodeStore store, NamePool pool, int nodeId,
+                                                      boolean copyNamespaces, XmlSerializer serializer,
+                                                      boolean topLevel) {
+        boolean inheritFromParent = topLevel && serializer.isInsideElement() && serializer.isCurrentElementInheritNamespaces();
+        int code = store.getNameCode(nodeId);
+        String local = pool.getLocalName(code);
+        String prefix = pool.getPrefix(code);
+        String elemUri = pool.getUri(code);
+        serializer.startElement(prefix, local, elemUri);
+        if ((serializer.hasAsType() || serializer instanceof CaptureSerializer) && serializer.getElementDepth() == 1) {
+            if (CopyNodeStoreHelper.findXmlBaseAttribute(store, nodeId) == null) {
+                String base = store.getBaseUri(nodeId);
+                if (base != null && !base.isEmpty()) {
+                    serializer.setBaseUri(base);
+                }
+            }
+        }
+
+        if (copyNamespaces) {
+            if (topLevel) {
+                Map<String, String> inScope = store.getInScopeNamespaces(nodeId);
+                if (inScope != null) {
+                    for (var entry : inScope.entrySet()) {
+                        if (!"xml".equals(entry.getKey())) {
+                            serializer.namespace(entry.getKey(), entry.getValue());
+                        }
+                    }
+                }
+                if (!inheritFromParent) {
+                    serializer.undeclareMissingNamespaces(inScope);
+                }
+            } else if (store.hasDeclaredNamespaces(nodeId)) {
+                store.forEachDeclaredNamespace(nodeId, (p, u) -> {
+                    if (!"xml".equals(p)) {
+                        serializer.namespace(p, u);
+                    }
+                });
+            }
+        } else {
+            if (elemUri != null && !elemUri.isEmpty()) {
+                serializer.namespace(prefix, elemUri);
+            } else if (prefix != null && !prefix.isEmpty()) {
+                String nsUri = store.lookupNamespaceUri(nodeId, prefix);
+                if (nsUri != null) {
+                    serializer.namespace(prefix, nsUri);
+                }
+            } else if (serializer.hasActiveDefaultNamespace()) {
+                serializer.namespace("", "");
+            }
+        }
+
+        for (int a = store.getFirstAttribute(nodeId); a != NodeStore.NULL_NODE; a = store.getNextAttribute(a)) {
+            int aCode = store.getNameCode(a);
+            String aLocal = pool.getLocalName(aCode);
+            String aPrefix = pool.getPrefix(aCode);
+            String aUri = pool.getUri(aCode);
+            if (!copyNamespaces && aPrefix != null && !aPrefix.isEmpty() && !"xml".equals(aPrefix)) {
+                if (aUri != null && !aUri.isEmpty()) {
+                    serializer.namespace(aPrefix, aUri);
+                }
+            }
+            String aName = (aPrefix != null && !aPrefix.isEmpty()) ? aPrefix + ":" + aLocal : aLocal;
+            serializer.attribute(aName, store.getRawValue(a).toString());
+        }
+    }
+
+    private static void serializeLeafNode(NodeStore store, int nodeId, byte kind, XmlSerializer serializer) {
+        switch (kind) {
             case NodeKind.ATTRIBUTE -> {
                 int aCode = store.getNameCode(nodeId);
-                String aLocal = store.getNamePool().getLocalName(aCode);
-                String aPrefix = store.getNamePool().getPrefix(aCode);
+                NamePool pool = store.getNamePool();
+                String aLocal = pool.getLocalName(aCode);
+                String aPrefix = pool.getPrefix(aCode);
                 String aName = (aPrefix != null && !aPrefix.isEmpty()) ? aPrefix + ":" + aLocal : aLocal;
                 serializer.attribute(aName, store.getRawValue(nodeId).toString());
             }

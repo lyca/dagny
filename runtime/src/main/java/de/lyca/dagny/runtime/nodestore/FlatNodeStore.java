@@ -13,6 +13,7 @@ import java.util.BitSet;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BiConsumer;
 import java.util.function.IntConsumer;
 
 /**
@@ -533,50 +534,69 @@ public final class FlatNodeStore implements NodeStore {
         return code != NamePool.NULL_NAME ? namePool.getQName(code) : null;
     }
 
-    @Override
-    public NamePool getNamePool() {
-        return namePool;
-    }
-
-    public int[] getTextOffset() {
-        return textOffset;
-    }
-
-    public int[] getNsDeclStart() {
-        return nsDeclStart;
-    }
-
-    public int[] getNsDeclCount() {
-        return nsDeclCount;
-    }
-
-    public int[] getNsPrefixCodes() {
-        return nsPrefixCodes;
-    }
-
-    public int[] getNsUriCodes() {
-        return nsUriCodes;
-    }
+    @Override public NamePool getNamePool() { return namePool; }
+    public int[] getTextOffset() { return textOffset; }
+    public int[] getNsDeclStart() { return nsDeclStart; }
+    public int[] getNsDeclCount() { return nsDeclCount; }
+    public int[] getNsPrefixCodes() { return nsPrefixCodes; }
+    public int[] getNsUriCodes() { return nsUriCodes; }
+    @Override public boolean isCdata(int nodeId) { return cdataNodes != null && nodeId >= 0 && cdataNodes.get(nodeId); }
 
     public int getNsDeclStart(int elemId) {
-        if (isVirtualNamespace(elemId)) {
-            return -1;
-        }
+        if (isVirtualNamespace(elemId)) return -1;
         checkNodeId(elemId);
         return nsDeclStart[elemId];
     }
 
-    @Override
-    public boolean isCdata(int nodeId) {
-        return cdataNodes != null && nodeId >= 0 && cdataNodes.get(nodeId);
-    }
-
     public int getNsDeclCount(int elemId) {
-        if (isVirtualNamespace(elemId)) {
-            return 0;
-        }
+        if (isVirtualNamespace(elemId)) return 0;
         checkNodeId(elemId);
         return nsDeclCount[elemId];
+    }
+
+    @Override
+    public boolean hasDeclaredNamespaces(int elemId) {
+        return elemId >= 0 && !isVirtualNamespace(elemId) && elemId < nodeCount
+                && nsPrefixCodes.length > 0 && nodeKind[elemId] == NodeKind.ELEMENT && nsDeclCount[elemId] > 0;
+    }
+
+    @Override
+    public void forEachDeclaredNamespace(int elemId, BiConsumer<String, String> consumer) {
+        if (elemId < 0 || isVirtualNamespace(elemId) || elemId >= nodeCount
+                || nsPrefixCodes.length == 0 || nodeKind[elemId] != NodeKind.ELEMENT) return;
+        int count = nsDeclCount[elemId];
+        if (count <= 0) return;
+        int start = nsDeclStart[elemId];
+        for (int i = start, end = start + count; i < end; i++) {
+            int pCode = nsPrefixCodes[i];
+            boolean dup = false;
+            for (int j = start; j < i; j++) {
+                if (nsPrefixCodes[j] == pCode) { dup = true; break; }
+            }
+            if (dup) continue;
+            String prefix = namePool.getPrefixByCode(pCode);
+            String uri = namePool.getUriByCode(nsUriCodes[i]);
+            consumer.accept(prefix != null ? prefix : "", uri != null ? uri : "");
+        }
+    }
+
+    @Override
+    public String lookupNamespaceUri(int nodeId, String prefix) {
+        if (nodeId < 0 || isVirtualNamespace(nodeId) || nodeId >= nodeCount || nsPrefixCodes.length == 0) return null;
+        int targetCode = namePool.findPrefixCode(prefix != null ? prefix : "");
+        if (targetCode < 0) return null;
+        for (int curr = nodeId; curr != NULL_NODE; curr = parent[curr]) {
+            if (nodeKind[curr] == NodeKind.ELEMENT && nsDeclCount[curr] > 0) {
+                int start = nsDeclStart[curr];
+                for (int i = start, end = start + nsDeclCount[curr]; i < end; i++) {
+                    if (nsPrefixCodes[i] == targetCode) {
+                        String uri = namePool.getUriByCode(nsUriCodes[i]);
+                        return uri != null ? uri : "";
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     @Override

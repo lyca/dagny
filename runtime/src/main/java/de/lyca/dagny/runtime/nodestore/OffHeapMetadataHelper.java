@@ -9,6 +9,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.BiConsumer;
 
 /**
  * Package-private metadata, base-URI, namespace-map, and source-location lookup helper
@@ -84,6 +85,83 @@ final class OffHeapMetadataHelper {
                         || "xml:base".equals(namePool.getQName(code)))) {
                     CharSequence val = store.getRawValue(attr);
                     return val != null ? val.toString().trim() : "";
+                }
+            }
+        }
+        return null;
+    }
+
+    static void forEachDeclaredNamespace(
+            MemorySegmentNodeStore store,
+            MemorySegment data,
+            OffHeapLayout layout,
+            NamePool namePool,
+            int nsTotalCount,
+            int elemId,
+            BiConsumer<String, String> consumer) {
+        if (elemId == NodeStore.NULL_NODE || elemId < 0 || NodeStore.isVirtualNamespace(elemId)
+                || elemId >= store.nodeCount() || nsTotalCount == 0
+                || store.getNodeKind(elemId) != NodeKind.ELEMENT) {
+            return;
+        }
+        int count = data.get(ValueLayout.JAVA_INT, layout.nsDeclCountOff() + (((long) elemId) << 2));
+        if (count <= 0) {
+            return;
+        }
+        int start = data.get(ValueLayout.JAVA_INT, layout.nsDeclStartOff() + (((long) elemId) << 2));
+        long prefixOff = layout.nsPrefixOff();
+        long uriOff = layout.nsUriOff();
+        for (int i = start, end = start + count; i < end; i++) {
+            int pCode = data.get(ValueLayout.JAVA_INT, prefixOff + (((long) i) << 2));
+            boolean dup = false;
+            for (int j = start; j < i; j++) {
+                if (data.get(ValueLayout.JAVA_INT, prefixOff + (((long) j) << 2)) == pCode) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (dup) {
+                continue;
+            }
+            String prefix = namePool.getPrefixByCode(pCode);
+            int uCode = data.get(ValueLayout.JAVA_INT, uriOff + (((long) i) << 2));
+            String uri = namePool.getUriByCode(uCode);
+            consumer.accept(prefix != null ? prefix : "", uri != null ? uri : "");
+        }
+    }
+
+    static String lookupNamespaceUri(
+            MemorySegmentNodeStore store,
+            MemorySegment data,
+            OffHeapLayout layout,
+            NamePool namePool,
+            int nsTotalCount,
+            int nodeId,
+            String prefix) {
+        if (nodeId == NodeStore.NULL_NODE || nodeId < 0 || NodeStore.isVirtualNamespace(nodeId)
+                || nodeId >= store.nodeCount() || nsTotalCount == 0) {
+            return null;
+        }
+        int targetCode = namePool.findPrefixCode(prefix != null ? prefix : "");
+        if (targetCode < 0) {
+            return null;
+        }
+        long countOff = layout.nsDeclCountOff();
+        long startOff = layout.nsDeclStartOff();
+        long prefixOff = layout.nsPrefixOff();
+        long uriOff = layout.nsUriOff();
+        for (int curr = nodeId; curr != NodeStore.NULL_NODE; curr = store.getParent(curr)) {
+            if (store.getNodeKind(curr) == NodeKind.ELEMENT) {
+                int count = data.get(ValueLayout.JAVA_INT, countOff + (((long) curr) << 2));
+                if (count > 0) {
+                    int start = data.get(ValueLayout.JAVA_INT, startOff + (((long) curr) << 2));
+                    for (int i = start, end = start + count; i < end; i++) {
+                        if (data.get(ValueLayout.JAVA_INT, prefixOff + (((long) i) << 2)) == targetCode) {
+                            int uCode = data.get(ValueLayout.JAVA_INT, uriOff + (((long) i) << 2));
+                            String uri = namePool.getUriByCode(uCode);
+                            return uri != null ? uri : "";
+                        }
+                    }
                 }
             }
         }

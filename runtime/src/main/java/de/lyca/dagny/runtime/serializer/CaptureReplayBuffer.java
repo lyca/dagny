@@ -14,7 +14,7 @@ final class CaptureReplayBuffer {
     enum ReplayKind {
         START_ELEMENT, END_ELEMENT, ATTRIBUTE, NAMESPACE, CHARACTERS,
         ATOMIC_VALUE, COMMENT, PROCESSING_INSTRUCTION, ITEM, RESET_ATOMIC,
-        START_DOCUMENT, END_DOCUMENT, SET_BASE_URI
+        START_DOCUMENT, END_DOCUMENT, SET_BASE_URI, SET_INHERIT_NAMESPACES
     }
 
     record ReplayEvent(ReplayKind kind, String a, String b, String c, CharSequence text, boolean flag, Item item) {
@@ -32,6 +32,10 @@ final class CaptureReplayBuffer {
 
     void addSetBaseUri(String baseUri) {
         events.add(new ReplayEvent(ReplayKind.SET_BASE_URI, baseUri, null, null, null, false, null));
+    }
+
+    void addSetInheritNamespaces(boolean inherit) {
+        events.add(new ReplayEvent(ReplayKind.SET_INHERIT_NAMESPACES, null, null, null, null, inherit, null));
     }
 
     void addEndDocument() {
@@ -90,6 +94,7 @@ final class CaptureReplayBuffer {
                 case START_DOCUMENT -> target.startDocument();
                 case END_DOCUMENT -> target.endDocument();
                 case SET_BASE_URI -> target.setBaseUri(ev.a());
+                case SET_INHERIT_NAMESPACES -> target.setCurrentElementInheritNamespaces(ev.flag());
                 case START_ELEMENT -> target.startElement(ev.a(), ev.b(), ev.c());
                 case END_ELEMENT -> target.endElement(ev.a(), ev.b());
                 case ATTRIBUTE -> target.attribute(ev.a(), ev.b());

@@ -58,6 +58,8 @@ public final class CaptureSerializer extends XmlSerializer {
     private final Deque<String> elemLocalStack = new ArrayDeque<>();
     private final Deque<String> elemUriStack = new ArrayDeque<>();
     private final Deque<Boolean> lastWasAtomicStack = new ArrayDeque<>();
+    private final Deque<Boolean> inheritNamespacesStack = new ArrayDeque<>();
+    private final Deque<Map<String, String>> pendingNonInheritedNsStack = new ArrayDeque<>();
 
     public CaptureSerializer(boolean hasAsType) {
         this((StringWriter) null, hasAsType, resolveDefaultOutputProperties(), null);
@@ -251,6 +253,49 @@ public final class CaptureSerializer extends XmlSerializer {
         return elementDepth > 0;
     }
 
+    @Override
+    public void setCurrentElementInheritNamespaces(boolean inherit) {
+        if (!inheritNamespacesStack.isEmpty()) {
+            inheritNamespacesStack.pop();
+            inheritNamespacesStack.push(inherit);
+        }
+        if (replayBuffer != null) {
+            replayBuffer.addSetInheritNamespaces(inherit);
+        }
+    }
+
+    @Override
+    public boolean isCurrentElementInheritNamespaces() {
+        return inheritNamespacesStack.isEmpty() || Boolean.TRUE.equals(inheritNamespacesStack.peek());
+    }
+
+    private void flushPendingNonInheritedNamespaces() {
+        if (!insideTag || pendingNonInheritedNsStack.isEmpty()) {
+            return;
+        }
+        Map<String, String> nonInherited = pendingNonInheritedNsStack.peek();
+        if (nonInherited.isEmpty()) {
+            return;
+        }
+        pendingNonInheritedNsStack.pop();
+        pendingNonInheritedNsStack.push(Map.of());
+        Map<String, String> curScope = nsScopeStack.peek();
+        for (Map.Entry<String, String> entry : nonInherited.entrySet()) {
+            String p = entry.getKey();
+            if (curScope != null && curScope.containsKey(p)) {
+                continue;
+            }
+            if (curScope != null) {
+                curScope.put(p, "");
+            }
+            if (replayBuffer != null) {
+                replayBuffer.addNamespace(p, "");
+            } else if (elemBuilder != null && !elemIdStack.isEmpty()) {
+                elemBuilder.addNamespaceDeclaration(elemIdStack.peek(), p, "");
+            }
+        }
+    }
+
     public List<Item> getCapturedItems() {
         return capturedItems;
     }
@@ -306,6 +351,7 @@ public final class CaptureSerializer extends XmlSerializer {
                     lastWasAtomicStack.push(false);
                 }
                 if (kind != NodeKind.TEXT || !ni.stringValue().isEmpty()) {
+                    flushPendingNonInheritedNamespaces();
                     insideTag = false;
                 }
                 if (replayBuffer != null) {
@@ -318,6 +364,7 @@ public final class CaptureSerializer extends XmlSerializer {
                 boolean lastWasAtomic = !lastWasAtomicStack.isEmpty() && lastWasAtomicStack.peek();
                 String val = item.stringValue();
                 if (lastWasAtomic || (val != null && !val.isEmpty())) {
+                    flushPendingNonInheritedNamespaces();
                     insideTag = false;
                 }
                 if (replayBuffer != null) {
@@ -412,6 +459,7 @@ public final class CaptureSerializer extends XmlSerializer {
                 lastWasAtomicStack.push(false);
             }
             if (text.length() > 0) {
+                flushPendingNonInheritedNamespaces();
                 insideTag = false;
             }
             if (replayBuffer != null) {
@@ -447,6 +495,7 @@ public final class CaptureSerializer extends XmlSerializer {
         if (elementDepth > 0 || hasDocumentRoot) {
             boolean lastWasAtomic = !lastWasAtomicStack.isEmpty() && lastWasAtomicStack.peek();
             if (lastWasAtomic || !val.isEmpty()) {
+                flushPendingNonInheritedNamespaces();
                 insideTag = false;
             }
             if (replayBuffer != null) {
@@ -477,6 +526,25 @@ public final class CaptureSerializer extends XmlSerializer {
     @Override
     public void startElement(String prefix, String localName, String uri) {
         recordContentMutation();
+        if (elementDepth > 0 && insideTag) {
+            flushPendingNonInheritedNamespaces();
+        }
+        boolean parentInherit = isCurrentElementInheritNamespaces();
+        Map<String, String> nonInherited = Map.of();
+        if (!parentInherit && !nsScopeStack.isEmpty()) {
+            Map<String, String> active = new HashMap<>();
+            for (Map<String, String> scope : nsScopeStack) {
+                for (Map.Entry<String, String> e : scope.entrySet()) {
+                    if (!"xml".equals(e.getKey())) {
+                        active.putIfAbsent(e.getKey(), e.getValue());
+                    }
+                }
+            }
+            active.values().removeIf(String::isEmpty);
+            if (!active.isEmpty()) {
+                nonInherited = active;
+            }
+        }
         boolean isRoot = (elementDepth == 0 && !hasDocumentRoot);
         if (isRoot) {
             hasWrittenTopLevelChild = true;
@@ -491,6 +559,8 @@ public final class CaptureSerializer extends XmlSerializer {
             currentScope.put(prefix, uri);
         }
         nsScopeStack.push(currentScope);
+        inheritNamespacesStack.push(Boolean.TRUE);
+        pendingNonInheritedNsStack.push(nonInherited);
         elementDepth++;
         lastWasAtomicStack.push(false);
         if (replayBuffer != null) {
@@ -522,9 +592,16 @@ public final class CaptureSerializer extends XmlSerializer {
 
     @Override
     public void endElement(String prefix, String localName) {
+        flushPendingNonInheritedNamespaces();
         insideTag = false;
         if (!nsScopeStack.isEmpty()) {
             nsScopeStack.pop();
+        }
+        if (!inheritNamespacesStack.isEmpty()) {
+            inheritNamespacesStack.pop();
+        }
+        if (!pendingNonInheritedNsStack.isEmpty()) {
+            pendingNonInheritedNsStack.pop();
         }
         if (!elemPrefixStack.isEmpty()) elemPrefixStack.pop();
         if (!elemLocalStack.isEmpty()) elemLocalStack.pop();
@@ -665,6 +742,7 @@ public final class CaptureSerializer extends XmlSerializer {
         CharSequence t = text != null ? text : "";
         if (replayBuffer != null) {
             if (elementDepth > 0 || hasDocumentRoot) {
+                flushPendingNonInheritedNamespaces();
                 insideTag = false;
             } else {
                 hasWrittenTopLevelChild = true;
@@ -674,6 +752,7 @@ public final class CaptureSerializer extends XmlSerializer {
             return;
         }
         if (elementDepth > 0 || hasDocumentRoot) {
+            flushPendingNonInheritedNamespaces();
             insideTag = false;
             elemBuilder.addComment(t);
         } else {
@@ -691,6 +770,7 @@ public final class CaptureSerializer extends XmlSerializer {
         CharSequence d = data != null ? data : "";
         if (replayBuffer != null) {
             if (elementDepth > 0 || hasDocumentRoot) {
+                flushPendingNonInheritedNamespaces();
                 insideTag = false;
             } else {
                 hasWrittenTopLevelChild = true;
@@ -700,6 +780,7 @@ public final class CaptureSerializer extends XmlSerializer {
             return;
         }
         if (elementDepth > 0 || hasDocumentRoot) {
+            flushPendingNonInheritedNamespaces();
             insideTag = false;
             elemBuilder.addProcessingInstruction(tgt, d);
         } else {

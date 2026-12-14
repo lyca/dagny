@@ -9,6 +9,7 @@ import de.lyca.dagny.runtime.error.SourceLocation;
 import java.io.IOException;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BiConsumer;
 import java.util.function.IntConsumer;
 
 /**
@@ -140,6 +141,13 @@ public interface NodeStore {
 
     default Map<String, String> getInScopeNamespaces(int nodeId) {
         return Map.of();
+    }
+
+    default boolean hasDeclaredNamespaces(int elemId) {
+        return false;
+    }
+
+    default void forEachDeclaredNamespace(int elemId, BiConsumer<String, String> consumer) {
     }
 
     default String lookupNamespaceUri(int nodeId, String prefix) {
