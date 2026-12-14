@@ -170,10 +170,7 @@ public final class PathRuntimeHelper {
             for (int c = 0; c < contextCount; c++) {
                 AxisNavigator.iterate(axis, store, cIds[c], filter, consumer);
             }
-            if (buf.size == 0) {
-                return Sequence.empty();
-            }
-            return NodeSequence.sortAndDeduplicate(store, buf.data, buf.size);
+            return buf.toNodeSequence(store, axis, contextCount == 1);
         }
         List<NodeItem> results = new ArrayList<>();
         SequenceIterator it = current.iterate();
@@ -279,6 +276,7 @@ public final class PathRuntimeHelper {
         private final IntConsumer candidateCollector = this::addCandidate;
 
         private final IntBuf resultBuf = new IntBuf(32);
+        private int committedContexts = 0;
         private NodeStore resultSingleStore;
         private List<NodeItem> resultMulti;
 
@@ -382,6 +380,7 @@ public final class PathRuntimeHelper {
             if (curCount <= 0) {
                 return;
             }
+            committedContexts++;
             if (resultMulti == null) {
                 if (resultSingleStore == null || resultSingleStore == activeStore) {
                     resultSingleStore = activeStore;
@@ -406,7 +405,7 @@ public final class PathRuntimeHelper {
             if (resultBuf.size == 0 || resultSingleStore == null) {
                 return Sequence.empty();
             }
-            return NodeSequence.sortAndDeduplicate(resultSingleStore, resultBuf.data, resultBuf.size);
+            return resultBuf.toNodeSequence(resultSingleStore, axis, committedContexts == 1);
         }
     }
 
@@ -419,7 +418,7 @@ public final class PathRuntimeHelper {
         if (base instanceof NodeSequence ns) {
             int count = ns.size();
             int[] ids = Arrays.copyOf(ns.nodeIds(), count);
-            return new FilterState(ns.nodeStore(), ids, new int[count], count);
+            return new FilterState(ns.nodeStore(), ids, new int[count], count, ns.isCanonical());
         }
         List<Item> items = new ArrayList<>(base.size());
         SequenceIterator it = base.iterate();
@@ -436,6 +435,7 @@ public final class PathRuntimeHelper {
 
     public static final class FilterState {
         private final NodeStore nsStore;
+        private final boolean canonical;
         private int[] curIds;
         private int[] nextIds;
         private Item[] curItems;
@@ -443,8 +443,9 @@ public final class PathRuntimeHelper {
         private int curCount;
         private int nextCount;
 
-        FilterState(NodeStore nsStore, int[] curIds, int[] nextIds, int curCount) {
+        FilterState(NodeStore nsStore, int[] curIds, int[] nextIds, int curCount, boolean canonical) {
             this.nsStore = nsStore;
+            this.canonical = canonical;
             this.curIds = curIds;
             this.nextIds = nextIds;
             this.curCount = curCount;
@@ -452,6 +453,7 @@ public final class PathRuntimeHelper {
 
         FilterState(Item[] curItems, Item[] nextItems, int curCount) {
             this.nsStore = null;
+            this.canonical = false;
             this.curItems = curItems;
             this.nextItems = nextItems;
             this.curCount = curCount;
@@ -554,7 +556,8 @@ public final class PathRuntimeHelper {
             }
             if (nsStore != null) {
                 int[] resIds = curCount == curIds.length ? curIds : Arrays.copyOf(curIds, curCount);
-                return NodeSequence.of(nsStore, resIds, curCount);
+                return canonical ? NodeSequence.ofCanonical(nsStore, resIds, curCount)
+                        : NodeSequence.of(nsStore, resIds, curCount);
             }
             if (curItems[0] instanceof NodeItem firstNi) {
                 NodeStore firstStore = firstNi.nodeStore();
@@ -698,6 +701,8 @@ public final class PathRuntimeHelper {
     private static final class IntBuf {
         int[] data;
         int size = 0;
+        boolean strictlyAscending = true;
+        boolean hasVirtualNs = false;
 
         IntBuf(int capacity) {
             this.data = new int[Math.max(capacity, 16)];
@@ -707,6 +712,12 @@ public final class PathRuntimeHelper {
             if (size == data.length) {
                 data = Arrays.copyOf(data, Math.max(data.length * 2, 16));
             }
+            if (NodeStore.isVirtualNamespace(value)) {
+                hasVirtualNs = true;
+                strictlyAscending = false;
+            } else if (size > 0 && value <= data[size - 1]) {
+                strictlyAscending = false;
+            }
             data[size++] = value;
         }
 
@@ -715,8 +726,76 @@ public final class PathRuntimeHelper {
             if (size + len > data.length) {
                 data = Arrays.copyOf(data, Math.max(data.length * 2, size + len));
             }
+            if (strictlyAscending) {
+                int prev = size > 0 ? data[size - 1] : Integer.MIN_VALUE;
+                for (int i = 0; i < len; i++) {
+                    int v = values[i];
+                    if (NodeStore.isVirtualNamespace(v)) {
+                        hasVirtualNs = true;
+                        strictlyAscending = false;
+                        break;
+                    }
+                    if ((size > 0 || i > 0) && v <= prev) {
+                        strictlyAscending = false;
+                        break;
+                    }
+                    prev = v;
+                }
+            }
+            if (!hasVirtualNs && !strictlyAscending) {
+                for (int i = 0; i < len; i++) {
+                    if (NodeStore.isVirtualNamespace(values[i])) {
+                        hasVirtualNs = true;
+                        break;
+                    }
+                }
+            }
             System.arraycopy(values, 0, data, size, len);
             size += len;
+        }
+
+        Sequence toNodeSequence(NodeStore store, AxisKind axis, boolean singleContext) {
+            if (size == 0) {
+                return Sequence.empty();
+            }
+            if (size == 1) {
+                int[] arr = data.length == 1 ? data : new int[]{data[0]};
+                return NodeSequence.ofCanonical(store, arr, 1);
+            }
+            if (strictlyAscending) {
+                return NodeSequence.ofCanonical(store, trimIfOversized(data, size), size);
+            }
+            if (singleContext) {
+                if (!hasVirtualNs && AxisNavigator.isReverseAxis(axis)) {
+                    reverseInPlace(data, size);
+                    return NodeSequence.ofCanonical(store, trimIfOversized(data, size), size);
+                }
+                if (axis == AxisKind.NAMESPACE && isStrictlyAscendingRawIds(data, size)) {
+                    return NodeSequence.ofCanonical(store, trimIfOversized(data, size), size);
+                }
+            }
+            return NodeSequence.sortAndDeduplicate(store, data, size);
+        }
+
+        private static int[] trimIfOversized(int[] arr, int size) {
+            return (arr.length > size * 2 && arr.length > 64) ? Arrays.copyOf(arr, size) : arr;
+        }
+
+        private static void reverseInPlace(int[] arr, int size) {
+            for (int l = 0, r = size - 1; l < r; l++, r--) {
+                int tmp = arr[l];
+                arr[l] = arr[r];
+                arr[r] = tmp;
+            }
+        }
+
+        private static boolean isStrictlyAscendingRawIds(int[] arr, int size) {
+            for (int i = 1; i < size; i++) {
+                if (arr[i] <= arr[i - 1]) {
+                    return false;
+                }
+            }
+            return true;
         }
     }
 }

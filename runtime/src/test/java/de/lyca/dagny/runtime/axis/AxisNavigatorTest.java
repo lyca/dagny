@@ -221,4 +221,76 @@ class AxisNavigatorTest {
         assertThat(uriCodeElems.size()).isEqualTo(1);
         assertThat(uriCodeElems.head().stringValue()).isEqualTo("ns");
     }
+
+    @Test
+    void testSelectCanonicalFlagForForwardAndReverseAxes() throws Exception {
+        String xml = """
+                <root xmlns:p="urn:p" xmlns:q="urn:q" x="1" y="2">
+                  <a id="1"/>
+                  <b id="2"><c id="3"/></b>
+                  <a id="4"/>
+                </root>
+                """;
+        FlatNodeStore s = new XmlTreeLoader().load(new StringReader(xml));
+        int r = s.getFirstChild(0);
+        int a1 = toList(AxisNavigator.select(AxisKind.CHILD, s, r, NodeFilters.elements())).get(0);
+        int b2 = toList(AxisNavigator.select(AxisKind.CHILD, s, r, NodeFilters.elements())).get(1);
+        int a4 = toList(AxisNavigator.select(AxisKind.CHILD, s, r, NodeFilters.elements())).get(2);
+        int c3 = toList(AxisNavigator.select(AxisKind.CHILD, s, b2, NodeFilters.elements())).get(0);
+
+        // Forward axes with > 1 result must be marked canonical and strictly ascending
+        NodeSequence children = AxisNavigator.select(AxisKind.CHILD, s, r, NodeFilters.elements());
+        assertThat(children.isCanonical()).isTrue();
+        assertThat(toList(children)).containsExactly(a1, b2, a4);
+
+        NodeSequence descendants = AxisNavigator.select(AxisKind.DESCENDANT, s, r, NodeFilters.elements());
+        assertThat(descendants.isCanonical()).isTrue();
+        assertThat(toList(descendants)).containsExactly(a1, b2, c3, a4);
+
+        NodeSequence descOrSelf = AxisNavigator.select(AxisKind.DESCENDANT_OR_SELF, s, b2, NodeFilters.elements());
+        assertThat(descOrSelf.isCanonical()).isTrue();
+        assertThat(toList(descOrSelf)).containsExactly(b2, c3);
+
+        NodeSequence attrs = AxisNavigator.select(AxisKind.ATTRIBUTE, s, r, NodeFilters.attributes());
+        assertThat(attrs.size()).isEqualTo(2);
+        assertThat(attrs.isCanonical()).isTrue();
+        assertThat(attrs.nodeIds()[0]).isLessThan(attrs.nodeIds()[1]);
+
+        NodeSequence followSib = AxisNavigator.select(AxisKind.FOLLOWING_SIBLING, s, a1, NodeFilters.elements());
+        assertThat(followSib.isCanonical()).isTrue();
+        assertThat(toList(followSib)).containsExactly(b2, a4);
+
+        NodeSequence following = AxisNavigator.select(AxisKind.FOLLOWING, s, a1, NodeFilters.elements());
+        assertThat(following.isCanonical()).isTrue();
+        assertThat(toList(following)).containsExactly(b2, c3, a4);
+
+        NodeSequence ns = AxisNavigator.select(AxisKind.NAMESPACE, s, r, NodeFilters.namespaces());
+        assertThat(ns.size()).isGreaterThanOrEqualTo(3);
+        assertThat(ns.isCanonical()).isTrue();
+        for (int i = 1; i < ns.size(); i++) {
+            assertThat(s.compareDocumentOrder(ns.nodeIds()[i - 1], ns.nodeIds()[i])).isNegative();
+        }
+
+        // Single-node / empty axes are always canonical
+        assertThat(AxisNavigator.select(AxisKind.PARENT, s, c3, NodeFilters.anyNode()).isCanonical()).isTrue();
+        assertThat(AxisNavigator.select(AxisKind.SELF, s, c3, NodeFilters.anyNode()).isCanonical()).isTrue();
+        assertThat(AxisNavigator.select(AxisKind.CHILD, s, a1, NodeFilters.elements()).isCanonical()).isTrue();
+
+        // Reverse axes with > 1 result preserve reverse document order and are NOT canonical
+        NodeSequence precSib = AxisNavigator.select(AxisKind.PRECEDING_SIBLING, s, a4, NodeFilters.elements());
+        assertThat(toList(precSib)).containsExactly(b2, a1);
+        assertThat(precSib.isCanonical()).isFalse();
+
+        NodeSequence preceding = AxisNavigator.select(AxisKind.PRECEDING, s, a4, NodeFilters.elements());
+        assertThat(toList(preceding)).containsExactly(c3, b2, a1);
+        assertThat(preceding.isCanonical()).isFalse();
+
+        NodeSequence ancestors = AxisNavigator.select(AxisKind.ANCESTOR, s, c3, NodeFilters.elements());
+        assertThat(toList(ancestors)).containsExactly(b2, r);
+        assertThat(ancestors.isCanonical()).isFalse();
+
+        NodeSequence ancOrSelf = AxisNavigator.select(AxisKind.ANCESTOR_OR_SELF, s, c3, NodeFilters.elements());
+        assertThat(toList(ancOrSelf)).containsExactly(c3, b2, r);
+        assertThat(ancOrSelf.isCanonical()).isFalse();
+    }
 }

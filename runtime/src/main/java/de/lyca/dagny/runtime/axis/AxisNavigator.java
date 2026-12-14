@@ -170,12 +170,44 @@ public final class AxisNavigator {
     }
 
     /**
+     * Returns {@code true} if {@link #iterate} emits matching nodes in strictly ascending
+     * document order without duplicates for a single context node.
+     */
+    public static boolean isAscendingDocumentOrderAxis(AxisKind axis) {
+        return switch (axis) {
+            case CHILD, DESCENDANT, DESCENDANT_OR_SELF, PARENT, ATTRIBUTE,
+                 FOLLOWING_SIBLING, FOLLOWING, SELF, NAMESPACE -> true;
+            case PRECEDING_SIBLING, PRECEDING, ANCESTOR, ANCESTOR_OR_SELF -> false;
+        };
+    }
+
+    /**
+     * Returns {@code true} if {@link #iterate} emits matching nodes in strictly descending
+     * (reverse) document order without duplicates for a single context node.
+     */
+    public static boolean isReverseAxis(AxisKind axis) {
+        return switch (axis) {
+            case PRECEDING_SIBLING, PRECEDING, ANCESTOR, ANCESTOR_OR_SELF -> true;
+            default -> false;
+        };
+    }
+
+    /**
      * Evaluates the axis and returns the resulting nodes as a {@link NodeSequence}.
+     * Forward axes (and single-node axes) return a canonical {@link NodeSequence};
+     * reverse axes preserve reverse document order for positional predicate evaluation.
      */
     public static NodeSequence select(AxisKind axis, NodeStore store, int contextNode, NodeFilter filter) {
         IntBuffer buffer = new IntBuffer(INITIAL_CAPACITY);
         iterate(axis, store, contextNode, filter, buffer::add);
-        return NodeSequence.of(store, buffer.toArray(), buffer.size());
+        int size = buffer.size();
+        if (size == 0) {
+            return NodeSequence.empty(store);
+        }
+        if (isAscendingDocumentOrderAxis(axis)) {
+            return NodeSequence.ofCanonical(store, buffer.toArray(), size);
+        }
+        return NodeSequence.of(store, buffer.toArray(), size);
     }
 
     private static final class IntBuffer {
