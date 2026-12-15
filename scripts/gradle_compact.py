@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+# https://www.apache.org/licenses/LICENSE-2.0
 """
 Runs a Gradle command and filters the output to minimize token consumption:
 - Suppresses repetitive task UP-TO-DATE / SKIPPED lines

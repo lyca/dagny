@@ -82,6 +82,15 @@ tasks.named("check") {
     dependsOn(verifyFileSizeLimits)
 }
 
+tasks.withType<Jar>().configureEach {
+    from(rootProject.layout.projectDirectory.file("LICENSE")) {
+        into("META-INF")
+    }
+    from(rootProject.layout.projectDirectory.file("NOTICE")) {
+        into("META-INF")
+    }
+}
+
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
 }

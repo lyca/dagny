@@ -1,12 +1,16 @@
+<!-- SPDX-License-Identifier: Apache-2.0
+      https://www.apache.org/licenses/LICENSE-2.0 -->
+
 # Dagný
 
 > **Dagný** (`de.lyca.dagny`) is a high-performance, spec-compliant **XSLT 3.0 and XPath 3.1** compiler and runtime engine built for **Java 25 LTS**.
-> It synthesizes native JVM bytecode directly via the **Java 25 Class-File API (JEP 484)** into unloadable Hidden Classes and executes transformations over a zero-allocation, primitive Struct-of-Arrays (**SoA**) tree model (`FlatNodeStore`).
+> It synthesizes native JVM bytecode directly via the **Java 25 Class-File API (JEP 484)** into unloadable Hidden Classes and executes transformations over a zero-allocation, primitive Struct-of-Arrays (**SoA**) tree model (`FlatNodeStore` on heap with an automatic Java 25 FFM off-heap tier `MemorySegmentNodeStore`).
 
 - **100.0%** executable **W3C XSLT 3.0** conformance (`10,915 / 10,915` tests)
 - **99.6%** executable **W3C QT3 XPath 3.1 & F&O** conformance (`20,173 / 20,247` tests; **99.8%** excluding XQuery-only `fn:load-xquery-module`)
-- **0 `ThreadLocal`s** in `:runtime` and `:compiler` — thread-confined via `ScopedValue<Controller>` (Project Loom ready)
-- **25 B/node** SoA tree topology footprint with $O(1)$ subtree skipping and zero-allocation steady-state hot paths
+- **0 `ThreadLocal`s & 0 `synchronized` blocks** in `:runtime` and `:compiler` — thread-confined via `ScopedValue<Controller>` (Project Loom ready) and **0 LOC baseline violations** across all 747 Java files (≤ 850 LOC)
+- **25 B/node** SoA tree topology footprint with $O(1)$ subtree skipping, automatic **Off-Heap FFM** tiering (≥ 10 MB), and zero-allocation steady-state hot paths
+- **Security-by-Design** — consistent XXE, SSRF, and entity-expansion hardening (`XmlSecurityPolicy`, `FEATURE_SECURE_PROCESSING`, `ACCESS_EXTERNAL_*`, `SafeHttpLoader`) across all resource loaders
 
 ---
 
@@ -14,18 +18,20 @@
 
 ### Architecture Highlights
 
-- **⚡ Zero-Allocation Struct-of-Arrays (SoA) Tree Topology (`FlatNodeStore`)**
-  Contiguous primitive arrays (`int[]`, `byte[]`) store node topology, inline attributes, `NamePool` codes, and text offsets (`CharSequenceSlice`) with a ~25 B/node topology footprint and $O(1)$ subtree skipping via `subtreeEnd` backpatching. Single-pass ingestion via Woodstox StAX2 (`7.1.0`) applies `xsl:strip-space` during tree construction.
-- **🏷️ Two-Tier `NamePool` with Lock-Free Child-Overlay**
-  Tier 1 pre-allocates system codes (`< 1024`) for HTML5, XML, XSD, and XSLT names; Tier 2 packs dynamic QNames into 32-bit fingerprints and 64-bit keys. Compilation and transformation runs isolate dynamic names via `NamePool.createChildPool()` for lock-free concurrency and zero-allocation steady-state lookups.
+- **⚡ Zero-Allocation SoA Tree Topology (`FlatNodeStore`) & Off-Heap FFM Tier (`MemorySegmentNodeStore`)**
+  Contiguous primitive arrays (`int[]`, `byte[]`) store node topology, inline attributes, `NamePool` codes, and text offsets (`CharSequenceSlice`) with a ~25 B/node topology footprint and $O(1)$ subtree skipping via `subtreeEnd` backpatching. For large non-streamable documents (default ≥ `10 MB`, configurable via `dagny.nodestore.offheap.thresholdBytes`), [`AdaptiveNodeStoreBuilder`](runtime/src/main/java/de/lyca/dagny/runtime/nodestore/AdaptiveNodeStoreBuilder.java) transparently switches to off-heap Java 25 FFM `MemorySegment`s ([`MemorySegmentNodeStore`](runtime/src/main/java/de/lyca/dagny/runtime/nodestore/MemorySegmentNodeStore.java)) with deterministic `Arena` cleanup via `TransformResourceTracker`. Single-pass ingestion via cached Woodstox StAX2 (`7.1.0`, `WoodstoxFactoryCache`) applies `xsl:strip-space` during tree construction.
+- **🏷️ Two-Tier `NamePool` & Persistent Zero-Allocation Structures**
+  Tier 1 pre-allocates system codes (`< 1024`) for HTML5, XML, XSD, and XSLT names; Tier 2 packs dynamic QNames into 32-bit fingerprints and 64-bit keys with lock-free child-overlays (`NamePool.createChildPool()`). XDM collections and runtime internals use persistent 32-way tries (`MapItem` 32-way HAMT, `ArrayItem` 32-way `PersistentSequenceVector`), primitive `IntObjectHashMap`/`XdmKeyIndex`, $O(N+M)$ KMP UCA substring matching, zero-allocation serializers (`CharMapTable` + span bulk-writes), and iterative stack-safe tree traversals.
 - **🚀 Java 25 Class-File API Bytecode Synthesis (JEP 484)**
-  [`BytecodeCompiler`](compiler/src/main/java/de/lyca/dagny/compiler/codegen/BytecodeCompiler.java) compiles template dispatch (`NodeKind` + 32-bit fingerprint switches), XPath 3.1 expressions (with primitive `long`/`double`/`int` unboxing), patterns, AVTs, and slot-based local variables directly into JVM Hidden Classes (`defineHiddenClassWithClassData`) with automatic method-splitting (`ChunkManager`).
+  [`BytecodeCompiler`](compiler/src/main/java/de/lyca/dagny/compiler/codegen/BytecodeCompiler.java) compiles template dispatch (`NodeKind` + 32-bit fingerprint switches), XPath 3.1 expressions (with primitive `long`/`double`/`int` unboxing), patterns, AVTs, and slot-based local variables directly into JVM Hidden Classes (`defineHiddenClassWithClassData`) with automatic method-splitting (`ChunkManager`), strict bytecode-only verification guards (`TransformOptions.strictBytecodeOnly()`), and `ServiceLoader`-based `CompilerServices` decoupling between `:runtime` and `:compiler`.
 - **🌊 True StAX Streaming Pipeline (`streamable="yes"`)**
   Static W3C posture and sweep analysis (`StreamabilityChecker`, `XTSE3430`) paired with a forward-only StAX cursor pipeline (`StaxStreamCursor`, `StreamingTemplateDispatcher`) transforms `> 100 MB` XML documents within `-Xmx64m`.
 - **🧵 Thread-Safe & Project-Loom-Ready**
-  Compiled stylesheets (`CompiledStylesheet`, `Executable`, `DagnyTemplates`) and compiled XPath expressions (`DagnyXPathExpression`) are strictly immutable. Execution state is isolated per invocation via `ScopedValue<Controller>` (`Controller.CURRENT`) with **zero `ThreadLocal`s** across the entire engine.
+  Compiled stylesheets (`CompiledStylesheet`, `Executable`, `DagnyTemplates`) and compiled XPath expressions (`DagnyXPathExpression`) are strictly immutable. Execution state is isolated per invocation via `ScopedValue` (`Controller.CURRENT`, `PackageRegistry.CURRENT`) with factory-local `PackageRegistry` snapshots, bounded static caches (`WoodstoxFactoryCache`, `XPathRegexCache`, `CollationRegistry`), and **zero `ThreadLocal`s / zero `synchronized` blocks** across `:runtime` and `:compiler` (enforced by [`ArchitectureMetricsTest`](compiler/src/test/java/de/lyca/dagny/compiler/codegen/ArchitectureMetricsTest.java)).
+- **🛡️ Security-by-Design (`XmlSecurityPolicy` & `SafeHttpLoader`)**
+  Unified immutable [`XmlSecurityPolicy`](runtime/src/main/java/de/lyca/dagny/runtime/loader/XmlSecurityPolicy.java) (`DEFAULT` and `STRICT_SECURE` entity-expansion limits, strict external DTD/XXE blocking, `FEATURE_SECURE_PROCESSING`, `ACCESS_EXTERNAL_DTD`, `ACCESS_EXTERNAL_STYLESHEET`, `access-external-resources`) paired with timeout-hardened [`SafeHttpLoader`](runtime/src/main/java/de/lyca/dagny/runtime/loader/SafeHttpLoader.java) (connect/read timeouts, max 5 redirects, per-hop protocol validation) across all XML, stylesheet, `fn:doc`, `fn:unparsed-text`, `fn:json-doc`, and streaming loaders.
 - **🔌 Standard JAXP Drop-In (`TransformerFactory` & `XPathFactory`) & Direct Low-Latency API**
-  Implements `javax.xml.transform.TransformerFactory` and `javax.xml.xpath.XPathFactory` (Java SPI `META-INF/services/javax.xml.transform.TransformerFactory` & `META-INF/services/javax.xml.xpath.XPathFactory`), supporting both W3C DOM and native zero-copy `FlatNodeStore`/`Sequence` evaluation alongside the direct `XmlTreeLoader` → `XsltLoader` → `BytecodeCompiler` → `XmlSerializer` pipeline.
+  Implements `javax.xml.transform.TransformerFactory` and `javax.xml.xpath.XPathFactory` (Java SPI `META-INF/services/javax.xml.transform.TransformerFactory` & `META-INF/services/javax.xml.xpath.XPathFactory`), supporting `StreamSource`, `StreamResult` (with `OutputProperties` encoding), `SAXSource`, `DOMSource`, `DOMResult`, `FEATURE_SECURE_PROCESSING`, and native zero-copy `NodeStore`/`Sequence` evaluation alongside the direct `XmlTreeLoader` → `XsltLoader` → `BytecodeCompiler` → `XmlSerializer` pipeline.
 
 ### XSLT 3.0 & XPath 3.1 Feature Matrix
 
@@ -50,7 +56,7 @@ Conformance is continuously verified via [`W3cConformanceTest`](test-harness/src
 | :--- | :--- | :---: | :--- | :--- |
 | **W3C XSLT 3.0** | `:test-harness:w3cTest` | **10,915 / 10,915 (100.0%)** | 233 test sets (~10,922 catalog entries incl. skipped spec-dependency/placeholder cases) | [`expected-pass.txt`](test-harness/src/test/resources/expected-pass.txt) |
 | **QT3 XPath 3.1 & F&O** | `:test-harness:qt3Test` | **20,173 / 20,247 (99.6%)** | 419 test sets (20,321 catalog entries incl. 74 skipped placeholders; `unicode-90` excluded by default) | [`expected-pass-qt3.txt`](test-harness/src/test/resources/expected-pass-qt3.txt) |
-| **Unit & Perf Gates** | `:runtime:test`, `:compiler:test`, `:test-harness:test` | **100% passing** | Unit tests, `StreamingLargeFileMemoryIntegrationTest` (`-Xmx64m`), SoA/NamePool/dispatch allocation & throughput gates | Enforced in `check` |
+| **Unit, Arch & Security Gates** | `:runtime:test`, `:compiler:test`, `:test-harness:test`, `checkstyleMain`, `verifyFileSizeLimits` | **100% passing** | Unit tests, `ArchitectureMetricsTest` (0 `ThreadLocal`, 0 `synchronized`), `JaxpSecurityHardeningTest`, Checkstyle `14.5.0` (0 warnings), 850 LOC limit (0 violations), `StreamingLargeFileMemoryIntegrationTest` (`-Xmx64m`), SoA/NamePool/dispatch allocation & throughput gates | Enforced in `check` |
 
 Every passing test case is locked in `expected-pass.txt` / `expected-pass-qt3.txt` via [`ExpectedPassManager`](test-harness/src/main/java/de/lyca/dagny/harness/w3c/ExpectedPassManager.java). Any regression triggers an immediate build failure (`REGRESSIONS DETECTED`).
 
@@ -60,10 +66,10 @@ Every passing test case is locked in `expected-pass.txt` / `expected-pass-qt3.tx
 
 ```mermaid
 flowchart TD
-    XML["XML Input / Stream"] -->|Woodstox StAX2| Loader["XmlTreeLoader"]
+    XML["XML Input / Stream"] -->|"Woodstox StAX2 &<br/>XmlSecurityPolicy"| Loader["XmlTreeLoader"]
     Pool["NamePool<br/>(Two-Tier & Child-Overlay)"] --> Loader
     Pool --> XsltLoader
-    Loader -->|Zero-Copy Ingestion| Store["FlatNodeStore<br/>(SoA int[] / byte[])"]
+    Loader -->|"Zero-Copy Heap /<br/>Off-Heap FFM (≥ 10 MB)"| Store["NodeStore<br/>(FlatNodeStore / MemorySegmentNodeStore)"]
     XML -->|Forward-Only StAX| StreamCursor["StaxStreamCursor"]
 
     XSLT["XSLT 3.0 Stylesheet / Packages"] -->|"use-when, Shadow Attrs,<br/>PackageLinker"| XsltLoader["XsltLoader"]
@@ -95,12 +101,12 @@ A comprehensive **arc42 architecture documentation** (in German) is available at
 | **4** | [Lösungsstrategie](docs/architecture/04_solution_strategy.md) | SoA tree model, Two-Tier `NamePool`, bytecode synthesis & method-splitting, streaming, `ScopedValue` |
 | **5** | [Bausteinsicht](docs/architecture/05_building_block_view.md) | Level 1 modules & Level 2/3 packages across `:runtime`, `:compiler`, and `:test-harness` |
 | **6** | [Laufzeitsicht](docs/architecture/06_runtime_view.md) | Stylesheet compilation, zero-copy ingestion, template dispatch, StAX streaming |
-| **7** | [Verteilungssicht](docs/architecture/07_deployment_view.md) | JAR artifacts, JAXP SPI, JDK 25 runtime, immutable `Templates` vs. Loom-ready `Controller` |
-| **8** | [Querschnittliche Konzepte](docs/architecture/08_crosscutting_concepts.md) | SoA bit layouts, `NamePool` overlay, XDM 3.1 type system, error handling, streamability |
-| **9** | [Architekturentscheidungen](docs/architecture/09_architecture_decisions.md) | ADR-001 to ADR-008 (JEP 484, SoA, NamePool, ANTLR 4, Woodstox, JDK-native UCA, Loom, Basic Scope) |
-| **10** | [Qualitätsanforderungen](docs/architecture/10_quality_requirements.md) | Quality tree, W3C/QT3 conformance scenarios, JMH benchmarks & memory gates |
-| **11** | [Risiken und technische Schulden](docs/architecture/11_risks_and_technical_debt.md) | JVM 64 KB method limit, non-schema-aware boundaries, remaining 74 QT3 cases |
-| **12** | [Glossar](docs/architecture/12_glossary.md) | Domain and architecture glossary (XDM, SoA, `nameCode`, `fingerprint`, Posture, Sweep, JEP 484) |
+| **7** | [Verteilungssicht](docs/architecture/07_deployment_view.md) | JAR artifacts, 3 SPI registrations (XSLT/XPath/`CompilerServices`), JDK 25 / Off-Heap runtime, Loom model |
+| **8** | [Querschnittliche Konzepte](docs/architecture/08_crosscutting_concepts.md) | SoA & Off-Heap FFM, `NamePool`, XDM 3.1 tries, `sealed XPathException`, streamability, `XmlSecurityPolicy`, zero-alloc |
+| **9** | [Architekturentscheidungen](docs/architecture/09_architecture_decisions.md) | ADR-001 to ADR-011 (JEP 484, SoA, NamePool, ANTLR 4, Woodstox, JDK-native UCA, Loom, Basic Scope, FFM Off-Heap, Security, Iterative/Tries) |
+| **10** | [Qualitätsanforderungen](docs/architecture/10_quality_requirements.md) | Quality tree, W3C/QT3 conformance scenarios, architecture/security gates & 51 JMH benchmarks |
+| **11** | [Risiken und technische Schulden](docs/architecture/11_risks_and_technical_debt.md) | JVM 64 KB method limit, remaining low-priority technical debts (TD-01/TD-02), system boundaries & hardening phases 36–73 |
+| **12** | [Glossar](docs/architecture/12_glossary.md) | Domain and architecture glossary (XDM, SoA, FFM, `XmlSecurityPolicy`, `CharMapTable`, `PersistentSequenceVector`, JEP 484) |
 
 ---
 
@@ -110,10 +116,10 @@ The project is organized as a Gradle 9.7.1 multi-module build targeting Java 25 
 
 | Module | Path | Description |
 | :--- | :--- | :--- |
-| **`:runtime`** | [`runtime/`](runtime/) | Stateless & thread-confined runtime: `FlatNodeStore`, `NamePool`, `XmlTreeLoader`, `AxisNavigator`, XDM 3.1 sequence/map/array model, `Controller`/`Executable`/`CompiledStylesheet`, StAX streaming runtime, F&O library, JDK-native UCA collation, and `XmlSerializer`. |
-| **`:compiler`** | [`compiler/`](compiler/) | XSLT 3.0 & XPath 3.1 compiler: ANTLR 4 `XPath31.g4` parser, `XsltLoader` & `PackageLinker`, 3-pass static analyzer, `StreamabilityChecker`, JEP 484 `BytecodeCompiler`, and JAXP SPI providers (`de.lyca.dagny.jaxp`). |
-| **`:test-harness`** | [`test-harness/`](test-harness/) | W3C XSLT 3.0 & QT3 test runner (`W3cConformanceTest`), regression gate (`ExpectedPassManager`), 8 JMH benchmark suites (`de.lyca.dagny.benchmark`), and deterministic memory/allocation integration tests. |
-| **`build-logic`** | [`build-logic/`](build-logic/) | Gradle convention plugins configuring Java 25 toolchain (`JavaLanguageVersion.of(25)`), UTF-8/`-parameters`, JUnit Jupiter, and AssertJ. |
+| **`:runtime`** | [`runtime/`](runtime/) | Stateless & thread-confined runtime: `FlatNodeStore`, off-heap FFM `MemorySegmentNodeStore`, `NamePool`, `XmlTreeLoader`, `WoodstoxFactoryCache`, `XmlSecurityPolicy`, `SafeHttpLoader`, `AxisNavigator`, persistent XDM 3.1 maps/arrays/sequences, `sealed XPathException`, `Controller`/`Executable`/`CompiledStylesheet`, StAX streaming runtime, F&O library, JDK-native UCA collation, and zero-alloc `XmlSerializer`. |
+| **`:compiler`** | [`compiler/`](compiler/) | XSLT 3.0 & XPath 3.1 compiler: ANTLR 4 `XPath31.g4` parser, `XsltLoader` & `PackageLinker`, 3-pass static analyzer, `StreamabilityChecker`, JEP 484 `BytecodeCompiler`, `CompilerServices` SPI provider, and JAXP SPI providers (`de.lyca.dagny.jaxp` incl. `DOMSource`/`DOMResult` & `FEATURE_SECURE_PROCESSING`). |
+| **`:test-harness`** | [`test-harness/`](test-harness/) | W3C XSLT 3.0 & QT3 test runner (`W3cConformanceTest`), regression gate (`ExpectedPassManager`), 8 JMH benchmark suites (51 benchmarks in `de.lyca.dagny.benchmark`), and deterministic memory/allocation integration tests. |
+| **`build-logic`** | [`build-logic/`](build-logic/) | Gradle convention plugins configuring Java 25 toolchain (`JavaLanguageVersion.of(25)`), UTF-8/`-parameters`/`-Werror`, Checkstyle `14.5.0` (0 warnings), JaCoCo `0.8.16`, `verifyFileSizeLimits` (850 LOC ratchet), JUnit Jupiter, and AssertJ. |
 
 ---
 
@@ -203,7 +209,7 @@ XsltLoader xsltLoader = new XsltLoader(namePool);
 Stylesheet stylesheet = xsltLoader.load(new StringReader(xsltCode));
 CompiledStylesheet compiled = new BytecodeCompiler(namePool).compile(stylesheet);
 
-// 2. Load XML into zero-allocation FlatNodeStore (applying xsl:strip-space)
+// 2. Load XML into zero-allocation FlatNodeStore (or use loadNodeStore(...) for adaptive off-heap FFM ≥ 10 MB)
 XmlTreeLoader xmlLoader = new XmlTreeLoader(namePool);
 FlatNodeStore store = xmlLoader.load(new StringReader(xmlInput), compiled.getWhitespaceFilter());
 
@@ -259,7 +265,7 @@ On first run, `:test-harness:w3cTest` and `:test-harness:qt3Test` automatically 
 
 ### JMH Microbenchmarks
 
-`:test-harness` includes 8 JMH (`1.37`) benchmark classes comparing Dagný against JDK Xalan and Saxon-HE 12.5 (`TransformationBenchmark`, `XmlIngestionBenchmark`, `AxisNavigationBenchmark`, `CompilerLoadingBenchmark`, `NamePoolAndNodeStoreBenchmark`, `NamespaceHeapBenchmark`, `NodeStoreMemoryBenchmark`, `TemplateDispatchBenchmark`):
+`:test-harness` includes 8 JMH (`1.37`) benchmark classes (51 benchmarks) comparing Dagný against JDK Xalan and Saxon-HE 12.5 (`TransformationBenchmark`, `XmlIngestionBenchmark`, `AxisNavigationBenchmark`, `CompilerLoadingBenchmark`, `NamePoolAndNodeStoreBenchmark`, `NamespaceHeapBenchmark`, `NodeStoreMemoryBenchmark`, `TemplateDispatchBenchmark`):
 
 ```bash
 # Run the default TransformationBenchmark suite
@@ -268,3 +274,9 @@ On first run, `:test-harness:w3cTest` and `:test-harness:qt3Test` automatically 
 # Run a specific JMH benchmark pattern with custom JMH arguments
 ./gradlew :test-harness:jmh -PjmhArgs="-f 1 -wi 3 -i 5 .*AxisNavigationBenchmark.*"
 ```
+
+---
+
+## License
+
+Dagný is licensed under the **[Apache License, Version 2.0](LICENSE)**.
