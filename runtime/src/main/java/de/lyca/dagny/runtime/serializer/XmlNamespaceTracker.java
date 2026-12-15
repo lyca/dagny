@@ -5,45 +5,87 @@ package de.lyca.dagny.runtime.serializer;
 
 import de.lyca.dagny.runtime.error.DynamicError;
 
-import java.util.ArrayDeque;
-import java.util.Deque;
-import java.util.HashMap;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
 /**
  * Tracks active element stacks, prefix-to-URI namespace scopes, and CDATA/indent checks
- * for a single {@link XmlSerializer} instance.
+ * for a single {@link XmlSerializer} instance using flat parallel arrays with zero per-element allocations.
  */
 final class XmlNamespaceTracker {
-    final Deque<String> elementStack = new ArrayDeque<>();
-    final Deque<String> elementPrefixStack = new ArrayDeque<>();
-    final Deque<String> elementLocalNameStack = new ArrayDeque<>();
-    final Deque<String> elementUriStack = new ArrayDeque<>();
-    final Deque<Map<String, String>> nsScopeStack = new ArrayDeque<>();
-    final Deque<Map<String, String>> explicitNsStack = new ArrayDeque<>();
-    final Deque<Map<String, String>> suppressedHtml5NsStack = new ArrayDeque<>();
-    final Deque<Boolean> inheritNamespacesStack = new ArrayDeque<>();
+    private static final int INITIAL_ELEM_CAPACITY = 16;
+    private static final int INITIAL_NS_CAPACITY = 16;
+
+    // Element stack indexed by 0 .. depth - 1
+    private int depth = 0;
+    private String[] elemQNames = new String[INITIAL_ELEM_CAPACITY];
+    private String[] elemPrefixes = new String[INITIAL_ELEM_CAPACITY];
+    private String[] elemLocals = new String[INITIAL_ELEM_CAPACITY];
+    private String[] elemUris = new String[INITIAL_ELEM_CAPACITY];
+    private boolean[] inheritNamespaces = new boolean[INITIAL_ELEM_CAPACITY];
+    private int[] nsMarks = new int[INITIAL_ELEM_CAPACITY];
+    private int[] explicitMarks = new int[INITIAL_ELEM_CAPACITY];
+    private int[] suppressedMarks = null;
+
+    // Flat namespace-binding stack indexed by 0 .. nsCount - 1
+    private int nsCount = 0;
+    private String[] nsPrefixes = new String[INITIAL_NS_CAPACITY];
+    private String[] nsUris = new String[INITIAL_NS_CAPACITY];
+
+    // Flat explicit-namespace stack indexed by 0 .. explicitCount - 1
+    private int explicitCount = 0;
+    private String[] explicitPrefixes = new String[INITIAL_NS_CAPACITY];
+    private String[] explicitUris = new String[INITIAL_NS_CAPACITY];
+
+    // Lazy suppressed HTML5 namespace stack (allocated only on first HTML5 namespace suppression)
+    private int suppressedCount = 0;
+    private String[] suppressedPrefixes = null;
+    private String[] suppressedUris = null;
+
+    boolean isEmpty() {
+        return depth == 0;
+    }
+
+    int depth() {
+        return depth;
+    }
+
+    String currentQName() {
+        return depth > 0 ? elemQNames[depth - 1] : null;
+    }
+
+    String currentPrefix() {
+        return depth > 0 ? elemPrefixes[depth - 1] : "";
+    }
+
+    String currentLocalName() {
+        return depth > 0 ? elemLocals[depth - 1] : "";
+    }
+
+    String currentUri() {
+        return depth > 0 ? elemUris[depth - 1] : "";
+    }
 
     boolean isCurrentElementInNoNamespace() {
-        return elementUriStack.isEmpty() || elementUriStack.peek().isEmpty();
+        return depth == 0 || elemUris[depth - 1].isEmpty();
     }
 
     void setCurrentElementInheritNamespaces(boolean inherit) {
-        if (!inheritNamespacesStack.isEmpty()) {
-            inheritNamespacesStack.pop();
-            inheritNamespacesStack.push(inherit);
+        if (depth > 0) {
+            inheritNamespaces[depth - 1] = inherit;
         }
     }
 
     boolean isCurrentElementInheritNamespaces() {
-        return inheritNamespacesStack.isEmpty() || Boolean.TRUE.equals(inheritNamespacesStack.peek());
+        return depth == 0 || inheritNamespaces[depth - 1];
     }
 
     boolean hasActiveDefaultNamespace() {
-        for (Map<String, String> scope : nsScopeStack) {
-            if (scope.containsKey("")) {
-                return !scope.get("").isEmpty();
+        for (int i = nsCount - 1; i >= 0; i--) {
+            if (nsPrefixes[i].isEmpty()) {
+                return !nsUris[i].isEmpty();
             }
         }
         return false;
@@ -51,12 +93,12 @@ final class XmlNamespaceTracker {
 
     String generateInventedPrefix(String basePrefix, Map<String, String> pendingAttributes) {
         String base = (basePrefix == null || basePrefix.isEmpty()) ? "ns" : basePrefix;
-        int i = 0;
+        int idx = 0;
         while (true) {
-            String candidate = base + "_" + i;
+            String candidate = base + "_" + idx;
             boolean used = false;
-            for (Map<String, String> scope : nsScopeStack) {
-                if (scope.containsKey(candidate)) {
+            for (int i = nsCount - 1; i >= 0; i--) {
+                if (nsPrefixes[i].equals(candidate)) {
                     used = true;
                     break;
                 }
@@ -67,32 +109,35 @@ final class XmlNamespaceTracker {
             if (!used) {
                 return candidate;
             }
-            i++;
+            idx++;
         }
     }
 
     String getInScopeUri(String prefix) {
         String p = prefix != null ? prefix : "";
-        for (Map<String, String> scope : nsScopeStack) {
-            if (scope.containsKey(p)) {
-                return scope.get(p);
+        for (int i = nsCount - 1; i >= 0; i--) {
+            if (nsPrefixes[i].equals(p)) {
+                return nsUris[i];
             }
         }
         return null;
     }
 
     String getSuppressedHtml5Uri(String prefix) {
+        if (suppressedCount == 0) {
+            return null;
+        }
         String p = prefix != null ? prefix : "";
-        for (Map<String, String> scope : suppressedHtml5NsStack) {
-            if (scope.containsKey(p)) {
-                return scope.get(p);
+        for (int i = suppressedCount - 1; i >= 0; i--) {
+            if (suppressedPrefixes[i].equals(p)) {
+                return suppressedUris[i];
             }
         }
         return null;
     }
 
     void promoteSuppressedPrefixForAttribute(String attrName, Map<String, String> pendingAttributes) {
-        if (attrName == null) return;
+        if (suppressedCount == 0 || attrName == null) return;
         int colon = attrName.indexOf(':');
         if (colon <= 0) return;
         String prefix = attrName.substring(0, colon);
@@ -104,39 +149,65 @@ final class XmlNamespaceTracker {
         String suppressedUri = getSuppressedHtml5Uri(prefix);
         if (suppressedUri != null && !suppressedUri.isEmpty()) {
             pendingAttributes.put(declKey, suppressedUri);
-            if (!nsScopeStack.isEmpty()) {
-                nsScopeStack.peek().put(prefix, suppressedUri);
-            }
+            putInCurrentNsScope(prefix, suppressedUri);
         }
     }
 
     void pushElement(String prefix, String localName, String uri) {
+        if (depth == elemQNames.length) {
+            growElementStack();
+        }
         String p = prefix != null ? prefix : "";
         String l = localName != null ? localName : "";
         String u = uri != null ? uri : "";
         String qName = !p.isEmpty() ? p + ":" + l : l;
-        elementStack.push(qName);
-        elementPrefixStack.push(p);
-        elementLocalNameStack.push(l);
-        elementUriStack.push(u);
-        nsScopeStack.push(new HashMap<>());
-        explicitNsStack.push(new HashMap<>());
-        suppressedHtml5NsStack.push(new HashMap<>());
-        inheritNamespacesStack.push(Boolean.TRUE);
+        int d = depth;
+        elemQNames[d] = qName;
+        elemPrefixes[d] = p;
+        elemLocals[d] = l;
+        elemUris[d] = u;
+        inheritNamespaces[d] = true;
+        nsMarks[d] = nsCount;
+        explicitMarks[d] = explicitCount;
+        if (suppressedMarks != null) {
+            suppressedMarks[d] = suppressedCount;
+        }
+        depth = d + 1;
     }
 
     String popElement(String prefix, String localName) {
-        if (!nsScopeStack.isEmpty()) nsScopeStack.pop();
-        if (!explicitNsStack.isEmpty()) explicitNsStack.pop();
-        if (!suppressedHtml5NsStack.isEmpty()) suppressedHtml5NsStack.pop();
-        if (!inheritNamespacesStack.isEmpty()) inheritNamespacesStack.pop();
-        String currentElem = !elementStack.isEmpty() ? elementStack.pop()
-                : (prefix != null && !prefix.isEmpty() ? prefix + ":" + localName : localName);
-        if (!elementPrefixStack.isEmpty()) {
-            elementPrefixStack.pop();
-            elementUriStack.pop();
+        if (depth == 0) {
+            return prefix != null && !prefix.isEmpty() ? prefix + ":" + localName : localName;
         }
-        if (!elementLocalNameStack.isEmpty()) elementLocalNameStack.pop();
+        int top = --depth;
+        String currentElem = elemQNames[top];
+        elemQNames[top] = null;
+        elemPrefixes[top] = null;
+        elemLocals[top] = null;
+        elemUris[top] = null;
+
+        int oldNsCount = nsCount;
+        nsCount = nsMarks[top];
+        for (int i = nsCount; i < oldNsCount; i++) {
+            nsPrefixes[i] = null;
+            nsUris[i] = null;
+        }
+
+        int oldExplicitCount = explicitCount;
+        explicitCount = explicitMarks[top];
+        for (int i = explicitCount; i < oldExplicitCount; i++) {
+            explicitPrefixes[i] = null;
+            explicitUris[i] = null;
+        }
+
+        if (suppressedMarks != null) {
+            int oldSupCount = suppressedCount;
+            suppressedCount = suppressedMarks[top];
+            for (int i = suppressedCount; i < oldSupCount; i++) {
+                suppressedPrefixes[i] = null;
+                suppressedUris[i] = null;
+            }
+        }
         return currentElem;
     }
 
@@ -146,22 +217,17 @@ final class XmlNamespaceTracker {
             return;
         }
         if (normalizeHtml5 && HtmlSerializationSupport.isNormalizedHtml5Uri(u)) {
-            if (!p.isEmpty()) {
-                Map<String, String> suppressed = suppressedHtml5NsStack.peek();
-                if (suppressed != null) {
-                    suppressed.put(p, u);
-                }
+            if (!p.isEmpty() && depth > 0) {
+                putInCurrentSuppressedHtml5(p, u);
             }
             return;
         }
         if (p.isEmpty() && u.isEmpty()) {
             boolean parentHasDefaultNs = false;
-            var it = nsScopeStack.iterator();
-            if (it.hasNext()) it.next();
-            while (it.hasNext()) {
-                Map<String, String> parentScope = it.next();
-                if (parentScope.containsKey("")) {
-                    if (!parentScope.get("").isEmpty()) {
+            int parentEnd = depth > 0 ? nsMarks[depth - 1] : nsCount;
+            for (int i = parentEnd - 1; i >= 0; i--) {
+                if (nsPrefixes[i].isEmpty()) {
+                    if (!nsUris[i].isEmpty()) {
                         parentHasDefaultNs = true;
                     }
                     break;
@@ -172,143 +238,128 @@ final class XmlNamespaceTracker {
             }
         }
 
-        if (p.isEmpty() && !u.isEmpty() && !elementPrefixStack.isEmpty()
-                && elementPrefixStack.peek().isEmpty() && !elementUriStack.isEmpty() && elementUriStack.peek().isEmpty()) {
+        if (p.isEmpty() && !u.isEmpty() && depth > 0
+                && elemPrefixes[depth - 1].isEmpty() && elemUris[depth - 1].isEmpty()) {
             throw new DynamicError("XTDE0440", "Cannot add default namespace with non-empty URI to an element in no namespace");
         }
 
-        Map<String, String> currentScope = nsScopeStack.peek();
-        Map<String, String> explicitNs = explicitNsStack.peek();
-        if (explicitNs != null && explicitNs.containsKey(p)) {
-            String existingUri = explicitNs.get(p);
-            if (!existingUri.equals(u)) {
+        String existingExplicit = getInCurrentExplicitNs(p);
+        if (existingExplicit != null) {
+            if (!existingExplicit.equals(u)) {
                 throw new DynamicError("XTDE0430",
                         "Cannot add namespace with prefix '" + p + "' and URI '" + u
-                                + "' because prefix is already bound to '" + existingUri + "' on this element");
+                                + "' because prefix is already bound to '" + existingExplicit + "' on this element");
             }
             return;
         }
-        if (!elementPrefixStack.isEmpty() && p.equals(elementPrefixStack.peek())) {
-            if (!elementUriStack.isEmpty() && elementUriStack.peek().isEmpty() && !u.isEmpty()) {
-                elementUriStack.pop();
-                elementUriStack.push(u);
-            } else if (!elementUriStack.isEmpty() && !elementUriStack.peek().isEmpty() && !u.equals(elementUriStack.peek())) {
-                String origUri = elementUriStack.peek();
+        if (depth > 0 && p.equals(elemPrefixes[depth - 1])) {
+            int top = depth - 1;
+            if (elemUris[top].isEmpty() && !u.isEmpty()) {
+                elemUris[top] = u;
+            } else if (!elemUris[top].isEmpty() && !u.equals(elemUris[top])) {
+                String origUri = elemUris[top];
                 String newPrefix = generateInventedPrefix(p, pendingAttributes);
-                elementPrefixStack.pop();
-                elementPrefixStack.push(newPrefix);
-                String local = !elementLocalNameStack.isEmpty() ? elementLocalNameStack.peek() : "";
-                elementStack.pop();
-                elementStack.push(newPrefix + ":" + local);
-                if (currentScope != null) {
-                    currentScope.remove(p);
-                    currentScope.put(newPrefix, origUri);
-                }
-                if (explicitNs != null) {
-                    explicitNs.remove(p);
-                    explicitNs.put(newPrefix, origUri);
-                }
+                elemPrefixes[top] = newPrefix;
+                elemQNames[top] = newPrefix + ":" + elemLocals[top];
+                removeFromCurrentNsScope(p);
+                putInCurrentNsScope(newPrefix, origUri);
+                removeFromCurrentExplicitNs(p);
+                putInCurrentExplicitNs(newPrefix, origUri);
                 pendingAttributes.remove("xmlns:" + p);
                 pendingAttributes.put("xmlns:" + newPrefix, origUri);
             }
         }
 
-        if (explicitNs != null) {
-            explicitNs.put(p, u);
-        }
+        putInCurrentExplicitNs(p, u);
 
-        if (currentScope != null && currentScope.containsKey(p)) {
-            String existingUri = currentScope.get(p);
-            if (!existingUri.equals(u)) {
+        String existingCurrent = getInCurrentNsScope(p);
+        if (existingCurrent != null) {
+            if (!existingCurrent.equals(u)) {
                 throw new DynamicError("XTDE0430",
                         "Cannot add namespace with prefix '" + p + "' and URI '" + u
-                                + "' because prefix is already bound to '" + existingUri + "' on this element");
+                                + "' because prefix is already bound to '" + existingCurrent + "' on this element");
             }
             return;
         }
 
-        for (Map<String, String> scope : nsScopeStack) {
-            if (u.equals(scope.get(p))) return;
-            if (scope.containsKey(p)) break;
+        if (u.equals(getInScopeUri(p))) {
+            return;
         }
-        if (currentScope != null) {
-            currentScope.put(p, u);
-        }
+        putInCurrentNsScope(p, u);
         String attrName = p.isEmpty() ? "xmlns" : "xmlns:" + p;
         pendingAttributes.put(attrName, u);
     }
 
     void ensureElementNamespaceDeclared(Map<String, String> pendingAttributes) {
-        if (elementPrefixStack.isEmpty() || elementUriStack.isEmpty()) return;
-        String p = elementPrefixStack.peek();
-        String u = elementUriStack.peek();
+        if (depth == 0) return;
+        int top = depth - 1;
+        String p = elemPrefixes[top];
+        String u = elemUris[top];
         if (u == null || u.isEmpty()) return;
         String attrName = p.isEmpty() ? "xmlns" : "xmlns:" + p;
         if (pendingAttributes.containsKey(attrName)) return;
 
-        boolean alreadyInScope = false;
-        for (Map<String, String> scope : nsScopeStack) {
-            if (u.equals(scope.get(p))) {
-                alreadyInScope = true;
-                break;
-            }
-            if (scope.containsKey(p)) {
-                break;
-            }
-        }
-        if (!alreadyInScope) {
+        if (!u.equals(getInScopeUri(p))) {
             pendingAttributes.put(attrName, u);
-            Map<String, String> currentScope = nsScopeStack.peek();
-            if (currentScope != null) {
-                currentScope.put(p, u);
-            }
+            putInCurrentNsScope(p, u);
         }
     }
 
     void undeclareMissingNamespaces(Map<String, String> inScope, boolean undeclarePrefixes, Map<String, String> pendingAttributes) {
-        if (nsScopeStack.size() <= 1) return;
-        Map<String, String> parentActive = new HashMap<>();
-        var it = nsScopeStack.iterator();
-        it.next();
-        while (it.hasNext()) {
-            for (var e : it.next().entrySet()) parentActive.putIfAbsent(e.getKey(), e.getValue());
-        }
-        Map<String, String> cur = nsScopeStack.peek();
-        Map<String, String> exp = explicitNsStack.peek();
-        for (var e : parentActive.entrySet()) {
-            String p = e.getKey(), u = e.getValue();
+        if (depth <= 1) return;
+        int parentEnd = nsMarks[depth - 1];
+        if (parentEnd == 0) return;
+
+        Set<String> seen = parentEnd > 64 ? new HashSet<>() : null;
+        int top = depth - 1;
+        for (int i = parentEnd - 1; i >= 0; i--) {
+            String p = nsPrefixes[i];
+            if (seen != null) {
+                if (!seen.add(p)) continue;
+            } else {
+                boolean shadowed = false;
+                for (int j = parentEnd - 1; j > i; j--) {
+                    if (nsPrefixes[j].equals(p)) {
+                        shadowed = true;
+                        break;
+                    }
+                }
+                if (shadowed) continue;
+            }
+            String u = nsUris[i];
             if ("xml".equals(p) || u == null || u.isEmpty()) continue;
             if (!p.isEmpty() && !undeclarePrefixes) continue;
-            if (p.isEmpty() && !elementPrefixStack.isEmpty() && elementPrefixStack.peek().isEmpty()
-                    && !elementUriStack.isEmpty() && !elementUriStack.peek().isEmpty()) {
+            if (p.isEmpty() && elemPrefixes[top].isEmpty() && !elemUris[top].isEmpty()) {
                 continue;
             }
             if (inScope != null && inScope.containsKey(p) && !inScope.get(p).isEmpty()) continue;
-            if (exp != null && exp.containsKey(p)) continue;
-            if (cur != null) cur.put(p, "");
+            if (getInCurrentExplicitNs(p) != null) continue;
+            putInCurrentNsScope(p, "");
             pendingAttributes.put(p.isEmpty() ? "xmlns" : "xmlns:" + p, "");
         }
     }
 
     boolean isSuppressIndentation(OutputProperties properties) {
-        if (properties.suppressIndentation() == null || properties.suppressIndentation().isEmpty()) {
+        Set<String> suppress = properties.suppressIndentation();
+        if (suppress == null || suppress.isEmpty()) {
             return false;
         }
-        for (String elem : elementStack) {
-            if (properties.suppressIndentation().contains(elem)) return true;
-            String local = elem != null && elem.contains(":") ? elem.substring(elem.indexOf(':') + 1) : elem;
-            if (properties.suppressIndentation().contains(local)) return true;
+        for (int i = depth - 1; i >= 0; i--) {
+            if (suppress.contains(elemQNames[i]) || suppress.contains(elemLocals[i])) {
+                return true;
+            }
         }
         return false;
     }
 
     boolean isCdataSectionElement(OutputProperties properties) {
-        if (elementStack.isEmpty()) return false;
+        if (depth == 0) return false;
         Set<String> cdataElements = properties.cdataSectionElements();
         if (cdataElements == null || cdataElements.isEmpty()) return false;
-        String currentElem = elementStack.peek();
-        String currentLocal = !elementLocalNameStack.isEmpty() ? elementLocalNameStack.peek() : "";
-        String currentUri = !elementUriStack.isEmpty() ? elementUriStack.peek() : "";
+        int top = depth - 1;
+        String currentElem = elemQNames[top];
+        String currentLocal = elemLocals[top];
+        String currentUri = elemUris[top];
 
         if (currentUri != null && !currentUri.isEmpty()) {
             return cdataElements.contains("Q{" + currentUri + "}" + currentLocal)
@@ -317,5 +368,132 @@ final class XmlNamespaceTracker {
         return cdataElements.contains(currentLocal)
                 || cdataElements.contains("Q{}" + currentLocal)
                 || (currentElem != null && cdataElements.contains(currentElem));
+    }
+
+    private String getInCurrentNsScope(String p) {
+        if (depth == 0) return null;
+        int start = nsMarks[depth - 1];
+        for (int i = nsCount - 1; i >= start; i--) {
+            if (nsPrefixes[i].equals(p)) {
+                return nsUris[i];
+            }
+        }
+        return null;
+    }
+
+    private void putInCurrentNsScope(String p, String u) {
+        if (depth == 0) return;
+        int start = nsMarks[depth - 1];
+        for (int i = nsCount - 1; i >= start; i--) {
+            if (nsPrefixes[i].equals(p)) {
+                nsUris[i] = u;
+                return;
+            }
+        }
+        if (nsCount == nsPrefixes.length) {
+            int newCap = nsPrefixes.length << 1;
+            nsPrefixes = Arrays.copyOf(nsPrefixes, newCap);
+            nsUris = Arrays.copyOf(nsUris, newCap);
+        }
+        nsPrefixes[nsCount] = p;
+        nsUris[nsCount] = u;
+        nsCount++;
+    }
+
+    private void removeFromCurrentNsScope(String p) {
+        if (depth == 0) return;
+        int start = nsMarks[depth - 1];
+        for (int i = nsCount - 1; i >= start; i--) {
+            if (nsPrefixes[i].equals(p)) {
+                int last = --nsCount;
+                nsPrefixes[i] = nsPrefixes[last];
+                nsUris[i] = nsUris[last];
+                nsPrefixes[last] = null;
+                nsUris[last] = null;
+                return;
+            }
+        }
+    }
+
+    private String getInCurrentExplicitNs(String p) {
+        if (depth == 0) return null;
+        int start = explicitMarks[depth - 1];
+        for (int i = explicitCount - 1; i >= start; i--) {
+            if (explicitPrefixes[i].equals(p)) {
+                return explicitUris[i];
+            }
+        }
+        return null;
+    }
+
+    private void putInCurrentExplicitNs(String p, String u) {
+        if (depth == 0) return;
+        int start = explicitMarks[depth - 1];
+        for (int i = explicitCount - 1; i >= start; i--) {
+            if (explicitPrefixes[i].equals(p)) {
+                explicitUris[i] = u;
+                return;
+            }
+        }
+        if (explicitCount == explicitPrefixes.length) {
+            int newCap = explicitPrefixes.length << 1;
+            explicitPrefixes = Arrays.copyOf(explicitPrefixes, newCap);
+            explicitUris = Arrays.copyOf(explicitUris, newCap);
+        }
+        explicitPrefixes[explicitCount] = p;
+        explicitUris[explicitCount] = u;
+        explicitCount++;
+    }
+
+    private void removeFromCurrentExplicitNs(String p) {
+        if (depth == 0) return;
+        int start = explicitMarks[depth - 1];
+        for (int i = explicitCount - 1; i >= start; i--) {
+            if (explicitPrefixes[i].equals(p)) {
+                int last = --explicitCount;
+                explicitPrefixes[i] = explicitPrefixes[last];
+                explicitUris[i] = explicitUris[last];
+                explicitPrefixes[last] = null;
+                explicitUris[last] = null;
+                return;
+            }
+        }
+    }
+
+    private void putInCurrentSuppressedHtml5(String p, String u) {
+        if (suppressedMarks == null) {
+            suppressedMarks = new int[elemQNames.length];
+            suppressedPrefixes = new String[INITIAL_NS_CAPACITY];
+            suppressedUris = new String[INITIAL_NS_CAPACITY];
+        }
+        int start = suppressedMarks[depth - 1];
+        for (int i = suppressedCount - 1; i >= start; i--) {
+            if (suppressedPrefixes[i].equals(p)) {
+                suppressedUris[i] = u;
+                return;
+            }
+        }
+        if (suppressedCount == suppressedPrefixes.length) {
+            int newCap = suppressedPrefixes.length << 1;
+            suppressedPrefixes = Arrays.copyOf(suppressedPrefixes, newCap);
+            suppressedUris = Arrays.copyOf(suppressedUris, newCap);
+        }
+        suppressedPrefixes[suppressedCount] = p;
+        suppressedUris[suppressedCount] = u;
+        suppressedCount++;
+    }
+
+    private void growElementStack() {
+        int newCap = elemQNames.length << 1;
+        elemQNames = Arrays.copyOf(elemQNames, newCap);
+        elemPrefixes = Arrays.copyOf(elemPrefixes, newCap);
+        elemLocals = Arrays.copyOf(elemLocals, newCap);
+        elemUris = Arrays.copyOf(elemUris, newCap);
+        inheritNamespaces = Arrays.copyOf(inheritNamespaces, newCap);
+        nsMarks = Arrays.copyOf(nsMarks, newCap);
+        explicitMarks = Arrays.copyOf(explicitMarks, newCap);
+        if (suppressedMarks != null) {
+            suppressedMarks = Arrays.copyOf(suppressedMarks, newCap);
+        }
     }
 }
