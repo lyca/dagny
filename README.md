@@ -91,22 +91,24 @@ flowchart TD
 
 ### Detailed Architecture Documentation (arc42)
 
-A comprehensive **arc42 architecture documentation** (in German) is available at **[`docs/architecture/README.md`](docs/architecture/README.md)**:
+A comprehensive **arc42 architecture documentation** is available at **[`docs/architecture_en/README.md`](docs/architecture_en/README.md)**:
+
+> **Note (German Edition):** A German version of the arc42 documentation is available separately at **[`docs/architecture/README.md`](docs/architecture/README.md)** (*Deutsche Fassung*).
 
 | # | Chapter | Focus Areas |
 | :-: | :--- | :--- |
-| **1** | [Einführung und Ziele](docs/architecture/01_introduction_and_goals.md) | Problem statement, XSLT 3.0 / XPath 3.1 scope, top-5 quality goals, stakeholders |
-| **2** | [Randbedingungen](docs/architecture/02_architecture_constraints.md) | Java 25 LTS, JEP 484, Gradle multi-project build, regression gating |
-| **3** | [Kontextabgrenzung](docs/architecture/03_system_scope_and_context.md) | Business & technical context, JAXP SPI (`TransformerFactory` & `XPathFactory`), Direct Pipeline API, Woodstox, ANTLR 4 |
-| **4** | [Lösungsstrategie](docs/architecture/04_solution_strategy.md) | SoA tree model, Two-Tier `NamePool`, bytecode synthesis & method-splitting, streaming, `ScopedValue` |
-| **5** | [Bausteinsicht](docs/architecture/05_building_block_view.md) | Level 1 modules & Level 2/3 packages across `:runtime`, `:compiler`, and `:test-harness` |
-| **6** | [Laufzeitsicht](docs/architecture/06_runtime_view.md) | Stylesheet compilation, zero-copy ingestion, template dispatch, StAX streaming |
-| **7** | [Verteilungssicht](docs/architecture/07_deployment_view.md) | JAR artifacts, 3 SPI registrations (XSLT/XPath/`CompilerServices`), JDK 25 / Off-Heap runtime, Loom model |
-| **8** | [Querschnittliche Konzepte](docs/architecture/08_crosscutting_concepts.md) | SoA & Off-Heap FFM, `NamePool`, XDM 3.1 tries, `sealed XPathException`, streamability, `XmlSecurityPolicy`, zero-alloc |
-| **9** | [Architekturentscheidungen](docs/architecture/09_architecture_decisions.md) | ADR-001 to ADR-011 (JEP 484, SoA, NamePool, ANTLR 4, Woodstox, JDK-native UCA, Loom, Basic Scope, FFM Off-Heap, Security, Iterative/Tries) |
-| **10** | [Qualitätsanforderungen](docs/architecture/10_quality_requirements.md) | Quality tree, W3C/QT3 conformance scenarios, architecture/security gates & 51 JMH benchmarks |
-| **11** | [Risiken und technische Schulden](docs/architecture/11_risks_and_technical_debt.md) | JVM 64 KB method limit, remaining low-priority technical debts (TD-01/TD-02), system boundaries & hardening phases 36–73 |
-| **12** | [Glossar](docs/architecture/12_glossary.md) | Domain and architecture glossary (XDM, SoA, FFM, `XmlSecurityPolicy`, `CharMapTable`, `PersistentSequenceVector`, JEP 484) |
+| **1** | [Introduction and Goals](docs/architecture_en/01_introduction_and_goals.md) | Problem statement, XSLT 3.0 / XPath 3.1 scope, top-5 quality goals, stakeholders |
+| **2** | [Architecture Constraints](docs/architecture_en/02_architecture_constraints.md) | Java 25 LTS, JEP 484, Gradle multi-project build, regression gating |
+| **3** | [System Scope and Context](docs/architecture_en/03_system_scope_and_context.md) | Business & technical context, JAXP SPI (`TransformerFactory` & `XPathFactory`), Direct Pipeline API, Woodstox, ANTLR 4 |
+| **4** | [Solution Strategy](docs/architecture_en/04_solution_strategy.md) | SoA tree model, Two-Tier `NamePool`, bytecode synthesis & method-splitting, streaming, `ScopedValue` |
+| **5** | [Building Block View](docs/architecture_en/05_building_block_view.md) | Level 1 modules & Level 2/3 packages across `:runtime`, `:compiler`, and `:test-harness` |
+| **6** | [Runtime View](docs/architecture_en/06_runtime_view.md) | Stylesheet compilation, zero-copy ingestion, template dispatch, StAX streaming |
+| **7** | [Deployment View](docs/architecture_en/07_deployment_view.md) | JAR artifacts, 3 SPI registrations (XSLT/XPath/`CompilerServices`), JDK 25 / Off-Heap runtime, Loom model |
+| **8** | [Crosscutting Concepts](docs/architecture_en/08_crosscutting_concepts.md) | SoA & Off-Heap FFM, `NamePool`, XDM 3.1 tries, `sealed XPathException`, streamability, `XmlSecurityPolicy`, zero-alloc |
+| **9** | [Architecture Decisions](docs/architecture_en/09_architecture_decisions.md) | ADR-001 to ADR-011 (JEP 484, SoA, NamePool, ANTLR 4, Woodstox, JDK-native UCA, Loom, Basic Scope, FFM Off-Heap, Security, Iterative/Tries) |
+| **10** | [Quality Requirements](docs/architecture_en/10_quality_requirements.md) | Quality tree, W3C/QT3 conformance scenarios, architecture/security gates & 51 JMH benchmarks |
+| **11** | [Risks and Technical Debt](docs/architecture_en/11_risks_and_technical_debt.md) | JVM 64 KB method limit, remaining low-priority technical debts (TD-01/TD-02), system boundaries & hardening phases 36–73 |
+| **12** | [Glossary](docs/architecture_en/12_glossary.md) | Domain and architecture glossary (XDM, SoA, FFM, `XmlSecurityPolicy`, `CharMapTable`, `PersistentSequenceVector`, JEP 484) |
 
 ---
 

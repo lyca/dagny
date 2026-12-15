@@ -1,0 +1,93 @@
+<!-- SPDX-License-Identifier: Apache-2.0
+      https://www.apache.org/licenses/LICENSE-2.0 -->
+
+# 10. Quality Requirements
+
+## 10.1 Quality Tree
+
+The quality tree breaks down the quality goals defined in [Chapter 1](01_introduction_and_goals.md) into concretely measurable sub-characteristics and their verification mechanisms in the repository:
+
+```mermaid
+flowchart TD
+    Q["Dagný Quality"] --> Conf["Specification Conformance"]
+    Q --> Perf["Throughput & Latency"]
+    Q --> Mem["Memory Efficiency & Streaming"]
+    Q --> Conc["Concurrency & Security"]
+    Q --> Maint["Maintainability & Standard API"]
+
+    Conf --> ConfW3C["W3C XSLT 3.0: 100.0%\n(10,915 / 10,915)"]
+    Conf --> ConfQT3["QT3 XPath 3.1: 99.6%\n(20,173 / 20,247)"]
+    Conf --> Gate["ExpectedPassManager\nRegression Gating"]
+
+    Perf --> JMH["8 JMH Benchmarks (51 Methods)\n(vs. Xalan & Saxon-HE 12.5)"]
+    Perf --> LoaderSpeed["CompilerLoadingPerfTest\n>= 1.5x Speedup vs. DOM"]
+    Perf --> O1Dispatch["TemplateDispatchBenchTest\nO(1) Scaling (< 4x at 20x Rules)"]
+    Perf --> StrictBC["StrictBytecodeAuditTest\n(strictBytecodeOnly)"]
+
+    Mem --> SoAFootprint["NodeStoreMemoryBenchTest\n25 B/Node Topology (-39%)"]
+    Mem --> OffHeap["MemorySegmentNodeStore\n(Off-Heap FFM >= 10 MB)"]
+    Mem --> NsHeap["NamespaceHeapOverheadTest\n> 85% Heap & > 99% GC Savings"]
+    Mem --> ZeroAlloc["0 B Steady-State Allocation\n(NamePool & Dispatch)"]
+    Mem --> StreamMem["StreamingLargeFileTest\n> 100 MB XML within -Xmx64m"]
+
+    Conc --> NoTL["0 ThreadLocals & 0 synchronized\n(ScopedValue & ArchitectureMetricsTest)"]
+    Conc --> ChildPool["Lock-Free Child-Overlay NamePool\n& Bounded Static Caches"]
+    Conc --> SecHard["XmlSecurityPolicy & SafeHttpLoader\n(JaxpSecurityHardeningTest)"]
+
+    Maint --> JAXP["JAXP XSLT/XPath SPI & Direct Pipeline\n(Stream/SAX/DOMSource & DOMResult)"]
+    Maint --> Decouple["Strictly Separated :runtime / :compiler\n(CompilerServices ServiceLoader)"]
+    Maint --> BuildGates["Build Quality Gates\njavac -Xlint -Werror, Checkstyle 14.5,\nVerifyFileSizeLimits (0 Violations), JaCoCo 0.8.16"]
+```
+
+---
+
+## 10.2 Measurable Conformance and Quality Scenarios
+
+### 1. W3C & QT3 Conformance Scenarios (Verified)
+
+Both conformance suites execute via [`W3cConformanceTest`](../../test-harness/src/test/java/de/lyca/dagny/harness/w3c/W3cConformanceTest.java) (`@TestFactory`) against the `w3c/xslt30-test` catalog pinned to commit SHA `fddf1cf920087e791f13315d68dfbe874d97dc56`:
+
+| Suite / Gradle Task | Scope & Coverage | Current Result | Duration & JVM Profile | Baseline File |
+| :--- | :--- | :--- | :--- | :--- |
+| **W3C XSLT 3.0** (`:test-harness:w3cTest`) | 233 test sets (Basic + Streaming + HOF + Dynamic Eval + Backwards Compatibility; 6 placeholder sets skipped; `sf-reverse-001` skipped due to confirmed W3C catalog bug) | **10,915 / 10,915 passed (100.0%, 0 failures)** | ~496 s (`-Xmx8g -XX:+UseParallelGC -Xss8m`) | [`expected-pass.txt`](../../test-harness/src/test/resources/expected-pass.txt) |
+| **QT3 XPath 3.1 & F&O** (`:test-harness:qt3Test`) | 419 test sets (converted via `qt3-xslt.zip`; 20,321 catalog entries incl. 74 skipped placeholders; `unicode-90` excluded by default) | **20,173 / 20,247 passed (99.6%, 74 remaining failures)** | ~233 s (`-Xmx8g -XX:+UseParallelGC -Xss8m`) | [`expected-pass-qt3.txt`](../../test-harness/src/test/resources/expected-pass-qt3.txt) |
+| **Unit Tests & Gate Suite** (`:runtime:test`, `:compiler:test`, `:test-harness:test`) | Unit tests + `:test-harness` gates (`ResultAssertionTest`, `StreamingLargeFileMemoryIntegrationTest`, 6 `*BenchmarkTest`s) | **100% passing** | a few seconds | integrated in `gradle_compact.py check` |
+
+### 2. Automated Regression and Performance Scenarios
+
+| Quality Attribute | Concrete Scenario & Measurement Method | Target / Threshold | Automated Check |
+| :--- | :--- | :--- | :--- |
+| **Regression Freedom** | Running `./scripts/gradle_compact.py check` after code changes | **0 regressions** against `expected-pass.txt`; hard build failure (`REGRESSIONS DETECTED`) on violation | [`ExpectedPassManager`](../../test-harness/src/main/java/de/lyca/dagny/harness/w3c/ExpectedPassManager.java) |
+| **SoA Topology Footprint** | Building a `FlatNodeStore` with 10,000 / 100,000 nodes | **25 B/node** vs. 41 B/node baseline (**~39% / ≥ 38%** reduction) | [`NodeStoreMemoryBenchmarkTest`](../../test-harness/src/test/java/de/lyca/dagny/benchmark/NodeStoreMemoryBenchmarkTest.java) |
+| **Namespace Heap Overhead** | XML with dense `xmlns` declarations (`100` / `500` elements) | **< 30 B/element** (pure), **< 20 B/node** (mixed); **> 85%** / **> 75%** heap savings & **> 99%** fewer GC objects vs. `Map<Integer, Map<String, String>>` | [`NamespaceHeapOverheadTest`](../../test-harness/src/test/java/de/lyca/dagny/benchmark/NamespaceHeapOverheadTest.java) |
+| **Steady-State Zero-Allocation** | Repeated `NamePool` lookups, namespace iteration, and template dispatch measured via `ThreadMXBean.getThreadAllocatedBytes` | **0 bytes** allocated on steady-state hot path; **O(1) dispatch scaling** (200 rules vs. 10 rules ratio **< 4.0x**) | [`NamePoolAndNodeStoreBenchmarkTest`](../../test-harness/src/test/java/de/lyca/dagny/benchmark/NamePoolAndNodeStoreBenchmarkTest.java), [`TemplateDispatchBenchmarkTest`](../../test-harness/src/test/java/de/lyca/dagny/benchmark/TemplateDispatchBenchmarkTest.java) |
+| **Loader Throughput & Heap** | Single-pass Woodstox → `FlatNodeStore` vs. 4-pass DOM ingestion (`20` / `100` / `300` templates) | **≥ 50%** lower heap allocation and **≥ 1.5x** throughput speedup | [`CompilerLoadingPerformanceTest`](../../test-harness/src/test/java/de/lyca/dagny/benchmark/CompilerLoadingPerformanceTest.java) |
+| **Streaming Memory Limit** | Transforming a **> 100 MB XML document** (600,000 items) in an isolated child JVM process with **`-Xmx64m -XX:+ExitOnOutOfMemoryError`** | Successful streaming execution without `OutOfMemoryError` (while full tree materialization fails as a negative control) | [`StreamingLargeFileMemoryIntegrationTest`](../../test-harness/src/test/java/de/lyca/dagny/harness/streaming/StreamingLargeFileMemoryIntegrationTest.java) |
+
+### 3. Static Build Quality Gates, Architecture Guards & Test Coverage
+
+| Quality Attribute | Tooling & Configuration | Enforced Standard | Automated Check |
+| :--- | :--- | :--- | :--- |
+| **Strict `javac` Lints** | `-Xlint:all,-serial,-processing,-classfile -Werror` (UTF-8, `-parameters`) on Java 25 LTS | **0 compiler warnings** in all hand-written sources of `:runtime`, `:compiler`, and `:test-harness`; ANTLR 4 artifacts isolated in separate `generatedAntlr` source set (`-Xlint:none`) | [`buildlogic.java-common-conventions.gradle.kts`](../../build-logic/src/main/kotlin/buildlogic.java-common-conventions.gradle.kts), [`compiler/build.gradle.kts`](../../compiler/build.gradle.kts) |
+| **Checkstyle & License Consistency** | Gradle `checkstyle` plugin with **Checkstyle `14.5.0`** (`maxWarnings = 0`, `isIgnoreFailures = false`) | Consistent `SPDX-License-Identifier: Apache-2.0` header (`RegexpHeader`), UTF-8 line endings without tabs, no wildcard/unused/redundant imports, consistent `@Override` annotations, `UpperEll`, `OuterTypeFilename` | [`config/checkstyle/checkstyle.xml`](../../config/checkstyle/checkstyle.xml) |
+| **Architecture File-Size Guard** | Cacheable Gradle task `verifyFileSizeLimits` (hooked into `check`) | Hard limit **850 LOC** on all Java source files (**747** files checked, maximum `847` LOC); [`config/file-size-baseline.txt`](../../config/file-size-baseline.txt) is **completely empty (0 legacy violations)**; new classes stay under 500 LOC | [`VerifyFileSizeLimitsTask`](../../build-logic/src/main/kotlin/VerifyFileSizeLimitsTask.kt), [`config/file-size-baseline.txt`](../../config/file-size-baseline.txt) |
+| **Architecture, Loom & Bytecode Guards** | JUnit 5 architecture and audit tests in `:compiler:test` | **0 `synchronized`** in production code, **0 `:compiler`/ANTLR dependencies** in `:runtime`, **0 misclassified `DynamicError`** for `XPTY*`/`XTTE*`/`XPST*`/`XTSE*`, 100% bytecode hot paths under `TransformOptions.strictBytecodeOnly()` | [`ArchitectureMetricsTest`](../../compiler/src/test/java/de/lyca/dagny/compiler/codegen/ArchitectureMetricsTest.java), [`StrictBytecodeAuditTest`](../../compiler/src/test/java/de/lyca/dagny/compiler/codegen/StrictBytecodeAuditTest.java) |
+| **Security, DOM & Off-Heap Gates** | Dedicated hardening and integration test suites | Enforcement of `FEATURE_SECURE_PROCESSING`, `ACCESS_EXTERNAL_*`, XXE/Billion-Laughs/redirect protection, `DOMSource`/`DOMResult` (including iterative `DomResultWriter`), off-heap FFM `Arena` lifecycle, stack safety at 10,000+ levels, and $O(\log_{32} N)$/`50k` `ArrayItem` scaling | [`JaxpSecurityHardeningTest`](../../compiler/src/test/java/de/lyca/dagny/jaxp/JaxpSecurityHardeningTest.java), [`XmlSecurityPolicyTest`](../../runtime/src/test/java/de/lyca/dagny/runtime/loader/XmlSecurityPolicyTest.java), [`JaxpDomSourceResultTest`](../../compiler/src/test/java/de/lyca/dagny/jaxp/JaxpDomSourceResultTest.java), [`OffHeapTransformTest`](../../compiler/src/test/java/de/lyca/dagny/jaxp/OffHeapTransformTest.java), [`DeepCopyIterativeTest`](../../runtime/src/test/java/de/lyca/dagny/runtime/transform/DeepCopyIterativeTest.java), [`ArrayItemTest`](../../runtime/src/test/java/de/lyca/dagny/runtime/xdm/ArrayItemTest.java) |
+| **Code Coverage Reporting** | Gradle `jacoco` plugin (**JaCoCo `0.8.16`** for Java 25) via `./gradlew test jacocoTestReport` | Generates XML & HTML coverage reports (`build/reports/jacoco/test/`) for `:runtime` (plus broad coverage via `w3cTest`/`qt3Test`) and `:compiler` (excluding `generatedAntlr`); `JacocoTaskExtension` disabled on `w3cTest`/`qt3Test` | [`buildlogic.java-common-conventions.gradle.kts`](../../build-logic/src/main/kotlin/buildlogic.java-common-conventions.gradle.kts), [`test-harness/build.gradle.kts`](../../test-harness/build.gradle.kts) |
+
+---
+
+## 10.3 JMH Benchmark Suite (Comparison vs. JDK Xalan & Saxon-HE 12.5)
+
+In package `de.lyca.dagny.benchmark`, `:test-harness` provides 8 JMH benchmark classes (`jmh-core:1.37`) with a total of **51 `@Benchmark` methods** (`./gradlew :test-harness:jmh`):
+
+| JMH Benchmark Class | Compared Systems / Metric | Unit |
+| :--- | :--- | :--- |
+| [`TransformationBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/TransformationBenchmark.java) | End-to-end transformation (100 `<book>` → HTML): `dagnyDirectBytecodeTransform` vs. `jdkTransformerTransform` vs. `saxonTransformerTransform` | `µs/op` |
+| [`XmlIngestionBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/XmlIngestionBenchmark.java) | XML ingestion (500 `<book>` elements): `dagnyFlatNodeStore` vs. `jdkStandardDom` vs. `saxonTinyTree` | `µs/op` |
+| [`AxisNavigationBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/AxisNavigationBenchmark.java) | Axis traversal (descendant, child, following-sibling, attribute, text): Dagný `AxisNavigator`/`FlatNodeStore` vs. JDK DOM | `µs/op` |
+| [`CompilerLoadingBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/CompilerLoadingBenchmark.java) | Stylesheet loader (`20`/`100`/`300` templates): single-pass Woodstox vs. 4-pass DOM + full `XsltLoader` | `µs/op` |
+| [`NamePoolAndNodeStoreBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/NamePoolAndNodeStoreBenchmark.java) | QName/fingerprint lookup (2,000 QNames) vs. `ConcurrentHashMap<Integer, String>` + namespace iteration | `ns/op` |
+| [`NamespaceHeapBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/NamespaceHeapBenchmark.java) | Loading and namespace iteration under dense `xmlns` declarations (`100`/`500` elements) | `µs/op` |
+| [`NodeStoreMemoryBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/NodeStoreMemoryBenchmark.java) | Construction & topology memory computation at `10,000` / `100,000` nodes | `ms/op` |
+| [`TemplateDispatchBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/TemplateDispatchBenchmark.java) | Dispatch throughput and scaling at `10` / `50` / `200` template rules across tree depth 20 | `ns/op` |
