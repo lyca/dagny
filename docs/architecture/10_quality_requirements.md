@@ -12,28 +12,31 @@ flowchart TD
     Q["Dagný Qualität"] --> Conf["Spezifikationskonformität"]
     Q --> Perf["Durchsatz & Latenz"]
     Q --> Mem["Speichereffizienz & Streaming"]
-    Q --> Conc["Nebenläufigkeit & Loom"]
+    Q --> Conc["Nebenläufigkeit & Security"]
     Q --> Maint["Wartbarkeit & Standard-API"]
 
     Conf --> ConfW3C["W3C XSLT 3.0: 100,0 %\\n(10.915 / 10.915)"]
     Conf --> ConfQT3["QT3 XPath 3.1: 99,6 %\\n(20.173 / 20.247)"]
     Conf --> Gate["ExpectedPassManager\\nRegressions-Gating"]
 
-    Perf --> JMH["8 JMH-Benchmarks\\n(vs. Xalan & Saxon-HE 12.5)"]
+    Perf --> JMH["8 JMH-Benchmarks (51 Methoden)\\n(vs. Xalan & Saxon-HE 12.5)"]
     Perf --> LoaderSpeed["CompilerLoadingPerfTest\\n>= 1,5x Speedup vs. DOM"]
     Perf --> O1Dispatch["TemplateDispatchBenchTest\\nO(1)-Skalierung (< 4x bei 20x Regeln)"]
+    Perf --> StrictBC["StrictBytecodeAuditTest\\n(strictBytecodeOnly)"]
 
     Mem --> SoAFootprint["NodeStoreMemoryBenchTest\\n25 B/Knoten Topologie (-39 %)"]
+    Mem --> OffHeap["MemorySegmentNodeStore\\n(Off-Heap FFM >= 10 MB)"]
     Mem --> NsHeap["NamespaceHeapOverheadTest\\n> 85 % Heap- & > 99 % GC-Ersparnis"]
     Mem --> ZeroAlloc["0 B Steady-State Allokation\\n(NamePool & Dispatch)"]
     Mem --> StreamMem["StreamingLargeFileTest\\n> 100 MB XML bei -Xmx64m"]
 
-    Conc --> NoTL["0 ThreadLocals\\n(ScopedValue<Controller>)"]
-    Conc --> ChildPool["Lock-freier Child-Overlay NamePool"]
+    Conc --> NoTL["0 ThreadLocals & 0 synchronized\\n(ScopedValue & ArchitectureMetricsTest)"]
+    Conc --> ChildPool["Lock-freier Child-Overlay NamePool\\n& begrenzte statische Caches"]
+    Conc --> SecHard["XmlSecurityPolicy & SafeHttpLoader\\n(JaxpSecurityHardeningTest)"]
 
-    Maint --> JAXP["JAXP SPI & Direct Pipeline"]
-    Maint --> Decouple["Strikt getrennte :runtime / :compiler"]
-    Maint --> BuildGates["Build-Quality-Gates\\njavac -Xlint -Werror, Checkstyle 14.5,\\nVerifyFileSizeLimits, JaCoCo 0.8.16"]
+    Maint --> JAXP["JAXP XSLT/XPath SPI & Direct Pipeline\\n(Stream/SAX/DOMSource & DOMResult)"]
+    Maint --> Decouple["Strikt getrennte :runtime / :compiler\\n(CompilerServices ServiceLoader)"]
+    Maint --> BuildGates["Build-Quality-Gates\\njavac -Xlint -Werror, Checkstyle 14.5,\\nVerifyFileSizeLimits (0 Altlasten), JaCoCo 0.8.16"]
 ```
 
 ---
@@ -67,14 +70,16 @@ Beide Konformitätssuiten laufen über [`W3cConformanceTest`](../../test-harness
 | :--- | :--- | :--- | :--- |
 | **Strikte `javac`-Lints** | `-Xlint:all,-serial,-processing,-classfile -Werror` (UTF-8, `-parameters`) auf Java 25 LTS | **0 Compiler-Warnungen** in allen handgeschriebenen Quellen von `:runtime`, `:compiler` und `:test-harness`; ANTLR-4-Artefakte werden im separaten `generatedAntlr`-SourceSet isoliert (`-Xlint:none`) | [`buildlogic.java-common-conventions.gradle.kts`](../../build-logic/src/main/kotlin/buildlogic.java-common-conventions.gradle.kts), [`compiler/build.gradle.kts`](../../compiler/build.gradle.kts) |
 | **Checkstyle & Lizenz-Konsistenz** | Gradle `checkstyle`-Plugin mit **Checkstyle `14.5.0`** (`maxWarnings = 0`, `isIgnoreFailures = false`) | Einheitlicher `SPDX-License-Identifier: Apache-2.0`-Header (`RegexpHeader`), UTF-8-Zeilenende ohne Tabs, keine Wildcard-/ungenutzten/redundanten Imports, konsistente `@Override`-Annotationen, `UpperEll`, `OuterTypeFilename` | [`config/checkstyle/checkstyle.xml`](../../config/checkstyle/checkstyle.xml) |
-| **Architektur-Dateigrößen-Guard** | Cacheable Gradle-Task `verifyFileSizeLimits` (eingehängt in `check`) | Hardlimit **850 LOC** auf allen Java-Quelldateien (`672` Dateien geprüft); 13 historische Bestandsdateien stehen unter striktem No-Growth-Ratchet; neue Klassen bleiben unter 500 LOC | [`VerifyFileSizeLimitsTask`](../../build-logic/src/main/kotlin/VerifyFileSizeLimitsTask.kt), [`config/file-size-baseline.txt`](../../config/file-size-baseline.txt) |
-| **Code-Coverage-Reporting** | Gradle `jacoco`-Plugin (**JaCoCo `0.8.16`** für Java 25) via `./gradlew test jacocoTestReport` | Erzeugt XML- & HTML-Coverage-Reports (`build/reports/jacoco/test/`) für `:runtime` (Unit-Test-Baseline **35,5 %** Line / **35,0 %** Instruction, zuzüglich breiter Abdeckung durch `w3cTest`/`qt3Test`) und `:compiler` (**70,2 %** Line / **68,5 %** Instruction ohne `generatedAntlr`); `JacocoTaskExtension` auf `w3cTest`/`qt3Test` deaktiviert | [`buildlogic.java-common-conventions.gradle.kts`](../../build-logic/src/main/kotlin/buildlogic.java-common-conventions.gradle.kts), [`test-harness/build.gradle.kts`](../../test-harness/build.gradle.kts) |
+| **Architektur-Dateigrößen-Guard** | Cacheable Gradle-Task `verifyFileSizeLimits` (eingehängt in `check`) | Hardlimit **850 LOC** auf allen Java-Quelldateien (**747** Dateien geprüft, Maximum `847` LOC); [`config/file-size-baseline.txt`](../../config/file-size-baseline.txt) ist **vollständig leer (0 Altlasten)**; neue Klassen bleiben unter 500 LOC | [`VerifyFileSizeLimitsTask`](../../build-logic/src/main/kotlin/VerifyFileSizeLimitsTask.kt), [`config/file-size-baseline.txt`](../../config/file-size-baseline.txt) |
+| **Architektur-, Loom- & Bytecode-Guards** | JUnit-5-Architektur- und Audit-Tests in `:compiler:test` | **0 `synchronized`** im Produktionscode, **0 `:compiler`/ANTLR-Abhängigkeiten** in `:runtime`, **0 fehlklassifizierte `DynamicError`** für `XPTY*`/`XTTE*`/`XPST*`/`XTSE*`, 100 % Bytecode-Hot-Paths unter `TransformOptions.strictBytecodeOnly()` | [`ArchitectureMetricsTest`](../../compiler/src/test/java/de/lyca/dagny/compiler/codegen/ArchitectureMetricsTest.java), [`StrictBytecodeAuditTest`](../../compiler/src/test/java/de/lyca/dagny/compiler/codegen/StrictBytecodeAuditTest.java) |
+| **Security-, DOM- & Off-Heap-Gates** | Spezifische Härtungs- und Integrations-Testsuiten | Durchsetzung von `FEATURE_SECURE_PROCESSING`, `ACCESS_EXTERNAL_*`, XXE-/Billion-Laughs-/Redirect-Schutz, `DOMSource`/`DOMResult` (inkl. iterativem `DomResultWriter`), Off-Heap-FFM-`Arena`-Lifecycle sowie Stack-Safety bei 10.000+ Ebenen und $O(\log_{32} N)$/`50k`-`ArrayItem`-Skalierung | [`JaxpSecurityHardeningTest`](../../compiler/src/test/java/de/lyca/dagny/jaxp/JaxpSecurityHardeningTest.java), [`XmlSecurityPolicyTest`](../../runtime/src/test/java/de/lyca/dagny/runtime/loader/XmlSecurityPolicyTest.java), [`JaxpDomSourceResultTest`](../../compiler/src/test/java/de/lyca/dagny/jaxp/JaxpDomSourceResultTest.java), [`OffHeapTransformTest`](../../compiler/src/test/java/de/lyca/dagny/jaxp/OffHeapTransformTest.java), [`DeepCopyIterativeTest`](../../runtime/src/test/java/de/lyca/dagny/runtime/transform/DeepCopyIterativeTest.java), [`ArrayItemTest`](../../runtime/src/test/java/de/lyca/dagny/runtime/xdm/ArrayItemTest.java) |
+| **Code-Coverage-Reporting** | Gradle `jacoco`-Plugin (**JaCoCo `0.8.16`** für Java 25) via `./gradlew test jacocoTestReport` | Erzeugt XML- & HTML-Coverage-Reports (`build/reports/jacoco/test/`) für `:runtime` (zuzüglich breiter Abdeckung durch `w3cTest`/`qt3Test`) und `:compiler` (ohne `generatedAntlr`); `JacocoTaskExtension` auf `w3cTest`/`qt3Test` deaktiviert | [`buildlogic.java-common-conventions.gradle.kts`](../../build-logic/src/main/kotlin/buildlogic.java-common-conventions.gradle.kts), [`test-harness/build.gradle.kts`](../../test-harness/build.gradle.kts) |
 
 ---
 
 ## 10.3 JMH-Benchmark-Suite (Vergleich gegen JDK Xalan & Saxon-HE 12.5)
 
-Im Paket `de.lyca.dagny.benchmark` stellt `:test-harness` 8 JMH-Benchmark-Klassen (`jmh-core:1.37`) mit insgesamt 40 `@Benchmark`-Methoden bereit (`./gradlew :test-harness:jmh`):
+Im Paket `de.lyca.dagny.benchmark` stellt `:test-harness` 8 JMH-Benchmark-Klassen (`jmh-core:1.37`) mit insgesamt **51 `@Benchmark`-Methoden** bereit (`./gradlew :test-harness:jmh`):
 
 | JMH-Benchmark-Klasse | Verglichene Systeme / Messgröße | Einheit |
 | :--- | :--- | :--- |

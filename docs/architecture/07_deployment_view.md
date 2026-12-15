@@ -9,16 +9,18 @@ Dagný wird als schlanke Java-Bibliothek ausgeliefert, die über den regulären 
 
 | Artefakt | Maven-Koordinate | Transitivabhängigkeiten | Zielumgebung |
 | :--- | :--- | :--- | :--- |
-| **`runtime-0.1.0-SNAPSHOT.jar`** | `de.lyca.dagny:runtime` | `com.fasterxml.woodstox:woodstox-core:7.1.0`, `org.codehaus.woodstox:stax2-api:4.2.2` | Laufzeitbibliothek (kann prinzipiell auch separat für `FlatNodeStore`/`XmlSerializer` genutzt werden; für XSLT-Transformationen wird `:compiler` benötigt). |
-| **`compiler-0.1.0-SNAPSHOT.jar`** | `de.lyca.dagny:compiler` | `:runtime`, `org.antlr:antlr4-runtime:4.13.2` | Vollständiger XSLT-3.0-/XPath-3.1-Compiler, JEP-484-Backend und JAXP-SPI-Provider (`META-INF/services/javax.xml.transform.TransformerFactory`). |
+| **`runtime-0.1.0-SNAPSHOT.jar`** | `de.lyca.dagny:runtime` | `com.fasterxml.woodstox:woodstox-core:7.1.0`, `org.codehaus.woodstox:stax2-api:4.2.2` | Laufzeitbibliothek (kann prinzipiell auch separat für `FlatNodeStore`/`MemorySegmentNodeStore`/`XmlSerializer` genutzt werden; für XSLT-Transformationen wird `:compiler` benötigt). |
+| **`compiler-0.1.0-SNAPSHOT.jar`** | `de.lyca.dagny:compiler` | `:runtime`, `org.antlr:antlr4-runtime:4.13.2` | Vollständiger XSLT-3.0-/XPath-3.1-Compiler, JEP-484-Backend sowie JAXP-SPI-Provider (`TransformerFactory`, `XPathFactory`) und `CompilerServices`-Bridge. |
 | **`test-harness-0.1.0-SNAPSHOT.jar`** | `de.lyca.dagny:test-harness` | `:compiler`, `:runtime`, `jmh-core:1.37`, `Saxon-HE:12.5` | Nur für Konformitätsprüfungen (`w3cTest`, `qt3Test`) und JMH-Benchmarks; **nicht** für Produktions-Deployments. |
 
-### SPI-Registrierung
-Die Datei [`compiler/src/main/resources/META-INF/services/javax.xml.transform.TransformerFactory`](../../compiler/src/main/resources/META-INF/services/javax.xml.transform.TransformerFactory) registriert:
-```text
-de.lyca.dagny.jaxp.DagnyTransformerFactory
-```
-Damit erkennt `javax.xml.transform.TransformerFactory.newInstance()` Dagný automatisch über Java `ServiceLoader`, sobald `:compiler` im Classpath liegt. Ein separates `XPathFactory`-SPI ist aktuell nicht registriert.
+### SPI-Registrierungen (`META-INF/services`)
+Das Artefakt `:compiler` registriert drei `ServiceLoader`-Provider:
+
+| SPI-Datei | Implementierung | Zweck |
+| :--- | :--- | :--- |
+| [`META-INF/services/javax.xml.transform.TransformerFactory`](../../compiler/src/main/resources/META-INF/services/javax.xml.transform.TransformerFactory) | `de.lyca.dagny.jaxp.DagnyTransformerFactory` | Automatische Erkennung über `TransformerFactory.newInstance()` (XSLT 3.0). |
+| [`META-INF/services/javax.xml.xpath.XPathFactory`](../../compiler/src/main/resources/META-INF/services/javax.xml.xpath.XPathFactory) | `de.lyca.dagny.jaxp.DagnyXPathFactory` | Automatische Erkennung über `XPathFactory.newInstance()` für DOM und natives `NodeStore`-Modell (XPath 3.1). |
+| [`META-INF/services/de.lyca.dagny.runtime.transform.CompilerServices$Provider`](../../compiler/src/main/resources/META-INF/services/de.lyca.dagny.runtime.transform.CompilerServices$Provider) | `de.lyca.dagny.compiler.codegen.CompilerRuntimeBridge` | Entkoppelte Laufzeit-Bindung dynamischer Compiler-Dienste (`xsl:evaluate`, `fn:transform`, Streaming-Navigation) ohne `:compiler`-Referenzen in `:runtime`. |
 
 ---
 
@@ -26,10 +28,10 @@ Damit erkennt `javax.xml.transform.TransformerFactory.newInstance()` Dagný auto
 
 | Parameter | Vorgabe / Empfehlung | Hintergrund |
 | :--- | :--- | :--- |
-| **JDK-Version** | **Java 25 LTS** (final, ohne `--enable-preview`) | Erforderlich für `java.lang.classfile` (JEP 484), `ScopedValue` und `defineHiddenClassWithClassData`. |
-| **GC & Heap (Standard)** | G1GC / ZGC / ParallelGC; ab `-Xmx64m` für Streaming-Workloads | `FlatNodeStore` minimiert langlebige Heap-Objekte und reduziert GC-Scan-Zeiten erheblich. |
-| **Stack-Größe (`-Xss`)** | Standard-Stack ausreichend; `-Xss8m` für extrem tief verschachtelte W3C-/QT3-Testfälle | Tief rekursive Stylesheets (z. B. `fn:deep-equal` oder Rekursionstests im Katalog) profitieren im Testbetrieb von `-Xss8m` und `-XX:+UseParallelGC` (siehe `test-harness/build.gradle.kts`). |
-| **Hidden-Class-Metaspace** | Standard-Metaspace; automatische Entladung über GC | Pro kompiliertem Stylesheet entsteht eine Hidden Class (`GeneratedStylesheet_<N>`). Da keine statischen Caches auf generierte Klassen verweisen, werden ungenutzte `CompiledStylesheet`-Klassen durch den GC freigegeben. |
+| **JDK-Version** | **Java 25 LTS** (final, ohne `--enable-preview`) | Erforderlich für `java.lang.classfile` (JEP 484), `java.lang.foreign` (FFM), `ScopedValue`, `Gatherers` (JEP 485) und `defineHiddenClassWithClassData`. |
+| **GC, Heap & Off-Heap** | G1GC / ZGC / ParallelGC; ab `-Xmx64m` für Streaming; Off-Heap-Schwelle über `-Ddagny.nodestore.offheap.thresholdBytes` (Default: `10485760` = 10 MB) | `FlatNodeStore` minimiert langlebige Heap-Objekte; Dokumente oberhalb der Schwelle werden automatisch in ein natives [`MemorySegmentNodeStore`](../../runtime/src/main/java/de/lyca/dagny/runtime/nodestore/MemorySegmentNodeStore.java) (FFM `Arena`) ausgelagert und deterministisch am Transformationsende freigegeben. |
+| **Stack-Größe (`-Xss`)** | Standard-Stack für reguläre und sehr tiefe Dokumente ausreichend; `-Xss8m` im Testbetrieb für tief rekursive Stylesheets | Sämtliche Laufzeit-Baumtraversierungen (`NodeDeepEqual`, `AccumulatorRuntime`, `CopyNodeStoreHelper`, `DocumentKeyIndex`, JSON↔XML, `DomResultWriter`) arbeiten iterativ und stack-sicher; `-Xss8m` in `test-harness/build.gradle.kts` deckt lediglich tief rekursive XSLT-Templates/Funktionen im W3C-/QT3-Katalog ab. |
+| **Hidden-Class-Metaspace & Caches** | Standard-Metaspace; automatische Entladung über GC; alle statischen Caches sind hart begrenzt | Pro kompiliertem Stylesheet entsteht eine Hidden Class (`GeneratedStylesheet_<N>`). Da keine statischen Caches auf generierte Klassen verweisen und alle Runtime-Caches feste Obergrenzen besitzen (`WoodstoxFactoryCache` ≤ 64, `XPathRegexCache` ≤ 512, `CollationRegistry.DYNAMIC_CACHE` ≤ 1024), bleibt der Speicherbedarf langfristig stabil. |
 
 ---
 
@@ -55,8 +57,8 @@ flowchart TB
         T1["DagnyTransformer"]
         C1["Controller + DynamicContext\n(ScopedValue Controller.CURRENT)"]
         F1["FrameManager / Frame.slots[] /\nControllerExecutionStacks"]
-        Store1["FlatNodeStore (Input A)\n+ Child-Overlay NamePool"]
-        Ser1["XmlSerializer (Output A)"]
+        Store1["FlatNodeStore / MemorySegmentNodeStore\n(Input A) + Child-Overlay NamePool"]
+        Ser1["XmlSerializer / DomResultWriter (Output A)"]
         T1 --> C1
         C1 --> F1
         C1 --> Store1
@@ -67,8 +69,8 @@ flowchart TB
         T2["DagnyTransformer"]
         C2["Controller + DynamicContext\n(ScopedValue Controller.CURRENT)"]
         F2["FrameManager / Frame.slots[] /\nControllerExecutionStacks"]
-        Store2["FlatNodeStore (Input B)\n+ Child-Overlay NamePool"]
-        Ser2["XmlSerializer (Output B)"]
+        Store2["FlatNodeStore / MemorySegmentNodeStore\n(Input B) + Child-Overlay NamePool"]
+        Ser2["XmlSerializer / DomResultWriter (Output B)"]
         T2 --> C2
         C2 --> F2
         C2 --> Store2
@@ -80,7 +82,7 @@ flowchart TB
 ```
 
 ### Garantien für Virtual Threads & Parallelität
-1. **Null `ThreadLocal`s im gesamten Produktcode:** Eine Codebase-weite Prüfung über `:runtime` und `:compiler` bestätigt **0 `ThreadLocal`-Instanzen**. Dagný umgeht damit das bekannte Virtual-Thread-Anti-Pattern (ThreadLocal-Memory-Bloat bei Millionen kurzlebiger Virtual Threads und Vererbungsprobleme bei Sub-Tasks).
-2. **`ScopedValue<Controller>` als Ausführungsanker:** Sowohl `DagnyTransformer.transform(...)` als auch `CompiledStylesheet.transform(...)` binden den aktuellen [`Controller`](../../runtime/src/main/java/de/lyca/dagny/runtime/transform/Controller.java) lexikalisch über `ScopedValue.where(Controller.CURRENT, controller)`. Der Zustand ist exakt auf die Dauer der Transformation begrenzt und automatisch an diesen Ausführungs-Scope gebunden.
-3. **Lock-freier `NamePool` im Hot-Path:** Jeder Kompilierungs- und Transformationslauf kann über `namePool.createChildPool()` einen isolierten Overlay-Pool beziehen. Lesezugriffe auf gemeinsame Namen im Eltern-Pool bleiben vollständig synchronisationsfrei; neue dynamische QNames werden lokal allokiert und nach Ende der Transformation mit dem Dokument entsorgt.
-4. **Wiederverwendbare `Templates`:** Eine einmal kompilierte `DagnyTemplates`-Instanz wird im Anwendungsbetrieb idealerweise als Singleton oder im Cache gehalten und bedient beliebig viele parallele `newTransformer()`-Aufrufe ohne Mutex oder Synchronisation auf Transformationsebene.
+1. **0 `ThreadLocal`s & 0 `synchronized` im gesamten Produktionscode:** Statische Architektur-Gates ([`ArchitectureMetricsTest`](../../compiler/src/test/java/de/lyca/dagny/compiler/codegen/ArchitectureMetricsTest.java)) garantieren **0 `synchronized`**-Blöcke/-Methoden und **0 `ThreadLocal`-Instanzen** in `:runtime` und `:compiler`. Dagný vermeidet damit sowohl Virtual-Thread-Pinning auf Carrier-Threads als auch ThreadLocal-Memory-Bloat; punktuelle Synchronisation erfolgt ausschließlich lock-frei (`AtomicReference`, `ConcurrentHashMap`, lock-freie Generationsrotation in `XPathRegexCache`) oder über `ReentrantLock`.
+2. **`ScopedValue` als Ausführungsanker:** Sowohl `DagnyTransformer.transform(...)` als auch `CompiledStylesheet.transform(...)` binden den aktuellen [`Controller`](../../runtime/src/main/java/de/lyca/dagny/runtime/transform/Controller.java) über `ScopedValue.where(Controller.CURRENT, controller)` sowie isolierte Package-Registries über `PackageRegistry.CURRENT`. Der Zustand ist exakt auf die Dauer der Transformation begrenzt; [`TransformResourceTracker`](../../runtime/src/main/java/de/lyca/dagny/runtime/transform/TransformResourceTracker.java) schließt temporäre Off-Heap-`Arena`s am Ende deterministisch.
+3. **Lock-freier `NamePool` im Hot-Path:** Jeder Kompilierungs- und Transformationslauf bezieht über `namePool.createChildPool()` einen isolierten Overlay-Pool. Lesezugriffe auf gemeinsame Namen im Eltern-Pool bleiben vollständig synchronisationsfrei; neue dynamische QNames werden lokal allokiert und nach Ende der Transformation mit dem Dokument entsorgt.
+4. **Wiederverwendbare `Templates` & Factory-Isolation:** Eine einmal kompilierte `DagnyTemplates`-Instanz bedient beliebig viele parallele `newTransformer()`-Aufrufe ohne Mutex; auch `DagnyTransformerFactory` hält seinen Sicherheitszustand lock-frei in `AtomicReference<SecurityState>` und propagiert unveränderliche `PackageRegistry`-Snapshots statt globaler Singletons.

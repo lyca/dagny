@@ -7,9 +7,9 @@ Dieses Kapitel dokumentiert die übergreifenden technischen Konzepte, die `:runt
 
 ---
 
-## 8.1 Struct-of-Arrays-(SoA)-Speicherlayout im `FlatNodeStore`
+## 8.1 Struct-of-Arrays-(SoA)-Speicherlayout (`FlatNodeStore` & Off-Heap `MemorySegmentNodeStore`)
 
-[`FlatNodeStore`](../../runtime/src/main/java/de/lyca/dagny/runtime/nodestore/FlatNodeStore.java) ersetzt den klassischen Objektgraphen eines DOM durch parallele, in Dokumentordnung indizierte Primitive-Arrays (`nodeId` von `0` bis `nodeCount - 1`, `NULL_NODE = -1`):
+[`FlatNodeStore`](../../runtime/src/main/java/de/lyca/dagny/runtime/nodestore/FlatNodeStore.java) und sein natives Off-Heap-Pendant [`MemorySegmentNodeStore`](../../runtime/src/main/java/de/lyca/dagny/runtime/nodestore/MemorySegmentNodeStore.java) ersetzen den klassischen Objektgraphen eines DOM durch parallele, in Dokumentordnung indizierte Primitiv-Spalten (`nodeId` von `0` bis `nodeCount - 1`, `NULL_NODE = -1`):
 
 ```mermaid
 flowchart LR
@@ -44,11 +44,12 @@ flowchart LR
 3. **Inline-Attributspeicherung:**
    - Attribute eines Elements liegen unmittelbar hinter `elemId` (`elemId + 1, ...`) mit `parent[attrId] = elemId`, `nodeKind[attrId] = NodeKind.ATTRIBUTE` und `subtreeEnd[attrId] = attrId`.
    - `firstAttribute[elemId]` zeigt auf das erste Attribut (oder `-1`); `getNextAttribute(attrId)` inkrementiert schlicht um `1`, solange `parent` und `NodeKind.ATTRIBUTE` übereinstimmen. `getFirstChild(elemId)` überspringt dieses kompakte Attributband linear bis zum ersten Nicht-Attribut.
-4. **Zero-Copy-Textspeicherung:**
-   - Alle Text-/Attribut-/Kommentar-Zeichen stehen lückenlos in `char[] textBuffer`. Der Bereich `[textOffset[id], textOffset[id + 1])` wird bei Bedarf über [`CharSequenceSlice`](../../runtime/src/main/java/de/lyca/dagny/runtime/nodestore/CharSequenceSlice.java) ohne `String`-Kopie exponiert.
-5. **Lazy Virtual Namespace Nodes (`VIRTUAL_NS_BIT`):**
-   - Im Dokument werden ausschließlich **explizite** `xmlns`-Deklarationen pro Knoten über `nsDeclStart`, `nsDeclCount`, `nsPrefixCodes`, `nsUriCodes` gespeichert (>85 % Heap-Ersparnis gegenüber `Map<Integer, Map<String, String>>`).
-   - Erst beim Zugriff auf die `namespace::`-Achse materialisiert `getOrCreateVirtualNamespaces(elemId)` (geschützt durch `virtualNsLock`) die in-scope-Namespaces entlang `parent[curr]`, ergänzt implizites `xml`, filtert Undeclarationen (`URI_NONE`) heraus und vergibt virtuelle IDs der Form `0x4000_0000 | nsIndex` (`VIRTUAL_NS_BIT`).
+4. **Zero-Copy-Textspeicherung & Off-Heap FFM-Tier:**
+   - Im Heap-Modus stehen alle Text-/Attribut-/Kommentar-Zeichen lückenlos in `char[] textBuffer` und werden über [`CharSequenceSlice`](../../runtime/src/main/java/de/lyca/dagny/runtime/nodestore/CharSequenceSlice.java) ohne `String`-Kopie exponiert.
+   - Überschreitet ein Dokument beim Laden `dagny.nodestore.offheap.thresholdBytes` (Default `10 MB`), schaltet [`AdaptiveNodeStoreBuilder`](../../runtime/src/main/java/de/lyca/dagny/runtime/nodestore/AdaptiveNodeStoreBuilder.java) transparent auf [`MemorySegmentNodeStoreBuilder`](../../runtime/src/main/java/de/lyca/dagny/runtime/nodestore/MemorySegmentNodeStoreBuilder.java) um und packt alle Topologie-Spalten und den Textpuffer über [`OffHeapLayout`](../../runtime/src/main/java/de/lyca/dagny/runtime/nodestore/OffHeapLayout.java) in ein natives `java.lang.foreign.MemorySegment` (`OffHeapCharSequenceSlice`, `OffHeapMetadataHelper`). Die `Arena` wird am Ende der Transformation deterministisch über [`TransformResourceTracker`](../../runtime/src/main/java/de/lyca/dagny/runtime/transform/TransformResourceTracker.java) (mit `Cleaner`-Sicherheitsnetz für langlebige/geteilte Stores) freigegeben.
+5. **Lazy Virtual Namespace Nodes (`VIRTUAL_NS_BIT`) & $O(N)$-Deklarations-Iteration:**
+   - Im Dokument werden ausschließlich **explizite** `xmlns`-Deklarationen pro Knoten über `nsDeclStart`, `nsDeclCount`, `nsPrefixCodes`, `nsUriCodes` gespeichert (>85 % Heap-Ersparnis gegenüber `Map<Integer, Map<String, String>>`); `NodeStore.forEachDeclaredNamespace(...)` ermöglicht $O(N)$-Serialisierung/Kopieren ohne Allokation.
+   - Erst beim Zugriff auf die `namespace::`-Achse materialisiert [`VirtualNamespaceCache`](../../runtime/src/main/java/de/lyca/dagny/runtime/nodestore/VirtualNamespaceCache.java) (über `ReentrantLock` statt `synchronized`) die in-scope-Namespaces entlang `parent[curr]`, ergänzt implizites `xml`, filtert Undeclarationen (`URI_NONE`) heraus und vergibt virtuelle IDs der Form `0x4000_0000 | nsIndex` (`VIRTUAL_NS_BIT`).
 
 ---
 
@@ -136,18 +137,19 @@ classDiagram
     FunctionItem <|.. ArrayItem
 ```
 
-- **Persistente Collections:**
-  - [`MapItem`](../../runtime/src/main/java/de/lyca/dagny/runtime/xdm/MapItem.java) implementiert `FunctionItem` (Arity 1) über einen persistenten **32-Way Hash Array Mapped Trie (HAMT)** (`EmptyNode`, `LeafNode`, `BitmapNode` mit 5-Bit-Partitionierung, `CollisionNode`). Schlüsselvergleiche nutzen `ItemKey` mit exakter `op:same-key`-Semantik (inkl. NaN, ±0.0, numerischer Typübergreifung und Zeitzonen-Unterscheidung).
-  - [`ArrayItem`](../../runtime/src/main/java/de/lyca/dagny/runtime/xdm/ArrayItem.java) implementiert `FunctionItem` (Arity 1) mit 1-basierter Indizierung und `FOAY0001`-Grenzenprüfung.
+- **Persistente Collections & Primitive Schlüsselindizes:**
+  - [`MapItem`](../../runtime/src/main/java/de/lyca/dagny/runtime/xdm/MapItem.java) implementiert `FunctionItem` (Arity 1) über einen versiegelten persistenten **32-Way Hash Array Mapped Trie (HAMT)** (`sealed interface MapHamtNode`: `EmptyNode`, `LeafNode`, `BitmapNode` mit 5-Bit-Partitionierung, `CollisionNode`) inkl. allokationsfreiem numerischem Hashing und nicht-materialisierendem `equals`/`hashCode`. Schlüsselvergleiche nutzen `ItemKey` mit exakter `op:same-key`-Semantik (inkl. NaN, ±0.0, numerischer Typübergreifung und Zeitzonen-Unterscheidung).
+  - [`ArrayItem`](../../runtime/src/main/java/de/lyca/dagny/runtime/xdm/ArrayItem.java) implementiert `FunctionItem` (Arity 1) mit 1-basierter Indizierung (`FOAY0001`-Grenzenprüfung) auf Basis eines persistenten **32-Way Bitmapped Vector Trie** ([`PersistentSequenceVector`](../../runtime/src/main/java/de/lyca/dagny/runtime/xdm/PersistentSequenceVector.java)), sodass `array:append`, `array:put` und `array:subarray` in $O(\log_{32} N)$ statt $O(N)$ arbeiten.
+  - Einheitliche Schlüssel- und Knotenindizes nutzen [`XdmKeyIndex`](../../runtime/src/main/java/de/lyca/dagny/runtime/transform/XdmKeyIndex.java) auf primitiver `IntObjectHashMap` (`fn:distinct-values`, `xsl:for-each-group`, `xsl:key`) sowie lazy iterative [`DocumentKeyIndex`](../../runtime/src/main/java/de/lyca/dagny/runtime/key/DocumentKeyIndex.java) / [`DocumentIdIndex`](../../runtime/src/main/java/de/lyca/dagny/runtime/key/DocumentIdIndex.java) mit primitiven `IntBucket`s und kanonischer `NodeSequence.ofCanonical(...)`.
 - **Sequence-Type-Matching & Function-Coercion:**
-  - [`SequenceType`](../../runtime/src/main/java/de/lyca/dagny/runtime/type/SequenceType.java) paart `ItemType` (`AnyItemType`, `AtomicItemType`, `ElementTest`, `AttributeTest`, `DocumentTest`, `MapTest`, `ArrayTest`, `FunctionTest`, `TypedFunctionTest`, …) mit `Occurrence` (`EMPTY`, `EXACTLY_ONE`, `ZERO_OR_ONE`, `ZERO_OR_MORE`, `ONE_OR_MORE`).
+  - [`SequenceType`](../../runtime/src/main/java/de/lyca/dagny/runtime/type/SequenceType.java) paart `ItemType` (`AnyItemType`, `AtomicItemType`, `ElementTest`, `AttributeTest`, `DocumentTest`, `MapTest`, `ArrayTest`, `FunctionTest`, `TypedFunctionTest`, …) mit `Occurrence` (`EMPTY`, `EXACTLY_ONE`, `ZERO_OR_ONE`, `ZERO_OR_MORE`, `ONE_OR_MORE`); alle statischen `SequenceType`- und `SingleType`-Checks werden in `XPathTypeBytecodeCompiler` zu 100 % zur Compile-Zeit vorgebunden.
   - `TypedFunctionTest.isSubtypeOf(...)` prüft **kontravariante Parametertypen** und **kovarianten Rückgabetyp** gemäß XPath 3.1 §2.5.6; [`XdmCoercion`](../../runtime/src/main/java/de/lyca/dagny/runtime/xdm/XdmCoercion.java) und [`XsCastHelper`](../../runtime/src/main/java/de/lyca/dagny/runtime/xdm/XsCastHelper.java) kapseln EBV (`FORG0006`), Atomisierung (`FOTY0013` für Funktionen) und Schema-Casts (`XPST0080`/`XPST0051`/`FORG0001`).
 
 ---
 
 ## 8.4 W3C-Fehlerbehandlung & Transaktionales `xsl:try` / `xsl:catch`
 
-- **Typsichere Fehlerhierarchie:** [`XsltException`](../../runtime/src/main/java/de/lyca/dagny/runtime/error/XsltException.java) erweitert `RuntimeException` und trägt einen [`StructuredQName`](../../runtime/src/main/java/de/lyca/dagny/runtime/error/StructuredQName.java) (automatische Zuordnung 8-stelliger Codes wie `XTSE3430`, `XTDE0540`, `XPTY0004`, `FOER0000` in den Namespace `http://www.w3.org/2005/xqt-errors`), eine `SourceLocation`, ein optionales `Sequence errorObject` sowie das Flag `catchable`. Das versiegelte [`XPathException`](../../runtime/src/main/java/de/lyca/dagny/runtime/error/XPathException.java) unterteilt in `StaticError` (`XsltStaticError`), `DynamicError` (`XsltDynamicError`, `XdmException`) und `TypeError` (`XsltTypeError`).
+- **Einheitliche versiegelte Fehlerhierarchie:** [`XPathException`](../../runtime/src/main/java/de/lyca/dagny/runtime/error/XPathException.java) (erweitert `RuntimeException`) ist die alleinige, strikt `sealed` W3C-Fehlerwurzel und unterteilt exakt in die drei `final`-Subklassen [`StaticError`](../../runtime/src/main/java/de/lyca/dagny/runtime/error/StaticError.java) (`XTSE*`/`XPST*`), [`DynamicError`](../../runtime/src/main/java/de/lyca/dagny/runtime/error/DynamicError.java) (`XTDE*`/`XPDY*`/`FO*`) und [`TypeError`](../../runtime/src/main/java/de/lyca/dagny/runtime/error/TypeError.java) (`XPTY*`/`XTTE*`/`FOTY*`). Jede Exception trägt einen [`StructuredQName`](../../runtime/src/main/java/de/lyca/dagny/runtime/error/StructuredQName.java) (automatische Zuordnung 8-stelliger Codes in `http://www.w3.org/2005/xqt-errors`), eine lazy aufgelöste `SourceLocation` (via Multi-Modul-[`SourceLocationResolver`](../../runtime/src/main/java/de/lyca/dagny/runtime/error/SourceLocationResolver.java) + `LineNumberTable`/`StackWalker`), ein optionales `Sequence errorObject` sowie das Flag `catchable`. [`ArchitectureMetricsTest`](../../compiler/src/test/java/de/lyca/dagny/compiler/codegen/ArchitectureMetricsTest.java) erzwingt automatisiert, dass keine `XPTY*`/`XTTE*`/`XPST*`/`XTSE*`-Codes als `DynamicError` geworfen werden.
 - **Transaktionale `xsl:try`/`xsl:catch`-Semantik:** [`TryScopeManager`](../../runtime/src/main/java/de/lyca/dagny/runtime/transform/TryScopeManager.java) und [`TryScope`](../../runtime/src/main/java/de/lyca/dagny/runtime/transform/TryScope.java) garantieren atomare Output- und Stack-Konsistenz:
   1. **Eintritt (`enterTryScope`):** Bei `rollback-output="yes"` wird ein `CaptureSerializer`-Puffer vorgeschaltet; zusätzlich sichert `Controller.captureStackSnapshot()` die exakten Tiefen aller `ControllerExecutionStacks` und den aktuellen `contentMutationCount` des Ziel-Serializers.
   2. **Commit (`commitTryScope`):** Überträgt gepufferte Ausgaben in den äußeren Serializer und propagiert geöffnete `xsl:result-document`-URIs an umschließende `TryScope`s.
@@ -182,3 +184,22 @@ flowchart LR
   - `Motionless`: Verbraucht keine weiteren Events des Vorwärts-Cursors (z. B. `@attr`, `name()`, `ancestor::*/@id`).
   - `Consuming`: Schreitet genau einmal vorwärts durch den Stream (z. B. `child::*`, `xsl:apply-templates`, `xsl:value-of select="."`).
   - `FreeRanging`: Würde mehrfache Durchläufe oder Rückwärtsnavigation über Stream-Inhalte verlangen → im Streaming unzulässig (`XTSE3430`).
+
+---
+
+## 8.6 XML-Sicherheit & Netzwerk-Härtung (`XmlSecurityPolicy` & `SafeHttpLoader`)
+
+Sämtliche externen und internen XML-, Stylesheet-, Text-, JSON- und Streaming-Ladevorgänge laufen durch eine einheitliche, unveränderliche Sicherheits-Policy:
+
+- **[`XmlSecurityPolicy`](../../runtime/src/main/java/de/lyca/dagny/runtime/loader/XmlSecurityPolicy.java):** Kapselt `accessExternalDtd`, `accessExternalStylesheet`, `accessExternalResources`, `maxEntityCount`, `maxEntityDepth` und `maxAttributeSize`. Zwei vordefinierte Profile — `DEFAULT` (`10_000` Entities / Tiefe `64`) und `STRICT_SECURE` (`1_000` / `16`, externe DTDs/Stylesheets/Ressourcen gesperrt, aktiviert durch `XMLConstants.FEATURE_SECURE_PROCESSING = true`) — steuern konsistent `XmlTreeLoader`, `StreamingSourceRuntime`, `SourceDocumentLoader`, `UnparsedTextRuntime`, `SerializationParameterParser`, `DagnyXPathInputResolver`, `ModuleReader`, `ModuleIncludeHelper` und `TransformFunctionRuntime`.
+- **[`WoodstoxFactoryCache`](../../runtime/src/main/java/de/lyca/dagny/runtime/loader/WoodstoxFactoryCache.java):** Cacht unveränderliche, thread-sichere `WstxInputFactory`-Instanzen je `(Mode, XmlSecurityPolicy)` (hart begrenzt auf 64 Custom-Policies) und konfiguriert `DtdMetadata.createDtdResolver(policy)` gegen XXE- und Billion-Laughs-Angriffe.
+- **[`SafeHttpLoader`](../../runtime/src/main/java/de/lyca/dagny/runtime/loader/SafeHttpLoader.java):** Ersetzt sämtliche rohen `URL.openStream()`-Aufrufe (0 direkte Aufrufe im Produktionscode) durch kontrolliertes HTTP/HTTPS-Laden mit expliziten Connect-/Read-Timeouts, maximal 5 Redirects und Per-Hop-Protokollprüfung gegen die aktive `XmlSecurityPolicy`.
+
+---
+
+## 8.7 Zero-Allocation-Hot-Paths, Iterative Traversierungen & Begrenzte Caches
+
+- **Zero-Alloc Serialisierung:** [`XmlTextEscaper`](../../runtime/src/main/java/de/lyca/dagny/runtime/serializer/XmlTextEscaper.java), `JsonSerializationSupport` und `HtmlSerializationSupport` schreiben unveränderte Zeichenspannen im Block statt zeichenweise und ersetzen `Map<Integer, String>`-Lookups bei `xsl:character-map` durch [`CharMapTable`](../../runtime/src/main/java/de/lyca/dagny/runtime/serializer/CharMapTable.java) (128-Bit-ASCII-Bitmaske + offene Adressierung). `XmlNamespaceTracker` und `CaptureNamespaceStack` nutzen flache Primitiv-/Array-Stacks; `DomResultWriter` nutzt Copy-on-Write für Namespace-Scoping.
+- **Lineare Algorithmen & Zero-Sort-Pfade:** UCA-Substring-Suche läuft in $O(N+M)$ über KMP ([`UcaSubstringMatcher`](../../runtime/src/main/java/de/lyca/dagny/runtime/collation/UcaSubstringMatcher.java), `UcaCollationUnits`, `UcaNumericRunMatcher`) und lock-freier `ByteList` in `UcaCollationKeyBuilder`; monotone Achsen in `PathRuntimeHelper` und `AxisNavigator.select` überspringen Sortierung und Deduplizierung.
+- **Iterative, stack-sichere Baumtraversierungen:** `NodeDeepEqual`, `AccumulatorRuntime` (mit dichtem `Sequence[]`), `CopyNodeStoreHelper`, `RuntimeCopyAndAttributeHelper`, `NodeCopyAndSnapshotFunctions`, `DocumentKeyIndex`, `DocumentIdIndex`, `JsonParser`, `JsonToXmlConverter` (direkt auf `FlatNodeStoreBuilder` ohne XML-Re-Parsing), `XmlToJsonConverter` und `DomResultWriter` arbeiten vollständig iterativ ohne Call-Stack-Wachstum proportional zur Baumtiefe.
+- **Begrenzte statische Caches:** Alle globalen Caches besitzen feste Obergrenzen und sind frei von `synchronized`: `WoodstoxFactoryCache` (≤ 64), [`XPathRegexCache`](../../runtime/src/main/java/de/lyca/dagny/runtime/fn/regex/XPathRegexCache.java) (≤ 512 mit lock-freier Generationsrotation, gemeinsam genutzt von `fn:matches`/`replace`/`tokenize`/`analyze-string` und `xsl:analyze-string`) sowie `CollationRegistry.DYNAMIC_CACHE` (≤ 1024).

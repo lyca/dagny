@@ -23,8 +23,8 @@ sequenceDiagram
     participant Compiler as BytecodeCompiler (JEP 484)
     participant JVM as MethodHandles.Lookup (Hidden Class)
 
-    App->>Loader: load(source, baseUri) [ScopedValue: CURRENT_CAPABILITIES]
-    Loader->>Reader: readModule(source, parseContext)
+    App->>Loader: load(source, baseUri, CompileOptions) [ScopedValue: CURRENT_CAPABILITIES, PackageRegistry.CURRENT]
+    Loader->>Reader: readModule(source, parseContext, XmlSecurityPolicy)
     Note over Reader: XmlTreeLoader -> FlatNodeStore\nPräprozessor: use-when, static params/vars, _shadow-Attribute
     Reader-->>Resolver: Modul-Baum + attributeOverrides
 
@@ -51,30 +51,30 @@ sequenceDiagram
 
 ### Wichtige Laufzeitinvarianten beim Kompilieren
 - **Vorverarbeitung vor Modellbau:** `ModuleReader` wertet `static` Parameter/Variablen in Dokumentordnung sowie `use-when`-Ausdrücke und Shadow-Attribute (`_attr`) bereits auf dem geparsten `FlatNodeStore` des Stylesheets aus, bevor `ModelBuilder` den typisierten [`Stylesheet`](../../compiler/src/main/java/de/lyca/dagny/compiler/xslt/model/Stylesheet.java)-Record konstruiert.
-- **Package-Sichtbarkeiten:** `PackageLinker` löst SemVer-Versionsbereiche (`VersionRanges`) über `PackageRegistry` auf und wendet `xsl:accept`/`xsl:override`/`xsl:expose` strikt vor der statischen Prüfung (`XTSE*`) an.
-- **Hidden-Class-Konstantenpool:** Alle nicht-primitiven Compile-Time-Artefakte (`Executable`, Fallback-`XPathNode`s, `Pattern`, `AttributeValueTemplate`, Namespace-Maps) werden im [`StylesheetConstantPool`](../../compiler/src/main/java/de/lyca/dagny/compiler/codegen/StylesheetConstantPool.java) gesammelt und als `ClassData` über `ConstantDescs.BSM_CLASS_DATA_AT` per `ldc` geladen.
+- **Package-Sichtbarkeiten & Isolation:** `PackageLinker` löst SemVer-Versionsbereiche (`VersionRanges`) über einen unveränderlichen, pro Factory erzeugten `PackageRegistry`-Snapshot (`ScopedValue: PackageRegistry.CURRENT`) auf und wendet `xsl:accept`/`xsl:override`/`xsl:expose` strikt vor der statischen Prüfung (`XTSE*`) an.
+- **Hidden-Class-Konstantenpool:** Alle nicht-primitiven Compile-Time-Artefakte (`Executable`, vorgebundene `SequenceType`s, `SourceLocationResolver`, `Pattern`, `AttributeValueTemplate`, Namespace-Maps) werden im [`StylesheetConstantPool`](../../compiler/src/main/java/de/lyca/dagny/compiler/codegen/StylesheetConstantPool.java) gesammelt und als `ClassData` über `ConstantDescs.BSM_CLASS_DATA_AT` per `ldc` geladen.
 
 ---
 
-## 6.2 Szenario 2: Zero-Copy XML-Ingestion (Woodstox → `FlatNodeStore`)
+## 6.2 Szenario 2: Zero-Copy XML-Ingestion (Woodstox → `FlatNodeStore` / `MemorySegmentNodeStore`)
 
-Beim Einlesen eines XML-Eingabedokuments vermeidet Dagný den Aufbau jeglicher DOM-Knotenobjekte. [`XmlTreeLoader`](../../runtime/src/main/java/de/lyca/dagny/runtime/loader/XmlTreeLoader.java) streamt StAX-Events direkt in [`FlatNodeStoreBuilder`](../../runtime/src/main/java/de/lyca/dagny/runtime/nodestore/FlatNodeStoreBuilder.java):
+Beim Einlesen eines XML-Eingabedokuments vermeidet Dagný den Aufbau jeglicher DOM-Knotenobjekte. [`XmlTreeLoader`](../../runtime/src/main/java/de/lyca/dagny/runtime/loader/XmlTreeLoader.java) streamt StAX-Events direkt über [`AdaptiveNodeStoreBuilder`](../../runtime/src/main/java/de/lyca/dagny/runtime/nodestore/AdaptiveNodeStoreBuilder.java) in ein [`FlatNodeStore`](../../runtime/src/main/java/de/lyca/dagny/runtime/nodestore/FlatNodeStore.java) (Heap) oder ab `10 MB` transparent in ein Off-Heap-[`MemorySegmentNodeStore`](../../runtime/src/main/java/de/lyca/dagny/runtime/nodestore/MemorySegmentNodeStore.java):
 
 ```mermaid
 flowchart LR
-    Src["XML InputStream / Reader / Path"] --> Wstx["Woodstox WstxInputFactory\n(P_INTERN_NAMES=true,\nP_INTERN_NS_URIS=true,\nSafeDtdResolver)"]
+    Src["XML InputStream / Reader / Path\n(via SafeHttpLoader bei HTTP/S)"] --> Wstx["WoodstoxFactoryCache\n(WstxInputFactory pro XmlSecurityPolicy,\nDtdMetadata.createDtdResolver(policy))"]
     Wstx --> Stream["XMLStreamReader2\n(StAX-Event-Stream)"]
     Stream --> Loader["XmlTreeLoader\n- xml:space-Stack\n- WhitespaceFilter (xsl:strip-space)\n- DtdMetadata (IDs/IDREFs/Entities)\n- CDATA BitSet & Location"]
     Loader --> Pool["NamePool (Child-Overlay)\nallocate(prefix, uri, local)"]
-    Loader --> Builder["FlatNodeStoreBuilder\n- Topologie-Arrays (int[]/byte[])\n- char[] textBuffer + int[] textOffset\n- subtreeEnd-Backpatching"]
-    Pool --> Store["FlatNodeStore\n(25 B/Knoten Topologie,\nCharSequenceSlice Zero-Copy)"]
+    Loader --> Builder["AdaptiveNodeStoreBuilder\n- Heap: FlatNodeStoreBuilder (< 10 MB)\n- Off-Heap: MemorySegmentNodeStoreBuilder\n  (FFM Arena >= thresholdBytes)"]
+    Pool --> Store["NodeStore\n(FlatNodeStore 25 B/Knoten oder\nMemorySegmentNodeStore Off-Heap,\nZero-Copy Slice)"]
     Builder --> Store
 ```
 
 ### Ablaufdetails der Ingestion
-1. **Einmal-Durchlauf (Single-Pass):** Jedes `START_ELEMENT`, `ATTRIBUTE`, `CHARACTERS`/`CDATA`, `COMMENT` und `PROCESSING_INSTRUCTION` belegt exakt eine fortlaufende `int nodeId` im `FlatNodeStoreBuilder`.
-2. **Inline-Attribute & Subtree-Backpatching:** Attribute eines Elements erhalten unmittelbar die auf das Element folgenden IDs (`parent[attrId] = elemId`, `nodeKind[attrId] = NodeKind.ATTRIBUTE`). Beim `END_ELEMENT` schreibt der Builder das aktuelle Maximum direkt in `subtreeEnd[elemId]`, wodurch $O(1)$-Subtree-Skipping entsteht.
-3. **Whitespace-Stripping während des Ladens:** Das vom `CompiledStylesheet` gelieferte `WhitespaceFilter` (`xsl:strip-space`/`xsl:preserve-space`) sowie `xml:space="preserve"` und DTD-Element-Content werden bereits beim Aufbau angewandt, sodass gestrippte Whitespace-Knoten gar nicht erst im `FlatNodeStore` landen.
+1. **Einmal-Durchlauf (Single-Pass) & Policy-Härtung:** Jedes `START_ELEMENT`, `ATTRIBUTE`, `CHARACTERS`/`CDATA`, `COMMENT` und `PROCESSING_INSTRUCTION` belegt exakt eine fortlaufende `int nodeId`. `WoodstoxFactoryCache` erzwingt die aktive `XmlSecurityPolicy` (`DEFAULT`: max. `10_000` Entities / Tiefe `64`; `STRICT_SECURE`: `1_000` / `16`) sowie `DtdMetadata.createDtdResolver(policy)`.
+2. **Inline-Attribute, Subtree-Backpatching & Off-Heap-Promotion:** Attribute eines Elements erhalten unmittelbar die auf das Element folgenden IDs (`parent[attrId] = elemId`, `nodeKind[attrId] = NodeKind.ATTRIBUTE`). Beim `END_ELEMENT` schreibt der Builder das aktuelle Maximum direkt in `subtreeEnd[elemId]`, wodurch $O(1)$-Subtree-Skipping entsteht. Überschreitet der geschätzte Speicherbedarf `dagny.nodestore.offheap.thresholdBytes` (Default `10 MB`), überführt `AdaptiveNodeStoreBuilder` den Zustand verlustfrei in ein Off-Heap-`MemorySegment`, dessen `Arena` am Transformationsende über [`TransformResourceTracker`](../../runtime/src/main/java/de/lyca/dagny/runtime/transform/TransformResourceTracker.java) deterministisch geschlossen wird.
+3. **Whitespace-Stripping während des Ladens:** Das vom `CompiledStylesheet` gelieferte `WhitespaceFilter` (`xsl:strip-space`/`xsl:preserve-space`) sowie `xml:space="preserve"` und DTD-Element-Content werden bereits beim Aufbau angewandt, sodass gestrippte Whitespace-Knoten gar nicht erst im `NodeStore` landen.
 
 ---
 
@@ -107,8 +107,9 @@ sequenceDiagram
 
 ### Zentrale Ausführungsmechanismen
 - **Zweistufiger Template-Dispatch:** [`TemplateDispatchCompiler`](../../compiler/src/main/java/de/lyca/dagny/compiler/codegen/TemplateDispatchCompiler.java) generiert pro Mode Bytecode-Switches: zuerst auf `NodeKind`, danach für `ELEMENT` und `ATTRIBUTE` auf den 32-Bit-`NamePool`-Fingerprint. Bei Treffer wird nur noch der jeweilige [`RuleChain`](../../compiler/src/main/java/de/lyca/dagny/compiler/xslt/dispatch/RuleChain.java) geprüft; bleibt die Regelmenge eindeutig, entfällt sogar der Pattern-Check (`isGuaranteedMatch`).
-- **Slot-basierte Frame-Verwaltung:** Lokale Variablen und Parameter nutzen vorberechnete `int slotIndex`-Offsets in `Frame.slots[]` statt `HashMap`-Lookups. Tunnel-Parameter werden beim Aufruf über `FrameManager.nextFrameTunnelParams` gezielt weitervererbt.
-- **Exception-sicheres Stack-Cleanup:** Jede generierte `template_N`-Methode kapselt Fokus-, `baseUri`-, `defaultCollation`- und `packageStylesheet`-Modifikationen in `try/catch`-Blöcken des JVM-Bytecodes, sodass `ControllerExecutionStacks` auch bei `xsl:try`/`xsl:catch` oder Fehlern konsistent bleibt.
+- **Lazy Frame-Verwaltung & Unboxed `IterateScope`:** Lokale Variablen und Parameter nutzen vorberechnete `int slotIndex`-Offsets in lazy allozierten `Frame.slots[]` statt `HashMap`-Lookups (`QName`-Fallback-Maps werden erst bei Bedarf angelegt); `xsl:iterate` vermeidet pro Iteration Frame-Allokationen über [`IterateRuntime.IterateScope`](../../runtime/src/main/java/de/lyca/dagny/runtime/transform/IterateRuntime.java). Tunnel-Parameter werden beim Aufruf über `FrameManager.nextFrameTunnelParams` gezielt weitervererbt.
+- **Zero-Alloc Serialisierung & `DOMResult`:** `XmlSerializer` nutzt Span-Bulk-Writes in `XmlTextEscaper`, eine flache [`CharMapTable`](../../runtime/src/main/java/de/lyca/dagny/runtime/serializer/CharMapTable.java) (128-Bit-ASCII-Maske + Open Addressing) und flache Namespace-Stacks (`XmlNamespaceTracker`, `CaptureNamespaceStack`). Bei `DOMResult` schreibt [`DomResultWriter`](../../compiler/src/main/java/de/lyca/dagny/jaxp/DomResultWriter.java) iterativ mit Copy-on-Write-Namespace-Tracking in das Zieldokument.
+- **Exception-sicheres Stack-Cleanup:** Jede generierte `template_N`-Methode kapselt Fokus-, `baseUri`-, `defaultCollation`- und `packageStylesheet`-Modifikationen in `try/catch`-Blöcken des JVM-Bytecodes, sodass `ControllerExecutionStacks` auch bei `xsl:try`/`xsl:catch` oder Fehlern konsistent bleibt; am Transformationsende gibt `TransformResourceTracker` alle temporären Off-Heap-`Arena`s und Child-Overlays deterministisch frei.
 
 ---
 
@@ -128,7 +129,7 @@ sequenceDiagram
     participant Ser as XmlSerializer
 
     Instr->>Srt: openStream / openCursor(sourceUri, whitespaceFilter)
-    Note over Srt: Woodstox mit P_MAX_ENTITY_COUNT=100_000,\nP_MAX_ENTITY_DEPTH=500, SafeDtdResolver
+    Note over Srt: WoodstoxFactoryCache + XmlSecurityPolicy\n(DEFAULT: 10_000/64, STRICT_SECURE: 1_000/16,\nDtdMetadata.createDtdResolver, SafeHttpLoader)
     Srt-->>Cursor: StaxStreamCursor + StreamContext
     Instr->>Disp: dispatchStream(streamContext, mode, serializer)
 
