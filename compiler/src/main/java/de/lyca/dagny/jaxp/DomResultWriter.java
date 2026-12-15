@@ -26,6 +26,14 @@ final class DomResultWriter {
 
     private record Frame(Node domParent, int nextChildId, Map<String, String> nsScope) {}
 
+    private static final class ScopeRef {
+        Map<String, String> scope;
+
+        ScopeRef(Map<String, String> scope) {
+            this.scope = scope;
+        }
+    }
+
     private DomResultWriter() {}
 
     static void writeDocument(NodeStore store, int documentNodeId, DOMResult domResult) throws ParserConfigurationException {
@@ -58,11 +66,11 @@ final class DomResultWriter {
             return;
         }
 
-        Map<String, String> rootScope = new HashMap<>();
+        Map<String, String> rootScope = Map.of();
         if (target instanceof Element elem) {
             String inheritedDefault = elem.lookupNamespaceURI(null);
             if (inheritedDefault != null && !inheritedDefault.isEmpty()) {
-                rootScope.put("", inheritedDefault);
+                rootScope = Map.of("", inheritedDefault);
             }
         }
 
@@ -83,15 +91,8 @@ final class DomResultWriter {
 
             Node insertionPoint = top.domParent() == target ? nextSibling : null;
             switch (store.getNodeKind(nodeId)) {
-                case NodeKind.ELEMENT -> {
-                    Map<String, String> elemScope = new HashMap<>(top.nsScope());
-                    Element domElem = createElement(store, nodeId, ownerDoc, top.nsScope(), elemScope);
-                    insertNode(top.domParent(), domElem, insertionPoint);
-                    int elemFirstChild = store.getFirstChild(nodeId);
-                    if (elemFirstChild != NodeStore.NULL_NODE) {
-                        stack.push(new Frame(domElem, elemFirstChild, elemScope));
-                    }
-                }
+                case NodeKind.ELEMENT -> appendElement(
+                        store, nodeId, ownerDoc, top.domParent(), insertionPoint, top.nsScope(), stack);
                 case NodeKind.TEXT -> {
                     String text = store.getStringValue(nodeId);
                     if (text != null && !text.isEmpty() && !(top.domParent() instanceof Document && isAllWhitespace(text))) {
@@ -107,32 +108,38 @@ final class DomResultWriter {
         }
     }
 
-    private static Element createElement(
-            NodeStore store, int elemId, Document ownerDoc, Map<String, String> parentScope, Map<String, String> elemScope) {
+    private static void appendElement(
+            NodeStore store, int elemId, Document ownerDoc, Node domParent, Node insertionPoint,
+            Map<String, String> parentScope, Deque<Frame> stack) {
         String prefix = nonNull(store.getPrefix(elemId));
         String uri = nonNull(store.getUri(elemId));
         String local = nonNull(store.getLocalName(elemId));
         String qName = prefix.isEmpty() ? local : prefix + ":" + local;
         Element domElem = ownerDoc.createElementNS(uri.isEmpty() ? null : uri, qName);
 
-        store.forEachDeclaredNamespace(elemId, (nsPrefix, nsUri) -> {
-            String p = nonNull(nsPrefix);
-            String u = nonNull(nsUri);
-            if ("xml".equals(p) || "xmlns".equals(p)) {
-                return;
-            }
-            String inherited = parentScope.getOrDefault(p, "");
-            if (!u.equals(inherited)) {
-                declareNamespace(domElem, p, u, elemScope);
-            }
-        });
+        Map<String, String> elemScope = parentScope;
+        if (store.hasDeclaredNamespaces(elemId)) {
+            ScopeRef scopeRef = new ScopeRef(parentScope);
+            store.forEachDeclaredNamespace(elemId, (nsPrefix, nsUri) -> {
+                String p = nonNull(nsPrefix);
+                String u = nonNull(nsUri);
+                if ("xml".equals(p) || "xmlns".equals(p)) {
+                    return;
+                }
+                String inherited = parentScope.getOrDefault(p, "");
+                if (!u.equals(inherited)) {
+                    scopeRef.scope = declareNamespace(domElem, p, u, parentScope, scopeRef.scope);
+                }
+            });
+            elemScope = scopeRef.scope;
+        }
 
         if (!uri.isEmpty()) {
             if (!uri.equals(elemScope.getOrDefault(prefix, ""))) {
-                declareNamespace(domElem, prefix, uri, elemScope);
+                elemScope = declareNamespace(domElem, prefix, uri, parentScope, elemScope);
             }
         } else if (prefix.isEmpty() && !elemScope.getOrDefault("", "").isEmpty()) {
-            declareNamespace(domElem, "", "", elemScope);
+            elemScope = declareNamespace(domElem, "", "", parentScope, elemScope);
         }
 
         for (int attr = store.getFirstAttribute(elemId); attr != NodeStore.NULL_NODE; attr = store.getNextAttribute(attr)) {
@@ -144,19 +151,27 @@ final class DomResultWriter {
             domElem.setAttributeNS(aUri.isEmpty() ? null : aUri, aQName, aVal);
             if (!aUri.isEmpty() && !aPrefix.isEmpty() && !"xml".equals(aPrefix)
                     && !aUri.equals(elemScope.getOrDefault(aPrefix, ""))) {
-                declareNamespace(domElem, aPrefix, aUri, elemScope);
+                elemScope = declareNamespace(domElem, aPrefix, aUri, parentScope, elemScope);
             }
         }
-        return domElem;
+        insertNode(domParent, domElem, insertionPoint);
+        int elemFirstChild = store.getFirstChild(elemId);
+        if (elemFirstChild != NodeStore.NULL_NODE) {
+            stack.push(new Frame(domElem, elemFirstChild, elemScope));
+        }
     }
 
-    private static void declareNamespace(Element domElem, String prefix, String uri, Map<String, String> elemScope) {
+    private static Map<String, String> declareNamespace(
+            Element domElem, String prefix, String uri,
+            Map<String, String> parentScope, Map<String, String> elemScope) {
         if ("xml".equals(prefix) || "xmlns".equals(prefix)) {
-            return;
+            return elemScope;
         }
+        Map<String, String> targetScope = (elemScope == parentScope) ? new HashMap<>(parentScope) : elemScope;
         String attrName = prefix.isEmpty() ? XMLConstants.XMLNS_ATTRIBUTE : XMLConstants.XMLNS_ATTRIBUTE + ":" + prefix;
         domElem.setAttributeNS(XMLConstants.XMLNS_ATTRIBUTE_NS_URI, attrName, uri);
-        elemScope.put(prefix, uri);
+        targetScope.put(prefix, uri);
+        return targetScope;
     }
 
     private static void insertNode(Node parent, Node child, Node nextSibling) {
