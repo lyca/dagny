@@ -12,11 +12,13 @@ import java.util.Arrays;
 public final class UcaCollation implements Collation {
     private final String uri;
     private final UcaCollationKeyBuilder keyBuilder;
+    private final UcaSubstringMatcher substringMatcher;
 
     public UcaCollation(String uri) {
         this.uri = uri;
         UcaCollationParams params = UcaCollationParams.parse(uri);
         this.keyBuilder = new UcaCollationKeyBuilder(params);
+        this.substringMatcher = new UcaSubstringMatcher(this.keyBuilder);
     }
 
     @Override
@@ -39,119 +41,40 @@ public final class UcaCollation implements Collation {
     public boolean contains(String source, String substring) {
         if (source == null || substring == null) return false;
         if (substring.isEmpty()) return true;
-        if (source.isEmpty()) return false;
-
-        int len = source.length();
-        for (int start = 0; start < len; ) {
-            int startStep = Character.charCount(source.codePointAt(start));
-            for (int end = start + startStep; end <= len; ) {
-                String candidate = source.substring(start, end);
-                if (compare(candidate, substring) == 0) {
-                    return true;
-                }
-                if (end == len) break;
-                end += Character.charCount(source.codePointAt(end));
-            }
-            start += startStep;
-        }
-        return false;
+        return substringMatcher.findMatch(source, substring) != null;
     }
 
     @Override
     public boolean startsWith(String source, String prefix) {
-        if (source == null || prefix == null) return false;
-        if (prefix.isEmpty()) return true;
-        if (source.isEmpty()) return false;
-
-        int len = source.length();
-        for (int end = 0; end < len; ) {
-            end += Character.charCount(source.codePointAt(end));
-            String candidate = source.substring(0, end);
-            if (compare(candidate, prefix) == 0) {
-                return true;
-            }
-        }
-        return false;
+        return substringMatcher.startsWith(source, prefix);
     }
 
     @Override
     public boolean endsWith(String source, String suffix) {
-        if (source == null || suffix == null) return false;
-        if (suffix.isEmpty()) return true;
-        if (source.isEmpty()) return false;
-
-        int len = source.length();
-        for (int start = 0; start < len; ) {
-            String candidate = source.substring(start);
-            if (compare(candidate, suffix) == 0) {
-                return true;
-            }
-            start += Character.charCount(source.codePointAt(start));
-        }
-        return false;
+        return substringMatcher.endsWith(source, suffix);
     }
 
     @Override
     public String substringBefore(String source, String substring) {
         if (source == null || substring == null || substring.isEmpty() || source.isEmpty()) return "";
-
-        int len = source.length();
-        for (int start = 0; start < len; ) {
-            int startStep = Character.charCount(source.codePointAt(start));
-            for (int end = start + startStep; end <= len; ) {
-                String candidate = source.substring(start, end);
-                if (compare(candidate, substring) == 0) {
-                    return source.substring(0, start);
-                }
-                if (end == len) break;
-                end += Character.charCount(source.codePointAt(end));
-            }
-            start += startStep;
-        }
-        return "";
+        UcaSubstringMatcher.Match match = substringMatcher.findMatch(source, substring);
+        return match != null ? source.substring(0, match.start()) : "";
     }
 
     @Override
     public String substringAfter(String source, String substring) {
         if (source == null || substring == null || source.isEmpty()) return "";
         if (substring.isEmpty()) return source;
-
-        int len = source.length();
-        for (int start = 0; start < len; ) {
-            int startStep = Character.charCount(source.codePointAt(start));
-            for (int end = start + startStep; end <= len; ) {
-                String candidate = source.substring(start, end);
-                if (compare(candidate, substring) == 0) {
-                    return source.substring(end);
-                }
-                if (end == len) break;
-                end += Character.charCount(source.codePointAt(end));
-            }
-            start += startStep;
-        }
-        return "";
+        UcaSubstringMatcher.Match match = substringMatcher.findMatch(source, substring);
+        return match != null ? source.substring(match.end()) : "";
     }
 
     @Override
     public int indexOf(String source, String substring) {
         if (source == null || substring == null) return -1;
         if (substring.isEmpty()) return 0;
-        if (source.isEmpty()) return -1;
-
-        int len = source.length();
-        for (int start = 0; start < len; ) {
-            int startStep = Character.charCount(source.codePointAt(start));
-            for (int end = start + startStep; end <= len; ) {
-                String candidate = source.substring(start, end);
-                if (compare(candidate, substring) == 0) {
-                    return start;
-                }
-                if (end == len) break;
-                end += Character.charCount(source.codePointAt(end));
-            }
-            start += startStep;
-        }
-        return -1;
+        UcaSubstringMatcher.Match match = substringMatcher.findMatch(source, substring);
+        return match != null ? match.start() : -1;
     }
 
     @Override

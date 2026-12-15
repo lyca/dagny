@@ -26,18 +26,42 @@ final class UcaCollationKeyBuilder {
     final UcaCollationParams params;
     final RuleBasedCollator forwardCollator;
     private final byte[] emptyKey;
+    private final int[] asciiVarCe = new int[128];
 
     UcaCollationKeyBuilder(UcaCollationParams params) {
         this.params = params;
-        this.forwardCollator = createForwardCollator(params.locale, params.normalization);
+        this.forwardCollator = createForwardCollator(params.locale);
+        for (int cp = 0; cp < 128; cp++) {
+            if (variableGroup(cp) >= 0) {
+                CollationElementIterator it = forwardCollator.getCollationElementIterator(Character.toString(cp));
+                int ce = it.next();
+                asciiVarCe[cp] = (ce != CollationElementIterator.NULLORDER) ? ce : 0;
+            }
+        }
         this.emptyKey = buildKey("");
+    }
+
+    int variableCe(int cp) {
+        if (cp >= 0 && cp < 128) {
+            return asciiVarCe[cp];
+        }
+        CollationElementIterator it = forwardCollator.getCollationElementIterator(Character.toString(cp));
+        int ce = it.next();
+        return (ce != CollationElementIterator.NULLORDER) ? ce : 0;
+    }
+
+    int shiftedL4Weight(int cp, int groupId) {
+        int ce = variableCe(cp);
+        int p = (ce != 0) ? CollationElementIterator.primaryOrder(ce) : 0;
+        int subPrimary = (p != 0) ? (0x110000 + p) : cp;
+        return (groupId << 21) | subPrimary;
     }
 
     byte[] emptyKey() {
         return emptyKey;
     }
 
-    private static RuleBasedCollator createForwardCollator(Locale locale, boolean normalization) {
+    private static RuleBasedCollator createForwardCollator(Locale locale) {
         Collator base = Collator.getInstance(locale);
         if (base instanceof RuleBasedCollator rbc) {
             String rules = rbc.getRules();
@@ -48,11 +72,11 @@ final class UcaCollationKeyBuilder {
                     // keep base collator if rule trimming fails
                 }
             }
-            rbc.setDecomposition(normalization ? Collator.CANONICAL_DECOMPOSITION : Collator.NO_DECOMPOSITION);
+            rbc.setDecomposition(Collator.NO_DECOMPOSITION);
             return rbc;
         }
         RuleBasedCollator fallback = (RuleBasedCollator) Collator.getInstance(Locale.ROOT);
-        fallback.setDecomposition(normalization ? Collator.CANONICAL_DECOMPOSITION : Collator.NO_DECOMPOSITION);
+        fallback.setDecomposition(Collator.NO_DECOMPOSITION);
         return fallback;
     }
 
@@ -161,11 +185,10 @@ final class UcaCollationKeyBuilder {
         if (isVariable && params.alternate == Alternate.SHIFTED && params.strength < 4) {
             return;
         }
-        CollationElementIterator it = forwardCollator.getCollationElementIterator(Character.toString(cp));
-        int ce = it.next();
-        int p = (ce != CollationElementIterator.NULLORDER) ? CollationElementIterator.primaryOrder(ce) : 0;
-        int sec = (ce != CollationElementIterator.NULLORDER) ? CollationElementIterator.secondaryOrder(ce) : 0;
-        int tert = (ce != CollationElementIterator.NULLORDER) ? CollationElementIterator.tertiaryOrder(ce) : 0;
+        int ce = variableCe(cp);
+        int p = (ce != 0) ? CollationElementIterator.primaryOrder(ce) : 0;
+        int sec = (ce != 0) ? CollationElementIterator.secondaryOrder(ce) : 0;
+        int tert = (ce != 0) ? CollationElementIterator.tertiaryOrder(ce) : 0;
         int subPrimary = (p != 0) ? (0x110000 + p) : cp;
 
         if (isVariable && params.alternate == Alternate.SHIFTED) {

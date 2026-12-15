@@ -99,7 +99,7 @@ final class UcaCollationUnits {
                 boolean isVariable = varGroup <= params.maxVariableRank;
                 if (isVariable && params.alternate == Alternate.SHIFTED) {
                     if (params.strength >= 4) {
-                        int w4 = shiftedL4Weight(keyBuilder, cp, varGroup);
+                        int w4 = keyBuilder.shiftedL4Weight(cp, varGroup);
                         if (buf.count == 0) {
                             leadingL4Count++;
                         } else {
@@ -110,11 +110,10 @@ final class UcaCollationUnits {
                     }
                 } else if (!(isVariable && params.alternate == Alternate.BLANKED)) {
                     if (buf.count >= maxUnits) break;
-                    CollationElementIterator it = keyBuilder.forwardCollator.getCollationElementIterator(Character.toString(cp));
-                    int ce = it.next();
-                    int p = (ce != CollationElementIterator.NULLORDER) ? CollationElementIterator.primaryOrder(ce) : 0;
-                    int sec = (ce != CollationElementIterator.NULLORDER) ? CollationElementIterator.secondaryOrder(ce) : 0;
-                    int tert = (ce != CollationElementIterator.NULLORDER) ? CollationElementIterator.tertiaryOrder(ce) : 0;
+                    int ce = keyBuilder.variableCe(cp);
+                    int p = (ce != 0) ? CollationElementIterator.primaryOrder(ce) : 0;
+                    int sec = (ce != 0) ? CollationElementIterator.secondaryOrder(ce) : 0;
+                    int tert = (ce != 0) ? CollationElementIterator.tertiaryOrder(ce) : 0;
                     int subPrimary = (p != 0) ? (0x110000 + p) : cp;
                     int rank = params.effectiveGroupRank(varGroup);
                     buf.add(((long) rank << 32) | (subPrimary & 0xFFFFFFFFL), sec, keyBuilder.caseWeight(false), tert,
@@ -202,7 +201,7 @@ final class UcaCollationUnits {
             if (varGroup >= 0) {
                 if (varGroup <= params.maxVariableRank && params.alternate == Alternate.SHIFTED
                         && params.strength >= 4) {
-                    int w4 = shiftedL4Weight(keyBuilder, cp, varGroup);
+                    int w4 = keyBuilder.shiftedL4Weight(cp, varGroup);
                     if (count == weights.length) {
                         weights = Arrays.copyOf(weights, weights.length * 2);
                         rStarts = Arrays.copyOf(rStarts, rStarts.length * 2);
@@ -389,14 +388,6 @@ final class UcaCollationUnits {
             idx += Character.charCount(dcp);
         }
         return sig.toString();
-    }
-
-    private static int shiftedL4Weight(UcaCollationKeyBuilder keyBuilder, int cp, int groupId) {
-        CollationElementIterator it = keyBuilder.forwardCollator.getCollationElementIterator(Character.toString(cp));
-        int ce = it.next();
-        int p = (ce != CollationElementIterator.NULLORDER) ? CollationElementIterator.primaryOrder(ce) : 0;
-        int subPrimary = (p != 0) ? (0x110000 + p) : cp;
-        return (groupId << 21) | subPrimary;
     }
 
     private static boolean isCombiningMark(int cp) {
