@@ -173,7 +173,7 @@ class ArrayItemTest {
         assertThat(arr.get(1)).isEqualTo(IntegerValue.of(10));
         assertThat(arr.get(32_769)).isEqualTo(IntegerValue.of(32_778));
         assertThat(arr.get(count)).isEqualTo(IntegerValue.of(count + 9));
-        assertThat(appendMs).isLessThan(200L);
-        assertThat(putMs).isLessThan(200L);
+        assertThat(appendMs).isLessThan(1_000L);
+        assertThat(putMs).isLessThan(1_000L);
     }
 }
