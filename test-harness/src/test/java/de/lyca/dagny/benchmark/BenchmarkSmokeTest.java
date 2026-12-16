@@ -3,9 +3,20 @@
 
 package de.lyca.dagny.benchmark;
 
+import de.lyca.dagny.compiler.codegen.CompilerRuntimeBridge;
 import de.lyca.dagny.compiler.xslt.dispatch.DispatchResult;
+import de.lyca.dagny.jaxp.DagnyTransformer;
+import de.lyca.dagny.runtime.serializer.XmlSerializer;
+import de.lyca.dagny.runtime.transform.CompiledStylesheet;
+import de.lyca.dagny.runtime.transform.Controller;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import javax.xml.transform.stream.StreamResult;
+import javax.xml.transform.stream.StreamSource;
+import java.io.StringReader;
+import java.io.StringWriter;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -79,22 +90,57 @@ class BenchmarkSmokeTest {
         assertThat(dagnyTextLen).isEqualTo(domTextLen);
     }
 
-    @Test
-    void testTransformationBenchmark() throws Exception {
+    @ParameterizedTest
+    @ValueSource(ints = {100, 1000})
+    void testTransformationBenchmark(int bookCount) throws Exception {
         TransformationBenchmark benchmark = new TransformationBenchmark();
+        benchmark.setBookCount(bookCount);
         benchmark.setup();
 
-        String dagnyOutput = benchmark.dagnyDirectBytecodeTransform();
-        assertThat(dagnyOutput).contains("<catalog-html>");
-        assertThat(dagnyOutput).contains("data-id=\"0\"");
-        assertThat(dagnyOutput).contains("Book 0");
+        String dagnyInMemory = normalizeXmlOutput(benchmark.dagnyInMemoryBytecodeTransform());
+        String saxonInMemory = normalizeXmlOutput(benchmark.saxonInMemoryTransform());
+        String dagnyDirectE2e = normalizeXmlOutput(benchmark.dagnyDirectEndToEndTransform());
+        String dagnyJaxpE2e = normalizeXmlOutput(benchmark.dagnyJaxpEndToEndTransform());
+        String jdkE2e = normalizeXmlOutput(benchmark.jdkTransformerTransform());
+        String saxonE2e = normalizeXmlOutput(benchmark.saxonTransformerTransform());
 
-        String jdkOutput = benchmark.jdkTransformerTransform();
-        assertThat(jdkOutput).contains("<catalog-html>");
-        assertThat(jdkOutput).contains("Book 0");
+        String lastBookId = "data-id=\"" + (bookCount - 1) + "\"";
+        String lastBookTitle = "Book " + (bookCount - 1);
 
-        String saxonOutput = benchmark.saxonTransformerTransform();
-        assertThat(saxonOutput).contains("Book 0");
+        assertThat(dagnyInMemory)
+                .startsWith("<catalog-html>")
+                .endsWith("</catalog-html>")
+                .contains("data-id=\"0\"")
+                .contains("Book 0")
+                .contains(lastBookId)
+                .contains(lastBookTitle);
+
+        assertThat(saxonInMemory).isEqualTo(dagnyInMemory);
+        assertThat(dagnyDirectE2e).isEqualTo(dagnyInMemory);
+        assertThat(dagnyJaxpE2e).isEqualTo(dagnyInMemory);
+        assertThat(jdkE2e).isEqualTo(dagnyInMemory);
+        assertThat(saxonE2e).isEqualTo(dagnyInMemory);
+
+        // Verify strictBytecodeOnly (no AST fallback) on both direct and JAXP execution paths
+        CompiledStylesheet compiled = benchmark.getDagnyCompiled();
+        Controller strictController = new Controller(compiled.getExecutable(), null, CompilerRuntimeBridge.SERVICES);
+        strictController.setStrictBytecodeOnly(true);
+        StringWriter directStrictWriter = new StringWriter(4096);
+        ScopedValue.where(Controller.CURRENT, strictController).run(() ->
+                compiled.transform(strictController, benchmark.getDagnyStore(), new XmlSerializer(directStrictWriter)));
+        assertThat(normalizeXmlOutput(directStrictWriter.toString())).isEqualTo(dagnyInMemory);
+
+        DagnyTransformer strictJaxp = (DagnyTransformer) benchmark.getDagnyTemplates().newTransformer();
+        strictJaxp.setOptions(strictJaxp.options().toBuilder().strictBytecodeOnly(true).build());
+        StringWriter jaxpStrictWriter = new StringWriter(4096);
+        strictJaxp.transform(
+                new StreamSource(new StringReader(benchmark.getXmlPayload())),
+                new StreamResult(jaxpStrictWriter));
+        assertThat(normalizeXmlOutput(jaxpStrictWriter.toString())).isEqualTo(dagnyInMemory);
+    }
+
+    private static String normalizeXmlOutput(String output) {
+        return output.replaceFirst("^<\\?xml[^>]*\\?>\\s*", "").trim();
     }
 
     @Test

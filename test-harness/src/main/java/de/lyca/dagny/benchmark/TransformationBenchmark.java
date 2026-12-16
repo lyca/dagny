@@ -6,12 +6,15 @@ package de.lyca.dagny.benchmark;
 import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
+import de.lyca.dagny.jaxp.DagnyTransformerFactory;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import net.sf.saxon.s9api.Processor;
 import net.sf.saxon.s9api.Serializer;
+import net.sf.saxon.s9api.XdmNode;
 import net.sf.saxon.s9api.Xslt30Transformer;
 import net.sf.saxon.s9api.XsltExecutable;
 import org.openjdk.jmh.annotations.Benchmark;
@@ -20,6 +23,7 @@ import org.openjdk.jmh.annotations.Fork;
 import org.openjdk.jmh.annotations.Measurement;
 import org.openjdk.jmh.annotations.Mode;
 import org.openjdk.jmh.annotations.OutputTimeUnit;
+import org.openjdk.jmh.annotations.Param;
 import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
@@ -34,6 +38,13 @@ import java.io.StringReader;
 import java.io.StringWriter;
 import java.util.concurrent.TimeUnit;
 
+/**
+ * Symmetric transformation benchmark comparing Dagný, JDK Xalan, and Saxon-HE across two separate axes:
+ * <ul>
+ *     <li>Axis A (In-Memory): pre-parsed document model to serialized output without XML parsing.</li>
+ *     <li>Axis B (End-to-End): raw XML string parsing, transformation, and serialization.</li>
+ * </ul>
+ */
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.MICROSECONDS)
@@ -42,18 +53,28 @@ import java.util.concurrent.TimeUnit;
 @Fork(1)
 public class TransformationBenchmark {
 
+    @Param({"100", "1000"})
+    private int bookCount = 100;
+
     private String xmlPayload;
+    private NamePool dagnyBaseNamePool;
     private FlatNodeStore dagnyStore;
     private CompiledStylesheet dagnyCompiled;
+    private Templates dagnyTemplates;
     private Templates jdkTemplates;
     private Processor saxonProcessor;
     private XsltExecutable saxonExecutable;
+    private XdmNode saxonDocument;
+
+    public void setBookCount(int bookCount) {
+        this.bookCount = bookCount;
+    }
 
     @Setup
     public void setup() throws Exception {
-        StringBuilder sb = new StringBuilder();
+        StringBuilder sb = new StringBuilder(bookCount * 80 + 32);
         sb.append("<catalog>");
-        for (int i = 0; i < 100; i++) {
+        for (int i = 0; i < bookCount; i++) {
             sb.append("<book id=\"").append(i).append("\">")
               .append("<title>Book ").append(i).append("</title>")
               .append("<author>Author ").append(i).append("</author>")
@@ -78,26 +99,64 @@ public class TransformationBenchmark {
                 </xsl:stylesheet>
                 """;
 
-        XmlTreeLoader loader = new XmlTreeLoader();
-        dagnyStore = loader.load(new StringReader(xmlPayload));
-
-        XsltLoader xsltLoader = new XsltLoader();
+        NamePool compilePool = NamePool.getDefault().createChildPool();
+        XsltLoader xsltLoader = new XsltLoader(compilePool);
         Stylesheet stylesheet = xsltLoader.load(new StringReader(xslt));
-        BytecodeCompiler compiler = new BytecodeCompiler();
-        dagnyCompiled = compiler.compile(stylesheet);
+        BytecodeCompiler compiler = new BytecodeCompiler(compilePool);
+        dagnyCompiled = compiler.compile(stylesheet, compilePool);
+        dagnyBaseNamePool = dagnyCompiled.getExecutable().namePool();
+
+        XmlTreeLoader loader = new XmlTreeLoader(dagnyBaseNamePool.createTransformOverlay());
+        dagnyStore = loader.load(new StringReader(xmlPayload), dagnyCompiled.getWhitespaceFilter());
+
+        DagnyTransformerFactory dagnyFactory = new DagnyTransformerFactory();
+        dagnyTemplates = dagnyFactory.newTemplates(new StreamSource(new StringReader(xslt)));
 
         TransformerFactory jdkFactory = TransformerFactory.newDefaultInstance();
         jdkTemplates = jdkFactory.newTemplates(new StreamSource(new StringReader(xslt)));
 
         saxonProcessor = new Processor(false);
         saxonExecutable = saxonProcessor.newXsltCompiler().compile(new StreamSource(new StringReader(xslt)));
+        saxonDocument = saxonProcessor.newDocumentBuilder().build(new StreamSource(new StringReader(xmlPayload)));
     }
 
+    // --- Axis A: In-Memory Transformation (pre-parsed document model, no XML parsing) ---
+
     @Benchmark
-    public String dagnyDirectBytecodeTransform() {
+    public String dagnyInMemoryBytecodeTransform() {
         StringWriter writer = new StringWriter(4096);
         XmlSerializer serializer = new XmlSerializer(writer);
         dagnyCompiled.transform(dagnyStore, serializer);
+        return writer.toString();
+    }
+
+    @Benchmark
+    public String saxonInMemoryTransform() throws Exception {
+        Xslt30Transformer transformer = saxonExecutable.load30();
+        StringWriter writer = new StringWriter(4096);
+        Serializer out = saxonProcessor.newSerializer(writer);
+        transformer.applyTemplates(saxonDocument, out);
+        return writer.toString();
+    }
+
+    // --- Axis B: End-to-End Transformation (XML parsing + transformation + serialization) ---
+
+    @Benchmark
+    public String dagnyDirectEndToEndTransform() throws Exception {
+        NamePool overlay = dagnyBaseNamePool.createTransformOverlay();
+        FlatNodeStore store = new XmlTreeLoader(overlay)
+                .load(new StringReader(xmlPayload), dagnyCompiled.getWhitespaceFilter());
+        StringWriter writer = new StringWriter(4096);
+        XmlSerializer serializer = new XmlSerializer(writer);
+        dagnyCompiled.transform(store, serializer);
+        return writer.toString();
+    }
+
+    @Benchmark
+    public String dagnyJaxpEndToEndTransform() throws Exception {
+        Transformer transformer = dagnyTemplates.newTransformer();
+        StringWriter writer = new StringWriter(4096);
+        transformer.transform(new StreamSource(new StringReader(xmlPayload)), new StreamResult(writer));
         return writer.toString();
     }
 
@@ -116,5 +175,23 @@ public class TransformationBenchmark {
         Serializer out = saxonProcessor.newSerializer(writer);
         transformer.transform(new StreamSource(new StringReader(xmlPayload)), out);
         return writer.toString();
+    }
+
+    // --- Package-private accessors for smoke & strict-bytecode verification ---
+
+    String getXmlPayload() {
+        return xmlPayload;
+    }
+
+    FlatNodeStore getDagnyStore() {
+        return dagnyStore;
+    }
+
+    CompiledStylesheet getDagnyCompiled() {
+        return dagnyCompiled;
+    }
+
+    Templates getDagnyTemplates() {
+        return dagnyTemplates;
     }
 }
