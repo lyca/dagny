@@ -330,4 +330,32 @@ class BenchmarkSmokeTest {
             benchmark.tearDown();
         }
     }
+
+    @Test
+    void testPatternAndKeyDispatchBenchmark() throws Exception {
+        PatternAndKeyDispatchBenchmark benchmark = new PatternAndKeyDispatchBenchmark();
+        benchmark.setup();
+
+        String dagnyPatterns = normalizeXmlOutput(benchmark.dagnyComplexPatternDispatch());
+        String saxonPatterns = normalizeXmlOutput(benchmark.saxonComplexPatternDispatch());
+        assertThat(dagnyPatterns)
+                .startsWith("<catalog-view><items>")
+                .contains("<lead>")
+                .contains("<de-premium>")
+                .contains("<featured>")
+                .contains("<tag name=\"a\">")
+                .contains("<high-de ")
+                .contains("<tail ")
+                .endsWith("</summary></catalog-view>");
+        assertThat(dagnyPatterns).isEqualTo(saxonPatterns);
+
+        String dagnyKeys = normalizeXmlOutput(benchmark.dagnyKeyLookup());
+        String saxonKeys = normalizeXmlOutput(benchmark.saxonKeyLookup());
+        assertThat(dagnyKeys)
+                .startsWith("<lookups>")
+                .contains("sku=\"SKU-0000\"")
+                .contains("peers=\"50\"")
+                .endsWith("</lookups>");
+        assertThat(dagnyKeys).isEqualTo(saxonKeys);
+    }
 }
