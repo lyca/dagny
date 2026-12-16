@@ -230,63 +230,7 @@ public final class FlatNodeStore implements NodeStore {
 
     @Override
     public String getBaseUri(int nodeId) {
-        if (nodeId == NULL_NODE || nodeId < 0 || isVirtualNamespace(nodeId) || nodeId >= nodeCount) {
-            return null;
-        }
-        byte kind = nodeKind[nodeId];
-        switch (kind) {
-            case NodeKind.DOCUMENT -> {
-                return baseUri != null ? baseUri : documentUri;
-            }
-            case NodeKind.NAMESPACE -> { return null; }
-            case NodeKind.PROCESSING_INSTRUCTION -> {
-                int p = parent[nodeId];
-                if (!entityBaseUris.isEmpty()) {
-                    String ent = entityBaseUris.get(nodeId);
-                    String pEnt = (p != NULL_NODE) ? entityBaseUris.get(p) : null;
-                    if (ent != null && (pEnt == null || !ent.equals(pEnt))) return ent;
-                }
-                return p != NULL_NODE ? getBaseUri(p) : null;
-            }
-            case NodeKind.ATTRIBUTE, NodeKind.TEXT, NodeKind.COMMENT -> {
-                int p = parent[nodeId];
-                return p != NULL_NODE ? getBaseUri(p) : null;
-            }
-            case NodeKind.ELEMENT -> {
-                String xmlBase = getXmlBaseAttribute(nodeId);
-                int p = parent[nodeId];
-                String docBase = baseUri != null ? baseUri : documentUri;
-                String parentBase = (p != NULL_NODE) ? getBaseUri(p) : docBase;
-                if (!entityBaseUris.isEmpty()) {
-                    String ent = entityBaseUris.get(nodeId);
-                    if (ent != null) {
-                        String pEnt = (p != NULL_NODE) ? entityBaseUris.get(p) : null;
-                        if (!ent.equals(pEnt != null ? pEnt : docBase)) {
-                            parentBase = ent;
-                        }
-                    }
-                }
-                return xmlBase != null ? resolveUriString(parentBase, xmlBase) : parentBase;
-            }
-            default -> {
-                return baseUri != null ? baseUri : documentUri;
-            }
-        }
-    }
-
-    private String getXmlBaseAttribute(int elemId) {
-        for (int attr = firstAttribute[elemId]; attr != NULL_NODE; attr = getNextAttribute(attr)) {
-            int code = nameCode[attr];
-            if (code != NamePool.NULL_NAME) {
-                String local = namePool.getLocalName(code);
-                String uri = namePool.getUri(code);
-                if ("base".equals(local) && ("http://www.w3.org/XML/1998/namespace".equals(uri) || "xml:base".equals(namePool.getQName(code)))) {
-                    CharSequence val = getRawValue(attr);
-                    return val != null ? val.toString().trim() : "";
-                }
-            }
-        }
-        return null;
+        return NodeStoreBaseUriHelper.getBaseUri(this, namePool, documentUri, baseUri, entityBaseUris, nodeId);
     }
 
     public static String resolveUriString(String baseUri, String relativeUri) {

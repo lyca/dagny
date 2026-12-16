@@ -54,24 +54,33 @@ val legacyCachedW3cZipFile = File(globalW3cCacheDir, "xslt30-test-master.zip")
 val extractedW3cDir = layout.buildDirectory.dir("w3c-test-suite")
 val extractedQt3Dir = layout.buildDirectory.dir("qt3-test-suite")
 
-val downloadW3cTestSuite = tasks.register("downloadW3cTestSuite") {
-    notCompatibleWithConfigurationCache("Downloads external test suite artifact")
-    inputs.property("version", w3cVersion)
-    inputs.property("url", w3cZipUrl)
-    outputs.file(cachedW3cZipFile)
-    val targetFile = cachedW3cZipFile
-    val legacyFile = legacyCachedW3cZipFile
-    val urlStr = w3cZipUrl
-    doLast {
-        if (!targetFile.exists()) {
-            val parent = targetFile.parentFile
-            parent?.mkdirs()
-            if (legacyFile.exists()) {
-                println("Linking existing cached W3C Test Suite from ${legacyFile.name} to ${targetFile.name}...")
-                legacyFile.copyTo(targetFile, overwrite = true)
+abstract class DownloadW3cTestSuiteTask : DefaultTask() {
+    @get:Input
+    abstract val suiteVersion: Property<String>
+
+    @get:Input
+    abstract val suiteUrl: Property<String>
+
+    @get:OutputFile
+    abstract val targetFile: RegularFileProperty
+
+    @get:Internal
+    abstract val legacyFile: RegularFileProperty
+
+    @TaskAction
+    fun download() {
+        val target = targetFile.get().asFile
+        val legacy = legacyFile.get().asFile
+        val version = suiteVersion.get()
+        val urlStr = suiteUrl.get()
+        if (!target.exists()) {
+            target.parentFile?.mkdirs()
+            if (legacy.exists()) {
+                println("Linking existing cached W3C Test Suite from ${legacy.name} to ${target.name}...")
+                legacy.copyTo(target, overwrite = true)
             } else {
-                println("Downloading pinned W3C XSLT 3.0 Test Suite ($w3cVersion) from $urlStr...")
-                val tempFile = File(targetFile.parentFile, "download-${System.currentTimeMillis()}.tmp")
+                println("Downloading pinned W3C XSLT 3.0 Test Suite ($version) from $urlStr...")
+                val tempFile = File(target.parentFile, "download-${System.currentTimeMillis()}.tmp")
                 val conn = URI(urlStr).toURL().openConnection() as HttpURLConnection
                 conn.instanceFollowRedirects = true
                 conn.connect()
@@ -80,16 +89,23 @@ val downloadW3cTestSuite = tasks.register("downloadW3cTestSuite") {
                         input.copyTo(output)
                     }
                 }
-                if (!tempFile.renameTo(targetFile)) {
-                    tempFile.copyTo(targetFile, overwrite = true)
+                if (!tempFile.renameTo(target)) {
+                    tempFile.copyTo(target, overwrite = true)
                     tempFile.delete()
                 }
-                println("Cached W3C Test Suite in ${targetFile.absolutePath} (${targetFile.length() / (1024 * 1024)} MB)")
+                println("Cached W3C Test Suite in ${target.absolutePath} (${target.length() / (1024 * 1024)} MB)")
             }
         } else {
-            println("Using cached pinned W3C Test Suite ($w3cVersion): ${targetFile.absolutePath}")
+            println("Using cached pinned W3C Test Suite ($version): ${target.absolutePath}")
         }
     }
+}
+
+val downloadW3cTestSuite = tasks.register<DownloadW3cTestSuiteTask>("downloadW3cTestSuite") {
+    suiteVersion.set(w3cVersion)
+    suiteUrl.set(w3cZipUrl)
+    targetFile.set(cachedW3cZipFile)
+    legacyFile.set(legacyCachedW3cZipFile)
 }
 
 val extractW3cTestSuite = tasks.register<Copy>("extractW3cTestSuite") {
