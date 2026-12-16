@@ -202,8 +202,7 @@ public final class MemorySegmentNodeStore implements NodeStore, AutoCloseable {
 
     @Override
     public String getBaseUri(int nodeId) {
-        return OffHeapMetadataHelper.getBaseUri(
-                this, data, layout, namePool, documentUri, baseUri, entityBaseUris, nodeId);
+        return NodeStoreBaseUriHelper.getBaseUri(this, namePool, documentUri, baseUri, entityBaseUris, nodeId);
     }
 
     @Override

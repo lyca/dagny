@@ -192,6 +192,48 @@ class DeepCopyIterativeTest {
     }
 
     @Test
+    void deepTreeBaseUriIsIterativeAcrossFlatAndMemorySegmentStores() {
+        String xmlNs = "http://www.w3.org/XML/1998/namespace";
+        NamePool pool = new NamePool();
+
+        FlatNodeStoreBuilder flatBuilder = new FlatNodeStoreBuilder(pool)
+                .setDocumentUri("file:///docs/root.xml")
+                .setBaseUri("file:///docs/root.xml");
+        int flatLeaf = buildDeepBaseUriTree(flatBuilder, xmlNs);
+        FlatNodeStore flat = flatBuilder.build();
+        assertThat(flat.getBaseUri(flatLeaf)).isEqualTo("file:/docs/sub/mid/leaf.xml");
+
+        MemorySegmentNodeStoreBuilder offHeapBuilder = MemorySegmentNodeStore.builder(pool)
+                .setDocumentUri("file:///docs/root.xml")
+                .setBaseUri("file:///docs/root.xml");
+        int offHeapLeaf = buildDeepBaseUriTree(offHeapBuilder, xmlNs);
+        try (MemorySegmentNodeStore offHeap = offHeapBuilder.build()) {
+            assertThat(offHeap.getBaseUri(offHeapLeaf)).isEqualTo("file:/docs/sub/mid/leaf.xml");
+        }
+    }
+
+    private static int buildDeepBaseUriTree(NodeStoreBuilder builder, String xmlNs) {
+        builder.startDocument();
+        int leafId = -1;
+        for (int depth = 0; depth < DEEP_DEPTH; depth++) {
+            int id = builder.startElement("", "", "n", -1, -1);
+            if (depth == 0) {
+                builder.addAttribute("xml", xmlNs, "base", "sub/", -1, -1);
+            } else if (depth == MID_SUBTREE_LEVEL) {
+                builder.addAttribute("xml", xmlNs, "base", "mid/", -1, -1);
+            } else if (depth == DEEP_DEPTH - 1) {
+                builder.addAttribute("xml", xmlNs, "base", "leaf.xml", -1, -1);
+                leafId = id;
+            }
+        }
+        for (int depth = 0; depth < DEEP_DEPTH; depth++) {
+            builder.endElement();
+        }
+        builder.endDocument();
+        return leafId;
+    }
+
+    @Test
     void copyNamespacesNoStripsUnusedAndPreservesUsedAndDefaultUndeclaration() {
         NamePool pool = new NamePool();
         FlatNodeStoreBuilder b = new FlatNodeStoreBuilder(pool);
