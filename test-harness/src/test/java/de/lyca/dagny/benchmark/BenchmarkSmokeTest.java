@@ -8,7 +8,9 @@ import de.lyca.dagny.compiler.xslt.dispatch.DispatchResult;
 import de.lyca.dagny.jaxp.DagnyTransformer;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.MemorySegmentNodeStore;
 import de.lyca.dagny.runtime.nodestore.NamePool;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
@@ -374,5 +376,54 @@ class BenchmarkSmokeTest {
                 .contains("peers=\"50\"")
                 .endsWith("</lookups>");
         assertThat(dagnyKeys).isEqualTo(saxonKeys);
+    }
+
+    @Test
+    void testLargeDocumentOffHeapBenchmark() throws Exception {
+        LargeDocumentOffHeapBenchmark benchmark = new LargeDocumentOffHeapBenchmark();
+        benchmark.setup();
+        MemorySegmentNodeStore stateOffHeapStore = benchmark.getOffHeapStore();
+        try {
+            assertThat(benchmark.getXmlSizeBytes()).isGreaterThan(12L * 1024 * 1024);
+            assertThat(stateOffHeapStore).isNotNull();
+            assertThat(stateOffHeapStore.isOwnedArena()).isTrue();
+            assertThat(stateOffHeapStore.isClosed()).isFalse();
+            assertThat(stateOffHeapStore.offHeapByteSize()).isGreaterThan(10L * 1024 * 1024);
+
+            FlatNodeStore ingestedHeap = benchmark.ingestHeapOnly();
+            int ingestedOffHeapNodes = benchmark.ingestAdaptiveOffHeap(null);
+            var ingestedSaxon = benchmark.ingestSaxonTinyTree();
+            assertThat(ingestedHeap.nodeCount()).isEqualTo(benchmark.getHeapStore().nodeCount());
+            assertThat(ingestedOffHeapNodes).isEqualTo(ingestedHeap.nodeCount());
+            assertThat(ingestedSaxon).isNotNull();
+
+            NodeStore adaptiveProbe = benchmark.loadAdaptiveOffHeapStore();
+            assertThat(adaptiveProbe).isInstanceOf(MemorySegmentNodeStore.class);
+            MemorySegmentNodeStore adaptiveMem = (MemorySegmentNodeStore) adaptiveProbe;
+            assertThat(adaptiveMem.isOwnedArena()).isTrue();
+            assertThat(adaptiveMem.isClosed()).isFalse();
+            adaptiveMem.close();
+            assertThat(adaptiveMem.isClosed()).isTrue();
+
+            long heapChars = benchmark.transformHeapOnly();
+            long offHeapChars = benchmark.transformOffHeap();
+            long saxonChars = benchmark.transformSaxonInMemory();
+            assertThat(heapChars).isGreaterThan(0L);
+            assertThat(offHeapChars).isEqualTo(heapChars);
+            assertThat(saxonChars).isEqualTo(heapChars);
+
+            // Verify strict bytecode execution on the off-heap MemorySegmentNodeStore
+            CompiledStylesheet compiled = benchmark.getDagnyCompiled();
+            Controller strictController = new Controller(compiled.getExecutable(), null, CompilerRuntimeBridge.SERVICES);
+            strictController.setStrictBytecodeOnly(true);
+            LargeDocumentOffHeapBenchmark.CountingWriter strictOut = new LargeDocumentOffHeapBenchmark.CountingWriter();
+            ScopedValue.where(Controller.CURRENT, strictController).run(() ->
+                    compiled.transform(strictController, stateOffHeapStore,
+                            new XmlSerializer(strictOut, LargeDocumentOffHeapBenchmark.OUTPUT_PROPERTIES)));
+            assertThat(strictOut.charCount()).isEqualTo(heapChars);
+        } finally {
+            benchmark.tearDown();
+        }
+        assertThat(stateOffHeapStore.isClosed()).isTrue();
     }
 }
