@@ -28,6 +28,8 @@ import java.io.StringReader;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -599,6 +601,7 @@ public final class PackageLinker {
             if (dir == null || !dir.isDirectory()) return;
             File[] files = dir.listFiles((d, name) -> name.endsWith(".xsl") || name.endsWith(".xslt"));
             if (files == null) return;
+            Arrays.sort(files, Comparator.comparing(File::getName));
             for (File f : files) quickRegisterPackageFile(f);
         } catch (Exception ignored) {
         }
@@ -613,11 +616,13 @@ public final class PackageLinker {
             }
             if (read <= 0) return;
             String header = new String(bytes, 0, read, StandardCharsets.UTF_8);
-            if (!header.contains("<xsl:package") && !header.contains("<package")) return;
-            Matcher mName = Pattern.compile("name\\s*=\\s*\"([^\"]+)\"").matcher(header);
+            Matcher mTag = Pattern.compile("<(?:xsl:)?package\\b([^>]*)>", Pattern.DOTALL).matcher(header);
+            if (!mTag.find()) return;
+            String attrs = mTag.group(1);
+            Matcher mName = Pattern.compile("\\bname\\s*=\\s*[\"']([^\"']+)[\"']").matcher(attrs);
             if (mName.find()) {
                 String pkgName = mName.group(1).trim();
-                Matcher mVer = Pattern.compile("package-version\\s*=\\s*\"([^\"]+)\"").matcher(header);
+                Matcher mVer = Pattern.compile("\\bpackage-version\\s*=\\s*[\"']([^\"']+)[\"']").matcher(attrs);
                 String pkgVer = mVer.find() ? mVer.group(1).trim() : null;
                 packageRegistry.register(pkgName, pkgVer, f, f.toURI().toASCIIString());
             }
