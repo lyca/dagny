@@ -11,11 +11,13 @@ import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.MemorySegmentNodeStore;
 import de.lyca.dagny.runtime.nodestore.MemorySegmentNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NamePool;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeStoreBuilder;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
 import org.openjdk.jmh.annotations.Fork;
+import org.openjdk.jmh.annotations.Level;
 import org.openjdk.jmh.annotations.Measurement;
 import org.openjdk.jmh.annotations.Mode;
 import org.openjdk.jmh.annotations.OutputTimeUnit;
@@ -23,14 +25,16 @@ import org.openjdk.jmh.annotations.Param;
 import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
+import org.openjdk.jmh.annotations.TearDown;
 import org.openjdk.jmh.annotations.Warmup;
+import org.openjdk.jmh.infra.Blackhole;
 
 import java.util.concurrent.TimeUnit;
 
 /**
  * JMH Benchmark comparing JVM-heap {@link FlatNodeStore} against off-heap
  * {@link MemorySegmentNodeStore} for construction throughput, allocation churn,
- * topology byte footprint, and primitive axis traversal.
+ * topology byte footprint, primitive axis traversal, text extraction, and attribute lookup.
  */
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
@@ -40,7 +44,7 @@ import java.util.concurrent.TimeUnit;
 @Fork(1)
 public class NodeStoreMemoryBenchmark {
 
-    @Param({"10000", "100000"})
+    @Param({"10000", "100000", "500000"})
     private int targetNodeCount = 100000;
 
     private FlatNodeStore store;
@@ -50,10 +54,23 @@ public class NodeStoreMemoryBenchmark {
         this.targetNodeCount = count;
     }
 
-    @Setup
+    @Setup(Level.Trial)
     public void setup() {
+        closeMemorySegmentStore();
         store = buildTree(targetNodeCount);
         memorySegmentStore = buildMemorySegmentTree(targetNodeCount);
+    }
+
+    @TearDown(Level.Trial)
+    public void tearDown() {
+        closeMemorySegmentStore();
+    }
+
+    private void closeMemorySegmentStore() {
+        if (memorySegmentStore != null) {
+            memorySegmentStore.close();
+            memorySegmentStore = null;
+        }
     }
 
     public static FlatNodeStore buildTree(int approximateNodes) {
@@ -65,9 +82,10 @@ public class NodeStoreMemoryBenchmark {
 
     public static MemorySegmentNodeStore buildMemorySegmentTree(int approximateNodes) {
         NamePool pool = new NamePool();
-        MemorySegmentNodeStoreBuilder builder = new MemorySegmentNodeStoreBuilder(pool, approximateNodes);
-        populateTree(builder, approximateNodes);
-        return builder.build();
+        try (MemorySegmentNodeStoreBuilder builder = new MemorySegmentNodeStoreBuilder(pool, approximateNodes)) {
+            populateTree(builder, approximateNodes);
+            return builder.buildShared();
+        }
     }
 
     private static void populateTree(NodeStoreBuilder builder, int approximateNodes) {
@@ -121,8 +139,13 @@ public class NodeStoreMemoryBenchmark {
     }
 
     @Benchmark
-    public MemorySegmentNodeStore buildMemorySegmentStoreBenchmark() {
-        return buildMemorySegmentTree(targetNodeCount);
+    public int buildMemorySegmentStoreBenchmark(Blackhole bh) {
+        try (MemorySegmentNodeStore built = buildMemorySegmentTree(targetNodeCount)) {
+            if (bh != null) {
+                bh.consume(built);
+            }
+            return built.nodeCount();
+        }
     }
 
     @Benchmark
@@ -135,11 +158,75 @@ public class NodeStoreMemoryBenchmark {
         return countDescendants(memorySegmentStore);
     }
 
+    @Benchmark
+    public long flatTextExtraction() {
+        return extractText(store);
+    }
+
+    @Benchmark
+    public long memorySegmentTextExtraction() {
+        return extractText(memorySegmentStore);
+    }
+
+    @Benchmark
+    public long flatAttributeLookup() {
+        return lookupAttributes(store);
+    }
+
+    @Benchmark
+    public long memorySegmentAttributeLookup() {
+        return lookupAttributes(memorySegmentStore);
+    }
+
     private static int countDescendants(NodeStore targetStore) {
         int[] count = {0};
         AxisNavigator.iterate(AxisKind.DESCENDANT, targetStore, targetStore.getDocumentElement(),
                 NodeFilters.elements(), _ -> count[0]++);
         return count[0];
+    }
+
+    private static long extractText(NodeStore targetStore) {
+        long acc = 0L;
+        int rootElem = targetStore.getDocumentElement();
+        int end = targetStore.getSubtreeEnd(rootElem);
+        for (int id = rootElem + 1; id <= end; id++) {
+            if (targetStore.getNodeKind(id) == NodeKind.TEXT) {
+                CharSequence raw = targetStore.getRawValue(id);
+                int len = raw.length();
+                acc += len;
+                if (len > 0) {
+                    acc += raw.charAt(0) + raw.charAt(len - 1);
+                }
+            }
+        }
+        return acc;
+    }
+
+    private static long lookupAttributes(NodeStore targetStore) {
+        NamePool pool = targetStore.getNamePool();
+        int keyLocal = pool.findLocalNameCode("key");
+        int statusLocal = pool.findLocalNameCode("status");
+        long acc = 0L;
+        int rootElem = targetStore.getDocumentElement();
+        int end = targetStore.getSubtreeEnd(rootElem);
+        for (int id = rootElem + 1; id <= end; id++) {
+            if (targetStore.getNodeKind(id) == NodeKind.ELEMENT) {
+                for (int attr = targetStore.getFirstAttribute(id);
+                     attr != NodeStore.NULL_NODE;
+                     attr = targetStore.getNextAttribute(attr)) {
+                    int localCode = targetStore.getLocalNameCode(attr);
+                    if (localCode == keyLocal || localCode == statusLocal) {
+                        CharSequence val = targetStore.getRawValue(attr);
+                        int len = val.length();
+                        acc += len;
+                        if (len > 0) {
+                            acc += val.charAt(0) + val.charAt(len - 1);
+                        }
+                    }
+                }
+            }
+        }
+        return acc;
     }
 
     public FlatNodeStore store() {

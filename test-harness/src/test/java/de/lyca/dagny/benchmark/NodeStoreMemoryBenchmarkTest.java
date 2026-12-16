@@ -15,28 +15,30 @@ class NodeStoreMemoryBenchmarkTest {
     void testMemoryReductionPer100kNodes() {
         int target = 100_000;
         FlatNodeStore store = NodeStoreMemoryBenchmark.buildTree(target);
-        MemorySegmentNodeStore offHeapStore = NodeStoreMemoryBenchmark.buildMemorySegmentTree(target);
-        int nodeCount = store.nodeCount();
+        try (MemorySegmentNodeStore offHeapStore = NodeStoreMemoryBenchmark.buildMemorySegmentTree(target)) {
+            int nodeCount = store.nodeCount();
 
-        assertThat(nodeCount).isGreaterThanOrEqualTo(target);
-        assertThat(offHeapStore.nodeCount()).isEqualTo(nodeCount);
+            assertThat(nodeCount).isGreaterThanOrEqualTo(target);
+            assertThat(offHeapStore.nodeCount()).isEqualTo(nodeCount);
+            assertThat(offHeapStore.isOwnedArena()).isTrue();
 
-        long topologyBytes = NodeStoreMemoryBenchmark.calculateTopologyMemoryBytes(store);
-        double bytesPerNode = NodeStoreMemoryBenchmark.calculateBytesPerNode(store);
-        double offHeapBytesPerNode = NodeStoreMemoryBenchmark.calculateOffHeapBytesPerNode(offHeapStore);
+            long topologyBytes = NodeStoreMemoryBenchmark.calculateTopologyMemoryBytes(store);
+            double bytesPerNode = NodeStoreMemoryBenchmark.calculateBytesPerNode(store);
+            double offHeapBytesPerNode = NodeStoreMemoryBenchmark.calculateOffHeapBytesPerNode(offHeapStore);
 
-        // Compact store with parent (4B), prevSibling (4B), firstAttribute (4B),
-        // nodeKind (1B), nameCode (4B), textOffset (4B), subtreeEnd (4B) = 25 Bytes/node
-        assertThat(bytesPerNode).isBetween(25.0, 25.001);
-        assertThat(offHeapBytesPerNode).isBetween(25.0, 25.001);
-        assertThat(offHeapStore.offHeapByteSize()).isGreaterThan(topologyBytes);
+            // Compact store with parent (4B), prevSibling (4B), firstAttribute (4B),
+            // nodeKind (1B), nameCode (4B), textOffset (4B), subtreeEnd (4B) = 25 Bytes/node
+            assertThat(bytesPerNode).isBetween(25.0, 25.001);
+            assertThat(offHeapBytesPerNode).isBetween(25.0, 25.001);
+            assertThat(offHeapStore.offHeapByteSize()).isGreaterThan(topologyBytes);
 
-        // Previous baseline was 41 Bytes/node (10 int[] arrays + 1 byte[] array)
-        long baselineBytes = (10L * 4 + 1) * nodeCount;
-        double savedBytes = baselineBytes - topologyBytes;
-        double percentageSaved = (savedBytes / baselineBytes) * 100.0;
+            // Previous baseline was 41 Bytes/node (10 int[] arrays + 1 byte[] array)
+            long baselineBytes = (10L * 4 + 1) * nodeCount;
+            double savedBytes = baselineBytes - topologyBytes;
+            double percentageSaved = (savedBytes / baselineBytes) * 100.0;
 
-        // Verify ~39% memory reduction (16 Bytes saved per node)
-        assertThat(percentageSaved).isGreaterThanOrEqualTo(38.0);
+            // Verify ~39% memory reduction (16 Bytes saved per node)
+            assertThat(percentageSaved).isGreaterThanOrEqualTo(38.0);
+        }
     }
 }

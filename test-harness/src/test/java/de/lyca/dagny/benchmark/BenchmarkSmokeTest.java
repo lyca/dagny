@@ -51,12 +51,29 @@ class BenchmarkSmokeTest {
         NodeStoreMemoryBenchmark benchmark = new NodeStoreMemoryBenchmark();
         benchmark.setTargetNodeCount(10_000);
         benchmark.setup();
+        var offHeapStateStore = benchmark.memorySegmentStore();
+        try {
+            assertThat(offHeapStateStore.isOwnedArena()).isTrue();
+            assertThat(offHeapStateStore.isClosed()).isFalse();
 
-        var heapStore = benchmark.buildStoreBenchmark();
-        var offHeapStore = benchmark.buildMemorySegmentStoreBenchmark();
-        assertThat(heapStore.nodeCount()).isGreaterThanOrEqualTo(10_000);
-        assertThat(offHeapStore.nodeCount()).isEqualTo(heapStore.nodeCount());
-        assertThat(benchmark.memorySegmentDescendantCount()).isEqualTo(benchmark.flatDescendantCount());
+            var heapStore = benchmark.buildStoreBenchmark();
+            int offHeapBuiltCount = benchmark.buildMemorySegmentStoreBenchmark(null);
+            assertThat(heapStore.nodeCount()).isGreaterThanOrEqualTo(10_000);
+            assertThat(offHeapBuiltCount).isEqualTo(heapStore.nodeCount());
+
+            assertThat(benchmark.memorySegmentDescendantCount())
+                    .isGreaterThan(0)
+                    .isEqualTo(benchmark.flatDescendantCount());
+            assertThat(benchmark.memorySegmentTextExtraction())
+                    .isGreaterThan(0L)
+                    .isEqualTo(benchmark.flatTextExtraction());
+            assertThat(benchmark.memorySegmentAttributeLookup())
+                    .isGreaterThan(0L)
+                    .isEqualTo(benchmark.flatAttributeLookup());
+        } finally {
+            benchmark.tearDown();
+        }
+        assertThat(offHeapStateStore.isClosed()).isTrue();
     }
 
     @Test
