@@ -26,15 +26,20 @@ import javax.xml.transform.Transformer;
 import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.Writer;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Executes test cases using the Dagný XSLT engine and generates a {@link TestReport}.
@@ -43,6 +48,10 @@ public final class W3cTestSuiteRunner {
 
     private final TransformerFactory transformerFactory = new DagnyTransformerFactory();
 
+    private static final Pattern PACKAGE_TAG_PATTERN =
+            Pattern.compile("<(?:xsl:)?package\\b([^>]*)>", Pattern.DOTALL);
+    private static final Pattern PACKAGE_NAME_ATTR_PATTERN =
+            Pattern.compile("\\bname\\s*=\\s*[\"']([^\"']+)[\"']");
     private static final String QT_FOTS_CASEBLIND_URI =
             "http://www.w3.org/2010/09/qt-fots-catalog/collation/caseblind";
     private static final Collation QT_FOTS_CASEBLIND_COLLATION =
@@ -165,18 +174,7 @@ public final class W3cTestSuiteRunner {
 
                 if (tc.secondaryPackages() != null) {
                     for (var sp : tc.secondaryPackages()) {
-                        if (sp.file() != null && sp.file().exists()) {
-                            String preprocessed = Qt3UnfoldedStylesheetPreprocessor.preprocessFile(sp.file());
-                            if (preprocessed != null) {
-                                String pkgSysId = sp.systemId() != null ? sp.systemId() : sp.file().toURI().toASCIIString();
-                                factory.registerPackage(sp.uri(), sp.packageVersion(), preprocessed, pkgSysId);
-                            } else {
-                                factory.registerPackage(sp.uri(), sp.packageVersion(), sp.file());
-                            }
-                        } else if (sp.content() != null && !sp.content().isEmpty()) {
-                            factory.registerPackage(sp.uri(), sp.packageVersion(),
-                                    Qt3UnfoldedStylesheetPreprocessor.preprocess(sp.content()), sp.systemId());
-                        }
+                        registerSecondaryPackage(factory, sp);
                     }
                 }
 
@@ -461,5 +459,59 @@ public final class W3cTestSuiteRunner {
             return extractErrorCode(t.getCause());
         }
         return null;
+    }
+
+    private static void registerSecondaryPackage(DagnyTransformerFactory factory, SecondaryPackageRef sp)
+            throws IOException {
+        if (sp.file() != null && sp.file().exists()) {
+            String preprocessed = Qt3UnfoldedStylesheetPreprocessor.preprocessFile(sp.file());
+            if (preprocessed != null) {
+                String pkgSysId = sp.systemId() != null ? sp.systemId() : sp.file().toURI().toASCIIString();
+                factory.registerPackage(sp.uri(), sp.packageVersion(), preprocessed, pkgSysId);
+                String declaredName = extractDeclaredPackageName(preprocessed);
+                if (declaredName != null && !declaredName.equals(sp.uri())) {
+                    factory.registerPackage(declaredName, sp.packageVersion(), preprocessed, pkgSysId);
+                }
+            } else {
+                factory.registerPackage(sp.uri(), sp.packageVersion(), sp.file());
+                String declaredName = extractDeclaredPackageName(readHeader(sp.file()));
+                if (declaredName != null && !declaredName.equals(sp.uri())) {
+                    factory.registerPackage(declaredName, sp.packageVersion(), sp.file());
+                }
+            }
+        } else if (sp.content() != null && !sp.content().isEmpty()) {
+            String preprocessed = Qt3UnfoldedStylesheetPreprocessor.preprocess(sp.content());
+            factory.registerPackage(sp.uri(), sp.packageVersion(), preprocessed, sp.systemId());
+            String declaredName = extractDeclaredPackageName(preprocessed);
+            if (declaredName != null && !declaredName.equals(sp.uri())) {
+                factory.registerPackage(declaredName, sp.packageVersion(), preprocessed, sp.systemId());
+            }
+        }
+    }
+
+    private static String extractDeclaredPackageName(String xmlPrefix) {
+        if (xmlPrefix == null || xmlPrefix.isEmpty()) {
+            return null;
+        }
+        Matcher mTag = PACKAGE_TAG_PATTERN.matcher(xmlPrefix);
+        if (!mTag.find()) {
+            return null;
+        }
+        Matcher mName = PACKAGE_NAME_ATTR_PATTERN.matcher(mTag.group(1));
+        if (!mName.find()) {
+            return null;
+        }
+        String name = mName.group(1).trim();
+        return name.isEmpty() ? null : name;
+    }
+
+    private static String readHeader(File f) {
+        byte[] bytes = new byte[2048];
+        try (FileInputStream fis = new FileInputStream(f)) {
+            int read = fis.read(bytes);
+            return read > 0 ? new String(bytes, 0, read, StandardCharsets.UTF_8) : "";
+        } catch (IOException ignored) {
+            return "";
+        }
     }
 }
