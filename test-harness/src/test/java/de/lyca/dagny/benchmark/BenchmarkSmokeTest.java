@@ -260,4 +260,50 @@ class BenchmarkSmokeTest {
                 new StreamResult(jdkWriter));
         assertThat(normalizeXmlOutput(jdkWriter.toString())).isEqualTo(expected);
     }
+
+    @Test
+    void testXslt30FeatureBenchmark() throws Exception {
+        Xslt30FeatureBenchmark benchmark = new Xslt30FeatureBenchmark();
+        benchmark.setup();
+
+        String dagnyMaps = normalizeXmlOutput(benchmark.dagnyMapsArraysHof());
+        String saxonMaps = normalizeXmlOutput(benchmark.saxonMapsArraysHof());
+        assertThat(dagnyMaps)
+                .startsWith("<summary ")
+                .endsWith("</summary>");
+        assertThat(dagnyMaps).isEqualTo(saxonMaps);
+
+        String dagnyJson = normalizeXmlOutput(benchmark.dagnyJsonPipeline());
+        String saxonJson = normalizeXmlOutput(benchmark.saxonJsonPipeline());
+        assertThat(dagnyJson)
+                .startsWith("<orders parsed-size=\"400\">")
+                .endsWith("</orders>")
+                .contains("id=\"ord-0\"");
+        assertThat(dagnyJson).isEqualTo(saxonJson);
+
+        String dagnyGroup = normalizeXmlOutput(benchmark.dagnyGroupingAndIterate());
+        String saxonGroup = normalizeXmlOutput(benchmark.saxonGroupingAndIterate());
+        assertThat(dagnyGroup)
+                .startsWith("<report><groups>")
+                .contains("key=\"g000\"")
+                .contains("key=\"g249\"")
+                .contains("<totals ");
+        assertThat(dagnyGroup).isEqualTo(saxonGroup);
+
+        String dagnyRegex = normalizeXmlOutput(benchmark.dagnyRegexAndText());
+        String saxonRegex = normalizeXmlOutput(benchmark.saxonRegexAndText());
+        assertThat(dagnyRegex)
+                .startsWith("<parsed>")
+                .endsWith("</parsed>")
+                .contains("tag-count=\"3\"");
+        assertThat(dagnyRegex).isEqualTo(saxonRegex);
+
+        String dagnyCopySort = normalizeXmlOutput(benchmark.dagnyDeepCopyAndUcaSort());
+        String saxonCopySort = normalizeXmlOutput(benchmark.saxonDeepCopyAndUcaSort());
+        assertThat(dagnyCopySort)
+                .startsWith("<sorted-archive>")
+                .endsWith("</sorted-archive>")
+                .contains("<payload version=\"1\"");
+        assertThat(dagnyCopySort).isEqualTo(saxonCopySort);
+    }
 }
