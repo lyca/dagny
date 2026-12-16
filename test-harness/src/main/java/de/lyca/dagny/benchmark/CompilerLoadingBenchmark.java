@@ -3,10 +3,16 @@
 
 package de.lyca.dagny.benchmark;
 
+import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
+import de.lyca.dagny.jaxp.DagnyTransformerFactory;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.NamePool;
+import de.lyca.dagny.runtime.transform.CompiledStylesheet;
+import net.sf.saxon.s9api.Processor;
+import net.sf.saxon.s9api.XsltExecutable;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
 import org.openjdk.jmh.annotations.Fork;
@@ -30,6 +36,9 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamReader;
+import javax.xml.transform.Templates;
+import javax.xml.transform.TransformerFactory;
+import javax.xml.transform.stream.StreamSource;
 import java.io.StringReader;
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -49,6 +58,9 @@ public class CompilerLoadingBenchmark {
     private String xsltContent;
     private DocumentBuilderFactory domFactory;
     private XMLInputFactory xmlInputFactory;
+    private DagnyTransformerFactory dagnyTransformerFactory;
+    private Processor saxonProcessor;
+    private TransformerFactory jdkTransformerFactory;
 
     public void setTemplateCount(int count) {
         this.templateCount = count;
@@ -59,6 +71,9 @@ public class CompilerLoadingBenchmark {
         domFactory = DocumentBuilderFactory.newInstance();
         domFactory.setNamespaceAware(true);
         xmlInputFactory = XMLInputFactory.newInstance();
+        dagnyTransformerFactory = new DagnyTransformerFactory();
+        saxonProcessor = new Processor(false);
+        jdkTransformerFactory = TransformerFactory.newDefaultInstance();
 
         StringBuilder sb = new StringBuilder();
         sb.append("""
@@ -88,6 +103,10 @@ public class CompilerLoadingBenchmark {
 
     public String getXsltContent() {
         return xsltContent;
+    }
+
+    Processor getSaxonProcessor() {
+        return saxonProcessor;
     }
 
     /**
@@ -170,5 +189,44 @@ public class CompilerLoadingBenchmark {
         legacyFourPassDomIngestion();
         XsltLoader loader = new XsltLoader();
         return loader.load(new StringReader(xsltContent), "file:///benchmark.xsl");
+    }
+
+    /**
+     * Axis C: Full Dagný stylesheet compilation (XsltLoader + JEP 484 BytecodeCompiler + hidden class synthesis).
+     */
+    @Benchmark
+    public CompiledStylesheet dagnyFullCompile() throws Exception {
+        NamePool compilePool = NamePool.getDefault().createChildPool();
+        XsltLoader loader = new XsltLoader(compilePool);
+        Stylesheet stylesheet = loader.load(new StringReader(xsltContent), "file:///benchmark.xsl");
+        BytecodeCompiler compiler = new BytecodeCompiler(compilePool);
+        return compiler.compile(stylesheet, compilePool);
+    }
+
+    /**
+     * Axis C: Full Dagný stylesheet compilation via standard JAXP {@link DagnyTransformerFactory#newTemplates}.
+     */
+    @Benchmark
+    public Templates dagnyJaxpNewTemplates() throws Exception {
+        return dagnyTransformerFactory.newTemplates(
+                new StreamSource(new StringReader(xsltContent), "file:///benchmark.xsl"));
+    }
+
+    /**
+     * Axis C: Full Saxon-HE 12.5 stylesheet compilation via {@code XsltCompiler.compile}.
+     */
+    @Benchmark
+    public XsltExecutable saxonCompile() throws Exception {
+        return saxonProcessor.newXsltCompiler().compile(
+                new StreamSource(new StringReader(xsltContent), "file:///benchmark.xsl"));
+    }
+
+    /**
+     * Axis C: Full JDK Xalan stylesheet compilation via {@link TransformerFactory#newTemplates}.
+     */
+    @Benchmark
+    public Templates jdkXalanCompile() throws Exception {
+        return jdkTransformerFactory.newTemplates(
+                new StreamSource(new StringReader(xsltContent), "file:///benchmark.xsl"));
     }
 }

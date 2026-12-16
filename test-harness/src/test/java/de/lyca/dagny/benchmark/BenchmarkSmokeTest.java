@@ -6,13 +6,20 @@ package de.lyca.dagny.benchmark;
 import de.lyca.dagny.compiler.codegen.CompilerRuntimeBridge;
 import de.lyca.dagny.compiler.xslt.dispatch.DispatchResult;
 import de.lyca.dagny.jaxp.DagnyTransformer;
+import de.lyca.dagny.runtime.loader.XmlTreeLoader;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
+import net.sf.saxon.s9api.Serializer;
+import net.sf.saxon.s9api.Xslt30Transformer;
+import net.sf.saxon.s9api.XsltExecutable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import javax.xml.transform.Templates;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
 import java.io.StringReader;
@@ -212,5 +219,45 @@ class BenchmarkSmokeTest {
 
         var legacy = benchmark.legacyFourPassDomIngestion();
         assertThat(legacy).isNotNull();
+
+        String sampleXml = "<item_15 id=\"42\"><title>Widget</title><price>150</price></item_15>";
+        String expected = "<div class=\"item-card item-15\"><span data-id=\"42\">Widget</span><em class=\"highlight\">Expensive</em></div>";
+
+        CompiledStylesheet dagnyCompiled = benchmark.dagnyFullCompile();
+        assertThat(dagnyCompiled).isNotNull();
+        NamePool overlay = dagnyCompiled.getExecutable().namePool().createTransformOverlay();
+        FlatNodeStore store = new XmlTreeLoader(overlay)
+                .load(new StringReader(sampleXml), dagnyCompiled.getWhitespaceFilter());
+        Controller strictController = new Controller(dagnyCompiled.getExecutable(), null, CompilerRuntimeBridge.SERVICES);
+        strictController.setStrictBytecodeOnly(true);
+        StringWriter directWriter = new StringWriter();
+        ScopedValue.where(Controller.CURRENT, strictController).run(() ->
+                dagnyCompiled.transform(strictController, store, new XmlSerializer(directWriter)));
+        String dagnyDirectOutput = normalizeXmlOutput(directWriter.toString());
+        assertThat(dagnyDirectOutput).isEqualTo(expected);
+
+        Templates dagnyTemplates = benchmark.dagnyJaxpNewTemplates();
+        assertThat(dagnyTemplates).isNotNull();
+        DagnyTransformer dagnyJaxp = (DagnyTransformer) dagnyTemplates.newTransformer();
+        dagnyJaxp.setOptions(dagnyJaxp.options().toBuilder().strictBytecodeOnly(true).build());
+        StringWriter dagnyJaxpWriter = new StringWriter();
+        dagnyJaxp.transform(new StreamSource(new StringReader(sampleXml)), new StreamResult(dagnyJaxpWriter));
+        assertThat(normalizeXmlOutput(dagnyJaxpWriter.toString())).isEqualTo(expected);
+
+        XsltExecutable saxonExec = benchmark.saxonCompile();
+        assertThat(saxonExec).isNotNull();
+        StringWriter saxonWriter = new StringWriter();
+        Xslt30Transformer saxonTransformer = saxonExec.load30();
+        Serializer saxonOut = benchmark.getSaxonProcessor().newSerializer(saxonWriter);
+        saxonTransformer.transform(new StreamSource(new StringReader(sampleXml)), saxonOut);
+        assertThat(normalizeXmlOutput(saxonWriter.toString())).isEqualTo(expected);
+
+        Templates jdkTemplates = benchmark.jdkXalanCompile();
+        assertThat(jdkTemplates).isNotNull();
+        StringWriter jdkWriter = new StringWriter();
+        jdkTemplates.newTransformer().transform(
+                new StreamSource(new StringReader(sampleXml)),
+                new StreamResult(jdkWriter));
+        assertThat(normalizeXmlOutput(jdkWriter.toString())).isEqualTo(expected);
     }
 }
