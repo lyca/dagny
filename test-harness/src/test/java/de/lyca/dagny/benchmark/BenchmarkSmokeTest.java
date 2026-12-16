@@ -306,4 +306,28 @@ class BenchmarkSmokeTest {
                 .contains("<payload version=\"1\"");
         assertThat(dagnyCopySort).isEqualTo(saxonCopySort);
     }
+
+    @Test
+    void testStreamingThroughputBenchmark() throws Exception {
+        StreamingThroughputBenchmark benchmark = new StreamingThroughputBenchmark();
+        benchmark.setElementCount(10_000);
+        benchmark.setup();
+        try {
+            assertThat(benchmark.getXmlSizeBytes()).isGreaterThan(1_000_000L);
+
+            String dagnyStreaming = normalizeXmlOutput(benchmark.dagnyStreamingMode());
+            String dagnyInMemory = normalizeXmlOutput(benchmark.dagnyInMemoryMode());
+            String saxonInMemory = normalizeXmlOutput(benchmark.saxonInMemoryMode());
+
+            assertThat(dagnyStreaming)
+                    .startsWith("<catalog-summary><samples>")
+                    .contains("id=\"i1000\"")
+                    .contains("id=\"i10000\"")
+                    .endsWith("<total-items>10000</total-items></catalog-summary>");
+            assertThat(dagnyInMemory).isEqualTo(dagnyStreaming);
+            assertThat(saxonInMemory).isEqualTo(dagnyStreaming);
+        } finally {
+            benchmark.tearDown();
+        }
+    }
 }
