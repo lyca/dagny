@@ -58,6 +58,7 @@ public class CompilerLoadingBenchmark {
     private String xsltContent;
     private DocumentBuilderFactory domFactory;
     private XMLInputFactory xmlInputFactory;
+    private NamePool dagnySharedBasePool;
     private DagnyTransformerFactory dagnyTransformerFactory;
     private Processor saxonProcessor;
     private TransformerFactory jdkTransformerFactory;
@@ -99,6 +100,15 @@ public class CompilerLoadingBenchmark {
         }
         sb.append("</xsl:stylesheet>\n");
         xsltContent = sb.toString();
+
+        // Pre-warm a frozen shared base NamePool mirroring a long-lived Saxon Processor/NamePool
+        dagnySharedBasePool = NamePool.getDefault().createChildPool();
+        Stylesheet warmSheet = new XsltLoader(dagnySharedBasePool)
+                .load(new StringReader(xsltContent), "file:///benchmark.xsl");
+        new BytecodeCompiler(dagnySharedBasePool).compile(warmSheet, dagnySharedBasePool);
+        if (!dagnySharedBasePool.isFrozen()) {
+            dagnySharedBasePool.freeze();
+        }
     }
 
     public String getXsltContent() {
@@ -192,7 +202,8 @@ public class CompilerLoadingBenchmark {
     }
 
     /**
-     * Axis C: Full Dagný stylesheet compilation (XsltLoader + JEP 484 BytecodeCompiler + hidden class synthesis).
+     * Axis C (Fresh-Pool): Full Dagný stylesheet compilation (XsltLoader + JEP 484 BytecodeCompiler
+     * + hidden class synthesis) into a fresh child {@link NamePool} per compile.
      */
     @Benchmark
     public CompiledStylesheet dagnyFullCompile() throws Exception {
@@ -204,7 +215,21 @@ public class CompilerLoadingBenchmark {
     }
 
     /**
-     * Axis C: Full Dagný stylesheet compilation via standard JAXP {@link DagnyTransformerFactory#newTemplates}.
+     * Axis C (Warm-Pool): Full Dagný stylesheet compilation over a pre-warmed frozen base
+     * {@link NamePool} (symmetric to {@link #saxonCompile()} reusing a warm {@link Processor}).
+     */
+    @Benchmark
+    public CompiledStylesheet dagnyFullCompileSharedBasePool() throws Exception {
+        NamePool compilePool = dagnySharedBasePool.createChildPool();
+        XsltLoader loader = new XsltLoader(compilePool);
+        Stylesheet stylesheet = loader.load(new StringReader(xsltContent), "file:///benchmark.xsl");
+        BytecodeCompiler compiler = new BytecodeCompiler(compilePool);
+        return compiler.compile(stylesheet, compilePool);
+    }
+
+    /**
+     * Axis C (Fresh-Pool via JAXP): Full Dagný stylesheet compilation via standard JAXP
+     * {@link DagnyTransformerFactory#newTemplates}, which allocates a fresh child {@link NamePool}.
      */
     @Benchmark
     public Templates dagnyJaxpNewTemplates() throws Exception {
@@ -213,11 +238,23 @@ public class CompilerLoadingBenchmark {
     }
 
     /**
-     * Axis C: Full Saxon-HE 12.5 stylesheet compilation via {@code XsltCompiler.compile}.
+     * Axis C (Warm-Pool): Full Saxon-HE 12.5 stylesheet compilation reusing a pre-warmed
+     * {@link Processor} and its internal {@code NamePool}.
      */
     @Benchmark
     public XsltExecutable saxonCompile() throws Exception {
         return saxonProcessor.newXsltCompiler().compile(
+                new StreamSource(new StringReader(xsltContent), "file:///benchmark.xsl"));
+    }
+
+    /**
+     * Axis C (Fresh-Pool): Full Saxon-HE 12.5 stylesheet compilation with a fresh {@link Processor}
+     * and {@code NamePool} per invocation (symmetric to {@link #dagnyFullCompile()}).
+     */
+    @Benchmark
+    public XsltExecutable saxonCompileFreshProcessor() throws Exception {
+        Processor freshProcessor = new Processor(false);
+        return freshProcessor.newXsltCompiler().compile(
                 new StreamSource(new StringReader(xsltContent), "file:///benchmark.xsl"));
     }
 

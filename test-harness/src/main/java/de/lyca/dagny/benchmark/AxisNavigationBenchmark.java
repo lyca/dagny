@@ -345,10 +345,28 @@ public class AxisNavigationBenchmark {
 
     @Benchmark
     public int domTextExtraction() {
-        NodeList items = domDocument.getElementsByTagName("item");
         int totalLen = 0;
-        for (int i = 0; i < items.getLength(); i++) {
-            totalLen += items.item(i).getTextContent().length();
+        Node node = domRootElem.getFirstChild();
+        while (node != null) {
+            if (node.getNodeType() == Node.TEXT_NODE) {
+                totalLen += node.getNodeValue().length();
+            }
+            Node next = node.getFirstChild();
+            if (next != null) {
+                node = next;
+            } else {
+                while (node != null && node != domRootElem) {
+                    next = node.getNextSibling();
+                    if (next != null) {
+                        node = next;
+                        break;
+                    }
+                    node = node.getParentNode();
+                }
+                if (node == domRootElem) {
+                    break;
+                }
+            }
         }
         return totalLen;
     }

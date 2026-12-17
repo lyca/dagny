@@ -47,17 +47,17 @@ import java.util.concurrent.atomic.AtomicInteger;
  * <p>Covers two scenarios:
  * <ul>
  *     <li>Shared compiled templates with distinct per-thread catalog payloads (JAXP vs. direct
- *         child-{@link NamePool} vs. Saxon-HE vs. JDK Xalan).</li>
- *     <li>Dynamic per-request QName allocation comparing a shared mutable {@link NamePool}
- *         against per-request {@link NamePool#createChildPool()} and
- *         {@link NamePool#createTransformOverlay()}.</li>
+ *         child-{@link NamePool} vs. direct overlay-{@link NamePool} vs. Saxon-HE vs. JDK Xalan).</li>
+ *     <li>Dynamic per-request QName allocation comparing Dagný shared/child/overlay {@link NamePool}
+ *         strategies against Saxon-HE and JDK Xalan using contention-free thread-local QName
+ *         sequences.</li>
  * </ul>
  *
- * <p>Runs both {@link Mode#Throughput} ({@code ops/s}) and {@link Mode#AverageTime} by default;
- * pass {@code -bm avgt -tu us} for latency in {@code us/op}.
+ * <p>Runs in {@link Mode#Throughput} ({@code ops/s}) by default; pass {@code -bm avgt -tu us}
+ * for latency in {@code us/op}.
  */
 @State(Scope.Benchmark)
-@BenchmarkMode({Mode.Throughput, Mode.AverageTime})
+@BenchmarkMode(Mode.Throughput)
 @OutputTimeUnit(TimeUnit.SECONDS)
 @Threads(8)
 @Warmup(iterations = 6, time = 1)
@@ -67,7 +67,8 @@ public class ConcurrentTransformationBenchmark {
 
     private static final int DEFAULT_BOOK_COUNT = 100;
     private static final int DEFAULT_DYNAMIC_ELEMENTS = 16;
-    private static final int DYNAMIC_SEQ_MASK = 0x7FFF; // 32,768 * 16 = 524,288 < MAX_LOCAL_NAME_CODE (1,048,575)
+    private static final int LOCAL_DYNAMIC_SEQ_STRIDE = 4096;
+    private static final int LOCAL_DYNAMIC_SEQ_MASK = LOCAL_DYNAMIC_SEQ_STRIDE - 1;
     static final OutputProperties OUTPUT_PROPERTIES = OutputProperties.DEFAULT.withOmitXmlDeclaration(true);
 
     private static final String CATALOG_XSLT = """
@@ -102,7 +103,6 @@ public class ConcurrentTransformationBenchmark {
             """;
 
     private final AtomicInteger threadIdGenerator = new AtomicInteger();
-    private final AtomicInteger dynamicSequence = new AtomicInteger();
 
     private int bookCount = DEFAULT_BOOK_COUNT;
     private int dynamicElementCount = DEFAULT_DYNAMIC_ELEMENTS;
@@ -116,8 +116,10 @@ public class ConcurrentTransformationBenchmark {
     private volatile NamePool sharedDynamicNamePool;
 
     private Templates jdkTemplates;
+    private Templates jdkDynamicTemplates;
     private Processor saxonProcessor;
     private XsltExecutable saxonExecutable;
+    private XsltExecutable saxonDynamicExecutable;
 
     public void setBookCount(int bookCount) {
         this.bookCount = bookCount;
@@ -147,15 +149,17 @@ public class ConcurrentTransformationBenchmark {
 
         TransformerFactory jdkFactory = TransformerFactory.newDefaultInstance();
         jdkTemplates = jdkFactory.newTemplates(new StreamSource(new StringReader(CATALOG_XSLT)));
+        jdkDynamicTemplates = jdkFactory.newTemplates(new StreamSource(new StringReader(DYNAMIC_QNAME_XSLT)));
 
         saxonProcessor = new Processor(false);
         saxonExecutable = saxonProcessor.newXsltCompiler()
                 .compile(new StreamSource(new StringReader(CATALOG_XSLT)));
+        saxonDynamicExecutable = saxonProcessor.newXsltCompiler()
+                .compile(new StreamSource(new StringReader(DYNAMIC_QNAME_XSLT)));
     }
 
     @Setup(Level.Iteration)
     public void resetSharedDynamicPool() {
-        dynamicSequence.set(0);
         sharedDynamicNamePool = dagnyDynamicBaseNamePool.createChildPool();
     }
 
@@ -170,17 +174,15 @@ public class ConcurrentTransformationBenchmark {
         return threadIdGenerator.getAndIncrement();
     }
 
-    int nextDynamicSeq() {
-        return dynamicSequence.getAndIncrement() & DYNAMIC_SEQ_MASK;
-    }
-
     /**
-     * Thread-local JMH working state giving each worker thread its own distinct input payload
-     * and scratch buffer so concurrent transformations exercise independent request data.
+     * Thread-local JMH working state giving each worker thread its own distinct input payload,
+     * contention-free dynamic QName sequence counter, and reusable unsynchronized output writer
+     * so concurrent transformations exercise independent request data.
      */
     @State(Scope.Thread)
     public static class ThreadWorkState {
         private int workerId;
+        private int localSeq;
         private String catalogXml;
         private StringBuilder dynamicBuffer;
         private ReusableStringBuilderWriter outputWriter;
@@ -188,9 +190,19 @@ public class ConcurrentTransformationBenchmark {
         @Setup(Level.Trial)
         public void setup(ConcurrentTransformationBenchmark benchmark) {
             this.workerId = benchmark.nextThreadId();
+            this.localSeq = 0;
             this.catalogXml = buildCatalogXml(workerId, benchmark.bookCount);
             this.dynamicBuffer = new StringBuilder(benchmark.dynamicElementCount * 48 + 64);
             this.outputWriter = new ReusableStringBuilderWriter(Math.max(4096, benchmark.bookCount * 128 + 256));
+        }
+
+        @Setup(Level.Iteration)
+        public void resetLocalSeq() {
+            this.localSeq = 0;
+        }
+
+        int nextDynamicSeq() {
+            return workerId * LOCAL_DYNAMIC_SEQ_STRIDE + (localSeq++ & LOCAL_DYNAMIC_SEQ_MASK);
         }
 
         ReusableStringBuilderWriter resetOutputWriter() {
@@ -220,7 +232,7 @@ public class ConcurrentTransformationBenchmark {
         }
     }
 
-    // --- Shared Immutable Templates Benchmarks (JAXP vs Direct Child-Pool vs Saxon vs Xalan) ---
+    // --- Shared Immutable Templates Benchmarks (JAXP vs Direct Child/Overlay-Pool vs Saxon vs Xalan) ---
 
     @Benchmark
     public String dagnySharedTemplatesConcurrent(ThreadWorkState work) throws Exception {
@@ -234,6 +246,16 @@ public class ConcurrentTransformationBenchmark {
     public String dagnyDirectChildPoolConcurrent(ThreadWorkState work) throws Exception {
         NamePool childPool = dagnyBaseNamePool.createChildPool();
         FlatNodeStore store = new XmlTreeLoader(childPool)
+                .load(new StringReader(work.catalogXml), dagnyCompiled.getWhitespaceFilter());
+        ReusableStringBuilderWriter writer = work.resetOutputWriter();
+        dagnyCompiled.transform(store, new XmlSerializer(writer, OUTPUT_PROPERTIES));
+        return writer.toString();
+    }
+
+    @Benchmark
+    public String dagnyDirectOverlayPoolConcurrent(ThreadWorkState work) throws Exception {
+        NamePool overlay = dagnyBaseNamePool.createTransformOverlay();
+        FlatNodeStore store = new XmlTreeLoader(overlay)
                 .load(new StringReader(work.catalogXml), dagnyCompiled.getWhitespaceFilter());
         ReusableStringBuilderWriter writer = work.resetOutputWriter();
         dagnyCompiled.transform(store, new XmlSerializer(writer, OUTPUT_PROPERTIES));
@@ -257,11 +279,11 @@ public class ConcurrentTransformationBenchmark {
         return writer.toString();
     }
 
-    // --- Dynamic Per-Thread QName Allocation Benchmarks (Shared NamePool vs Child/Overlay Pool) ---
+    // --- Dynamic Per-Thread QName Allocation Benchmarks (Dagný Shared/Child/Overlay vs Saxon vs Xalan) ---
 
     @Benchmark
     public String dagnyDynamicQNamesSharedPoolConcurrent(ThreadWorkState work) throws Exception {
-        String xml = work.buildDynamicXml(nextDynamicSeq(), dynamicElementCount);
+        String xml = work.buildDynamicXml(work.nextDynamicSeq(), dynamicElementCount);
         FlatNodeStore store = new XmlTreeLoader(sharedDynamicNamePool)
                 .load(new StringReader(xml), dagnyDynamicCompiled.getWhitespaceFilter());
         ReusableStringBuilderWriter writer = work.resetOutputWriter();
@@ -271,7 +293,7 @@ public class ConcurrentTransformationBenchmark {
 
     @Benchmark
     public String dagnyDynamicQNamesChildPoolConcurrent(ThreadWorkState work) throws Exception {
-        String xml = work.buildDynamicXml(nextDynamicSeq(), dynamicElementCount);
+        String xml = work.buildDynamicXml(work.nextDynamicSeq(), dynamicElementCount);
         NamePool childPool = dagnyDynamicBaseNamePool.createChildPool();
         FlatNodeStore store = new XmlTreeLoader(childPool)
                 .load(new StringReader(xml), dagnyDynamicCompiled.getWhitespaceFilter());
@@ -282,12 +304,31 @@ public class ConcurrentTransformationBenchmark {
 
     @Benchmark
     public String dagnyDynamicQNamesOverlayPoolConcurrent(ThreadWorkState work) throws Exception {
-        String xml = work.buildDynamicXml(nextDynamicSeq(), dynamicElementCount);
+        String xml = work.buildDynamicXml(work.nextDynamicSeq(), dynamicElementCount);
         NamePool overlay = dagnyDynamicBaseNamePool.createTransformOverlay();
         FlatNodeStore store = new XmlTreeLoader(overlay)
                 .load(new StringReader(xml), dagnyDynamicCompiled.getWhitespaceFilter());
         ReusableStringBuilderWriter writer = work.resetOutputWriter();
         dagnyDynamicCompiled.transform(store, new XmlSerializer(writer, OUTPUT_PROPERTIES));
+        return writer.toString();
+    }
+
+    @Benchmark
+    public String saxonDynamicQNamesConcurrent(ThreadWorkState work) throws Exception {
+        String xml = work.buildDynamicXml(work.nextDynamicSeq(), dynamicElementCount);
+        Xslt30Transformer transformer = saxonDynamicExecutable.load30();
+        ReusableStringBuilderWriter writer = work.resetOutputWriter();
+        Serializer out = saxonProcessor.newSerializer(writer);
+        transformer.transform(new StreamSource(new StringReader(xml)), out);
+        return writer.toString();
+    }
+
+    @Benchmark
+    public String jdkXalanDynamicQNamesConcurrent(ThreadWorkState work) throws Exception {
+        String xml = work.buildDynamicXml(work.nextDynamicSeq(), dynamicElementCount);
+        Transformer transformer = jdkDynamicTemplates.newTransformer();
+        ReusableStringBuilderWriter writer = work.resetOutputWriter();
+        transformer.transform(new StreamSource(new StringReader(xml)), new StreamResult(writer));
         return writer.toString();
     }
 

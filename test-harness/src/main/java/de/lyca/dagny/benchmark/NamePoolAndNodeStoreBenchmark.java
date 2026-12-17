@@ -19,7 +19,6 @@ import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.Warmup;
-import org.openjdk.jmh.infra.Blackhole;
 
 import java.io.StringReader;
 import java.util.Map;
@@ -57,8 +56,25 @@ public class NamePoolAndNodeStoreBenchmark {
     // Legacy baseline for comparison: ConcurrentHashMap<Integer, String> with autoboxing
     private ConcurrentHashMap<Integer, String> legacyCodeToLocalName;
 
-    // Allocation-free consumer for benchmarking iteration
-    private IntConsumer blackholeConsumer;
+    // Reusable zero-allocation IntConsumer for namespace iteration benchmarks
+    private static final class IntAccumulator implements IntConsumer {
+        private int sum;
+
+        void reset() {
+            sum = 0;
+        }
+
+        int get() {
+            return sum;
+        }
+
+        @Override
+        public void accept(int value) {
+            sum += value;
+        }
+    }
+
+    private final IntAccumulator namespaceAccumulator = new IntAccumulator();
 
     public NamePool namePool() {
         return namePool;
@@ -151,8 +167,6 @@ public class NamePoolAndNodeStoreBenchmark {
         if (targetNodeId == -1) {
             targetNodeId = nodeStore.getDocumentNode();
         }
-
-        blackholeConsumer = id -> {};
     }
 
     /**
@@ -247,12 +261,14 @@ public class NamePoolAndNodeStoreBenchmark {
      * FlatNodeStore iterateNamespaces via SoA and virtual namespace nodes (zero allocation).
      */
     @Benchmark
-    public void nodeStoreIterateNamespaces(Blackhole bh) {
-        nodeStore.iterateNamespaces(targetNodeId, bh::consume);
+    public int nodeStoreIterateNamespaces() {
+        namespaceAccumulator.reset();
+        nodeStore.iterateNamespaces(targetNodeId, namespaceAccumulator);
+        return namespaceAccumulator.get();
     }
 
     /**
-     * Direct consumer iteration without Blackhole (for testing).
+     * Direct consumer iteration (for unit/allocation tests).
      */
     public void nodeStoreIterateNamespaces(IntConsumer consumer) {
         nodeStore.iterateNamespaces(targetNodeId, consumer);
@@ -267,10 +283,12 @@ public class NamePoolAndNodeStoreBenchmark {
     }
 
     /**
-     * AxisNavigator NAMESPACE axis navigation with IntConsumer.
+     * AxisNavigator NAMESPACE axis navigation with reusable zero-allocation IntConsumer.
      */
     @Benchmark
-    public void axisNavigatorNamespaceIteration(Blackhole bh) {
-        AxisNavigator.iterate(AxisKind.NAMESPACE, nodeStore, targetNodeId, NodeFilters.anyNode(), bh::consume);
+    public int axisNavigatorNamespaceIteration() {
+        namespaceAccumulator.reset();
+        AxisNavigator.iterate(AxisKind.NAMESPACE, nodeStore, targetNodeId, NodeFilters.anyNode(), namespaceAccumulator);
+        return namespaceAccumulator.get();
     }
 }

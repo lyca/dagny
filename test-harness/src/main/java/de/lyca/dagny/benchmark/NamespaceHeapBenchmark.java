@@ -17,10 +17,10 @@ import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.Setup;
 import org.openjdk.jmh.annotations.State;
 import org.openjdk.jmh.annotations.Warmup;
-import org.openjdk.jmh.infra.Blackhole;
 
 import java.io.StringReader;
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntConsumer;
 
 /**
  * JMH Benchmark measuring XML loading throughput and namespace iteration performance
@@ -34,9 +34,27 @@ import java.util.concurrent.TimeUnit;
 @Fork(2)
 public class NamespaceHeapBenchmark {
 
+    private static final class IntAccumulator implements IntConsumer {
+        private int sum;
+
+        void reset() {
+            sum = 0;
+        }
+
+        int get() {
+            return sum;
+        }
+
+        @Override
+        public void accept(int value) {
+            sum += value;
+        }
+    }
+
     @Param({"100", "500"})
     private int elementCount = 500;
 
+    private final IntAccumulator namespaceAccumulator = new IntAccumulator();
     private String xmlPayload;
     private XmlTreeLoader loader;
     private FlatNodeStore store;
@@ -93,7 +111,9 @@ public class NamespaceHeapBenchmark {
     }
 
     @Benchmark
-    public void iterateNamespacesForMiddleElement(Blackhole bh) {
-        store.iterateNamespaces(middleElementId, bh::consume);
+    public int iterateNamespacesForMiddleElement() {
+        namespaceAccumulator.reset();
+        store.iterateNamespaces(middleElementId, namespaceAccumulator);
+        return namespaceAccumulator.get();
     }
 }

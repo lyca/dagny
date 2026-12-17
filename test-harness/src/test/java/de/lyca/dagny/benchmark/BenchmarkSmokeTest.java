@@ -21,6 +21,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openjdk.jmh.annotations.Benchmark;
+import org.openjdk.jmh.annotations.Fork;
+import org.openjdk.jmh.annotations.Measurement;
+import org.openjdk.jmh.annotations.Warmup;
 
 import javax.xml.transform.Templates;
 import javax.xml.transform.stream.StreamResult;
@@ -242,6 +245,8 @@ class BenchmarkSmokeTest {
         AtomicInteger nsCount = new AtomicInteger();
         benchmark.nodeStoreIterateNamespaces(id -> nsCount.incrementAndGet());
         assertThat(nsCount.get()).isGreaterThanOrEqualTo(2);
+        int nsAcc = benchmark.nodeStoreIterateNamespaces();
+        assertThat(benchmark.axisNavigatorNamespaceIteration()).isEqualTo(nsAcc);
 
         assertThat(benchmark.nodeStoreGetInScopeNamespaces()).isNotEmpty();
     }
@@ -256,6 +261,7 @@ class BenchmarkSmokeTest {
         assertThat(store).isNotNull();
         assertThat(store.nodeCount()).isGreaterThan(100);
         assertThat(benchmark.middleElementId()).isGreaterThan(0);
+        assertThat(benchmark.iterateNamespacesForMiddleElement()).isNotEqualTo(0);
     }
 
     @Test
@@ -290,6 +296,14 @@ class BenchmarkSmokeTest {
         String dagnyDirectOutput = normalizeXmlOutput(directWriter.toString());
         assertThat(dagnyDirectOutput).isEqualTo(expected);
 
+        CompiledStylesheet dagnyWarmCompiled = benchmark.dagnyFullCompileSharedBasePool();
+        assertThat(dagnyWarmCompiled).isNotNull();
+        FlatNodeStore warmStore = new XmlTreeLoader(dagnyWarmCompiled.getExecutable().namePool().createTransformOverlay())
+                .load(new StringReader(sampleXml), dagnyWarmCompiled.getWhitespaceFilter());
+        ReusableStringBuilderWriter warmWriter = new ReusableStringBuilderWriter(256);
+        dagnyWarmCompiled.transform(warmStore, new XmlSerializer(warmWriter));
+        assertThat(normalizeXmlOutput(warmWriter.toString())).isEqualTo(expected);
+
         Templates dagnyTemplates = benchmark.dagnyJaxpNewTemplates();
         assertThat(dagnyTemplates).isNotNull();
         DagnyTransformer dagnyJaxp = (DagnyTransformer) dagnyTemplates.newTransformer();
@@ -305,6 +319,14 @@ class BenchmarkSmokeTest {
         Serializer saxonOut = benchmark.getSaxonProcessor().newSerializer(saxonWriter);
         saxonTransformer.transform(new StreamSource(new StringReader(sampleXml)), saxonOut);
         assertThat(normalizeXmlOutput(saxonWriter.toString())).isEqualTo(expected);
+
+        XsltExecutable saxonFreshExec = benchmark.saxonCompileFreshProcessor();
+        assertThat(saxonFreshExec).isNotNull();
+        ReusableStringBuilderWriter saxonFreshWriter = new ReusableStringBuilderWriter(256);
+        saxonFreshExec.load30().transform(
+                new StreamSource(new StringReader(sampleXml)),
+                saxonFreshExec.getProcessor().newSerializer(saxonFreshWriter));
+        assertThat(normalizeXmlOutput(saxonFreshWriter.toString())).isEqualTo(expected);
 
         Templates jdkTemplates = benchmark.jdkXalanCompile();
         assertThat(jdkTemplates).isNotNull();
@@ -473,13 +495,14 @@ class BenchmarkSmokeTest {
         assertThat(benchmark.getDagnyBaseNamePool().isFrozen()).isTrue();
         assertThat(benchmark.getDagnyDynamicBaseNamePool().isFrozen()).isTrue();
 
-        // Single-thread parity across Dagný JAXP, Dagný Direct+ChildPool, Saxon-HE, and JDK Xalan
+        // Single-thread parity across Dagný JAXP, Direct Child/Overlay-Pool, Saxon-HE, and JDK Xalan
         ConcurrentTransformationBenchmark.ThreadWorkState sampleWork =
                 new ConcurrentTransformationBenchmark.ThreadWorkState();
         sampleWork.setup(benchmark);
 
         String dagnyJaxp = normalizeXmlOutput(benchmark.dagnySharedTemplatesConcurrent(sampleWork));
         String dagnyDirect = normalizeXmlOutput(benchmark.dagnyDirectChildPoolConcurrent(sampleWork));
+        String dagnyOverlay = normalizeXmlOutput(benchmark.dagnyDirectOverlayPoolConcurrent(sampleWork));
         String saxon = normalizeXmlOutput(benchmark.saxonConcurrent(sampleWork));
         String jdkXalan = normalizeXmlOutput(benchmark.jdkXalanConcurrent(sampleWork));
 
@@ -488,6 +511,7 @@ class BenchmarkSmokeTest {
                 .contains("data-id=\"w" + sampleWork.workerId() + "-49\"")
                 .endsWith("</catalog-html>");
         assertThat(dagnyDirect).isEqualTo(dagnyJaxp);
+        assertThat(dagnyOverlay).isEqualTo(dagnyJaxp);
         assertThat(saxon).isEqualTo(dagnyJaxp);
         assertThat(jdkXalan).isEqualTo(dagnyJaxp);
 
@@ -543,21 +567,27 @@ class BenchmarkSmokeTest {
                     for (int i = 0; i < iterationsPerThread; i++) {
                         String jaxpOut = normalizeXmlOutput(benchmark.dagnySharedTemplatesConcurrent(work));
                         String directOut = normalizeXmlOutput(benchmark.dagnyDirectChildPoolConcurrent(work));
+                        String overlayOut = normalizeXmlOutput(benchmark.dagnyDirectOverlayPoolConcurrent(work));
                         String saxonOut = normalizeXmlOutput(benchmark.saxonConcurrent(work));
                         String xalanOut = normalizeXmlOutput(benchmark.jdkXalanConcurrent(work));
 
                         assertThat(jaxpOut).contains(expectedWorkerAttr).contains(expectedLastId);
                         assertThat(directOut).isEqualTo(jaxpOut);
+                        assertThat(overlayOut).isEqualTo(jaxpOut);
                         assertThat(saxonOut).isEqualTo(jaxpOut);
                         assertThat(xalanOut).isEqualTo(jaxpOut);
 
                         String dynShared = normalizeXmlOutput(benchmark.dagnyDynamicQNamesSharedPoolConcurrent(work));
                         String dynChild = normalizeXmlOutput(benchmark.dagnyDynamicQNamesChildPoolConcurrent(work));
                         String dynOverlay = normalizeXmlOutput(benchmark.dagnyDynamicQNamesOverlayPoolConcurrent(work));
+                        String dynSaxon = normalizeXmlOutput(benchmark.saxonDynamicQNamesConcurrent(work));
+                        String dynXalan = normalizeXmlOutput(benchmark.jdkXalanDynamicQNamesConcurrent(work));
 
                         assertThat(dynShared).startsWith(expectedDynHeader).contains(expectedDynVal).endsWith("</envelope>");
                         assertThat(dynChild).startsWith(expectedDynHeader).contains(expectedDynVal).endsWith("</envelope>");
                         assertThat(dynOverlay).startsWith(expectedDynHeader).contains(expectedDynVal).endsWith("</envelope>");
+                        assertThat(dynSaxon).startsWith(expectedDynHeader).contains(expectedDynVal).endsWith("</envelope>");
+                        assertThat(dynXalan).startsWith(expectedDynHeader).contains(expectedDynVal).endsWith("</envelope>");
                     }
                     return null;
                 }));
@@ -689,6 +719,15 @@ class BenchmarkSmokeTest {
                         .as("Every @Benchmark class in de.lyca.dagny.benchmark must have a test%s method in BenchmarkSmokeTest",
                                 simpleName)
                         .contains("test" + simpleName);
+                Fork fork = clazz.getAnnotation(Fork.class);
+                Warmup warmup = clazz.getAnnotation(Warmup.class);
+                Measurement measurement = clazz.getAnnotation(Measurement.class);
+                assertThat(fork).as("%s must declare @Fork(>=2)", simpleName).isNotNull();
+                assertThat(fork.value()).as("%s @Fork", simpleName).isGreaterThanOrEqualTo(2);
+                assertThat(warmup).as("%s must declare @Warmup(iterations>=5)", simpleName).isNotNull();
+                assertThat(warmup.iterations()).as("%s @Warmup iterations", simpleName).isGreaterThanOrEqualTo(5);
+                assertThat(measurement).as("%s must declare @Measurement(iterations>=5)", simpleName).isNotNull();
+                assertThat(measurement.iterations()).as("%s @Measurement iterations", simpleName).isGreaterThanOrEqualTo(5);
             }
         }
         assertThat(verifiedBenchmarkClasses).isGreaterThanOrEqualTo(14);

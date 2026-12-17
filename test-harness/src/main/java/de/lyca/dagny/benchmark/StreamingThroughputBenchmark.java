@@ -45,9 +45,11 @@ import java.util.concurrent.TimeUnit;
  * <ul>
  *     <li>{@code dagnyStreamingMode}: {@code xsl:source-document streamable="yes"} with
  *         {@code xsl:accumulator} and selective {@code xsl:copy-of} in O(1) heap space.</li>
- *     <li>{@code dagnyInMemoryMode}: identical logic without {@code streamable="yes"}, using
- *         {@link FlatNodeStore} (~1.5 MB / 10k items) and automatically spilling to off-heap
- *         {@code MemorySegmentNodeStore} (&gt;= 10 MB / 100k items).</li>
+ *     <li>{@code dagnyInMemoryMode}: identical logic without {@code streamable="yes"}, where
+ *         {@link XmlTreeLoader#loadNodeStore(Path, de.lyca.dagny.runtime.nodestore.WhitespaceFilter)}
+ *         inspects {@code Files.size(path)} upfront and selects {@link FlatNodeStore}
+ *         (&lt; 10 MB / 10k items) or directly builds an off-heap {@code MemorySegmentNodeStore}
+ *         via {@code MemorySegmentNodeStoreBuilder} (&gt;= 10 MB / 100k items).</li>
  *     <li>{@code saxonInMemoryMode}: identical non-streamable stylesheet on Saxon-HE 12.5
  *         (Saxon-HE does not support XSLT 3.0 streaming, which requires Saxon-EE) as throughput baseline.</li>
  * </ul>

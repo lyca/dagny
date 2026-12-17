@@ -30,6 +30,7 @@ import org.openjdk.jmh.annotations.Warmup;
 import org.openjdk.jmh.infra.Blackhole;
 
 import java.util.concurrent.TimeUnit;
+import java.util.function.IntConsumer;
 
 /**
  * JMH Benchmark comparing JVM-heap {@link FlatNodeStore} against off-heap
@@ -44,9 +45,27 @@ import java.util.concurrent.TimeUnit;
 @Fork(2)
 public class NodeStoreMemoryBenchmark {
 
+    private static final class IntCounter implements IntConsumer {
+        private int count;
+
+        void reset() {
+            count = 0;
+        }
+
+        int get() {
+            return count;
+        }
+
+        @Override
+        public void accept(int value) {
+            count++;
+        }
+    }
+
     @Param({"10000", "100000", "500000"})
     private int targetNodeCount = 100000;
 
+    private final IntCounter descendantCounter = new IntCounter();
     private FlatNodeStore store;
     private MemorySegmentNodeStore memorySegmentStore;
 
@@ -178,11 +197,11 @@ public class NodeStoreMemoryBenchmark {
         return lookupAttributes(memorySegmentStore);
     }
 
-    private static int countDescendants(NodeStore targetStore) {
-        int[] count = {0};
+    private int countDescendants(NodeStore targetStore) {
+        descendantCounter.reset();
         AxisNavigator.iterate(AxisKind.DESCENDANT, targetStore, targetStore.getDocumentElement(),
-                NodeFilters.elements(), _ -> count[0]++);
-        return count[0];
+                NodeFilters.elements(), descendantCounter);
+        return descendantCounter.get();
     }
 
     private static long extractText(NodeStore targetStore) {

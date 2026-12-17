@@ -5,6 +5,7 @@ package de.lyca.dagny.benchmark;
 
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import net.sf.saxon.s9api.Processor;
 import net.sf.saxon.s9api.XdmNode;
 import org.openjdk.jmh.annotations.Benchmark;
@@ -24,6 +25,11 @@ import javax.xml.transform.stream.StreamSource;
 import java.io.StringReader;
 import java.util.concurrent.TimeUnit;
 
+/**
+ * XML ingestion benchmark comparing Dagný {@link FlatNodeStore} (using a per-document
+ * {@link NamePool#createTransformOverlay()} over {@link NamePool#getDefault()}), JDK DOM
+ * (with a reusable, reset {@link DocumentBuilder}), and Saxon-HE {@code TinyTree}.
+ */
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.MICROSECONDS)
@@ -33,8 +39,7 @@ import java.util.concurrent.TimeUnit;
 public class XmlIngestionBenchmark {
 
     private String xmlPayload;
-    private XmlTreeLoader dagnyLoader;
-    private DocumentBuilderFactory domFactory;
+    private DocumentBuilder domBuilder;
     private net.sf.saxon.s9api.DocumentBuilder saxonDocBuilder;
 
     @Setup
@@ -51,9 +56,9 @@ public class XmlIngestionBenchmark {
         sb.append("</catalog>");
         xmlPayload = sb.toString();
 
-        dagnyLoader = new XmlTreeLoader();
-        domFactory = DocumentBuilderFactory.newInstance();
+        DocumentBuilderFactory domFactory = DocumentBuilderFactory.newInstance();
         domFactory.setNamespaceAware(true);
+        domBuilder = domFactory.newDocumentBuilder();
 
         Processor saxonProcessor = new Processor(false);
         saxonDocBuilder = saxonProcessor.newDocumentBuilder();
@@ -61,13 +66,14 @@ public class XmlIngestionBenchmark {
 
     @Benchmark
     public FlatNodeStore dagnyFlatNodeStore() throws Exception {
-        return dagnyLoader.load(new StringReader(xmlPayload));
+        NamePool overlay = NamePool.getDefault().createTransformOverlay();
+        return new XmlTreeLoader(overlay).load(new StringReader(xmlPayload));
     }
 
     @Benchmark
     public org.w3c.dom.Document jdkStandardDom() throws Exception {
-        DocumentBuilder builder = domFactory.newDocumentBuilder();
-        return builder.parse(new org.xml.sax.InputSource(new StringReader(xmlPayload)));
+        domBuilder.reset();
+        return domBuilder.parse(new org.xml.sax.InputSource(new StringReader(xmlPayload)));
     }
 
     @Benchmark
