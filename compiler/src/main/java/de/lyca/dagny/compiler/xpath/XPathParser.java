@@ -54,15 +54,23 @@ import de.lyca.dagny.runtime.xdm.DecimalValue;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
 import de.lyca.dagny.runtime.xdm.IntegerItem;
 import de.lyca.dagny.runtime.xdm.StringValue;
+import org.antlr.v4.runtime.ANTLRErrorStrategy;
 import org.antlr.v4.runtime.BaseErrorListener;
 import org.antlr.v4.runtime.CharStream;
 import org.antlr.v4.runtime.CharStreams;
 import org.antlr.v4.runtime.CommonTokenStream;
+import org.antlr.v4.runtime.DefaultErrorStrategy;
+import org.antlr.v4.runtime.InputMismatchException;
+import org.antlr.v4.runtime.Lexer;
+import org.antlr.v4.runtime.Parser;
 import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.RecognitionException;
 import org.antlr.v4.runtime.Recognizer;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.TokenStream;
+import org.antlr.v4.runtime.atn.PredictionMode;
+import org.antlr.v4.runtime.misc.Interval;
+import org.antlr.v4.runtime.misc.ParseCancellationException;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -71,6 +79,24 @@ import java.util.List;
  * Parses W3C XPath 3.1 expressions into an immutable AST ({@link XPathNode}).
  */
 public final class XPathParser {
+
+    private static final BaseErrorListener THROWING_ERROR_LISTENER = new BaseErrorListener() {
+        @Override
+        public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol, int line, int charPositionInLine, String msg, RecognitionException e) {
+            String exprStr = extractInputText(recognizer);
+            throw new StaticError("XPST0003", "XPath syntax error at line " + line + ":" + charPositionInLine + " for expr [" + exprStr + "] - " + msg, e);
+        }
+    };
+
+    private static final ANTLRErrorStrategy SLL_BAIL_STRATEGY = new ANTLRErrorStrategy() {
+        @Override public void reset(Parser recognizer) {}
+        @Override public void sync(Parser recognizer) {}
+        @Override public boolean inErrorRecoveryMode(Parser recognizer) { return false; }
+        @Override public void reportMatch(Parser recognizer) {}
+        @Override public void reportError(Parser recognizer, RecognitionException e) { throw new ParseCancellationException(e); }
+        @Override public void recover(Parser recognizer, RecognitionException e) { throw new ParseCancellationException(e); }
+        @Override public Token recoverInline(Parser recognizer) { throw new ParseCancellationException(new InputMismatchException(recognizer)); }
+    };
 
     private XPathParser() {}
 
@@ -87,26 +113,63 @@ public final class XPathParser {
     }
 
     public static XPathNode parse(String xpathExpr, String defaultElementNamespace, java.util.Map<String, String> namespaces) {
-        final String exprStr = stripComments(xpathExpr);
-        CharStream input = CharStreams.fromString(exprStr);
-        BaseErrorListener errListener = new BaseErrorListener() {
-            @Override
-            public void syntaxError(Recognizer<?, ?> recognizer, Object offendingSymbol, int line, int charPositionInLine, String msg, RecognitionException e) {
-                throw new StaticError("XPST0003", "XPath syntax error at line " + line + ":" + charPositionInLine + " for expr [" + exprStr + "] - " + msg, e);
+        if (XPathAstCache.CURRENT.isBound() && xpathExpr != null) {
+            XPathAstCache cache = XPathAstCache.CURRENT.get();
+            XPathNode cached = cache.get(xpathExpr, defaultElementNamespace, namespaces);
+            if (cached != null) {
+                return cached;
             }
-        };
+            XPathNode parsed = parseUncached(xpathExpr, defaultElementNamespace, namespaces);
+            cache.put(xpathExpr, defaultElementNamespace, namespaces, parsed);
+            return parsed;
+        }
+        return parseUncached(xpathExpr, defaultElementNamespace, namespaces);
+    }
+
+    static XPathNode parseUncached(String xpathExpr, String defaultElementNamespace, java.util.Map<String, String> namespaces) {
+        return parseWithAntlr(xpathExpr, defaultElementNamespace, namespaces);
+    }
+
+    static XPathNode parseWithAntlr(String xpathExpr, String defaultElementNamespace, java.util.Map<String, String> namespaces) {
+        final String exprStr = (xpathExpr == null || xpathExpr.indexOf("(:") < 0)
+                ? xpathExpr
+                : XPathSyntaxValidator.stripComments(xpathExpr);
+        CharStream input = CharStreams.fromString(exprStr);
         XPath31Lexer lexer = new XPath31Lexer(input);
         lexer.removeErrorListeners();
-        lexer.addErrorListener(errListener);
+        lexer.addErrorListener(THROWING_ERROR_LISTENER);
 
         CommonTokenStream tokens = new CommonTokenStream(lexer);
-        XPath31Parser parser = new XPath31Parser(tokens);
-        parser.removeErrorListeners();
-        parser.addErrorListener(errListener);
         tokens.fill();
         XPathSyntaxValidator.validateTokenDelimiters(tokens);
-        XPath31Parser.XpathContext tree = parser.xpath();
+
+        XPath31Parser parser = new XPath31Parser(tokens);
+        parser.removeErrorListeners();
+        parser.setErrorHandler(SLL_BAIL_STRATEGY);
+        parser.getInterpreter().setPredictionMode(PredictionMode.SLL);
+
+        XPath31Parser.XpathContext tree;
+        try {
+            tree = parser.xpath();
+        } catch (ParseCancellationException _) {
+            tokens.seek(0);
+            parser.reset();
+            parser.addErrorListener(THROWING_ERROR_LISTENER);
+            parser.setErrorHandler(new DefaultErrorStrategy());
+            parser.getInterpreter().setPredictionMode(PredictionMode.LL);
+            tree = parser.xpath();
+        }
         return new XPathAstVisitor(defaultElementNamespace, namespaces, tokens).visit(tree.expr());
+    }
+
+    private static String extractInputText(Recognizer<?, ?> recognizer) {
+        CharStream cs = null;
+        if (recognizer instanceof Lexer lex) {
+            cs = lex.getInputStream();
+        } else if (recognizer instanceof Parser p && p.getTokenStream() != null && p.getTokenStream().getTokenSource() != null) {
+            cs = p.getTokenStream().getTokenSource().getInputStream();
+        }
+        return cs != null && cs.size() > 0 ? cs.getText(Interval.of(0, cs.size() - 1)) : "";
     }
 
     private static class XPathAstVisitor extends XPath31BaseVisitor<XPathNode> {

@@ -3,6 +3,7 @@
 
 package de.lyca.dagny.compiler.xslt.loader;
 
+import de.lyca.dagny.compiler.xpath.XPathAstCache;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.xdm.Sequence;
@@ -134,7 +135,16 @@ public final class XsltLoader {
                 isSecondaryPackage
         );
         if (!PackageRegistry.CURRENT.isBound()) {
+            if (!XPathAstCache.CURRENT.isBound()) {
+                return ScopedValue.where(PackageRegistry.CURRENT, this.packageRegistry.snapshot())
+                        .where(XPathAstCache.CURRENT, new XPathAstCache())
+                        .call(() -> precedenceResolver.resolve(source, systemId));
+            }
             return ScopedValue.where(PackageRegistry.CURRENT, this.packageRegistry.snapshot())
+                    .call(() -> precedenceResolver.resolve(source, systemId));
+        }
+        if (!XPathAstCache.CURRENT.isBound()) {
+            return ScopedValue.where(XPathAstCache.CURRENT, new XPathAstCache())
                     .call(() -> precedenceResolver.resolve(source, systemId));
         }
         return precedenceResolver.resolve(source, systemId);

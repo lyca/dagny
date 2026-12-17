@@ -53,7 +53,7 @@ final class XPathSyntaxValidator {
     );
 
     static String stripComments(String xpathExpr) {
-        if (xpathExpr == null || !xpathExpr.contains("(:")) {
+        if (xpathExpr == null || xpathExpr.indexOf("(:") < 0) {
             return xpathExpr;
         }
         StringBuilder sb = new StringBuilder(xpathExpr.length());

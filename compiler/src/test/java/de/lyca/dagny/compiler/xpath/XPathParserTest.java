@@ -432,4 +432,60 @@ class XPathParserTest {
                 .hasMessageContaining("XPST0003")
                 .hasMessageContaining("line 1:7");
     }
+
+    @Test
+    void testSllToLlFallbackAndReservedConstructs() {
+        // Reserved function names in invalid call position must still fail with XPST0003 after LL fallback
+        for (String invalid : List.of("if(1)", "node(1)", "text(1)", "comment(1)", "element(a, b, c)", "(: unclosed comment")) {
+            assertThatThrownBy(() -> XPathParser.parse(invalid))
+                    .isInstanceOf(StaticError.class)
+                    .hasMessageContaining("XPST0003");
+        }
+
+        // Valid ambiguous/reserved-name constructs that exercise SLL/LL prediction
+        assertThat(XPathParser.parse("node()")).isInstanceOf(PathExpr.class);
+        assertThat(XPathParser.parse("element(a, b)")).isInstanceOf(PathExpr.class);
+        assertThat(XPathParser.parse("element(*, xs:string?)")).isInstanceOf(PathExpr.class);
+        assertThat(XPathParser.parse("attribute(id, xs:integer)")).isInstanceOf(PathExpr.class);
+        assertThat(XPathParser.parse("if (true()) then if else else")).isInstanceOf(IfExpr.class);
+        assertThat(XPathParser.parse("for $for in for return $for")).isInstanceOf(ForExpr.class);
+        assertThat(XPathParser.parse("let $let := let return $let")).isInstanceOf(LetExpr.class);
+        assertThat(XPathParser.parse("(: outer (: nested :) comment :) a/b")).isInstanceOf(PathExpr.class);
+        assertThat(XPathParser.parse("function($x as element(a, xs:string)) as item()* { $x }")).isInstanceOf(InlineFunctionExpr.class);
+    }
+
+    @Test
+    void testScopedAstCacheReusesImmutableNodesAndIsolatesScopes() throws Exception {
+        XPathAstCache cache = new XPathAstCache();
+        java.util.Map<String, String> mutableNs = new java.util.HashMap<>();
+        mutableNs.put("p", "urn:one");
+
+        ScopedValue.where(XPathAstCache.CURRENT, cache).run(() -> {
+            XPathNode first = XPathParser.parse("title", null, mutableNs);
+            XPathNode second = XPathParser.parse("title", null, new java.util.HashMap<>(mutableNs));
+            assertThat(second).isSameAs(first);
+
+            // Different defaultElementNamespace produces distinct AST
+            XPathNode withDefaultNs = XPathParser.parse("title", "urn:default", mutableNs);
+            assertThat(withDefaultNs).isNotSameAs(first);
+            assertThat(((NameTest) ((PathExpr) withDefaultNs).steps().get(0).nodeTest()).uri()).isEqualTo("urn:default");
+
+            // Mutating caller map after parse must not corrupt previously cached entry
+            mutableNs.put("p", "urn:two");
+            XPathNode afterMutation = XPathParser.parse("p:item", null, mutableNs);
+            assertThat(((NameTest) ((PathExpr) afterMutation).steps().get(0).nodeTest()).uri()).isEqualTo("urn:two");
+            XPathNode originalScope = XPathParser.parse("p:item", null, Map.of("p", "urn:one"));
+            assertThat(((NameTest) ((PathExpr) originalScope).steps().get(0).nodeTest()).uri()).isEqualTo("urn:one");
+
+            // null namespaces vs empty Map.of() have distinct XPST0081 semantics
+            XPathNode nullNs = XPathParser.parse("unknown:foo", null, null);
+            assertThat(nullNs).isInstanceOf(PathExpr.class);
+            assertThatThrownBy(() -> XPathParser.parse("unknown:foo", null, Map.of()))
+                    .isInstanceOf(StaticError.class)
+                    .hasMessageContaining("XPST0081");
+        });
+
+        assertThat(cache.size()).isEqualTo(5);
+        assertThat(XPathAstCache.CURRENT.isBound()).isFalse();
+    }
 }
