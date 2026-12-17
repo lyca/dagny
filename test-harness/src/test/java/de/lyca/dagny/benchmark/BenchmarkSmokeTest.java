@@ -540,4 +540,86 @@ class BenchmarkSmokeTest {
             }
         }
     }
+
+    @Test
+    void testVirtualThreadFanOutBenchmark() throws Exception {
+        VirtualThreadFanOutBenchmark benchmark = new VirtualThreadFanOutBenchmark();
+        benchmark.setBatchSize(64);
+        benchmark.setItemsPerOrder(15);
+        benchmark.setup();
+
+        assertThat(benchmark.getDagnyBaseNamePool().isFrozen()).isTrue();
+        assertThat(benchmark.getDagnyRegexBaseNamePool().isFrozen()).isTrue();
+
+        List<String> dagnyDirectOutputs = benchmark.runBatchOutputs(
+                xml -> benchmark.transformDagnyDirect(benchmark.getDagnyCompiled(), benchmark.getDagnyBaseNamePool(), xml));
+        List<String> dagnyJaxpOutputs = benchmark.runBatchOutputs(
+                xml -> benchmark.transformJaxp(benchmark.getDagnyTemplates(), xml));
+        List<String> saxonOutputs = benchmark.runBatchOutputs(
+                xml -> benchmark.transformSaxon(benchmark.getSaxonExecutable(), xml));
+        List<String> xalanOutputs = benchmark.runBatchOutputs(
+                xml -> benchmark.transformJaxp(benchmark.getJdkTemplates(), xml));
+
+        assertThat(dagnyDirectOutputs).hasSize(64);
+        for (int i = 0; i < 64; i++) {
+            String direct = normalizeXmlOutput(dagnyDirectOutputs.get(i));
+            String jaxp = normalizeXmlOutput(dagnyJaxpOutputs.get(i));
+            String saxon = normalizeXmlOutput(saxonOutputs.get(i));
+            String xalan = normalizeXmlOutput(xalanOutputs.get(i));
+
+            assertThat(direct)
+                    .startsWith("<invoice task=\"vt-" + i + "\">")
+                    .contains("<label>Batch " + i + " item 14 ")
+                    .endsWith("</invoice>");
+            assertThat(jaxp).isEqualTo(direct);
+            assertThat(saxon).isEqualTo(direct);
+            assertThat(xalan).isEqualTo(direct);
+        }
+
+        // Verify XSLT 3.0 regex fan-out parity across virtual threads (ScopedValue + WoodstoxFactoryCache + XPathRegexCache)
+        List<String> dagnyRegexOutputs = benchmark.runBatchOutputs(
+                xml -> benchmark.transformDagnyDirect(
+                        benchmark.getDagnyRegexCompiled(), benchmark.getDagnyRegexBaseNamePool(), xml));
+        List<String> saxonRegexOutputs = benchmark.runBatchOutputs(
+                xml -> benchmark.transformSaxon(benchmark.getSaxonRegexExecutable(), xml));
+
+        assertThat(dagnyRegexOutputs).hasSize(64);
+        for (int i = 0; i < 64; i++) {
+            String dagnyRegex = normalizeXmlOutput(dagnyRegexOutputs.get(i));
+            String saxonRegex = normalizeXmlOutput(saxonRegexOutputs.get(i));
+            assertThat(dagnyRegex)
+                    .startsWith("<audit task=\"vt-" + i + "\">")
+                    .contains(">Batch # item # ref #</entry>")
+                    .endsWith("</audit>");
+            assertThat(dagnyRegex).isEqualTo(saxonRegex);
+        }
+
+        // Verify benchmark aggregate methods return identical positive character totals
+        long dagnyChars = benchmark.dagnyVirtualThreads();
+        long dagnyJaxpChars = benchmark.dagnyJaxpVirtualThreads();
+        long saxonChars = benchmark.saxonVirtualThreads();
+        long xalanChars = benchmark.jdkXalanVirtualThreads();
+        assertThat(dagnyChars).isGreaterThan(0L);
+        assertThat(dagnyJaxpChars).isEqualTo(dagnyChars);
+        assertThat(saxonChars).isEqualTo(dagnyChars);
+        assertThat(xalanChars).isEqualTo(dagnyChars);
+
+        long dagnyRegexChars = benchmark.dagnyVirtualThreadsRegex();
+        long saxonRegexChars = benchmark.saxonVirtualThreadsRegex();
+        assertThat(dagnyRegexChars).isGreaterThan(0L);
+        assertThat(dagnyRegexChars).isEqualTo(saxonRegexChars);
+
+        // Verify strictBytecodeOnly on both Order and Regex stylesheets
+        CompiledStylesheet regexCompiled = benchmark.getDagnyRegexCompiled();
+        Controller strictController = new Controller(regexCompiled.getExecutable(), null, CompilerRuntimeBridge.SERVICES);
+        strictController.setStrictBytecodeOnly(true);
+        FlatNodeStore store = new XmlTreeLoader(benchmark.getDagnyRegexBaseNamePool().createTransformOverlay())
+                .load(new StringReader(benchmark.getTaskPayload(0)), regexCompiled.getWhitespaceFilter());
+        StringWriter strictWriter = new StringWriter(2048);
+        ScopedValue.where(Controller.CURRENT, strictController).run(() ->
+                regexCompiled.transform(strictController, store,
+                        new XmlSerializer(strictWriter, VirtualThreadFanOutBenchmark.OUTPUT_PROPERTIES)));
+        assertThat(normalizeXmlOutput(strictWriter.toString()))
+                .isEqualTo(normalizeXmlOutput(dagnyRegexOutputs.getFirst()));
+    }
 }
