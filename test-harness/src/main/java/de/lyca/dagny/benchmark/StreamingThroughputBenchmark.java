@@ -35,7 +35,6 @@ import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.StringReader;
-import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -56,9 +55,9 @@ import java.util.concurrent.TimeUnit;
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.MILLISECONDS)
-@Warmup(iterations = 3, time = 1)
+@Warmup(iterations = 5, time = 1)
 @Measurement(iterations = 5, time = 1)
-@Fork(1)
+@Fork(2)
 public class StreamingThroughputBenchmark {
 
     @Param({"10000", "100000"})
@@ -75,6 +74,7 @@ public class StreamingThroughputBenchmark {
 
     private Processor saxonProcessor;
     private XsltExecutable saxonInMemoryExecutable;
+    private ReusableStringBuilderWriter outputWriter;
 
     public void setElementCount(int elementCount) {
         this.elementCount = elementCount;
@@ -104,6 +104,7 @@ public class StreamingThroughputBenchmark {
         saxonProcessor = new Processor(false);
         saxonInMemoryExecutable = saxonProcessor.newXsltCompiler()
                 .compile(new StreamSource(new StringReader(inMemoryXslt)));
+        outputWriter = new ReusableStringBuilderWriter(Math.max(4096, (elementCount / 1000) * 180 + 256));
     }
 
     @TearDown(Level.Trial)
@@ -124,10 +125,10 @@ public class StreamingThroughputBenchmark {
 
     @Benchmark
     public String dagnyStreamingMode() {
-        StringWriter writer = new StringWriter(4096);
-        XmlSerializer serializer = new XmlSerializer(writer);
+        outputWriter.reset();
+        XmlSerializer serializer = new XmlSerializer(outputWriter);
         dagnyStreamingCompiled.transform(dagnyDummyStore, serializer);
-        return writer.toString();
+        return outputWriter.toString();
     }
 
     @Benchmark
@@ -136,10 +137,10 @@ public class StreamingThroughputBenchmark {
         XmlTreeLoader loader = new XmlTreeLoader(overlay);
         NodeStore store = loader.loadNodeStore(tempXmlFile, dagnyInMemoryCompiled.getWhitespaceFilter());
         try {
-            StringWriter writer = new StringWriter(4096);
-            XmlSerializer serializer = new XmlSerializer(writer);
+            outputWriter.reset();
+            XmlSerializer serializer = new XmlSerializer(outputWriter);
             dagnyInMemoryCompiled.transform(store, serializer);
-            return writer.toString();
+            return outputWriter.toString();
         } finally {
             if (store instanceof AutoCloseable closeable) {
                 closeable.close();
@@ -150,10 +151,10 @@ public class StreamingThroughputBenchmark {
     @Benchmark
     public String saxonInMemoryMode() throws Exception {
         Xslt30Transformer transformer = saxonInMemoryExecutable.load30();
-        StringWriter writer = new StringWriter(4096);
-        Serializer out = saxonProcessor.newSerializer(writer);
+        outputWriter.reset();
+        Serializer out = saxonProcessor.newSerializer(outputWriter);
         transformer.transform(new StreamSource(tempXmlFile.toFile()), out);
-        return writer.toString();
+        return outputWriter.toString();
     }
 
     private static void generateCatalogXml(Path target, int items) throws IOException {

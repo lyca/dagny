@@ -29,7 +29,6 @@ import org.openjdk.jmh.annotations.Warmup;
 
 import javax.xml.transform.stream.StreamSource;
 import java.io.StringReader;
-import java.io.StringWriter;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -45,9 +44,9 @@ import java.util.concurrent.TimeUnit;
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.MICROSECONDS)
-@Warmup(iterations = 3, time = 1)
+@Warmup(iterations = 5, time = 1)
 @Measurement(iterations = 5, time = 1)
-@Fork(1)
+@Fork(2)
 public class PatternAndKeyDispatchBenchmark {
 
     private static final int BOOK_COUNT = 800;
@@ -63,12 +62,14 @@ public class PatternAndKeyDispatchBenchmark {
     }
 
     private Processor saxonProcessor;
+    private ReusableStringBuilderWriter outputWriter;
     private Scenario complexPatterns;
     private Scenario keyLookups;
 
     @Setup
     public void setup() throws Exception {
         saxonProcessor = new Processor(false);
+        outputWriter = new ReusableStringBuilderWriter(65536);
         complexPatterns = compileScenario(buildComplexPatternXslt(), buildComplexPatternXml(BOOK_COUNT));
         keyLookups = compileScenario(buildKeyLookupXslt(), buildKeyLookupXml(KEY_ELEMENT_COUNT, KEY_QUERY_COUNT));
     }
@@ -90,39 +91,39 @@ public class PatternAndKeyDispatchBenchmark {
         return new Scenario(dagnyCompiled, dagnyStore, saxonExec, saxonDoc);
     }
 
-    private String runDagny(Scenario scenario, int initialCapacity) {
-        StringWriter writer = new StringWriter(initialCapacity);
-        XmlSerializer serializer = new XmlSerializer(writer);
+    private String runDagny(Scenario scenario) {
+        outputWriter.reset();
+        XmlSerializer serializer = new XmlSerializer(outputWriter);
         scenario.dagnyCompiled().transform(scenario.dagnyStore(), serializer);
-        return writer.toString();
+        return outputWriter.toString();
     }
 
-    private String runSaxon(Scenario scenario, int initialCapacity) throws Exception {
+    private String runSaxon(Scenario scenario) throws Exception {
         Xslt30Transformer transformer = scenario.saxonExecutable().load30();
-        StringWriter writer = new StringWriter(initialCapacity);
-        Serializer out = saxonProcessor.newSerializer(writer);
+        outputWriter.reset();
+        Serializer out = saxonProcessor.newSerializer(outputWriter);
         transformer.applyTemplates(scenario.saxonDoc(), out);
-        return writer.toString();
+        return outputWriter.toString();
     }
 
     @Benchmark
     public String dagnyComplexPatternDispatch() {
-        return runDagny(complexPatterns, 65536);
+        return runDagny(complexPatterns);
     }
 
     @Benchmark
     public String saxonComplexPatternDispatch() throws Exception {
-        return runSaxon(complexPatterns, 65536);
+        return runSaxon(complexPatterns);
     }
 
     @Benchmark
     public String dagnyKeyLookup() {
-        return runDagny(keyLookups, 32768);
+        return runDagny(keyLookups);
     }
 
     @Benchmark
     public String saxonKeyLookup() throws Exception {
-        return runSaxon(keyLookups, 32768);
+        return runSaxon(keyLookups);
     }
 
     private static String buildComplexPatternXml(int bookCount) {

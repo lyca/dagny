@@ -35,7 +35,6 @@ import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
 import java.io.StringReader;
-import java.io.Writer;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -52,75 +51,6 @@ import java.util.concurrent.TimeUnit;
 @Measurement(iterations = 5, time = 1)
 @Fork(2)
 public class TransformationBenchmark {
-
-    private static final class ReusableStringBuilderWriter extends Writer {
-        private final StringBuilder buffer;
-
-        ReusableStringBuilderWriter(int initialCapacity) {
-            this.buffer = new StringBuilder(initialCapacity);
-        }
-
-        void reset() {
-            buffer.setLength(0);
-        }
-
-        StringBuilder buffer() {
-            return buffer;
-        }
-
-        @Override
-        public void write(int c) {
-            buffer.append((char) c);
-        }
-
-        @Override
-        public void write(char[] cbuf, int off, int len) {
-            buffer.append(cbuf, off, len);
-        }
-
-        @Override
-        public void write(String str) {
-            buffer.append(str);
-        }
-
-        @Override
-        public void write(String str, int off, int len) {
-            buffer.append(str, off, off + len);
-        }
-
-        @Override
-        public Writer append(CharSequence csq) {
-            buffer.append(csq);
-            return this;
-        }
-
-        @Override
-        public Writer append(CharSequence csq, int start, int end) {
-            buffer.append(csq, start, end);
-            return this;
-        }
-
-        @Override
-        public Writer append(char c) {
-            buffer.append(c);
-            return this;
-        }
-
-        @Override
-        public void flush() {
-            // no-op
-        }
-
-        @Override
-        public void close() {
-            // no-op: intentionally reusable across benchmark invocations
-        }
-
-        @Override
-        public String toString() {
-            return buffer.toString();
-        }
-    }
 
     @Param({"100", "1000"})
     private int bookCount = 100;
@@ -196,7 +126,7 @@ public class TransformationBenchmark {
     @Benchmark
     public String dagnyInMemoryBytecodeTransform() {
         outputWriter.reset();
-        XmlSerializer serializer = new XmlSerializer(outputWriter.buffer());
+        XmlSerializer serializer = new XmlSerializer(outputWriter);
         dagnyCompiled.transform(dagnyStore, serializer);
         return outputWriter.toString();
     }
@@ -218,7 +148,7 @@ public class TransformationBenchmark {
         FlatNodeStore store = new XmlTreeLoader(overlay)
                 .load(new StringReader(xmlPayload), dagnyCompiled.getWhitespaceFilter());
         outputWriter.reset();
-        XmlSerializer serializer = new XmlSerializer(outputWriter.buffer());
+        XmlSerializer serializer = new XmlSerializer(outputWriter);
         dagnyCompiled.transform(store, serializer);
         return outputWriter.toString();
     }

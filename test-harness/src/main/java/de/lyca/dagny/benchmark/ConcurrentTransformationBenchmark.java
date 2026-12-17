@@ -36,7 +36,6 @@ import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
 import java.io.StringReader;
-import java.io.StringWriter;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -61,9 +60,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 @BenchmarkMode({Mode.Throughput, Mode.AverageTime})
 @OutputTimeUnit(TimeUnit.SECONDS)
 @Threads(8)
-@Warmup(iterations = 3, time = 1)
+@Warmup(iterations = 6, time = 1)
 @Measurement(iterations = 5, time = 1)
-@Fork(1)
+@Fork(2)
 public class ConcurrentTransformationBenchmark {
 
     private static final int DEFAULT_BOOK_COUNT = 100;
@@ -184,12 +183,19 @@ public class ConcurrentTransformationBenchmark {
         private int workerId;
         private String catalogXml;
         private StringBuilder dynamicBuffer;
+        private ReusableStringBuilderWriter outputWriter;
 
         @Setup(Level.Trial)
         public void setup(ConcurrentTransformationBenchmark benchmark) {
             this.workerId = benchmark.nextThreadId();
             this.catalogXml = buildCatalogXml(workerId, benchmark.bookCount);
             this.dynamicBuffer = new StringBuilder(benchmark.dynamicElementCount * 48 + 64);
+            this.outputWriter = new ReusableStringBuilderWriter(Math.max(4096, benchmark.bookCount * 128 + 256));
+        }
+
+        ReusableStringBuilderWriter resetOutputWriter() {
+            outputWriter.reset();
+            return outputWriter;
         }
 
         public int workerId() {
@@ -219,7 +225,7 @@ public class ConcurrentTransformationBenchmark {
     @Benchmark
     public String dagnySharedTemplatesConcurrent(ThreadWorkState work) throws Exception {
         Transformer transformer = dagnyTemplates.newTransformer();
-        StringWriter writer = new StringWriter(4096);
+        ReusableStringBuilderWriter writer = work.resetOutputWriter();
         transformer.transform(new StreamSource(new StringReader(work.catalogXml)), new StreamResult(writer));
         return writer.toString();
     }
@@ -229,7 +235,7 @@ public class ConcurrentTransformationBenchmark {
         NamePool childPool = dagnyBaseNamePool.createChildPool();
         FlatNodeStore store = new XmlTreeLoader(childPool)
                 .load(new StringReader(work.catalogXml), dagnyCompiled.getWhitespaceFilter());
-        StringWriter writer = new StringWriter(4096);
+        ReusableStringBuilderWriter writer = work.resetOutputWriter();
         dagnyCompiled.transform(store, new XmlSerializer(writer, OUTPUT_PROPERTIES));
         return writer.toString();
     }
@@ -237,7 +243,7 @@ public class ConcurrentTransformationBenchmark {
     @Benchmark
     public String saxonConcurrent(ThreadWorkState work) throws Exception {
         Xslt30Transformer transformer = saxonExecutable.load30();
-        StringWriter writer = new StringWriter(4096);
+        ReusableStringBuilderWriter writer = work.resetOutputWriter();
         Serializer out = saxonProcessor.newSerializer(writer);
         transformer.transform(new StreamSource(new StringReader(work.catalogXml)), out);
         return writer.toString();
@@ -246,7 +252,7 @@ public class ConcurrentTransformationBenchmark {
     @Benchmark
     public String jdkXalanConcurrent(ThreadWorkState work) throws Exception {
         Transformer transformer = jdkTemplates.newTransformer();
-        StringWriter writer = new StringWriter(4096);
+        ReusableStringBuilderWriter writer = work.resetOutputWriter();
         transformer.transform(new StreamSource(new StringReader(work.catalogXml)), new StreamResult(writer));
         return writer.toString();
     }
@@ -258,7 +264,7 @@ public class ConcurrentTransformationBenchmark {
         String xml = work.buildDynamicXml(nextDynamicSeq(), dynamicElementCount);
         FlatNodeStore store = new XmlTreeLoader(sharedDynamicNamePool)
                 .load(new StringReader(xml), dagnyDynamicCompiled.getWhitespaceFilter());
-        StringWriter writer = new StringWriter(1024);
+        ReusableStringBuilderWriter writer = work.resetOutputWriter();
         dagnyDynamicCompiled.transform(store, new XmlSerializer(writer, OUTPUT_PROPERTIES));
         return writer.toString();
     }
@@ -269,7 +275,7 @@ public class ConcurrentTransformationBenchmark {
         NamePool childPool = dagnyDynamicBaseNamePool.createChildPool();
         FlatNodeStore store = new XmlTreeLoader(childPool)
                 .load(new StringReader(xml), dagnyDynamicCompiled.getWhitespaceFilter());
-        StringWriter writer = new StringWriter(1024);
+        ReusableStringBuilderWriter writer = work.resetOutputWriter();
         dagnyDynamicCompiled.transform(store, new XmlSerializer(writer, OUTPUT_PROPERTIES));
         return writer.toString();
     }
@@ -280,7 +286,7 @@ public class ConcurrentTransformationBenchmark {
         NamePool overlay = dagnyDynamicBaseNamePool.createTransformOverlay();
         FlatNodeStore store = new XmlTreeLoader(overlay)
                 .load(new StringReader(xml), dagnyDynamicCompiled.getWhitespaceFilter());
-        StringWriter writer = new StringWriter(1024);
+        ReusableStringBuilderWriter writer = work.resetOutputWriter();
         dagnyDynamicCompiled.transform(store, new XmlSerializer(writer, OUTPUT_PROPERTIES));
         return writer.toString();
     }

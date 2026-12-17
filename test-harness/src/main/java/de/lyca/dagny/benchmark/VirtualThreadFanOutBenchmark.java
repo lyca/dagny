@@ -35,7 +35,6 @@ import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
 import java.io.StringReader;
-import java.io.StringWriter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -56,9 +55,9 @@ import java.util.concurrent.TimeUnit;
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.MILLISECONDS)
-@Warmup(iterations = 3, time = 1)
+@Warmup(iterations = 5, time = 1)
 @Measurement(iterations = 5, time = 1)
-@Fork(1)
+@Fork(2)
 public class VirtualThreadFanOutBenchmark {
 
     private static final int DEFAULT_BATCH_SIZE = 256;
@@ -183,21 +182,21 @@ public class VirtualThreadFanOutBenchmark {
     String transformDagnyDirect(CompiledStylesheet compiled, NamePool basePool, String xml) throws Exception {
         NamePool overlay = basePool.createTransformOverlay();
         FlatNodeStore store = new XmlTreeLoader(overlay).load(new StringReader(xml), compiled.getWhitespaceFilter());
-        StringWriter writer = new StringWriter(2048);
+        ReusableStringBuilderWriter writer = new ReusableStringBuilderWriter(2048);
         compiled.transform(store, new XmlSerializer(writer, OUTPUT_PROPERTIES));
         return writer.toString();
     }
 
     String transformJaxp(Templates templates, String xml) throws Exception {
         Transformer transformer = templates.newTransformer();
-        StringWriter writer = new StringWriter(2048);
+        ReusableStringBuilderWriter writer = new ReusableStringBuilderWriter(2048);
         transformer.transform(new StreamSource(new StringReader(xml)), new StreamResult(writer));
         return writer.toString();
     }
 
     String transformSaxon(XsltExecutable executable, String xml) throws Exception {
         Xslt30Transformer transformer = executable.load30();
-        StringWriter writer = new StringWriter(2048);
+        ReusableStringBuilderWriter writer = new ReusableStringBuilderWriter(2048);
         Serializer out = saxonProcessor.newSerializer(writer);
         transformer.transform(new StreamSource(new StringReader(xml)), out);
         return writer.toString();

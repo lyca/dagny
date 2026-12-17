@@ -29,7 +29,6 @@ import org.openjdk.jmh.annotations.Warmup;
 
 import javax.xml.transform.stream.StreamSource;
 import java.io.StringReader;
-import java.io.StringWriter;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -47,9 +46,9 @@ import java.util.concurrent.TimeUnit;
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.MICROSECONDS)
-@Warmup(iterations = 3, time = 1)
+@Warmup(iterations = 5, time = 1)
 @Measurement(iterations = 5, time = 1)
-@Fork(1)
+@Fork(2)
 public class Xslt30FeatureBenchmark {
 
     private static final int MAP_ARRAY_RECORDS = 1000;
@@ -68,6 +67,7 @@ public class Xslt30FeatureBenchmark {
     }
 
     private Processor saxonProcessor;
+    private ReusableStringBuilderWriter outputWriter;
     private Scenario mapsArraysHof;
     private Scenario jsonPipeline;
     private Scenario groupingAndIterate;
@@ -77,6 +77,7 @@ public class Xslt30FeatureBenchmark {
     @Setup
     public void setup() throws Exception {
         saxonProcessor = new Processor(false);
+        outputWriter = new ReusableStringBuilderWriter(65536);
         mapsArraysHof = compileScenario(buildMapsArraysXslt(), buildMapsArraysXml(MAP_ARRAY_RECORDS));
         jsonPipeline = compileScenario(buildJsonPipelineXslt(), buildJsonPipelineXml(JSON_RECORDS));
         groupingAndIterate = compileScenario(
@@ -103,79 +104,79 @@ public class Xslt30FeatureBenchmark {
         return new Scenario(dagnyCompiled, dagnyStore, saxonExec, saxonDoc);
     }
 
-    private String runDagny(Scenario scenario, int initialCapacity) {
-        StringWriter writer = new StringWriter(initialCapacity);
-        XmlSerializer serializer = new XmlSerializer(writer);
+    private String runDagny(Scenario scenario) {
+        outputWriter.reset();
+        XmlSerializer serializer = new XmlSerializer(outputWriter);
         scenario.dagnyCompiled().transform(scenario.dagnyStore(), serializer);
-        return writer.toString();
+        return outputWriter.toString();
     }
 
-    private String runSaxon(Scenario scenario, int initialCapacity) throws Exception {
+    private String runSaxon(Scenario scenario) throws Exception {
         Xslt30Transformer transformer = scenario.saxonExecutable().load30();
-        StringWriter writer = new StringWriter(initialCapacity);
-        Serializer out = saxonProcessor.newSerializer(writer);
+        outputWriter.reset();
+        Serializer out = saxonProcessor.newSerializer(outputWriter);
         transformer.applyTemplates(scenario.saxonDoc(), out);
-        return writer.toString();
+        return outputWriter.toString();
     }
 
     // --- 1. XDM 3.1 Maps / Arrays / HOF ---
 
     @Benchmark
     public String dagnyMapsArraysHof() {
-        return runDagny(mapsArraysHof, 1024);
+        return runDagny(mapsArraysHof);
     }
 
     @Benchmark
     public String saxonMapsArraysHof() throws Exception {
-        return runSaxon(mapsArraysHof, 1024);
+        return runSaxon(mapsArraysHof);
     }
 
     // --- 2. JSON Pipeline (parse-json + json-to-xml + transform) ---
 
     @Benchmark
     public String dagnyJsonPipeline() {
-        return runDagny(jsonPipeline, 16384);
+        return runDagny(jsonPipeline);
     }
 
     @Benchmark
     public String saxonJsonPipeline() throws Exception {
-        return runSaxon(jsonPipeline, 16384);
+        return runSaxon(jsonPipeline);
     }
 
     // --- 3. Hash Grouping (xsl:for-each-group) & xsl:iterate ---
 
     @Benchmark
     public String dagnyGroupingAndIterate() {
-        return runDagny(groupingAndIterate, 16384);
+        return runDagny(groupingAndIterate);
     }
 
     @Benchmark
     public String saxonGroupingAndIterate() throws Exception {
-        return runSaxon(groupingAndIterate, 16384);
+        return runSaxon(groupingAndIterate);
     }
 
     // --- 4. Regex & Text (xsl:analyze-string + fn:tokenize) ---
 
     @Benchmark
     public String dagnyRegexAndText() {
-        return runDagny(regexAndText, 32768);
+        return runDagny(regexAndText);
     }
 
     @Benchmark
     public String saxonRegexAndText() throws Exception {
-        return runSaxon(regexAndText, 32768);
+        return runSaxon(regexAndText);
     }
 
     // --- 5. Deep Copy (xsl:copy-of) & UCA Collation Sort ---
 
     @Benchmark
     public String dagnyDeepCopyAndUcaSort() {
-        return runDagny(deepCopyAndUcaSort, 65536);
+        return runDagny(deepCopyAndUcaSort);
     }
 
     @Benchmark
     public String saxonDeepCopyAndUcaSort() throws Exception {
-        return runSaxon(deepCopyAndUcaSort, 65536);
+        return runSaxon(deepCopyAndUcaSort);
     }
 
     // --- Stylesheet & Input Builders ---
