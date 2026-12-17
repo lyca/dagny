@@ -267,14 +267,21 @@ On first run, `:test-harness:w3cTest` and `:test-harness:qt3Test` automatically 
 
 ### JMH Microbenchmarks
 
-`:test-harness` includes 8 JMH (`1.37`) benchmark classes (51 benchmarks) comparing Dagný against JDK Xalan and Saxon-HE 12.5 (`TransformationBenchmark`, `XmlIngestionBenchmark`, `AxisNavigationBenchmark`, `CompilerLoadingBenchmark`, `NamePoolAndNodeStoreBenchmark`, `NamespaceHeapBenchmark`, `NodeStoreMemoryBenchmark`, `TemplateDispatchBenchmark`):
+`:test-harness` includes 14 JMH (`1.37`) benchmark classes (101 `@Benchmark` methods) comparing Dagný against JDK Xalan and Saxon-HE 12.5 across transformations, XSLT 3.0 features, streaming, pattern/key dispatch, off-heap FFM storage, concurrency, virtual threads, ingestion, axis navigation, compiler loading, and memory/dispatch microbenchmarks:
 
 ```bash
-# Run the default TransformationBenchmark suite
+# Run the default TransformationBenchmark suite (2 forks, 5x1s warmup, 5x1s measurement)
 ./gradlew :test-harness:jmh
 
 # Run a specific JMH benchmark pattern with custom JMH arguments
-./gradlew :test-harness:jmh -PjmhArgs="-f 1 -wi 3 -i 5 .*AxisNavigationBenchmark.*"
+./gradlew :test-harness:jmh -PjmhArgs="-f 2 -wi 5 -i 5 .*AxisNavigationBenchmark.*"
+
+# Run with GC allocation profiling (-prof gc: gc.alloc.rate.norm B/op, gc.count) and JSON report export
+# Writes test-harness/build/reports/jmh/results.json (override path via -PjmhResultFile=...)
+./gradlew :test-harness:jmhGc -PjmhArgs="-f 1 -wi 3 -w 500ms -i 3 -r 500ms .*TransformationBenchmark.*"
+
+# Run the full benchmark suite with -prof gc and JSON report generation
+./gradlew :test-harness:jmhReport
 ```
 
 ---

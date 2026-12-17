@@ -19,7 +19,7 @@ flowchart TD
     Conf --> ConfQT3["QT3 XPath 3.1: 99.6%\n(20,173 / 20,247)"]
     Conf --> Gate["ExpectedPassManager\nRegression Gating"]
 
-    Perf --> JMH["8 JMH Benchmarks (51 Methods)\n(vs. Xalan & Saxon-HE 12.5)"]
+    Perf --> JMH["14 JMH Benchmarks (101 Methods)\n(vs. Xalan & Saxon-HE 12.5 + -prof gc)"]
     Perf --> LoaderSpeed["CompilerLoadingPerfTest\n>= 1.5x Speedup vs. DOM"]
     Perf --> O1Dispatch["TemplateDispatchBenchTest\nO(1) Scaling (< 4x at 20x Rules)"]
     Perf --> StrictBC["StrictBytecodeAuditTest\n(strictBytecodeOnly)"]
@@ -79,15 +79,25 @@ Both conformance suites execute via [`W3cConformanceTest`](../../test-harness/sr
 
 ## 10.3 JMH Benchmark Suite (Comparison vs. JDK Xalan & Saxon-HE 12.5)
 
-In package `de.lyca.dagny.benchmark`, `:test-harness` provides 8 JMH benchmark classes (`jmh-core:1.37`) with a total of **51 `@Benchmark` methods** (`./gradlew :test-harness:jmh`):
+In package `de.lyca.dagny.benchmark`, `:test-harness` provides **14 JMH benchmark classes** (`jmh-core:1.37`) with **101 `@Benchmark` methods**, guarded for compile and runtime health by [`BenchmarkSmokeTest`](../../test-harness/src/test/java/de/lyca/dagny/benchmark/BenchmarkSmokeTest.java):
+
+- `./gradlew :test-harness:jmh` – runs the default benchmark (`TransformationBenchmark`, `@Fork(2)`, `5×1s` warmup/measurement; customizable via `-PjmhArgs=...`, `-PjmhProf=...`, `-PjmhResultFile=...`).
+- `./gradlew :test-harness:jmhGc` – runs JMH with `-prof gc` (`gc.alloc.rate.norm` in `B/op`, `gc.count`) and exports a structured JSON report to `test-harness/build/reports/jmh/results.json`.
+- `./gradlew :test-harness:jmhReport` – runs the full benchmark suite (`.*Benchmark.*`) with `-prof gc` and JSON report export to `test-harness/build/reports/jmh/results.json`.
 
 | JMH Benchmark Class | Compared Systems / Metric | Unit |
 | :--- | :--- | :--- |
-| [`TransformationBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/TransformationBenchmark.java) | End-to-end transformation (100 `<book>` → HTML): `dagnyDirectBytecodeTransform` vs. `jdkTransformerTransform` vs. `saxonTransformerTransform` | `µs/op` |
+| [`TransformationBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/TransformationBenchmark.java) | Axis A (In-Memory) & Axis B (End-to-End, 100/1,000 `<book>` → HTML) with reusable output writer: Dagný Direct/JAXP vs. JDK Xalan vs. Saxon-HE | `µs/op` |
 | [`XmlIngestionBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/XmlIngestionBenchmark.java) | XML ingestion (500 `<book>` elements): `dagnyFlatNodeStore` vs. `jdkStandardDom` vs. `saxonTinyTree` | `µs/op` |
-| [`AxisNavigationBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/AxisNavigationBenchmark.java) | Axis traversal (descendant, child, following-sibling, attribute, text): Dagný `AxisNavigator`/`FlatNodeStore` vs. JDK DOM | `µs/op` |
-| [`CompilerLoadingBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/CompilerLoadingBenchmark.java) | Stylesheet loader (`20`/`100`/`300` templates): single-pass Woodstox vs. 4-pass DOM + full `XsltLoader` | `µs/op` |
+| [`AxisNavigationBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/AxisNavigationBenchmark.java) | Axis traversal (descendant, child, following-sibling, attribute, text): Dagný direct `FlatNodeStore` loops & `AxisNavigator` (zero-alloc `IntCounter`) vs. JDK DOM vs. Saxon-HE `XdmNode` | `µs/op` |
+| [`CompilerLoadingBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/CompilerLoadingBenchmark.java) | Stylesheet loader & full compilation (`20`/`100`/`300` templates): single-pass Woodstox vs. 4-pass DOM, Dagný Bytecode/JAXP vs. Saxon-HE vs. JDK Xalan | `µs/op` |
 | [`NamePoolAndNodeStoreBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/NamePoolAndNodeStoreBenchmark.java) | QName/fingerprint lookup (2,000 QNames) vs. `ConcurrentHashMap<Integer, String>` + namespace iteration | `ns/op` |
 | [`NamespaceHeapBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/NamespaceHeapBenchmark.java) | Loading and namespace iteration under dense `xmlns` declarations (`100`/`500` elements) | `µs/op` |
-| [`NodeStoreMemoryBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/NodeStoreMemoryBenchmark.java) | Construction & topology memory computation at `10,000` / `100,000` nodes | `ms/op` |
+| [`NodeStoreMemoryBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/NodeStoreMemoryBenchmark.java) | Heap (`FlatNodeStore`) vs. off-heap FFM (`MemorySegmentNodeStore`) construction & reads (`10k`/`100k`/`500k` nodes) | `ms/op` |
 | [`TemplateDispatchBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/TemplateDispatchBenchmark.java) | Dispatch throughput and scaling at `10` / `50` / `200` template rules across tree depth 20 | `ns/op` |
+| [`Xslt30FeatureBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/Xslt30FeatureBenchmark.java) | XSLT 3.0 features (Maps/Arrays/HOF, JSON pipeline, `for-each-group`/`iterate`, regex/text, deep-copy & UCA sort): Dagný vs. Saxon-HE | `µs/op` |
+| [`StreamingThroughputBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/StreamingThroughputBenchmark.java) | `xsl:mode streamable="yes"` streaming throughput vs. in-memory Dagný & Saxon-HE (`50k`/`200k` elements) | `ms/op` |
+| [`PatternAndKeyDispatchBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/PatternAndKeyDispatchBenchmark.java) | Complex XSLT match patterns (predicates, union, positional) & `xsl:key` lookups: Dagný vs. Saxon-HE | `µs/op` |
+| [`LargeDocumentOffHeapBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/LargeDocumentOffHeapBenchmark.java) | > 10 MB XML ingestion & transformation with adaptive FFM off-heap spillover vs. heap & Saxon-HE | `ms/op` |
+| [`ConcurrentTransformationBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/ConcurrentTransformationBenchmark.java) | Multi-threaded scaling (shared `Templates`, child/overlay `NamePool`, dynamic QNames): Dagný vs. Saxon-HE vs. JDK Xalan | `ops/s`, `ms/op` |
+| [`VirtualThreadFanOutBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/VirtualThreadFanOutBenchmark.java) | Project Loom virtual-thread fan-out (`ScopedValue` context, regex & catalog batches): Dagný vs. Saxon-HE vs. JDK Xalan | `ms/op` |

@@ -20,19 +20,27 @@ import net.sf.saxon.s9api.XsltExecutable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.openjdk.jmh.annotations.Benchmark;
 
 import javax.xml.transform.Templates;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -642,5 +650,47 @@ class BenchmarkSmokeTest {
                         new XmlSerializer(strictWriter, VirtualThreadFanOutBenchmark.OUTPUT_PROPERTIES)));
         assertThat(normalizeXmlOutput(strictWriter.toString()))
                 .isEqualTo(normalizeXmlOutput(dagnyRegexOutputs.getFirst()));
+    }
+
+    @Test
+    void everyBenchmarkClassHasSmokeTestCoverage() throws Exception {
+        Path benchmarkDir = Path.of("src/main/java/de/lyca/dagny/benchmark");
+        if (!Files.isDirectory(benchmarkDir)) {
+            benchmarkDir = Path.of("test-harness/src/main/java/de/lyca/dagny/benchmark");
+        }
+        assertThat(benchmarkDir)
+                .as("Benchmark source directory must exist")
+                .isDirectory();
+
+        Set<String> smokeTestMethodNames = Arrays.stream(BenchmarkSmokeTest.class.getDeclaredMethods())
+                .filter(m -> m.isAnnotationPresent(Test.class) || m.isAnnotationPresent(ParameterizedTest.class))
+                .map(Method::getName)
+                .collect(Collectors.toSet());
+
+        List<String> benchmarkClassNames;
+        try (Stream<Path> files = Files.list(benchmarkDir)) {
+            benchmarkClassNames = files
+                    .filter(p -> p.getFileName().toString().endsWith(".java"))
+                    .sorted()
+                    .map(p -> p.getFileName().toString().replace(".java", ""))
+                    .toList();
+        }
+
+        assertThat(benchmarkClassNames).isNotEmpty();
+
+        int verifiedBenchmarkClasses = 0;
+        for (String simpleName : benchmarkClassNames) {
+            Class<?> clazz = Class.forName("de.lyca.dagny.benchmark." + simpleName);
+            boolean hasBenchmarkMethod = Arrays.stream(clazz.getDeclaredMethods())
+                    .anyMatch(m -> m.isAnnotationPresent(Benchmark.class));
+            if (hasBenchmarkMethod) {
+                verifiedBenchmarkClasses++;
+                assertThat(smokeTestMethodNames)
+                        .as("Every @Benchmark class in de.lyca.dagny.benchmark must have a test%s method in BenchmarkSmokeTest",
+                                simpleName)
+                        .contains("test" + simpleName);
+            }
+        }
+        assertThat(verifiedBenchmarkClasses).isGreaterThanOrEqualTo(14);
     }
 }

@@ -30,17 +30,105 @@ tasks.test {
     }
 }
 
-tasks.register<JavaExec>("jmh") {
-    dependsOn(tasks.compileJava, tasks.processResources)
+val jmhReportDir = layout.buildDirectory.dir("reports/jmh")
+val jmhDefaultReportFile = jmhReportDir.map { it.file("results.json") }
+
+fun JavaExec.configureJmh(
+    taskDescription: String,
+    defaultBenchmarkArgs: List<String>,
+    enableGcProfiler: Boolean,
+    enableJsonReport: Boolean
+) {
+    group = "benchmark"
+    description = taskDescription
+    dependsOn(tasks.named("compileJava"), tasks.named("processResources"))
     mainClass.set("org.openjdk.jmh.Main")
     classpath = sourceSets["main"].runtimeClasspath
-    args = (project.findProperty("jmhArgs") as String?)?.split(" ") ?: listOf(
-        "-f", "1",
-        "-wi", "5",
-        "-w", "1s",
-        "-i", "5",
-        "-r", "1s",
-        ".*TransformationBenchmark.*"
+
+    val rawJmhArgs = providers.gradleProperty("jmhArgs").orNull
+    val userArgs = rawJmhArgs
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() }
+        ?.split(Regex("\\s+"))
+        ?: defaultBenchmarkArgs
+
+    val extraProf = providers.gradleProperty("jmhProf").orNull?.trim()?.takeIf { it.isNotEmpty() }
+    val customResultFile = providers.gradleProperty("jmhResultFile").orNull?.trim()?.takeIf { it.isNotEmpty() }
+    val reportFile = if (customResultFile != null) {
+        layout.projectDirectory.file(customResultFile).asFile
+    } else {
+        jmhDefaultReportFile.get().asFile
+    }
+
+    val finalArgs = mutableListOf<String>()
+    val hasGcProf = userArgs.windowed(2).any { (flag, value) -> flag == "-prof" && value.startsWith("gc") }
+    if (enableGcProfiler && !hasGcProf) {
+        finalArgs += listOf("-prof", "gc")
+    }
+    if (extraProf != null && !(enableGcProfiler && extraProf == "gc")) {
+        finalArgs += listOf("-prof", extraProf)
+    }
+
+    val writeJson = enableJsonReport || customResultFile != null
+    val hasFormatFlag = userArgs.any { it == "-rf" || it == "-rff" }
+    if (writeJson && !hasFormatFlag) {
+        finalArgs += listOf("-rf", "json", "-rff", reportFile.absolutePath)
+    }
+    finalArgs += userArgs
+    args = finalArgs
+
+    if (writeJson && !hasFormatFlag) {
+        doFirst {
+            reportFile.parentFile?.mkdirs()
+        }
+        doLast {
+            println("JMH JSON report written to: ${reportFile.absolutePath}")
+        }
+    }
+}
+
+val defaultJmhRunArgs = listOf(
+    "-f", "2",
+    "-wi", "5",
+    "-w", "1s",
+    "-i", "5",
+    "-r", "1s",
+    ".*\\.TransformationBenchmark\\..*"
+)
+
+val fullSuiteJmhRunArgs = listOf(
+    "-f", "2",
+    "-wi", "5",
+    "-w", "1s",
+    "-i", "5",
+    "-r", "1s",
+    ".*Benchmark.*"
+)
+
+tasks.register<JavaExec>("jmh") {
+    configureJmh(
+        taskDescription = "Runs JMH microbenchmarks (override with -PjmhArgs=..., optional -PjmhProf=gc and -PjmhResultFile=...).",
+        defaultBenchmarkArgs = defaultJmhRunArgs,
+        enableGcProfiler = false,
+        enableJsonReport = false
+    )
+}
+
+tasks.register<JavaExec>("jmhGc") {
+    configureJmh(
+        taskDescription = "Runs JMH microbenchmarks with -prof gc (gc.alloc.rate.norm in B/op, gc.count) and exports JSON to build/reports/jmh/results.json.",
+        defaultBenchmarkArgs = defaultJmhRunArgs,
+        enableGcProfiler = true,
+        enableJsonReport = true
+    )
+}
+
+tasks.register<JavaExec>("jmhReport") {
+    configureJmh(
+        taskDescription = "Runs the full JMH benchmark suite with -prof gc and writes a JSON report to build/reports/jmh/results.json.",
+        defaultBenchmarkArgs = fullSuiteJmhRunArgs,
+        enableGcProfiler = true,
+        enableJsonReport = true
     )
 }
 
