@@ -35,7 +35,7 @@ import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
 import java.io.StringReader;
-import java.io.StringWriter;
+import java.io.Writer;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -48,10 +48,79 @@ import java.util.concurrent.TimeUnit;
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.MICROSECONDS)
-@Warmup(iterations = 3, time = 1)
+@Warmup(iterations = 5, time = 1)
 @Measurement(iterations = 5, time = 1)
-@Fork(1)
+@Fork(2)
 public class TransformationBenchmark {
+
+    private static final class ReusableStringBuilderWriter extends Writer {
+        private final StringBuilder buffer;
+
+        ReusableStringBuilderWriter(int initialCapacity) {
+            this.buffer = new StringBuilder(initialCapacity);
+        }
+
+        void reset() {
+            buffer.setLength(0);
+        }
+
+        StringBuilder buffer() {
+            return buffer;
+        }
+
+        @Override
+        public void write(int c) {
+            buffer.append((char) c);
+        }
+
+        @Override
+        public void write(char[] cbuf, int off, int len) {
+            buffer.append(cbuf, off, len);
+        }
+
+        @Override
+        public void write(String str) {
+            buffer.append(str);
+        }
+
+        @Override
+        public void write(String str, int off, int len) {
+            buffer.append(str, off, off + len);
+        }
+
+        @Override
+        public Writer append(CharSequence csq) {
+            buffer.append(csq);
+            return this;
+        }
+
+        @Override
+        public Writer append(CharSequence csq, int start, int end) {
+            buffer.append(csq, start, end);
+            return this;
+        }
+
+        @Override
+        public Writer append(char c) {
+            buffer.append(c);
+            return this;
+        }
+
+        @Override
+        public void flush() {
+            // no-op
+        }
+
+        @Override
+        public void close() {
+            // no-op: intentionally reusable across benchmark invocations
+        }
+
+        @Override
+        public String toString() {
+            return buffer.toString();
+        }
+    }
 
     @Param({"100", "1000"})
     private int bookCount = 100;
@@ -65,6 +134,7 @@ public class TransformationBenchmark {
     private Processor saxonProcessor;
     private XsltExecutable saxonExecutable;
     private XdmNode saxonDocument;
+    private ReusableStringBuilderWriter outputWriter;
 
     public void setBookCount(int bookCount) {
         this.bookCount = bookCount;
@@ -118,25 +188,26 @@ public class TransformationBenchmark {
         saxonProcessor = new Processor(false);
         saxonExecutable = saxonProcessor.newXsltCompiler().compile(new StreamSource(new StringReader(xslt)));
         saxonDocument = saxonProcessor.newDocumentBuilder().build(new StreamSource(new StringReader(xmlPayload)));
+        outputWriter = new ReusableStringBuilderWriter(Math.max(4096, bookCount * 112 + 128));
     }
 
     // --- Axis A: In-Memory Transformation (pre-parsed document model, no XML parsing) ---
 
     @Benchmark
     public String dagnyInMemoryBytecodeTransform() {
-        StringWriter writer = new StringWriter(4096);
-        XmlSerializer serializer = new XmlSerializer(writer);
+        outputWriter.reset();
+        XmlSerializer serializer = new XmlSerializer(outputWriter.buffer());
         dagnyCompiled.transform(dagnyStore, serializer);
-        return writer.toString();
+        return outputWriter.toString();
     }
 
     @Benchmark
     public String saxonInMemoryTransform() throws Exception {
         Xslt30Transformer transformer = saxonExecutable.load30();
-        StringWriter writer = new StringWriter(4096);
-        Serializer out = saxonProcessor.newSerializer(writer);
+        outputWriter.reset();
+        Serializer out = saxonProcessor.newSerializer(outputWriter);
         transformer.applyTemplates(saxonDocument, out);
-        return writer.toString();
+        return outputWriter.toString();
     }
 
     // --- Axis B: End-to-End Transformation (XML parsing + transformation + serialization) ---
@@ -146,35 +217,35 @@ public class TransformationBenchmark {
         NamePool overlay = dagnyBaseNamePool.createTransformOverlay();
         FlatNodeStore store = new XmlTreeLoader(overlay)
                 .load(new StringReader(xmlPayload), dagnyCompiled.getWhitespaceFilter());
-        StringWriter writer = new StringWriter(4096);
-        XmlSerializer serializer = new XmlSerializer(writer);
+        outputWriter.reset();
+        XmlSerializer serializer = new XmlSerializer(outputWriter.buffer());
         dagnyCompiled.transform(store, serializer);
-        return writer.toString();
+        return outputWriter.toString();
     }
 
     @Benchmark
     public String dagnyJaxpEndToEndTransform() throws Exception {
         Transformer transformer = dagnyTemplates.newTransformer();
-        StringWriter writer = new StringWriter(4096);
-        transformer.transform(new StreamSource(new StringReader(xmlPayload)), new StreamResult(writer));
-        return writer.toString();
+        outputWriter.reset();
+        transformer.transform(new StreamSource(new StringReader(xmlPayload)), new StreamResult(outputWriter));
+        return outputWriter.toString();
     }
 
     @Benchmark
     public String jdkTransformerTransform() throws Exception {
         Transformer transformer = jdkTemplates.newTransformer();
-        StringWriter writer = new StringWriter(4096);
-        transformer.transform(new StreamSource(new StringReader(xmlPayload)), new StreamResult(writer));
-        return writer.toString();
+        outputWriter.reset();
+        transformer.transform(new StreamSource(new StringReader(xmlPayload)), new StreamResult(outputWriter));
+        return outputWriter.toString();
     }
 
     @Benchmark
     public String saxonTransformerTransform() throws Exception {
         Xslt30Transformer transformer = saxonExecutable.load30();
-        StringWriter writer = new StringWriter(4096);
-        Serializer out = saxonProcessor.newSerializer(writer);
+        outputWriter.reset();
+        Serializer out = saxonProcessor.newSerializer(outputWriter);
         transformer.transform(new StreamSource(new StringReader(xmlPayload)), out);
-        return writer.toString();
+        return outputWriter.toString();
     }
 
     // --- Package-private accessors for smoke & strict-bytecode verification ---

@@ -89,37 +89,58 @@ class BenchmarkSmokeTest {
         AxisNavigationBenchmark benchmark = new AxisNavigationBenchmark();
         benchmark.setup();
 
+        int dagnyDirectDesc = benchmark.dagnyDescendantDirectCount();
+        int dagnyIterateDesc = benchmark.dagnyDescendantIterateCount();
         int dagnyCount = benchmark.dagnyDescendantCount();
         int domCount = benchmark.domDescendantCount();
+        int saxonCount = benchmark.saxonDescendantCount();
 
-        assertThat(dagnyCount).isGreaterThan(0);
-        assertThat(domCount).isGreaterThan(0);
-        // Both traversals should find all element nodes (root + 200 sections + 200*5 items = 1201 elements)
-        assertThat(dagnyCount).isEqualTo(domCount);
+        // All traversals should find all element nodes (root + 200 sections + 200*5 items = 1201 elements)
+        assertThat(dagnyCount).isEqualTo(1201);
+        assertThat(dagnyDirectDesc).isEqualTo(dagnyCount);
+        assertThat(dagnyIterateDesc).isEqualTo(dagnyCount);
+        assertThat(domCount).isEqualTo(dagnyCount);
+        assertThat(saxonCount).isEqualTo(dagnyCount);
 
         // Child traversal
+        int dagnyDirectChildren = benchmark.dagnyChildDirectCount();
         int dagnyChildren = benchmark.dagnyChildCount();
         int domChildren = benchmark.domChildCount();
+        int saxonChildren = benchmark.saxonChildCount();
         assertThat(dagnyChildren).isEqualTo(200);
-        assertThat(dagnyChildren).isEqualTo(domChildren);
+        assertThat(dagnyDirectChildren).isEqualTo(dagnyChildren);
+        assertThat(domChildren).isEqualTo(dagnyChildren);
+        assertThat(saxonChildren).isEqualTo(dagnyChildren);
 
         // Following sibling traversal
+        int dagnyDirectSiblings = benchmark.dagnyFollowingSiblingDirectCount();
         int dagnySiblings = benchmark.dagnyFollowingSiblingCount();
         int domSiblings = benchmark.domFollowingSiblingCount();
+        int saxonSiblings = benchmark.saxonFollowingSiblingCount();
         assertThat(dagnySiblings).isEqualTo(199);
-        assertThat(dagnySiblings).isEqualTo(domSiblings);
+        assertThat(dagnyDirectSiblings).isEqualTo(dagnySiblings);
+        assertThat(domSiblings).isEqualTo(dagnySiblings);
+        assertThat(saxonSiblings).isEqualTo(dagnySiblings);
 
         // Attribute traversal
+        int dagnyDirectAttrs = benchmark.dagnyAttributeDirectCount();
         int dagnyAttrs = benchmark.dagnyAttributeCount();
         int domAttrs = benchmark.domAttributeCount();
+        int domIterAttrs = benchmark.domAttributeIterateCount();
+        int saxonAttrs = benchmark.saxonAttributeCount();
         assertThat(dagnyAttrs).isEqualTo(2);
-        assertThat(dagnyAttrs).isEqualTo(domAttrs);
+        assertThat(dagnyDirectAttrs).isEqualTo(dagnyAttrs);
+        assertThat(domAttrs).isEqualTo(dagnyAttrs);
+        assertThat(domIterAttrs).isEqualTo(dagnyAttrs);
+        assertThat(saxonAttrs).isEqualTo(dagnyAttrs);
 
         // Text extraction
         int dagnyTextLen = benchmark.dagnyTextExtraction();
         int domTextLen = benchmark.domTextExtraction();
+        int saxonTextLen = benchmark.saxonTextExtraction();
         assertThat(dagnyTextLen).isGreaterThan(0);
-        assertThat(dagnyTextLen).isEqualTo(domTextLen);
+        assertThat(domTextLen).isEqualTo(dagnyTextLen);
+        assertThat(saxonTextLen).isEqualTo(dagnyTextLen);
     }
 
     @ParameterizedTest

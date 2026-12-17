@@ -26,7 +26,6 @@ import org.openjdk.jmh.annotations.Warmup;
 import org.openjdk.jmh.infra.Blackhole;
 
 import java.io.StringReader;
-import java.io.StringWriter;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -37,9 +36,9 @@ import java.util.concurrent.TimeUnit;
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.NANOSECONDS)
-@Warmup(iterations = 3, time = 1)
+@Warmup(iterations = 5, time = 1)
 @Measurement(iterations = 5, time = 1)
-@Fork(1)
+@Fork(2)
 public class TemplateDispatchBenchmark {
 
     @Param({"10", "50", "200"})
@@ -48,6 +47,7 @@ public class TemplateDispatchBenchmark {
     private FlatNodeStore dagnyStore;
     private TemplateDispatcher dispatcher;
     private CompiledStylesheet compiledStylesheet;
+    private StringBuilder outputBuffer;
     private int targetNodeId;
     private int[] targetNodeIds;
 
@@ -126,6 +126,7 @@ public class TemplateDispatchBenchmark {
         dispatcher = new TemplateDispatcher(stylesheet);
         BytecodeCompiler compiler = new BytecodeCompiler();
         compiledStylesheet = compiler.compile(stylesheet);
+        outputBuffer = new StringBuilder(Math.max(2048, ruleCount * 48 + 64));
 
         // Find target node IDs in the store
         targetNodeIds = new int[ruleCount];
@@ -167,13 +168,14 @@ public class TemplateDispatchBenchmark {
     }
 
     /**
-     * Benchmark compiled bytecode transformation end-to-end.
+     * Benchmark compiled bytecode transformation end-to-end using a pre-sized reusable
+     * {@link StringBuilder} to avoid {@link java.io.StringWriter} resizing and synchronization noise.
      */
     @Benchmark
     public String compiledBytecodeTransform() {
-        StringWriter writer = new StringWriter(2048);
-        XmlSerializer serializer = new XmlSerializer(writer);
+        outputBuffer.setLength(0);
+        XmlSerializer serializer = new XmlSerializer(outputBuffer);
         compiledStylesheet.transform(dagnyStore, serializer);
-        return writer.toString();
+        return outputBuffer.toString();
     }
 }

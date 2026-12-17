@@ -9,7 +9,13 @@ import de.lyca.dagny.runtime.axis.NodeFilters;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
+import net.sf.saxon.s9api.Axis;
+import net.sf.saxon.s9api.Processor;
+import net.sf.saxon.s9api.XdmNode;
+import net.sf.saxon.s9api.XdmNodeKind;
+import net.sf.saxon.s9api.XdmSequenceIterator;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
 import org.openjdk.jmh.annotations.Fork;
@@ -27,24 +33,60 @@ import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 
 import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.transform.stream.StreamSource;
 import java.io.StringReader;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.IntConsumer;
 
+/**
+ * Axis navigation microbenchmarks comparing three layers without allocation/atomic noise:
+ * <ul>
+ *     <li>Dagný direct {@link FlatNodeStore} primitive loops ({@code *DirectCount}).</li>
+ *     <li>Dagný {@link AxisNavigator#iterate} / {@link AxisNavigator#select} with a reusable
+ *         non-atomic {@link IntCounter} ({@code dagny*Count}).</li>
+ *     <li>JDK DOM ({@code dom*}) and Saxon-HE 12.5 TinyTree ({@code saxon*}) axis traversals.</li>
+ * </ul>
+ * Note that {@link #domAttributeCount()} reads {@link NamedNodeMap#getLength()} in O(1) without
+ * visiting attribute nodes, whereas {@link #domAttributeIterateCount()} performs a full attribute
+ * iteration matching {@link #dagnyAttributeCount()}, {@link #dagnyAttributeDirectCount()}, and
+ * {@link #saxonAttributeCount()}.
+ */
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)
 @OutputTimeUnit(TimeUnit.MICROSECONDS)
-@Warmup(iterations = 3, time = 1)
+@Warmup(iterations = 5, time = 1)
 @Measurement(iterations = 5, time = 1)
-@Fork(1)
+@Fork(2)
 public class AxisNavigationBenchmark {
 
+    private static final class IntCounter implements IntConsumer {
+        private int count;
+
+        void reset() {
+            count = 0;
+        }
+
+        int get() {
+            return count;
+        }
+
+        @Override
+        public void accept(int value) {
+            count++;
+        }
+    }
+
+    private final IntCounter counter = new IntCounter();
     private FlatNodeStore dagnyStore;
     private Document domDocument;
+    private int dagnyDocNode;
     private int dagnyRootElem;
     private int dagnyFirstSection;
     private Element domRootElem;
     private Element domFirstSection;
+    private XdmNode saxonDocument;
+    private XdmNode saxonRootElem;
+    private XdmNode saxonFirstSection;
 
     @Setup
     public void setup() throws Exception {
@@ -62,7 +104,8 @@ public class AxisNavigationBenchmark {
 
         XmlTreeLoader loader = new XmlTreeLoader();
         dagnyStore = loader.load(new StringReader(xml));
-        dagnyRootElem = dagnyStore.getFirstChild(dagnyStore.getDocumentNode());
+        dagnyDocNode = dagnyStore.getDocumentNode();
+        dagnyRootElem = dagnyStore.getFirstChild(dagnyDocNode);
         dagnyFirstSection = dagnyStore.getFirstChild(dagnyRootElem);
 
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
@@ -70,6 +113,38 @@ public class AxisNavigationBenchmark {
         domDocument = factory.newDocumentBuilder().parse(new org.xml.sax.InputSource(new StringReader(xml)));
         domRootElem = domDocument.getDocumentElement();
         domFirstSection = (Element) domRootElem.getFirstChild();
+
+        Processor saxonProcessor = new Processor(false);
+        saxonDocument = saxonProcessor.newDocumentBuilder().build(new StreamSource(new StringReader(xml)));
+        saxonRootElem = saxonDocument.axisIterator(Axis.CHILD).next();
+        saxonFirstSection = saxonRootElem.axisIterator(Axis.CHILD).next();
+    }
+
+    // --- Descendant axis (elements) ---
+
+    @Benchmark
+    public int dagnyDescendantDirectCount() {
+        int count = 0;
+        int end = dagnyStore.getSubtreeEnd(dagnyDocNode);
+        for (int id = dagnyDocNode + 1; id <= end; id++) {
+            if (dagnyStore.getNodeKind(id) == NodeKind.ELEMENT) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    @Benchmark
+    public int dagnyDescendantIterateCount() {
+        counter.reset();
+        AxisNavigator.iterate(
+                AxisKind.DESCENDANT,
+                dagnyStore,
+                dagnyDocNode,
+                NodeFilters.elements(),
+                counter
+        );
+        return counter.get();
     }
 
     @Benchmark
@@ -77,12 +152,12 @@ public class AxisNavigationBenchmark {
         NodeSequence seq = AxisNavigator.select(
                 AxisKind.DESCENDANT,
                 dagnyStore,
-                dagnyStore.getDocumentNode(),
+                dagnyDocNode,
                 NodeFilters.elements()
         );
-        AtomicInteger count = new AtomicInteger();
-        seq.forEachNodeId(id -> count.incrementAndGet());
-        return count.get();
+        counter.reset();
+        seq.forEachNodeId(counter);
+        return counter.get();
     }
 
     @Benchmark
@@ -92,16 +167,41 @@ public class AxisNavigationBenchmark {
     }
 
     @Benchmark
+    public int saxonDescendantCount() {
+        int count = 0;
+        XdmSequenceIterator<XdmNode> iter = saxonDocument.axisIterator(Axis.DESCENDANT);
+        while (iter.hasNext()) {
+            if (iter.next().getNodeKind() == XdmNodeKind.ELEMENT) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    // --- Child axis ---
+
+    @Benchmark
+    public int dagnyChildDirectCount() {
+        int count = 0;
+        for (int curr = dagnyStore.getFirstChild(dagnyRootElem);
+             curr != NodeStore.NULL_NODE;
+             curr = dagnyStore.getNextSibling(curr)) {
+            count++;
+        }
+        return count;
+    }
+
+    @Benchmark
     public int dagnyChildCount() {
-        AtomicInteger count = new AtomicInteger();
+        counter.reset();
         AxisNavigator.iterate(
                 AxisKind.CHILD,
                 dagnyStore,
                 dagnyRootElem,
                 NodeFilters.anyNode(),
-                id -> count.incrementAndGet()
+                counter
         );
-        return count.get();
+        return counter.get();
     }
 
     @Benchmark
@@ -114,16 +214,40 @@ public class AxisNavigationBenchmark {
     }
 
     @Benchmark
+    public int saxonChildCount() {
+        int count = 0;
+        XdmSequenceIterator<XdmNode> iter = saxonRootElem.axisIterator(Axis.CHILD);
+        while (iter.hasNext()) {
+            iter.next();
+            count++;
+        }
+        return count;
+    }
+
+    // --- Following-sibling axis ---
+
+    @Benchmark
+    public int dagnyFollowingSiblingDirectCount() {
+        int count = 0;
+        for (int curr = dagnyStore.getNextSibling(dagnyFirstSection);
+             curr != NodeStore.NULL_NODE;
+             curr = dagnyStore.getNextSibling(curr)) {
+            count++;
+        }
+        return count;
+    }
+
+    @Benchmark
     public int dagnyFollowingSiblingCount() {
-        AtomicInteger count = new AtomicInteger();
+        counter.reset();
         AxisNavigator.iterate(
                 AxisKind.FOLLOWING_SIBLING,
                 dagnyStore,
                 dagnyFirstSection,
                 NodeFilters.anyNode(),
-                id -> count.incrementAndGet()
+                counter
         );
-        return count.get();
+        return counter.get();
     }
 
     @Benchmark
@@ -136,16 +260,40 @@ public class AxisNavigationBenchmark {
     }
 
     @Benchmark
+    public int saxonFollowingSiblingCount() {
+        int count = 0;
+        XdmSequenceIterator<XdmNode> iter = saxonFirstSection.axisIterator(Axis.FOLLOWING_SIBLING);
+        while (iter.hasNext()) {
+            iter.next();
+            count++;
+        }
+        return count;
+    }
+
+    // --- Attribute axis ---
+
+    @Benchmark
+    public int dagnyAttributeDirectCount() {
+        int count = 0;
+        for (int curr = dagnyStore.getFirstAttribute(dagnyFirstSection);
+             curr != NodeStore.NULL_NODE;
+             curr = dagnyStore.getNextAttribute(curr)) {
+            count++;
+        }
+        return count;
+    }
+
+    @Benchmark
     public int dagnyAttributeCount() {
-        AtomicInteger count = new AtomicInteger();
+        counter.reset();
         AxisNavigator.iterate(
                 AxisKind.ATTRIBUTE,
                 dagnyStore,
                 dagnyFirstSection,
                 NodeFilters.anyNode(),
-                id -> count.incrementAndGet()
+                counter
         );
-        return count.get();
+        return counter.get();
     }
 
     @Benchmark
@@ -153,6 +301,35 @@ public class AxisNavigationBenchmark {
         NamedNodeMap attrs = domFirstSection.getAttributes();
         return attrs != null ? attrs.getLength() : 0;
     }
+
+    @Benchmark
+    public int domAttributeIterateCount() {
+        NamedNodeMap attrs = domFirstSection.getAttributes();
+        if (attrs == null) {
+            return 0;
+        }
+        int count = 0;
+        int len = attrs.getLength();
+        for (int i = 0; i < len; i++) {
+            if (attrs.item(i) != null) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    @Benchmark
+    public int saxonAttributeCount() {
+        int count = 0;
+        XdmSequenceIterator<XdmNode> iter = saxonFirstSection.axisIterator(Axis.ATTRIBUTE);
+        while (iter.hasNext()) {
+            iter.next();
+            count++;
+        }
+        return count;
+    }
+
+    // --- Text extraction ---
 
     @Benchmark
     public int dagnyTextExtraction() {
@@ -172,6 +349,19 @@ public class AxisNavigationBenchmark {
         int totalLen = 0;
         for (int i = 0; i < items.getLength(); i++) {
             totalLen += items.item(i).getTextContent().length();
+        }
+        return totalLen;
+    }
+
+    @Benchmark
+    public int saxonTextExtraction() {
+        int totalLen = 0;
+        XdmSequenceIterator<XdmNode> iter = saxonRootElem.axisIterator(Axis.DESCENDANT);
+        while (iter.hasNext()) {
+            XdmNode node = iter.next();
+            if (node.getNodeKind() == XdmNodeKind.TEXT) {
+                totalLen += node.getStringValue().length();
+            }
         }
         return totalLen;
     }
