@@ -35,9 +35,9 @@ import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
 import java.io.File;
 import java.io.Reader;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -229,8 +229,10 @@ public final class DagnyTransformerFactory extends TransformerFactory {
                     .where(PackageRegistry.CURRENT, packageSnapshot)
                     .call(() -> bytecodeCompiler.compile(stylesheet, compilePool, packageSnapshot));
             de.lyca.dagny.runtime.serializer.OutputProperties defaultProps = stylesheet.effectiveOutputProperties(null, activePolicy);
-            Properties jaxpProps = toProperties(defaultProps);
-            return new DagnyTemplates(compiled, stylesheet, jaxpProps, compileOptions.staticParameters(), compilePool, caps, packageSnapshot, activePolicy);
+            Map<String, String> jaxpProps = toPropertyMap(defaultProps);
+            return new DagnyTemplates(
+                    compiled, stylesheet, jaxpProps, defaultProps,
+                    compileOptions.staticParameters(), compilePool, caps, packageSnapshot, activePolicy);
         } catch (Exception e) {
             if (errorListener != null) {
                 try {
@@ -396,32 +398,32 @@ public final class DagnyTransformerFactory extends TransformerFactory {
         return errorListener;
     }
 
-    private Properties toProperties(de.lyca.dagny.runtime.serializer.OutputProperties props) {
-        Properties p = new Properties();
-        if (props == null) return p;
-        if (props.isMethodExplicit() && props.method() != null) p.setProperty(OutputKeys.METHOD, props.method());
-        if (props.encoding() != null) p.setProperty(OutputKeys.ENCODING, props.encoding());
-        if (props.byteOrderMark()) p.setProperty("byte-order-mark", "yes");
-        p.setProperty(OutputKeys.INDENT, props.indent() ? "yes" : "no");
-        p.setProperty(OutputKeys.OMIT_XML_DECLARATION, props.omitXmlDeclaration() ? "yes" : "no");
-        if (props.standalone() != null) p.setProperty(OutputKeys.STANDALONE, props.standalone());
-        if (props.version() != null) p.setProperty(OutputKeys.VERSION, props.version());
-        if (props.doctypePublic() != null) p.setProperty(OutputKeys.DOCTYPE_PUBLIC, props.doctypePublic());
-        if (props.doctypeSystem() != null) p.setProperty(OutputKeys.DOCTYPE_SYSTEM, props.doctypeSystem());
-        if (props.mediaType() != null) p.setProperty(OutputKeys.MEDIA_TYPE, props.mediaType());
+    private Map<String, String> toPropertyMap(de.lyca.dagny.runtime.serializer.OutputProperties props) {
+        if (props == null) return Map.of();
+        Map<String, String> p = new HashMap<>();
+        if (props.isMethodExplicit() && props.method() != null) p.put(OutputKeys.METHOD, props.method());
+        if (props.encoding() != null) p.put(OutputKeys.ENCODING, props.encoding());
+        if (props.byteOrderMark()) p.put("byte-order-mark", "yes");
+        p.put(OutputKeys.INDENT, props.indent() ? "yes" : "no");
+        p.put(OutputKeys.OMIT_XML_DECLARATION, props.omitXmlDeclaration() ? "yes" : "no");
+        if (props.standalone() != null) p.put(OutputKeys.STANDALONE, props.standalone());
+        if (props.version() != null) p.put(OutputKeys.VERSION, props.version());
+        if (props.doctypePublic() != null) p.put(OutputKeys.DOCTYPE_PUBLIC, props.doctypePublic());
+        if (props.doctypeSystem() != null) p.put(OutputKeys.DOCTYPE_SYSTEM, props.doctypeSystem());
+        if (props.mediaType() != null) p.put(OutputKeys.MEDIA_TYPE, props.mediaType());
         if (props.cdataSectionElements() != null && !props.cdataSectionElements().isEmpty()) {
-            p.setProperty(OutputKeys.CDATA_SECTION_ELEMENTS, String.join(" ", props.cdataSectionElements()));
+            p.put(OutputKeys.CDATA_SECTION_ELEMENTS, String.join(" ", props.cdataSectionElements()));
         }
-        if (props.normalizationForm() != null) p.setProperty("normalization-form", props.normalizationForm());
-        if (props.undeclarePrefixes()) p.setProperty("undeclare-prefixes", "yes");
-        if (props.htmlVersion() != null) p.setProperty("html-version", props.htmlVersion());
-        if (props.allowDuplicateNames()) p.setProperty("allow-duplicate-names", "yes");
-        if (props.itemSeparator() != null) p.setProperty("item-separator", props.itemSeparator());
+        if (props.normalizationForm() != null) p.put("normalization-form", props.normalizationForm());
+        if (props.undeclarePrefixes()) p.put("undeclare-prefixes", "yes");
+        if (props.htmlVersion() != null) p.put("html-version", props.htmlVersion());
+        if (props.allowDuplicateNames()) p.put("allow-duplicate-names", "yes");
+        if (props.itemSeparator() != null) p.put("item-separator", props.itemSeparator());
         if (props.suppressIndentation() != null && !props.suppressIndentation().isEmpty()) {
-            p.setProperty("suppress-indentation", String.join(" ", props.suppressIndentation()));
+            p.put("suppress-indentation", String.join(" ", props.suppressIndentation()));
         }
-        if (props.buildTree() != null) p.setProperty("build-tree", props.buildTree() ? "yes" : "no");
-        if (props.jsonNodeOutputMethod() != null) p.setProperty("json-node-output-method", props.jsonNodeOutputMethod());
-        return p;
+        if (props.buildTree() != null) p.put("build-tree", props.buildTree() ? "yes" : "no");
+        if (props.jsonNodeOutputMethod() != null) p.put("json-node-output-method", props.jsonNodeOutputMethod());
+        return Map.copyOf(p);
     }
 }

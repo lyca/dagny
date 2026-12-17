@@ -10,6 +10,7 @@ import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.serializer.CaptureSerializer;
+import de.lyca.dagny.runtime.serializer.OutputProperties;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
@@ -59,8 +60,11 @@ public final class DagnyTransformer extends Transformer {
 
     private final CompiledStylesheet compiledStylesheet;
     private final de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet;
-    private final Properties defaultOutputProperties;
+    private final Map<String, String> defaultOutputProperties;
+    private final OutputProperties cachedBaseOutputProperties;
+    private final boolean cachedBaseOutputPropertiesValid;
     private Properties outputProperties;
+    private boolean outputPropertiesModified;
     private final Map<String, Object> parameters = new HashMap<>();
     private URIResolver uriResolver;
     private ErrorListener errorListener;
@@ -85,11 +89,23 @@ public final class DagnyTransformer extends Transformer {
         return primaryOutputWritten;
     }
 
-    public de.lyca.dagny.runtime.serializer.OutputProperties resolveEffectiveOutputProperties() {
-        de.lyca.dagny.runtime.serializer.OutputProperties base = stylesheet != null
-                ? stylesheet.effectiveOutputProperties(null, options.securityPolicy())
-                : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
-        return resolveOutputProperties(base, outputProperties);
+    public OutputProperties resolveEffectiveOutputProperties() {
+        return resolveEffectiveOutputProperties(this.options);
+    }
+
+    private OutputProperties resolveEffectiveOutputProperties(TransformOptions currentOptions) {
+        if (!outputPropertiesModified && currentOptions.securityPolicy() == defaultOptions.securityPolicy()) {
+            return cachedBaseOutputProperties;
+        }
+        OutputProperties base = stylesheet != null
+                ? stylesheet.effectiveOutputProperties(null, currentOptions.securityPolicy())
+                : OutputProperties.DEFAULT;
+        if (outputProperties != null) {
+            return resolveOutputProperties(base, outputProperties);
+        }
+        return defaultOutputProperties.isEmpty()
+                ? base
+                : resolveOutputProperties(base, DagnyTemplates.toProperties(defaultOutputProperties));
     }
 
     public Sequence getLastRawResult() {
@@ -104,20 +120,27 @@ public final class DagnyTransformer extends Transformer {
         return controller;
     }
 
-    public DagnyTransformer(
+    DagnyTransformer(
             CompiledStylesheet compiledStylesheet,
             de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet,
-            Properties outputProperties,
+            Map<String, String> defaultOutputProperties,
+            OutputProperties cachedBaseOutputProperties,
+            boolean cachedBaseOutputPropertiesValid,
             Controller controller,
             NamePool namePool,
             TransformOptions defaultOptions
     ) {
         this.compiledStylesheet = compiledStylesheet;
         this.stylesheet = stylesheet;
-        this.outputProperties = outputProperties != null ? outputProperties : new Properties();
-        this.defaultOutputProperties = (Properties) this.outputProperties.clone();
+        this.defaultOutputProperties = defaultOutputProperties != null ? defaultOutputProperties : Map.of();
         this.defaultOptions = defaultOptions != null ? defaultOptions : TransformOptions.DEFAULT;
         this.options = this.defaultOptions;
+        this.cachedBaseOutputProperties = cachedBaseOutputProperties != null
+                ? cachedBaseOutputProperties
+                : DagnyTemplates.computeBaseOutputProperties(stylesheet, this.defaultOutputProperties, this.defaultOptions.securityPolicy());
+        this.cachedBaseOutputPropertiesValid = cachedBaseOutputProperties != null
+                ? cachedBaseOutputPropertiesValid
+                : DagnyTemplates.isValidOutputProperties(this.cachedBaseOutputProperties);
         de.lyca.dagny.runtime.transform.Executable compiledExec = compiledStylesheet != null ? compiledStylesheet.getExecutable() : null;
         NamePool resolvedPool = namePool != null ? namePool
                 : (compiledExec != null && compiledExec.namePool() != null
@@ -142,6 +165,13 @@ public final class DagnyTransformer extends Transformer {
                 this.controller.setStylesheetStore(stylesheet.stylesheetStore());
             }
         }
+    }
+
+    public DagnyTransformer(
+            CompiledStylesheet compiledStylesheet, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet,
+            Properties outputProperties, Controller controller, NamePool namePool, TransformOptions defaultOptions) {
+        this(compiledStylesheet, stylesheet, DagnyTemplates.toImmutablePropertyMap(outputProperties),
+                null, false, controller, namePool, defaultOptions);
     }
 
     public DagnyTransformer(CompiledStylesheet compiledStylesheet, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet, Properties outputProperties, Controller controller, NamePool namePool) {
@@ -179,7 +209,8 @@ public final class DagnyTransformer extends Transformer {
     @Override
     public void reset() {
         parameters.clear();
-        this.outputProperties = (Properties) defaultOutputProperties.clone();
+        this.outputProperties = null;
+        this.outputPropertiesModified = false;
         this.uriResolver = null;
         this.errorListener = null;
         this.lastRawResult = null;
@@ -285,15 +316,18 @@ public final class DagnyTransformer extends Transformer {
         controller.setStreamingEnabled(currentOptions.streamingEnabled());
         controller.setBackwardsCompatibilityEnabled(currentOptions.backwardsCompatibilityEnabled());
         controller.setStrictBytecodeOnly(currentOptions.strictBytecodeOnly());
-        de.lyca.dagny.runtime.serializer.OutputProperties baseProps = stylesheet != null
-                ? stylesheet.effectiveOutputProperties(null, currentOptions.securityPolicy())
-                : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
-        de.lyca.dagny.runtime.serializer.OutputProperties effectiveProps = resolveOutputProperties(baseProps, outputProperties);
+        boolean useCachedBase = !outputPropertiesModified
+                && currentOptions.securityPolicy() == defaultOptions.securityPolicy();
+        OutputProperties effectiveProps = useCachedBase
+                ? cachedBaseOutputProperties
+                : resolveEffectiveOutputProperties(currentOptions);
         boolean rawDelivery = currentOptions.rawDeliveryFormat();
         DOMResult domResult = (!rawDelivery && xmlResult instanceof DOMResult dr) ? dr : null;
         OpenedWriter openedWriter = null;
         if (!rawDelivery) {
-            effectiveProps.validate();
+            if (!useCachedBase || !cachedBaseOutputPropertiesValid) {
+                effectiveProps.validate();
+            }
             if (domResult == null) {
                 Charset charset = resolveCharset(effectiveProps.encoding());
                 openedWriter = openResultWriter(xmlResult, charset);
@@ -639,11 +673,15 @@ public final class DagnyTransformer extends Transformer {
     }
 
     private static Charset resolveCharset(String encoding) {
-        if (encoding == null || encoding.isBlank()) {
+        if (encoding == null || encoding.isEmpty() || "UTF-8".equalsIgnoreCase(encoding)) {
+            return StandardCharsets.UTF_8;
+        }
+        String trimmed = encoding.trim();
+        if (trimmed.isEmpty() || "UTF-8".equalsIgnoreCase(trimmed)) {
             return StandardCharsets.UTF_8;
         }
         try {
-            return Charset.forName(encoding.trim());
+            return Charset.forName(trimmed);
         } catch (Exception e) {
             throw new de.lyca.dagny.runtime.error.DynamicError("SESU0007", "Unsupported encoding: " + encoding);
         }
@@ -710,22 +748,36 @@ public final class DagnyTransformer extends Transformer {
 
     @Override
     public void setOutputProperties(Properties oformat) {
-        this.outputProperties = oformat != null ? (Properties) oformat.clone() : new Properties();
+        if (oformat == null) {
+            this.outputProperties = null;
+            this.outputPropertiesModified = false;
+        } else {
+            this.outputProperties = (Properties) oformat.clone();
+            this.outputPropertiesModified = true;
+        }
     }
 
     @Override
     public Properties getOutputProperties() {
-        return (Properties) outputProperties.clone();
+        return outputProperties != null
+                ? (Properties) outputProperties.clone()
+                : DagnyTemplates.toProperties(defaultOutputProperties);
     }
 
     @Override
     public void setOutputProperty(String name, String value) throws IllegalArgumentException {
+        if (outputProperties == null) {
+            outputProperties = DagnyTemplates.toProperties(defaultOutputProperties);
+        }
         outputProperties.setProperty(name, value);
+        outputPropertiesModified = true;
     }
 
     @Override
     public String getOutputProperty(String name) throws IllegalArgumentException {
-        return outputProperties.getProperty(name);
+        return outputProperties != null
+                ? outputProperties.getProperty(name)
+                : defaultOutputProperties.get(name);
     }
 
     @Override
@@ -738,63 +790,49 @@ public final class DagnyTransformer extends Transformer {
         return errorListener;
     }
 
-    private de.lyca.dagny.runtime.serializer.OutputProperties resolveOutputProperties(de.lyca.dagny.runtime.serializer.OutputProperties base, Properties p) {
-        if (p == null || p.isEmpty()) return base != null ? base : de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
-        if (base == null) base = de.lyca.dagny.runtime.serializer.OutputProperties.DEFAULT;
-        String method = p.getProperty(OutputKeys.METHOD, base.method());
-        String encoding = p.getProperty(OutputKeys.ENCODING, base.encoding());
-        String indent = p.getProperty(OutputKeys.INDENT);
-        boolean isIndent = indent != null ? "yes".equalsIgnoreCase(indent) : base.indent();
-        String omit = p.getProperty(OutputKeys.OMIT_XML_DECLARATION);
-        boolean isOmit = omit != null ? "yes".equalsIgnoreCase(omit) : base.omitXmlDeclaration();
-        String standalone = p.getProperty(OutputKeys.STANDALONE, base.standalone());
-        String version = p.getProperty(OutputKeys.VERSION, base.version());
-        String doctypePublic = p.getProperty(OutputKeys.DOCTYPE_PUBLIC, base.doctypePublic());
-        String doctypeSystem = p.getProperty(OutputKeys.DOCTYPE_SYSTEM, base.doctypeSystem());
-        String mediaType = p.getProperty(OutputKeys.MEDIA_TYPE, base.mediaType());
-        String escapeUri = p.getProperty("escape-uri-attributes");
-        boolean isEscapeUri = escapeUri != null ? (!"no".equalsIgnoreCase(escapeUri.trim()) && !"false".equalsIgnoreCase(escapeUri.trim()) && !"0".equals(escapeUri.trim())) : base.escapeUriAttributes();
-        String incContentTypeStr = p.getProperty("include-content-type");
-        boolean isIncContentType = incContentTypeStr != null ? (!"no".equalsIgnoreCase(incContentTypeStr.trim()) && !"false".equalsIgnoreCase(incContentTypeStr.trim()) && !"0".equals(incContentTypeStr.trim())) : base.includeContentType();
-        String undeclStr = p.getProperty("undeclare-prefixes");
-        boolean isUndecl = undeclStr != null ? ("yes".equalsIgnoreCase(undeclStr.trim()) || "true".equalsIgnoreCase(undeclStr.trim()) || "1".equals(undeclStr.trim())) : base.undeclarePrefixes();
-        String normForm = p.getProperty("normalization-form", base.normalizationForm());
-        String htmlVer = p.getProperty("html-version", base.htmlVersion());
-        String allowDupStr = p.getProperty("allow-duplicate-names");
-        boolean isAllowDup = allowDupStr != null ? ("yes".equalsIgnoreCase(allowDupStr.trim()) || "true".equalsIgnoreCase(allowDupStr.trim()) || "1".equals(allowDupStr.trim())) : base.allowDuplicateNames();
-        String itemSep = p.containsKey("item-separator") ? p.getProperty("item-separator") : base.itemSeparator();
-        String buildTreeStr = p.getProperty("build-tree");
-        Boolean buildTree = buildTreeStr != null ? Boolean.valueOf("yes".equalsIgnoreCase(buildTreeStr.trim()) || "true".equalsIgnoreCase(buildTreeStr.trim()) || "1".equals(buildTreeStr.trim())) : base.buildTree();
-        String bomStr = p.getProperty("byte-order-mark");
-        boolean isBom = bomStr != null
-                ? ("yes".equalsIgnoreCase(bomStr.trim()) || "true".equalsIgnoreCase(bomStr.trim()) || "1".equals(bomStr.trim()))
-                : base.byteOrderMark();
-        String jsonNodeMethod = p.getProperty("json-node-output-method", base.jsonNodeOutputMethod());
+    private static boolean parseTruthy(String raw, boolean fallback) {
+        if (raw == null) return fallback;
+        String t = raw.trim();
+        return "yes".equalsIgnoreCase(t) || "true".equalsIgnoreCase(t) || "1".equals(t);
+    }
 
-        return new de.lyca.dagny.runtime.serializer.OutputProperties(
-                method,
-                isBom,
+    private static boolean parseNotFalsy(String raw, boolean fallback) {
+        if (raw == null) return fallback;
+        String t = raw.trim();
+        return !"no".equalsIgnoreCase(t) && !"false".equalsIgnoreCase(t) && !"0".equals(t);
+    }
+
+    static OutputProperties resolveOutputProperties(OutputProperties base, Properties p) {
+        if (p == null || p.isEmpty()) return base != null ? base : OutputProperties.DEFAULT;
+        if (base == null) base = OutputProperties.DEFAULT;
+        String indent = p.getProperty(OutputKeys.INDENT);
+        String omit = p.getProperty(OutputKeys.OMIT_XML_DECLARATION);
+        String version = p.getProperty(OutputKeys.VERSION, base.version());
+        String buildTreeStr = p.getProperty("build-tree");
+        return new OutputProperties(
+                p.getProperty(OutputKeys.METHOD, base.method()),
+                parseTruthy(p.getProperty("byte-order-mark"), base.byteOrderMark()),
                 base.cdataSectionElements(),
-                doctypePublic,
-                doctypeSystem,
-                encoding,
-                isIndent,
-                mediaType,
-                isOmit,
-                standalone,
+                p.getProperty(OutputKeys.DOCTYPE_PUBLIC, base.doctypePublic()),
+                p.getProperty(OutputKeys.DOCTYPE_SYSTEM, base.doctypeSystem()),
+                p.getProperty(OutputKeys.ENCODING, base.encoding()),
+                indent != null ? "yes".equalsIgnoreCase(indent) : base.indent(),
+                p.getProperty(OutputKeys.MEDIA_TYPE, base.mediaType()),
+                omit != null ? "yes".equalsIgnoreCase(omit) : base.omitXmlDeclaration(),
+                p.getProperty(OutputKeys.STANDALONE, base.standalone()),
                 version != null ? version : base.version(),
                 base.characterMaps(),
-                isEscapeUri,
+                parseNotFalsy(p.getProperty("escape-uri-attributes"), base.escapeUriAttributes()),
                 base.isMethodExplicit() || p.containsKey(OutputKeys.METHOD),
-                isIncContentType,
-                htmlVer,
-                isAllowDup,
-                isUndecl,
-                normForm,
-                itemSep,
+                parseNotFalsy(p.getProperty("include-content-type"), base.includeContentType()),
+                p.getProperty("html-version", base.htmlVersion()),
+                parseTruthy(p.getProperty("allow-duplicate-names"), base.allowDuplicateNames()),
+                parseTruthy(p.getProperty("undeclare-prefixes"), base.undeclarePrefixes()),
+                p.getProperty("normalization-form", base.normalizationForm()),
+                p.containsKey("item-separator") ? p.getProperty("item-separator") : base.itemSeparator(),
                 base.suppressIndentation(),
-                buildTree,
-                jsonNodeMethod
+                buildTreeStr != null ? Boolean.valueOf(parseTruthy(buildTreeStr, false)) : base.buildTree(),
+                p.getProperty("json-node-output-method", base.jsonNodeOutputMethod())
         );
     }
 }
