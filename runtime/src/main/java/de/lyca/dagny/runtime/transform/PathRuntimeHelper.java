@@ -57,12 +57,15 @@ public final class PathRuntimeHelper {
             }
             docNode = curr;
         }
-        return NodeSequence.of(s, new int[]{docNode}, 1);
+        return NodeSequence.ofSingle(s, docNode);
     }
 
     public static Sequence resolveRelativeSequence(Controller ctrl, NodeStore store, int contextNode) {
+        if (store != null && contextNode >= 0 && !TransientNodeRegistry.isSyntheticId(contextNode)) {
+            return NodeSequence.ofSingle(store, contextNode);
+        }
         NodeItem ni = resolveSingleContextNode(ctrl, store, contextNode, false);
-        return NodeSequence.of(ni.nodeStore(), new int[]{ni.nodeId()}, 1);
+        return NodeSequence.ofSingle(ni.nodeStore(), ni.nodeId());
     }
 
     private static NodeItem resolveSingleContextNode(Controller ctrl, NodeStore store, int contextNode, boolean isAbsolute) {
@@ -138,7 +141,45 @@ public final class PathRuntimeHelper {
 
     public static Sequence stepName(Sequence current, int axisOrd, String uri, String local, boolean disallowNsPrefix) {
         AxisKind axis = AXIS_VALUES[axisOrd];
+        if (axis == AxisKind.ATTRIBUTE && current instanceof NodeSequence ns) {
+            return stepAttributeByName(ns, uri, local);
+        }
         return evalUnpredicatedStep(current, axis, store -> resolveNameFilter(store, axis, uri, local, disallowNsPrefix));
+    }
+
+    private static Sequence stepAttributeByName(NodeSequence ns, String uri, String local) {
+        int contextCount = ns.size();
+        if (contextCount == 0) return Sequence.empty();
+        NodeStore store = ns.nodeStore();
+        int fp = store.getNamePool().findFingerprint(uri != null ? uri : "", local);
+        if (fp < 0) return Sequence.empty();
+        if (contextCount == 1) {
+            int attr = findAttributeByFingerprint(store, ns.firstNodeId(), fp);
+            return attr != NodeStore.NULL_NODE ? NodeSequence.ofSingle(store, attr) : Sequence.empty();
+        }
+        int[] cIds = ns.nodeIds();
+        int[] out = new int[contextCount];
+        int outCount = 0;
+        boolean asc = true;
+        for (int c = 0; c < contextCount; c++) {
+            int attr = findAttributeByFingerprint(store, cIds[c], fp);
+            if (attr != NodeStore.NULL_NODE) {
+                if (outCount > 0 && attr <= out[outCount - 1]) asc = false;
+                out[outCount++] = attr;
+            }
+        }
+        if (outCount == 0) return Sequence.empty();
+        if (outCount == 1) return NodeSequence.ofSingle(store, out[0]);
+        return asc ? NodeSequence.ofCanonical(store, out, outCount) : NodeSequence.sortAndDeduplicate(store, out, outCount);
+    }
+
+    private static int findAttributeByFingerprint(NodeStore store, int elemId, int fp) {
+        for (int a = store.getFirstAttribute(elemId); a != NodeStore.NULL_NODE; a = store.getNextAttribute(a)) {
+            if (store.getNodeKind(a) == NodeKind.ATTRIBUTE && store.getFingerprint(a) == fp) {
+                return a;
+            }
+        }
+        return NodeStore.NULL_NODE;
     }
 
     public static Sequence stepWildcard(Sequence current, int axisOrd, int mode, String nameOrUri) {

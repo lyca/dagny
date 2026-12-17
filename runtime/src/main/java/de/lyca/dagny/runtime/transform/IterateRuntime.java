@@ -88,6 +88,9 @@ public final class IterateRuntime {
     public static final class IterateExecutionState {
         private final Controller ctrl;
         private final SequenceIterator iterator;
+        private final int[] directNodeIds;
+        private final int singleNodeId;
+        private final boolean directMode;
         private final int size;
         private final NodeStore primaryStore;
         private int position;
@@ -97,6 +100,22 @@ public final class IterateRuntime {
         public IterateExecutionState(Controller ctrl, SequenceIterator iterator, int size, NodeStore primaryStore) {
             this.ctrl = ctrl;
             this.iterator = iterator != null ? iterator : SequenceIterator.empty();
+            this.directNodeIds = null;
+            this.singleNodeId = -1;
+            this.directMode = false;
+            this.size = size;
+            this.primaryStore = primaryStore;
+            this.position = 0;
+            this.currentContextNode = -1;
+            this.activeSyntheticId = -1;
+        }
+
+        private IterateExecutionState(Controller ctrl, int[] directNodeIds, int singleNodeId, int size, NodeStore primaryStore) {
+            this.ctrl = ctrl;
+            this.iterator = null;
+            this.directNodeIds = directNodeIds;
+            this.singleNodeId = singleNodeId;
+            this.directMode = true;
             this.size = size;
             this.primaryStore = primaryStore;
             this.position = 0;
@@ -109,6 +128,15 @@ public final class IterateRuntime {
         }
 
         public boolean advance(Controller ctrl) {
+            if (directMode) {
+                if (position >= size) {
+                    currentContextNode = -1;
+                    return false;
+                }
+                currentContextNode = directNodeIds != null ? directNodeIds[position] : singleNodeId;
+                position++;
+                return true;
+            }
             if (ctrl == null) {
                 ctrl = this.ctrl != null ? this.ctrl : Controller.current();
             }
@@ -209,6 +237,17 @@ public final class IterateRuntime {
         } else {
             seq = ctrl != null ? ctrl.evalSequence(store, contextNode, selectAst) : Sequence.empty();
         }
+        if (seq instanceof NodeSequence ns && ns.nodeStore() == origStore) {
+            int sz = ns.size();
+            if (sz == 0) {
+                return new IterateExecutionState(ctrl, (int[]) null, -1, 0, origStore);
+            }
+            if (sz == 1) {
+                int[] ids = ns.nodeIds();
+                return new IterateExecutionState(ctrl, (int[]) null, ids[0], 1, origStore);
+            }
+            return new IterateExecutionState(ctrl, ns.nodeIds(), -1, sz, origStore);
+        }
         return new IterateExecutionState(ctrl, seq.iterate(), seq.size(), origStore);
     }
 
@@ -231,7 +270,7 @@ public final class IterateRuntime {
     }
 
     public static void bindIterateParam(Controller ctrl, NodeStore store, int contextNode, int slotIndex, String name, Object ast, SequenceType asType) {
-        Sequence val = ast != null ? ctrl.evalSequence(store, contextNode, ast) : Sequence.empty();
+        Sequence val = ast instanceof Sequence s ? s : (ast != null ? ctrl.evalSequence(store, contextNode, ast) : Sequence.empty());
         if (asType != null) {
             val = TypeValidator.validateAndCoerce(name, val, asType, "XTTE0590");
         }
@@ -276,7 +315,7 @@ public final class IterateRuntime {
     }
 
     public static void setNextIterateParam(Controller ctrl, NodeStore store, int contextNode, int slotIndex, String name, Object ast, SequenceType asType) {
-        Sequence val = ast != null ? ctrl.evalSequence(store, contextNode, ast) : Sequence.empty();
+        Sequence val = ast instanceof Sequence s ? s : (ast != null ? ctrl.evalSequence(store, contextNode, ast) : Sequence.empty());
         if (asType != null) {
             val = TypeValidator.validateAndCoerce(name, val, asType, "XTTE0590");
         }
@@ -333,14 +372,14 @@ public final class IterateRuntime {
     }
 
     public static void triggerIterateBreak(Controller ctrl) {
-        ctrl.setAttachment("iterateBreak", Boolean.TRUE);
+        ctrl.setIterateBreak(true);
     }
 
     public static boolean isIterateBreak(Controller ctrl) {
-        return Boolean.TRUE.equals(ctrl.getAttachment("iterateBreak"));
+        return ctrl.isIterateBreak();
     }
 
     public static void clearIterateBreak(Controller ctrl) {
-        ctrl.setAttachment("iterateBreak", null);
+        ctrl.setIterateBreak(false);
     }
 }

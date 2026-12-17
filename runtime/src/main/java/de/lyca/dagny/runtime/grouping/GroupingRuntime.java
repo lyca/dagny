@@ -49,7 +49,7 @@ public final class GroupingRuntime {
         return current != null ? current : TransformRuntime.getController();
     }
 
-    public record GroupRecord(Sequence keySeq, List<Integer> nodes) {}
+    public record GroupRecord(Sequence keySeq, IntNodeList nodes) {}
 
     public static int[] selectNodes(NodeStore store, int contextNode, Object ast) {
         return selectNodes(resolveController(null), store, contextNode, ast);
@@ -83,19 +83,28 @@ public final class GroupingRuntime {
         int size = seq.size();
         if (size == 0) return EMPTY_INT_ARRAY;
 
-        int[] result = new int[size];
         if (seq instanceof NodeSequence ns) {
             if (ns.nodeStore() == origStore) {
-                System.arraycopy(ns.nodeIds(), 0, result, 0, size);
+                int[] ids = ns.nodeIds();
+                if (ids.length == size) {
+                    return ids;
+                }
+                int[] result = new int[size];
+                System.arraycopy(ids, 0, result, 0, size);
+                return result;
             } else if (controller != null) {
+                int[] result = new int[size];
                 int[] ids = ns.nodeIds();
                 NodeStore s = ns.nodeStore();
                 for (int i = 0; i < size; i++) {
                     result[i] = controller.registerSyntheticItem(NodeItem.of(s, ids[i]));
                 }
+                return result;
             }
-            return result;
+            return EMPTY_INT_ARRAY;
         }
+
+        int[] result = new int[size];
 
         int idx = 0;
         SequenceIterator it = seq.iterate();
@@ -242,37 +251,36 @@ public final class GroupingRuntime {
                 Sequence keySeq = controller != null
                         ? controller.evalSequenceWithFocus(store, nodeId, i + 1, nodes.length, groupByAst)
                         : Sequence.empty();
-                keySeq = XdmCoercion.atomize(keySeq);
                 if (composite) {
-                    index.findOrCreateComposite(keySeq).nodes().add(nodeId);
+                    Sequence atomized = keySeq instanceof AtomicItem ? keySeq : XdmCoercion.atomize(keySeq);
+                    index.findOrCreateComposite(atomized).nodes().add(nodeId);
+                } else if (keySeq instanceof AtomicItem ai) {
+                    index.findOrCreateSingle(ai).nodes().add(nodeId);
                 } else {
-                    if (keySeq.isEmpty()) {
-                        continue;
-                    }
-                    SequenceIterator it = keySeq.iterate();
-                    while (it.hasNext()) {
-                        index.findOrCreateSingle(it.next()).nodes().add(nodeId);
+                    Sequence atomized = XdmCoercion.atomize(keySeq);
+                    if (atomized instanceof AtomicItem ai) {
+                        index.findOrCreateSingle(ai).nodes().add(nodeId);
+                    } else if (!atomized.isEmpty()) {
+                        if (atomized.size() == 1) {
+                            index.findOrCreateSingle(atomized.head()).nodes().add(nodeId);
+                        } else {
+                            SequenceIterator it = atomized.iterate();
+                            while (it.hasNext()) {
+                                index.findOrCreateSingle(it.next()).nodes().add(nodeId);
+                            }
+                        }
                     }
                 }
             }
             groupList = index.groups();
         } else if (groupAdjacentAst != null) {
-            groupList = new ArrayList<>(Arrays.stream(nodes).boxed()
-                    .gather(GroupingGatherers.groupAdjacent(controller, store, groupAdjacentAst, collation, composite, nodes.length))
-                    .toList());
+            groupList = GroupingGatherers.groupAdjacent(nodes, controller, store, groupAdjacentAst, collation, composite);
         } else if (groupStartingWithAst != null) {
-            groupList = new ArrayList<>(Arrays.stream(nodes).boxed()
-                    .gather(GroupingGatherers.groupStartingWith(controller, store, groupStartingWithAst))
-                    .toList());
+            groupList = GroupingGatherers.groupStartingWith(nodes, controller, store, groupStartingWithAst);
         } else if (groupEndingWithAst != null) {
-            groupList = new ArrayList<>(Arrays.stream(nodes).boxed()
-                    .gather(GroupingGatherers.groupEndingWith(controller, store, groupEndingWithAst))
-                    .toList());
+            groupList = GroupingGatherers.groupEndingWith(nodes, controller, store, groupEndingWithAst);
         } else {
-            groupList = new ArrayList<>(1);
-            List<Integer> all = new ArrayList<>(nodes.length);
-            for (int n : nodes) all.add(n);
-            groupList.add(new GroupRecord(null, all));
+            groupList = List.of(new GroupRecord(null, IntNodeList.of(nodes)));
         }
 
         // Sorting groups if xsl:sort was supplied
@@ -300,10 +308,11 @@ public final class GroupingRuntime {
 
             for (int i = 0; i < n; i++) {
                 GroupRecord grp = groupList.get(i);
-                int initNode = grp.nodes().get(0);
-                int[] nodeArr = grp.nodes().stream().mapToInt(Integer::intValue).toArray();
+                IntNodeList bucket = grp.nodes();
+                int initNode = bucket.get(0);
                 if (controller != null) {
-                    controller.pushGroupingContext(store, nodeArr, grp.keySeq());
+                    controller.pushGroupingContext(store, bucket.rawIds(), bucket.size(),
+                            bucket.isCanonical(), bucket.hasSynthetic(), grp.keySeq());
                     controller.pushIteration(i + 1, n);
                 }
                 try {

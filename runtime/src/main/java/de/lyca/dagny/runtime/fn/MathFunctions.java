@@ -7,7 +7,10 @@ import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
+import de.lyca.dagny.runtime.xdm.NodeSequence;
 import de.lyca.dagny.runtime.xdm.AtomicType;
 import de.lyca.dagny.runtime.xdm.BigIntegerValue;
 import de.lyca.dagny.runtime.xdm.BinaryValue;
@@ -497,6 +500,33 @@ public final class MathFunctions {
         if (seq == null || seq.isEmpty()) {
             return zero != null ? zero : IntegerValue.ZERO;
         }
+        if (seq instanceof NodeSequence ns) {
+            int count = ns.size();
+            if (count == 0) {
+                return zero != null ? zero : IntegerValue.ZERO;
+            }
+            NodeStore store = ns.nodeStore();
+            if (count == 1) {
+                int id = ns.firstNodeId();
+                byte kind = store.getNodeKind(id);
+                if (kind == NodeKind.COMMENT || kind == NodeKind.PROCESSING_INSTRUCTION || kind == NodeKind.NAMESPACE) {
+                    throw new TypeError("FORG0006", "Invalid item type in fn:sum: " + StringValue.of(store.getStringValue(id)));
+                }
+                return DoubleValue.of(parseSumDouble(store.getStringValue(id)));
+            }
+            int[] ids = ns.nodeIds();
+            double acc = 0.0;
+            for (int i = 0; i < count; i++) {
+                int id = ids[i];
+                byte kind = store.getNodeKind(id);
+                if (kind == NodeKind.COMMENT || kind == NodeKind.PROCESSING_INSTRUCTION || kind == NodeKind.NAMESPACE) {
+                    throw new TypeError("FORG0006", "Invalid item type in fn:sum: " + StringValue.of(store.getStringValue(id)));
+                }
+                double v = parseSumDouble(store.getStringValue(id));
+                acc = i == 0 ? v : acc + v;
+            }
+            return DoubleValue.of(acc);
+        }
         Sequence atom = XdmCoercion.atomize(seq);
         if (atom.isEmpty()) {
             return zero != null ? zero : IntegerValue.ZERO;
@@ -552,6 +582,14 @@ public final class MathFunctions {
             acc = NumericOperations.add(acc, next);
         }
         return acc;
+    }
+
+    private static double parseSumDouble(String raw) {
+        try {
+            return Double.parseDouble(raw.trim());
+        } catch (NumberFormatException e) {
+            throw new DynamicError("FORG0001", "Cannot convert untypedAtomic to double in fn:sum: " + raw);
+        }
     }
 
     public static Sequence formatNumber(Sequence value, Sequence picture, Sequence formatName) {

@@ -22,9 +22,6 @@ public final class XsCastHelper {
     public static final String XS_NS = "http://www.w3.org/2001/XMLSchema";
     private static final String XML_NS = "http://www.w3.org/XML/1998/namespace";
 
-    private static final Pattern INTEGER_LEXICAL = Pattern.compile("^[+-]?\\d+$");
-    private static final Pattern DECIMAL_LEXICAL = Pattern.compile("^[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)$");
-    private static final Pattern FLOAT_DOUBLE_LEXICAL = Pattern.compile("^[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?$");
     private static final Pattern LANGUAGE_LEXICAL = Pattern.compile("^[a-zA-Z]{1,8}(?:-[a-zA-Z0-9]{1,8})*$");
 
     private static final BigInteger MAX_UNSIGNED_LONG = new BigInteger("18446744073709551615");
@@ -419,15 +416,100 @@ public final class XsCastHelper {
     }
 
     public static boolean isValidIntegerLexical(String s) {
-        return s != null && INTEGER_LEXICAL.matcher(s).matches();
+        if (s == null || s.isEmpty()) {
+            return false;
+        }
+        int len = s.length();
+        int i = 0;
+        char first = s.charAt(0);
+        if (first == '+' || first == '-') {
+            if (len == 1) {
+                return false;
+            }
+            i = 1;
+        }
+        for (; i < len; i++) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9') {
+                return false;
+            }
+        }
+        return true;
     }
 
     public static boolean isValidDecimalLexical(String s) {
-        return s != null && DECIMAL_LEXICAL.matcher(s).matches();
+        if (s == null || s.isEmpty()) {
+            return false;
+        }
+        int len = s.length();
+        int i = 0;
+        char first = s.charAt(0);
+        if (first == '+' || first == '-') {
+            i = 1;
+        }
+        boolean hasDigit = false;
+        boolean hasDot = false;
+        for (; i < len; i++) {
+            char c = s.charAt(i);
+            if (c >= '0' && c <= '9') {
+                hasDigit = true;
+            } else if (c == '.' && !hasDot) {
+                hasDot = true;
+            } else {
+                return false;
+            }
+        }
+        return hasDigit;
     }
 
     public static boolean isValidFloatDoubleLexical(String s) {
-        return s != null && FLOAT_DOUBLE_LEXICAL.matcher(s).matches();
+        if (s == null || s.isEmpty()) {
+            return false;
+        }
+        int len = s.length();
+        int i = 0;
+        char first = s.charAt(0);
+        if (first == '+' || first == '-') {
+            i = 1;
+        }
+        boolean hasDigit = false;
+        boolean hasDot = false;
+        while (i < len) {
+            char c = s.charAt(i);
+            if (c >= '0' && c <= '9') {
+                hasDigit = true;
+                i++;
+            } else if (c == '.' && !hasDot) {
+                hasDot = true;
+                i++;
+            } else {
+                break;
+            }
+        }
+        if (!hasDigit) {
+            return false;
+        }
+        if (i == len) {
+            return true;
+        }
+        char exp = s.charAt(i);
+        if (exp != 'e' && exp != 'E') {
+            return false;
+        }
+        i++;
+        if (i < len && (s.charAt(i) == '+' || s.charAt(i) == '-')) {
+            i++;
+        }
+        if (i == len) {
+            return false;
+        }
+        for (; i < len; i++) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9') {
+                return false;
+            }
+        }
+        return true;
     }
 
     public static StringValue castToStringSubtype(String raw, String subtype) {

@@ -413,6 +413,17 @@ public final class NodeSequence implements Sequence {
         return count == 0;
     }
 
+    /**
+     * Returns the first node ID in this non-empty sequence without materializing a backing array or {@link NodeItem}.
+     */
+    public int firstNodeId() {
+        if (count == 0) {
+            return NodeStore.NULL_NODE;
+        }
+        int[] ids = this.nodeIds;
+        return ids != null ? ids[0] : singleNodeId;
+    }
+
     @Override
     public Item head() {
         if (count == 0) {

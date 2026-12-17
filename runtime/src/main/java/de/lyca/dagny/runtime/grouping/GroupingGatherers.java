@@ -12,119 +12,100 @@ import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
 import java.util.ArrayList;
-import java.util.stream.Gatherer;
+import java.util.List;
 
 /**
- * JEP 485 {@link Gatherer} implementations for single-pass {@code xsl:for-each-group}
- * partitioning ({@code group-adjacent}, {@code group-starting-with}, {@code group-ending-with})
- * without intermediate buffer duplication or speculative empty trailing groups.
+ * Single-pass primitive {@code int[]} partitioning helpers for {@code xsl:for-each-group}
+ * ({@code group-adjacent}, {@code group-starting-with}, {@code group-ending-with})
+ * without {@link Integer} boxing or speculative empty trailing groups.
  */
 final class GroupingGatherers {
 
     private GroupingGatherers() {}
 
-    static Gatherer<Integer, ?, GroupRecord> groupAdjacent(
+    static List<GroupRecord> groupAdjacent(
+            int[] nodes,
             Controller controller,
             NodeStore store,
             Object groupAdjacentAst,
             Collation collation,
-            boolean composite,
-            int populationSize) {
-        class State {
-            int index;
-            GroupRecord current;
+            boolean composite) {
+        List<GroupRecord> groups = new ArrayList<>();
+        GroupRecord current = null;
+        int populationSize = nodes.length;
+        for (int i = 0; i < populationSize; i++) {
+            int nodeId = nodes[i];
+            Sequence keySeq = controller != null
+                    ? controller.evalSequenceWithFocus(store, nodeId, i + 1, populationSize, groupAdjacentAst)
+                    : Sequence.empty();
+            keySeq = XdmCoercion.atomize(keySeq);
+            if (!composite && (keySeq.isEmpty() || keySeq.size() > 1)) {
+                throw new TypeError("XTTE1100",
+                        "Result of evaluating group-adjacent expression must be exactly one item when composite=no, got "
+                                + keySeq.size());
+            }
+            if (current == null) {
+                current = new GroupRecord(keySeq, new IntNodeList(4));
+            } else if (!GroupingRuntime.groupingKeysMatch(current.keySeq(), keySeq, collation)) {
+                groups.add(current);
+                current = new GroupRecord(keySeq, new IntNodeList(4));
+            }
+            current.nodes().add(nodeId);
         }
-        return Gatherer.ofSequential(
-                State::new,
-                Gatherer.Integrator.ofGreedy((state, nodeId, downstream) -> {
-                    int pos = ++state.index;
-                    Sequence keySeq = controller != null
-                            ? controller.evalSequenceWithFocus(store, nodeId, pos, populationSize, groupAdjacentAst)
-                            : Sequence.empty();
-                    keySeq = XdmCoercion.atomize(keySeq);
-                    if (!composite && (keySeq.isEmpty() || keySeq.size() > 1)) {
-                        throw new TypeError("XTTE1100",
-                                "Result of evaluating group-adjacent expression must be exactly one item when composite=no, got "
-                                        + keySeq.size());
-                    }
-                    if (state.current == null) {
-                        state.current = new GroupRecord(keySeq, new ArrayList<>());
-                    } else if (!GroupingRuntime.groupingKeysMatch(state.current.keySeq(), keySeq, collation)) {
-                        GroupRecord completed = state.current;
-                        state.current = new GroupRecord(keySeq, new ArrayList<>());
-                        state.current.nodes().add(nodeId);
-                        return downstream.push(completed);
-                    }
-                    state.current.nodes().add(nodeId);
-                    return true;
-                }),
-                (state, downstream) -> {
-                    if (state.current != null && !downstream.isRejecting()) {
-                        downstream.push(state.current);
-                    }
-                });
+        if (current != null) {
+            groups.add(current);
+        }
+        return groups;
     }
 
-    static Gatherer<Integer, ?, GroupRecord> groupStartingWith(
+    static List<GroupRecord> groupStartingWith(
+            int[] nodes,
             Controller controller,
             NodeStore store,
             Object groupStartingWithAst) {
-        class State {
-            GroupRecord current;
+        List<GroupRecord> groups = new ArrayList<>();
+        GroupRecord current = null;
+        for (int i = 0; i < nodes.length; i++) {
+            int nodeId = nodes[i];
+            boolean matches = controller != null
+                    && controller.matchesPattern(store, nodeId, groupStartingWithAst);
+            if (current == null) {
+                current = new GroupRecord(null, new IntNodeList(4));
+            } else if (matches) {
+                groups.add(current);
+                current = new GroupRecord(null, new IntNodeList(4));
+            }
+            current.nodes().add(nodeId);
         }
-        return Gatherer.ofSequential(
-                State::new,
-                Gatherer.Integrator.ofGreedy((state, nodeId, downstream) -> {
-                    boolean matches = controller != null
-                            && controller.matchesPattern(store, nodeId, groupStartingWithAst);
-                    if (state.current == null) {
-                        state.current = new GroupRecord(null, new ArrayList<>());
-                        state.current.nodes().add(nodeId);
-                        return true;
-                    }
-                    if (matches) {
-                        GroupRecord completed = state.current;
-                        state.current = new GroupRecord(null, new ArrayList<>());
-                        state.current.nodes().add(nodeId);
-                        return downstream.push(completed);
-                    }
-                    state.current.nodes().add(nodeId);
-                    return true;
-                }),
-                (state, downstream) -> {
-                    if (state.current != null && !downstream.isRejecting()) {
-                        downstream.push(state.current);
-                    }
-                });
+        if (current != null) {
+            groups.add(current);
+        }
+        return groups;
     }
 
-    static Gatherer<Integer, ?, GroupRecord> groupEndingWith(
+    static List<GroupRecord> groupEndingWith(
+            int[] nodes,
             Controller controller,
             NodeStore store,
             Object groupEndingWithAst) {
-        class State {
-            GroupRecord current;
+        List<GroupRecord> groups = new ArrayList<>();
+        GroupRecord current = null;
+        for (int i = 0; i < nodes.length; i++) {
+            int nodeId = nodes[i];
+            if (current == null) {
+                current = new GroupRecord(null, new IntNodeList(4));
+            }
+            current.nodes().add(nodeId);
+            boolean matches = controller != null
+                    && controller.matchesPattern(store, nodeId, groupEndingWithAst);
+            if (matches) {
+                groups.add(current);
+                current = null;
+            }
         }
-        return Gatherer.ofSequential(
-                State::new,
-                Gatherer.Integrator.ofGreedy((state, nodeId, downstream) -> {
-                    if (state.current == null) {
-                        state.current = new GroupRecord(null, new ArrayList<>());
-                    }
-                    state.current.nodes().add(nodeId);
-                    boolean matches = controller != null
-                            && controller.matchesPattern(store, nodeId, groupEndingWithAst);
-                    if (matches) {
-                        GroupRecord completed = state.current;
-                        state.current = null;
-                        return downstream.push(completed);
-                    }
-                    return true;
-                }),
-                (state, downstream) -> {
-                    if (state.current != null && !downstream.isRejecting()) {
-                        downstream.push(state.current);
-                    }
-                });
+        if (current != null) {
+            groups.add(current);
+        }
+        return groups;
     }
 }

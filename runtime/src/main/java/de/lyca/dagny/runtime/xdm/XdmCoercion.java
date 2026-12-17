@@ -9,15 +9,11 @@ import de.lyca.dagny.runtime.nodestore.NodeKind;
 import java.math.BigDecimal;
 import java.time.format.DateTimeParseException;
 import java.util.Map;
-import java.util.regex.Pattern;
 
 /**
  * Implements W3C XPath 3.1 coercion rules: Effective Boolean Value (EBV), Atomization, and Type Casting.
  */
 public final class XdmCoercion {
-
-    private static final Pattern DOUBLE_LEXICAL_PATTERN =
-            Pattern.compile("^[+-]?(\\d+(\\.\\d*)?|\\.\\d+)([eE][+-]?\\d+)?$");
 
     private XdmCoercion() {}
 
@@ -160,7 +156,7 @@ public final class XdmCoercion {
             if ("INF".equals(str)) return DoubleValue.of(Double.POSITIVE_INFINITY);
             if ("-INF".equals(str)) return DoubleValue.of(Double.NEGATIVE_INFINITY);
             if ("NaN".equals(str)) return DoubleValue.NaN;
-            if (!DOUBLE_LEXICAL_PATTERN.matcher(str).matches()) {
+            if (!XsCastHelper.isValidFloatDoubleLexical(str)) {
                 throw new DynamicError("FORG0001", "Cannot cast '" + str + "' to xs:numeric");
             }
             try {

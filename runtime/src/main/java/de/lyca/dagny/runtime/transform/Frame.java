@@ -21,7 +21,7 @@ public final class Frame {
     private Map<String, Sequence> namedVariables;
     private Map<String, Sequence> parameters;
     private Map<String, Sequence> tunnelParameters;
-    private final Frame parent;
+    private Frame parent;
     private final boolean scopeFrame;
 
     public Frame(Frame parent, int initialSlotCapacity, Map<String, Sequence> initialParams, Map<String, Sequence> tunnelParams) {
@@ -341,6 +341,20 @@ public final class Frame {
         if (namedVariables != null && !namedVariables.isEmpty()) {
             target.putAll(namedVariables);
         }
+    }
+
+    boolean isScopeFrame() {
+        return scopeFrame;
+    }
+
+    void resetScope(Frame newParent) {
+        this.parent = newParent;
+        this.tunnelParameters = newParent != null ? newParent.tunnelParameters : null;
+    }
+
+    void detachParent() {
+        this.parent = null;
+        this.tunnelParameters = null;
     }
 
     int slotCapacity() {

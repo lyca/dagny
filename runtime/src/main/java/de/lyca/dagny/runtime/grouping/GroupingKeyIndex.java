@@ -9,7 +9,6 @@ import de.lyca.dagny.runtime.transform.XdmKeyIndex;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -29,10 +28,10 @@ final class GroupingKeyIndex {
     }
 
     GroupRecord findOrCreateSingle(Item item) {
-        return index.findOrComputeSingle(item, key -> new GroupRecord(Sequence.of(key), new ArrayList<>(4)));
+        return index.findOrComputeSingle(item, key -> new GroupRecord(Sequence.of(key), new IntNodeList(4)));
     }
 
     GroupRecord findOrCreateComposite(Sequence keySeq) {
-        return index.findOrComputeComposite(keySeq, seq -> new GroupRecord(seq, new ArrayList<>(4)));
+        return index.findOrComputeComposite(keySeq, seq -> new GroupRecord(seq, new IntNodeList(4)));
     }
 }

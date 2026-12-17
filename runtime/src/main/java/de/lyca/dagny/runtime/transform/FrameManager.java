@@ -23,9 +23,13 @@ import java.util.Map;
  */
 public final class FrameManager {
 
+    private static final int SCOPE_POOL_LIMIT = 8;
+
     private final Controller owner;
     private final Frame globalFrame;
     private final Deque<Frame> frames = new ArrayDeque<>();
+    private final Frame[] scopePool = new Frame[SCOPE_POOL_LIMIT];
+    private int scopePoolTop;
     private final Deque<Map<String, Sequence>> pendingParamsStack = new ArrayDeque<>();
     private final Deque<Map<String, Sequence>> pendingTunnelParamsStack = new ArrayDeque<>();
     private final Map<String, Sequence> nextFrameParams = new HashMap<>();
@@ -75,7 +79,15 @@ public final class FrameManager {
     }
 
     public Frame pushScopeFrame(int slotCapacity) {
-        Frame frame = new Frame(frames.peek(), slotCapacity, true);
+        Frame parent = frames.peek();
+        Frame frame;
+        if (slotCapacity == 0 && scopePoolTop > 0) {
+            frame = scopePool[--scopePoolTop];
+            scopePool[scopePoolTop] = null;
+            frame.resetScope(parent);
+        } else {
+            frame = new Frame(parent, slotCapacity, true);
+        }
         frames.push(frame);
         return frame;
     }
@@ -88,7 +100,14 @@ public final class FrameManager {
     }
 
     public void popScope() {
-        popFrame();
+        if (frames.size() > 1) {
+            Frame popped = frames.pop();
+            if (popped.isScopeFrame() && scopePoolTop < SCOPE_POOL_LIMIT) {
+                popped.clear();
+                popped.detachParent();
+                scopePool[scopePoolTop++] = popped;
+            }
+        }
         if (onPopScope != null) onPopScope.run();
     }
 
@@ -191,6 +210,9 @@ public final class FrameManager {
 
     public void reset() {
         while (frames.size() > 1) frames.pop();
+        while (scopePoolTop > 0) {
+            scopePool[--scopePoolTop] = null;
+        }
         globalFrame.clear();
         pendingParamsStack.clear();
         pendingTunnelParamsStack.clear();

@@ -52,6 +52,7 @@ public final class ControllerExecutionStacks {
     private final Deque<Item> xsltCurrentItemStack = new ArrayDeque<>();
     private final Deque<Boolean> focusResetStack = new ArrayDeque<>();
     private final Deque<Object> iterateStack = new ArrayDeque<>();
+    private boolean iterateBreak;
 
     private final Deque<String> baseUriStack = new ArrayDeque<>();
     private final Deque<String[]> regexGroupStack = new ArrayDeque<>();
@@ -91,6 +92,8 @@ public final class ControllerExecutionStacks {
     }
     public Deque<Boolean> focusResetStack() { return focusResetStack; }
     public Deque<Object> iterateStack() { return iterateStack; }
+    public boolean isIterateBreak() { return iterateBreak; }
+    public void setIterateBreak(boolean broken) { this.iterateBreak = broken; }
     public Deque<String> baseUriStack() { return baseUriStack; }
     public Deque<Controller.GroupingContext> groupingStack() { return groupingStack; }
     public Deque<Controller.MergeGroup> mergeStack() { return mergeStack; }
@@ -280,6 +283,9 @@ public final class ControllerExecutionStacks {
     }
 
     public void pushGroupingContext(NodeStore store, int[] group, Sequence key) { groupingStack.push(new Controller.GroupingContext(store, group, key)); }
+    public void pushGroupingContext(NodeStore store, int[] group, int groupSize, boolean canonical, boolean hasSynthetic, Sequence key) {
+        groupingStack.push(new Controller.GroupingContext(store, group, groupSize, canonical, hasSynthetic, key));
+    }
     public void pushGroupingContext(Controller.GroupingContext gc) { groupingStack.push(gc != null ? gc : Controller.GroupingContext.ABSENT); }
     public void popGroupingContext() { if (!groupingStack.isEmpty()) groupingStack.pop(); }
     public void pushMergeContext(Controller.MergeGroup grp) { mergeStack.push(grp); }
@@ -338,6 +344,7 @@ public final class ControllerExecutionStacks {
         xsltCurrentItemStack.clear();
         focusResetStack.clear();
         iterateStack.clear();
+        iterateBreak = false;
         baseUriStack.clear();
         regexGroupStack.clear();
         groupingStack.clear();

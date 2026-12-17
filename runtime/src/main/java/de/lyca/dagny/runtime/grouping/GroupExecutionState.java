@@ -18,6 +18,7 @@ public final class GroupExecutionState {
     private final Controller controller;
     private final NodeStore store;
     private final List<GroupingRuntime.GroupRecord> groups;
+    private boolean scopePushed;
 
     public GroupExecutionState(Controller controller, NodeStore store, List<GroupingRuntime.GroupRecord> groups) {
         this.controller = controller;
@@ -34,8 +35,10 @@ public final class GroupExecutionState {
     }
 
     public int getGroupInitialNode(int index) {
-        if (index < 0 || index >= groups.size()) return -1;
-        List<Integer> list = groups.get(index).nodes();
+        if (index < 0 || index >= groups.size()) {
+            return -1;
+        }
+        IntNodeList list = groups.get(index).nodes();
         return list.isEmpty() ? -1 : list.get(0);
     }
 
@@ -46,16 +49,31 @@ public final class GroupExecutionState {
     public void enterGroup(int index, String bindGroup, String bindGroupingKey) {
         Controller ctrl = controller != null ? controller : Controller.current();
         GroupingRuntime.GroupRecord grp = groups.get(index);
-        int[] nodeArr = grp.nodes().stream().mapToInt(Integer::intValue).toArray();
+        IntNodeList bucket = grp.nodes();
         if (ctrl != null) {
-            ctrl.pushGroupingContext(store, nodeArr, grp.keySeq());
+            ctrl.pushGroupingContext(store, bucket.rawIds(), bucket.size(),
+                    bucket.isCanonical(), bucket.hasSynthetic(), grp.keySeq());
             ctrl.pushIteration(index + 1, groups.size());
-            ctrl.pushScope();
-            if (bindGroup != null && !bindGroup.isEmpty()) {
-                ctrl.bindVariable(bindGroup, NodeSequence.of(store, nodeArr, nodeArr.length));
-            }
-            if (bindGroupingKey != null && !bindGroupingKey.isEmpty()) {
-                ctrl.bindVariable(bindGroupingKey, grp.keySeq() != null ? grp.keySeq() : Sequence.empty());
+            boolean hasBindGroup = bindGroup != null && !bindGroup.isEmpty();
+            boolean hasBindKey = bindGroupingKey != null && !bindGroupingKey.isEmpty();
+            if (hasBindGroup || hasBindKey) {
+                ctrl.pushScope();
+                scopePushed = true;
+                if (hasBindGroup) {
+                    Sequence groupSeq = !bucket.hasSynthetic() && store != null
+                            ? (bucket.size() == 1
+                                    ? NodeSequence.ofSingle(store, bucket.get(0))
+                                    : (bucket.isCanonical()
+                                            ? NodeSequence.ofCanonical(store, bucket.rawIds(), bucket.size())
+                                            : NodeSequence.of(store, bucket.rawIds(), bucket.size())))
+                            : ctrl.getCurrentGroup(store);
+                    ctrl.bindVariable(bindGroup, groupSeq);
+                }
+                if (hasBindKey) {
+                    ctrl.bindVariable(bindGroupingKey, grp.keySeq() != null ? grp.keySeq() : Sequence.empty());
+                }
+            } else {
+                scopePushed = false;
             }
         }
     }
@@ -63,7 +81,10 @@ public final class GroupExecutionState {
     public void exitGroup() {
         Controller ctrl = controller != null ? controller : Controller.current();
         if (ctrl != null) {
-            ctrl.popScope();
+            if (scopePushed) {
+                ctrl.popScope();
+                scopePushed = false;
+            }
             ctrl.popIteration();
             ctrl.popGroupingContext();
         }

@@ -33,19 +33,28 @@ public final class ControllerGroupingHelper {
         }
         NodeStore s = store != null ? store : gc.store();
         int[] g = gc.group();
-        if (g == null || g.length == 0) return Sequence.empty();
+        int len = gc.groupSize();
+        if (g == null || len == 0) {
+            return Sequence.empty();
+        }
+        if (!gc.hasSynthetic() && s != null) {
+            if (len == 1) {
+                return NodeSequence.ofSingle(s, g[0]);
+            }
+            return gc.canonical() ? NodeSequence.ofCanonical(s, g, len) : NodeSequence.of(s, g, len);
+        }
         boolean hasSynthetic = false;
-        for (int n : g) {
-            if (TransientNodeRegistry.isSyntheticId(n)) {
+        for (int i = 0; i < len; i++) {
+            if (TransientNodeRegistry.isSyntheticId(g[i])) {
                 hasSynthetic = true;
                 break;
             }
         }
         if (!hasSynthetic && s != null) {
-            return NodeSequence.of(s, g, g.length);
+            return len == 1 ? NodeSequence.ofSingle(s, g[0]) : NodeSequence.of(s, g, len);
         }
-        Item[] items = new Item[g.length];
-        for (int i = 0; i < g.length; i++) {
+        Item[] items = new Item[len];
+        for (int i = 0; i < len; i++) {
             items[i] = TransientNodeRegistry.isSyntheticId(g[i]) ? ctrl.getSyntheticItem(g[i]) : NodeItem.of(s, g[i]);
         }
         return Sequence.of(items);

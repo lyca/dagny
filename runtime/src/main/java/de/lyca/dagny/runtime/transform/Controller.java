@@ -94,8 +94,12 @@ public final class Controller {
         }
     }
 
-    public record GroupingContext(NodeStore store, int[] group, Sequence key) {
-        public static final GroupingContext ABSENT = new GroupingContext(null, null, null);
+    public record GroupingContext(NodeStore store, int[] group, int groupSize, boolean canonical, boolean hasSynthetic, Sequence key) {
+        public static final GroupingContext ABSENT = new GroupingContext(null, null, 0, false, false, null);
+
+        public GroupingContext(NodeStore store, int[] group, Sequence key) {
+            this(store, group, group != null ? group.length : 0, false, true, key);
+        }
     }
 
     public record MergeGroup(List<Item> allItems, Map<String, List<Item>> sourceItems, Sequence compositeKey, Set<String> validSourceNames) {
@@ -603,6 +607,8 @@ public final class Controller {
     public void popPackageStylesheet() { stacks.popPackageStylesheet(); }
     public Object currentPackageStylesheet() { return stacks.currentPackageStylesheet(); }
     public Deque<Object> iterateStack() { return stacks.iterateStack(); }
+    public boolean isIterateBreak() { return stacks.isIterateBreak(); }
+    public void setIterateBreak(boolean broken) { stacks.setIterateBreak(broken); }
 
     public Map<Object, Object> attachments() { return attachments; }
     @SuppressWarnings("unchecked")
@@ -653,6 +659,9 @@ public final class Controller {
     public void setCurrentGroupSupplier(Supplier<Sequence> s) { stacks.setCurrentGroupSupplier(s); }
     public void setCurrentGroupingKeySupplier(Supplier<Sequence> s) { stacks.setCurrentGroupingKeySupplier(s); }
     public void pushGroupingContext(NodeStore store, int[] group, Sequence key) { stacks.pushGroupingContext(store, group, key); }
+    public void pushGroupingContext(NodeStore store, int[] group, int groupSize, boolean canonical, boolean hasSynthetic, Sequence key) {
+        stacks.pushGroupingContext(store, group, groupSize, canonical, hasSynthetic, key);
+    }
     public void pushGroupingContext(int[] group, Sequence key) { stacks.pushGroupingContext(null, group, key); }
     public void pushGroupingContext(GroupingContext gc) { stacks.pushGroupingContext(gc); }
     public void popGroupingContext() { stacks.popGroupingContext(); }
