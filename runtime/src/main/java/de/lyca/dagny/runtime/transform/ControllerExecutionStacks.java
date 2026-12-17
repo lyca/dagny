@@ -13,6 +13,7 @@ import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
 
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.Deque;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -40,9 +41,14 @@ public final class ControllerExecutionStacks {
     private TemplateRule currentRule;
     private String defaultCollation;
 
+    private static final int INITIAL_ITER_CAPACITY = 16;
+
     private final Deque<String> modeStack = new ArrayDeque<>();
     private final Deque<TemplateRule> ruleStack = new ArrayDeque<>();
-    private final Deque<Controller.IterationContext> iterationStack = new ArrayDeque<>();
+    private int[] iterPosStack = new int[INITIAL_ITER_CAPACITY];
+    private int[] iterSizeStack = new int[INITIAL_ITER_CAPACITY];
+    private Item[] iterItemStack = new Item[INITIAL_ITER_CAPACITY];
+    private int iterDepth;
     private final Deque<Item> xsltCurrentItemStack = new ArrayDeque<>();
     private final Deque<Boolean> focusResetStack = new ArrayDeque<>();
     private final Deque<Object> iterateStack = new ArrayDeque<>();
@@ -76,7 +82,13 @@ public final class ControllerExecutionStacks {
     // --- Accessors ---
     public Deque<String> modeStack() { return modeStack; }
     public Deque<TemplateRule> ruleStack() { return ruleStack; }
-    public Deque<Controller.IterationContext> iterationStack() { return iterationStack; }
+    public Deque<Controller.IterationContext> iterationStack() {
+        Deque<Controller.IterationContext> snapshot = new ArrayDeque<>(iterDepth);
+        for (int i = iterDepth - 1; i >= 0; i--) {
+            snapshot.addLast(new Controller.IterationContext(iterPosStack[i], iterSizeStack[i], iterItemStack[i]));
+        }
+        return snapshot;
+    }
     public Deque<Boolean> focusResetStack() { return focusResetStack; }
     public Deque<Object> iterateStack() { return iterateStack; }
     public Deque<String> baseUriStack() { return baseUriStack; }
@@ -133,11 +145,29 @@ public final class ControllerExecutionStacks {
     public void exitFocusReset() { if (!focusResetStack.isEmpty()) focusResetStack.pop(); }
     public boolean isFocusReset() { return !focusResetStack.isEmpty() && focusResetStack.peek(); }
 
-    public void pushIteration(int position, int size, Item item) { iterationStack.push(new Controller.IterationContext(position, size, item)); }
-    public void popIteration() { if (!iterationStack.isEmpty()) iterationStack.pop(); }
-    public int currentPosition() { return !iterationStack.isEmpty() ? iterationStack.peek().position() : 0; }
-    public int currentSize() { return !iterationStack.isEmpty() ? iterationStack.peek().size() : 0; }
-    public Item currentIterationItem() { return !iterationStack.isEmpty() ? iterationStack.peek().item() : null; }
+    public void pushIteration(int position, int size, Item item) {
+        if (iterDepth == iterPosStack.length) {
+            int newCap = iterPosStack.length << 1;
+            iterPosStack = Arrays.copyOf(iterPosStack, newCap);
+            iterSizeStack = Arrays.copyOf(iterSizeStack, newCap);
+            iterItemStack = Arrays.copyOf(iterItemStack, newCap);
+        }
+        iterPosStack[iterDepth] = position;
+        iterSizeStack[iterDepth] = size;
+        iterItemStack[iterDepth] = item;
+        iterDepth++;
+    }
+
+    public void popIteration() {
+        if (iterDepth > 0) {
+            iterDepth--;
+            iterItemStack[iterDepth] = null;
+        }
+    }
+
+    public int currentPosition() { return iterDepth > 0 ? iterPosStack[iterDepth - 1] : 0; }
+    public int currentSize() { return iterDepth > 0 ? iterSizeStack[iterDepth - 1] : 0; }
+    public Item currentIterationItem() { return iterDepth > 0 ? iterItemStack[iterDepth - 1] : null; }
 
     public Item pinnedCurrentItem() {
         if (xsltCurrentItemStack.isEmpty()) return null;
@@ -262,7 +292,7 @@ public final class ControllerExecutionStacks {
                 backwardsCompatibleStack.size(), packageStylesheetStack.size(), modeStack.size(), currentMode,
                 ruleStack.size(), currentRule, fm.tunnelStack().size(), fm.pendingParamsStack().size(),
                 fm.pendingTunnelParamsStack().size(), regexGroupStack.size(), groupingStack.size(), mergeStack.size(),
-                iterationStack.size(), xsltCurrentItemStack.size(), iterateStack.size(), focusResetStack.size(),
+                iterDepth, xsltCurrentItemStack.size(), iterateStack.size(), focusResetStack.size(),
                 precedenceStack.size(), minPrecedenceStack.size(), ruleRankStack.size(), declarationIdStack.size(),
                 priorityStack.size(), defaultCollationStack.size(), baseUriStack.size(), serializerStack.size(),
                 resultDocUriStack.size(), streamContextStack.size(), streamCopyElementStack.size(),
@@ -281,7 +311,7 @@ public final class ControllerExecutionStacks {
         while (regexGroupStack.size() > s.regexGroupDepth()) popRegexGroups();
         while (groupingStack.size() > s.groupingDepth()) popGroupingContext();
         while (mergeStack.size() > s.mergeDepth()) popMergeContext();
-        while (iterationStack.size() > s.iterationDepth()) popIteration();
+        while (iterDepth > s.iterationDepth()) popIteration();
         while (xsltCurrentItemStack.size() > s.xsltCurrentItemDepth()) popPinnedCurrent();
         while (iterateStack.size() > s.iterateDepth()) iterateStack.pop();
         while (focusResetStack.size() > s.focusResetDepth()) exitFocusReset();
@@ -301,7 +331,10 @@ public final class ControllerExecutionStacks {
     public void reset() {
         modeStack.clear();
         ruleStack.clear();
-        iterationStack.clear();
+        if (iterDepth > 0) {
+            Arrays.fill(iterItemStack, 0, iterDepth, null);
+            iterDepth = 0;
+        }
         xsltCurrentItemStack.clear();
         focusResetStack.clear();
         iterateStack.clear();

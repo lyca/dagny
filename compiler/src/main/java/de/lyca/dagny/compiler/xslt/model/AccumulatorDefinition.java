@@ -3,10 +3,20 @@
 
 package de.lyca.dagny.compiler.xslt.model;
 
+import de.lyca.dagny.compiler.xpath.ast.Axis;
+import de.lyca.dagny.compiler.xpath.ast.BinaryExpr;
+import de.lyca.dagny.compiler.xpath.ast.FilterExpr;
+import de.lyca.dagny.compiler.xpath.ast.KindTest;
+import de.lyca.dagny.compiler.xpath.ast.NameTest;
+import de.lyca.dagny.compiler.xpath.ast.PathExpr;
+import de.lyca.dagny.compiler.xpath.ast.StepExpr;
+import de.lyca.dagny.compiler.xpath.ast.WildcardExpr;
+import de.lyca.dagny.compiler.xpath.ast.WildcardTest;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
 import de.lyca.dagny.compiler.xslt.dispatch.PatternMatcher;
 import de.lyca.dagny.compiler.xslt.eval.XPathEvaluator;
 import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
@@ -16,6 +26,7 @@ import de.lyca.dagny.runtime.transform.TypeValidator;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -146,6 +157,64 @@ public record AccumulatorDefinition(
         return rule != null ? evaluateStreamedRule(node, rule, currentVal, ctrl, false) : currentVal;
     }
 
+    @Override
+    public boolean hasEndTagRules() {
+        for (int i = 0, n = rules.size(); i < n; i++) {
+            if ("end-tag".equals(rules.get(i).phase())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
+    public boolean hasLeafMatchRules() {
+        for (int i = 0, n = rules.size(); i < n; i++) {
+            AccumulatorRule rule = rules.get(i);
+            if ("start-tag".equals(rule.phase()) && canMatchLeafEvent(rule.matchAst())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean canMatchLeafEvent(XPathNode pattern) {
+        if (pattern == null) {
+            return false;
+        }
+        if (pattern instanceof WildcardExpr) {
+            return false;
+        }
+        if (pattern instanceof FilterExpr filter) {
+            return canMatchLeafEvent(filter.expr());
+        }
+        if (pattern instanceof BinaryExpr bin) {
+            return canMatchLeafEvent(bin.left()) || canMatchLeafEvent(bin.right());
+        }
+        if (pattern instanceof PathExpr path) {
+            if (path.steps().isEmpty()) {
+                return false;
+            }
+            return canMatchLeafEvent(path.steps().get(path.steps().size() - 1));
+        }
+        if (pattern instanceof StepExpr step) {
+            if (step.axis() == Axis.ATTRIBUTE) {
+                return false;
+            }
+            if (step.axis() != Axis.SELF) {
+                if (step.nodeTest() instanceof NameTest || step.nodeTest() instanceof WildcardTest) {
+                    return false;
+                }
+                if (step.nodeTest() instanceof KindTest kt
+                        && (kt.kind() == NodeKind.ELEMENT || kt.kind() == NodeKind.DOCUMENT || kt.kind() == NodeKind.ATTRIBUTE)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return true;
+    }
+
     private AccumulatorRule findMatchingRule(NodeStore store, int nodeId, String phase, Controller ctrl) {
         Controller effCtrl = ctrl != null ? ctrl : TransformRuntime.getController();
         CompiledStylesheet compiled = resolveCompiledStylesheet(effCtrl);
@@ -179,7 +248,8 @@ public record AccumulatorDefinition(
     private AccumulatorRule findMatchingStreamedRule(StreamedNodeItem node, String phase, Controller ctrl) {
         AccumulatorRule bestRule = null;
         double bestPriority = Double.NEGATIVE_INFINITY;
-        for (AccumulatorRule rule : rules) {
+        for (int i = 0, n = rules.size(); i < n; i++) {
+            AccumulatorRule rule = rules.get(i);
             if (phase.equals(rule.phase())) {
                 boolean matches = rule.matchAst() != null
                         && PatternMatcher.matches(rule.matchAst(), ctrl, null, NodeStore.NULL_NODE, Map.of(), node);
@@ -263,10 +333,9 @@ public record AccumulatorDefinition(
             }
         }
         try {
-            Map<String, Sequence> vars = new HashMap<>();
-            vars.put("value", currentVal);
             Sequence res;
             if (rule.selectAst() != null) {
+                Map<String, Sequence> vars = Collections.singletonMap("value", currentVal);
                 XPathEvaluator.DynamicContext ctx = new XPathEvaluator.DynamicContext(ctrl, node, 1, 1, vars);
                 res = XPathEvaluator.eval(rule.selectAst(), ctx);
             } else if (rule.body() != null && !rule.body().isEmpty()) {

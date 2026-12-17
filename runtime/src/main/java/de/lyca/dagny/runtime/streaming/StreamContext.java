@@ -101,6 +101,15 @@ public final class StreamContext implements AutoCloseable {
             }
         }
 
+        public void finishEndElementNoEndRules() {
+            if (this.runningValue == null) {
+                this.runningValue = Sequence.empty();
+            }
+            this.lastEndTagValue = this.runningValue;
+            this.endEvaluatedForCurrentElement = true;
+            finishEndElement();
+        }
+
         public void onEndElement(StreamedNodeItem elem, Controller controller) {
             evaluateEndPhase(elem, controller);
             finishEndElement();
@@ -129,6 +138,7 @@ public final class StreamContext implements AutoCloseable {
 
     private final StaxStreamCursor cursor;
     private StreamedNodeItem currentNode;
+    private long currentNodeEventSeq = -1;
     private NodeItem cachedDocumentNode;
 
     // Active synchronized stream accumulators
@@ -158,15 +168,23 @@ public final class StreamContext implements AutoCloseable {
 
     public void setCurrentNode(StreamedNodeItem node) {
         this.currentNode = node;
+        this.currentNodeEventSeq = -1;
     }
 
     public void updateCurrentNode() {
         this.currentNode = StreamedNodeItem.forCurrentEvent(this);
+        this.currentNodeEventSeq = cursor.eventSeq();
+    }
+
+    public void ensureCurrentNodeUpdated() {
+        if (this.currentNode == null || this.currentNodeEventSeq != cursor.eventSeq()) {
+            updateCurrentNode();
+        }
     }
 
     public int next() throws XMLStreamException {
         int event = cursor.next();
-        updateCurrentNode();
+        ensureCurrentNodeUpdated();
         return event;
     }
 
@@ -209,17 +227,17 @@ public final class StreamContext implements AutoCloseable {
             int event = cursor.next();
             if (event == XMLStreamConstants.START_ELEMENT) {
                 if (cursor.depth() == parentDepth + 1) {
-                    updateCurrentNode();
+                    ensureCurrentNodeUpdated();
                     return true;
                 }
             } else if (event == XMLStreamConstants.END_ELEMENT) {
                 if (cursor.depth() < parentDepth) {
-                    updateCurrentNode();
+                    ensureCurrentNodeUpdated();
                     return false;
                 }
             }
         }
-        updateCurrentNode();
+        ensureCurrentNodeUpdated();
         return false;
     }
 
@@ -233,27 +251,27 @@ public final class StreamContext implements AutoCloseable {
             int event = cursor.next();
             if (event == XMLStreamConstants.START_ELEMENT) {
                 if (cursor.depth() == parentDepth + 1) {
-                    updateCurrentNode();
+                    ensureCurrentNodeUpdated();
                     return true;
                 }
             } else if (event == XMLStreamConstants.CHARACTERS || event == XMLStreamConstants.CDATA) {
                 if (cursor.depth() == parentDepth) {
-                    updateCurrentNode();
+                    ensureCurrentNodeUpdated();
                     return true;
                 }
             } else if (event == XMLStreamConstants.COMMENT || event == XMLStreamConstants.PROCESSING_INSTRUCTION) {
                 if (cursor.depth() == parentDepth) {
-                    updateCurrentNode();
+                    ensureCurrentNodeUpdated();
                     return true;
                 }
             } else if (event == XMLStreamConstants.END_ELEMENT) {
                 if (cursor.depth() < parentDepth) {
-                    updateCurrentNode();
+                    ensureCurrentNodeUpdated();
                     return false;
                 }
             }
         }
-        updateCurrentNode();
+        ensureCurrentNodeUpdated();
         return false;
     }
 
@@ -296,41 +314,63 @@ public final class StreamContext implements AutoCloseable {
 
         if (activeAccumulators.isEmpty()) return;
 
+        boolean anyEndTagRules = false;
+        boolean anyLeafMatchRules = false;
+        for (int i = 0, n = activeAccumulators.size(); i < n; i++) {
+            AccumulatorDefinition ad = activeAccumulators.get(i).definition();
+            if (ad.hasEndTagRules()) {
+                anyEndTagRules = true;
+            }
+            if (ad.hasLeafMatchRules()) {
+                anyLeafMatchRules = true;
+            }
+        }
+
         cursor.addPreDescentHook((event, depth, reader) -> {
             updateCurrentNode();
             StreamedNodeItem node = currentNode();
-            for (StreamAccumulatorInstance inst : activeAccumulators) {
-                inst.onStartElement(node, controller);
+            for (int i = 0, n = activeAccumulators.size(); i < n; i++) {
+                activeAccumulators.get(i).onStartElement(node, controller);
             }
         });
 
-        cursor.addLeafHook((event, depth, reader) -> {
-            updateCurrentNode();
-            StreamedNodeItem node = currentNode();
-            for (StreamAccumulatorInstance inst : activeAccumulators) {
-                inst.onLeaf(node, controller);
-            }
-        });
+        if (anyLeafMatchRules) {
+            cursor.addLeafHook((event, depth, reader) -> {
+                updateCurrentNode();
+                StreamedNodeItem node = currentNode();
+                for (int i = 0, n = activeAccumulators.size(); i < n; i++) {
+                    activeAccumulators.get(i).onLeaf(node, controller);
+                }
+            });
+        }
 
-        cursor.addPostDescentHook((event, depth, reader) -> {
-            StaxStreamCursor.AncestorElement curElem = cursor.getCurrentAncestorElement();
-            StreamedNodeItem node = StreamedNodeItem.forEndElement(this, curElem, depth);
-            setCurrentNode(node);
-            for (StreamAccumulatorInstance inst : activeAccumulators) {
-                inst.endEvaluatedForCurrentElement = false;
-            }
-            inEndElementHook = true;
-            try {
-                for (StreamAccumulatorInstance inst : activeAccumulators) {
-                    inst.evaluateEndPhase(node, controller);
+        if (anyEndTagRules) {
+            cursor.addPostDescentHook((event, depth, reader) -> {
+                StaxStreamCursor.AncestorElement curElem = cursor.getCurrentAncestorElement();
+                StreamedNodeItem node = StreamedNodeItem.forEndElement(this, curElem, depth);
+                setCurrentNode(node);
+                for (int i = 0, n = activeAccumulators.size(); i < n; i++) {
+                    activeAccumulators.get(i).endEvaluatedForCurrentElement = false;
                 }
-            } finally {
-                inEndElementHook = false;
-                for (StreamAccumulatorInstance inst : activeAccumulators) {
-                    inst.finishEndElement();
+                inEndElementHook = true;
+                try {
+                    for (int i = 0, n = activeAccumulators.size(); i < n; i++) {
+                        activeAccumulators.get(i).evaluateEndPhase(node, controller);
+                    }
+                } finally {
+                    inEndElementHook = false;
+                    for (int i = 0, n = activeAccumulators.size(); i < n; i++) {
+                        activeAccumulators.get(i).finishEndElement();
+                    }
                 }
-            }
-        });
+            }, true);
+        } else {
+            cursor.addPostDescentHook((event, depth, reader) -> {
+                for (int i = 0, n = activeAccumulators.size(); i < n; i++) {
+                    activeAccumulators.get(i).finishEndElementNoEndRules();
+                }
+            }, false);
+        }
     }
 
     private static boolean matchesFilter(AccumulatorDefinition ad, Set<String> filter) {

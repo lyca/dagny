@@ -10,7 +10,6 @@ import de.lyca.dagny.runtime.xdm.StreamedNode;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -29,10 +28,17 @@ public final class StreamedNodeItem implements StreamedNode {
     private final String localName;
     private final String uri;
     private String stringValue;
+    private List<StaxStreamCursor.AncestorElement.AttributeData> rawAttributes;
     private List<StreamedNodeItem> attributes;
 
     public StreamedNodeItem(StreamContext streamContext, byte nodeKind, int depth,
                             String prefix, String localName, String uri, String stringValue) {
+        this(streamContext, nodeKind, depth, prefix, localName, uri, stringValue, null);
+    }
+
+    private StreamedNodeItem(StreamContext streamContext, byte nodeKind, int depth,
+                             String prefix, String localName, String uri, String stringValue,
+                             List<StaxStreamCursor.AncestorElement.AttributeData> rawAttributes) {
         this.streamContext = streamContext;
         this.nodeKind = nodeKind;
         this.depth = depth;
@@ -40,6 +46,7 @@ public final class StreamedNodeItem implements StreamedNode {
         this.localName = localName != null ? localName : "";
         this.uri = uri != null ? uri : "";
         this.stringValue = stringValue;
+        this.rawAttributes = rawAttributes;
     }
 
     /**
@@ -57,25 +64,18 @@ public final class StreamedNodeItem implements StreamedNode {
 
         return switch (event) {
             case XMLStreamConstants.START_ELEMENT -> {
-                String prefix = reader.getPrefix() == null ? "" : reader.getPrefix();
-                String localName = reader.getLocalName() == null ? "" : reader.getLocalName();
-                String uri = reader.getNamespaceURI() == null ? "" : reader.getNamespaceURI();
-                StreamedNodeItem elem = new StreamedNodeItem(context, NodeKind.ELEMENT, depth, prefix, localName, uri, null);
-                int count = reader.getAttributeCount();
-                if (count == 0) {
-                    elem.attributes = Collections.emptyList();
-                } else {
-                    List<StreamedNodeItem> list = new ArrayList<>(count);
-                    for (int i = 0; i < count; i++) {
-                        String p = reader.getAttributePrefix(i) == null ? "" : reader.getAttributePrefix(i);
-                        String l = reader.getAttributeLocalName(i);
-                        String u = reader.getAttributeNamespace(i) == null ? "" : reader.getAttributeNamespace(i);
-                        String v = reader.getAttributeValue(i);
-                        list.add(new StreamedNodeItem(context, NodeKind.ATTRIBUTE, depth, p, l, u, v));
-                    }
-                    elem.attributes = Collections.unmodifiableList(list);
+                StaxStreamCursor.AncestorElement cur = cursor.getCurrentAncestorElement();
+                if (cur != null && cursor.ancestorDepth() == depth) {
+                    yield new StreamedNodeItem(context, NodeKind.ELEMENT, depth,
+                            cur.prefix(), cur.localName(), cur.uri(), null, cur.attributes());
                 }
-                yield elem;
+                String rawPrefix = reader.getPrefix();
+                String rawLocal = reader.getLocalName();
+                String rawUri = reader.getNamespaceURI();
+                String prefix = rawPrefix == null ? "" : rawPrefix;
+                String localName = rawLocal == null ? "" : rawLocal;
+                String uri = rawUri == null ? "" : rawUri;
+                yield new StreamedNodeItem(context, NodeKind.ELEMENT, depth, prefix, localName, uri, null, null);
             }
             case XMLStreamConstants.START_DOCUMENT ->
                 new StreamedNodeItem(context, NodeKind.DOCUMENT, 0, "", "", "", null);
@@ -103,18 +103,12 @@ public final class StreamedNodeItem implements StreamedNode {
      * Creates a {@link StreamedNodeItem} representing an ancestor element in the stream spine.
      */
     public static StreamedNodeItem forAncestor(StreamContext context, StaxStreamCursor.AncestorElement a, int depth) {
-        if (a == null) return null;
-        StreamedNodeItem elem = new StreamedNodeItem(context, NodeKind.ELEMENT, depth, a.prefix(), a.localName(), a.uri(), null);
-        if (a.attributes() != null && !a.attributes().isEmpty()) {
-            List<StreamedNodeItem> attrs = new ArrayList<>(a.attributes().size());
-            for (StaxStreamCursor.AncestorElement.AttributeData ad : a.attributes()) {
-                attrs.add(new StreamedNodeItem(context, NodeKind.ATTRIBUTE, depth, ad.prefix(), ad.localName(), ad.uri(), ad.value()));
-            }
-            elem.setAttributes(attrs);
-        } else {
-            elem.setAttributes(Collections.emptyList());
+        if (a == null) {
+            return null;
         }
-        return elem;
+        List<StaxStreamCursor.AncestorElement.AttributeData> attrs = a.attributes();
+        return new StreamedNodeItem(context, NodeKind.ELEMENT, depth, a.prefix(), a.localName(), a.uri(), null,
+                attrs != null ? attrs : List.of());
     }
 
     /**
@@ -123,19 +117,11 @@ public final class StreamedNodeItem implements StreamedNode {
      */
     public static StreamedNodeItem forEndElement(StreamContext context, StaxStreamCursor.AncestorElement a, int depth) {
         if (a == null) {
-            return new StreamedNodeItem(context, NodeKind.ELEMENT, depth, "", "", "", "");
+            return new StreamedNodeItem(context, NodeKind.ELEMENT, depth, "", "", "", "", List.of());
         }
-        StreamedNodeItem elem = new StreamedNodeItem(context, NodeKind.ELEMENT, depth, a.prefix(), a.localName(), a.uri(), a.textContent());
-        if (a.attributes() != null && !a.attributes().isEmpty()) {
-            List<StreamedNodeItem> attrs = new ArrayList<>(a.attributes().size());
-            for (StaxStreamCursor.AncestorElement.AttributeData ad : a.attributes()) {
-                attrs.add(new StreamedNodeItem(context, NodeKind.ATTRIBUTE, depth, ad.prefix(), ad.localName(), ad.uri(), ad.value()));
-            }
-            elem.setAttributes(attrs);
-        } else {
-            elem.setAttributes(Collections.emptyList());
-        }
-        return elem;
+        List<StaxStreamCursor.AncestorElement.AttributeData> attrs = a.attributes();
+        return new StreamedNodeItem(context, NodeKind.ELEMENT, depth, a.prefix(), a.localName(), a.uri(), a.textContent(),
+                attrs != null ? attrs : List.of());
     }
 
     @Override
@@ -245,55 +231,85 @@ public final class StreamedNodeItem implements StreamedNode {
      * Populates attribute representations lazily without buffer allocations when empty.
      */
     public void setAttributes(List<StreamedNodeItem> attributes) {
-        this.attributes = attributes != null ? Collections.unmodifiableList(attributes) : Collections.emptyList();
+        this.rawAttributes = null;
+        this.attributes = attributes != null ? Collections.unmodifiableList(attributes) : List.of();
     }
 
     public List<StreamedNodeItem> attributes() {
         if (nodeKind != NodeKind.ELEMENT) {
-            return Collections.emptyList();
+            return List.of();
         }
         if (attributes != null) {
             return attributes;
         }
+        if (rawAttributes != null) {
+            int count = rawAttributes.size();
+            if (count == 0) {
+                attributes = List.of();
+            } else {
+                StreamedNodeItem[] arr = new StreamedNodeItem[count];
+                for (int i = 0; i < count; i++) {
+                    StaxStreamCursor.AncestorElement.AttributeData ad = rawAttributes.get(i);
+                    arr[i] = new StreamedNodeItem(streamContext, NodeKind.ATTRIBUTE, depth,
+                            ad.prefix(), ad.localName(), ad.uri(), ad.value());
+                }
+                attributes = List.of(arr);
+            }
+            rawAttributes = null;
+            return attributes;
+        }
         if (streamContext == null || streamContext.cursor() == null) {
-            attributes = Collections.emptyList();
+            attributes = List.of();
             return attributes;
         }
         XMLStreamReader reader = streamContext.cursor().getReader();
         if (reader.getEventType() == XMLStreamConstants.START_ELEMENT && streamContext.cursor().depth() == depth) {
             int count = reader.getAttributeCount();
             if (count == 0) {
-                attributes = Collections.emptyList();
+                attributes = List.of();
             } else {
-                List<StreamedNodeItem> list = new ArrayList<>(count);
+                StreamedNodeItem[] arr = new StreamedNodeItem[count];
                 for (int i = 0; i < count; i++) {
-                    String p = reader.getAttributePrefix(i) == null ? "" : reader.getAttributePrefix(i);
+                    String rawPrefix = reader.getAttributePrefix(i);
+                    String rawUri = reader.getAttributeNamespace(i);
+                    String p = rawPrefix == null ? "" : rawPrefix;
                     String l = reader.getAttributeLocalName(i);
-                    String u = reader.getAttributeNamespace(i) == null ? "" : reader.getAttributeNamespace(i);
+                    String u = rawUri == null ? "" : rawUri;
                     String v = reader.getAttributeValue(i);
-                    list.add(new StreamedNodeItem(streamContext, NodeKind.ATTRIBUTE, depth, p, l, u, v));
+                    arr[i] = new StreamedNodeItem(streamContext, NodeKind.ATTRIBUTE, depth, p, l, u, v);
                 }
-                attributes = Collections.unmodifiableList(list);
+                attributes = List.of(arr);
             }
         } else {
-            attributes = Collections.emptyList();
+            attributes = List.of();
         }
         return attributes;
     }
 
     /**
      * Motionless query for a specific attribute value by local name and optional namespace URI.
-     * Evaluates directly against the StAX reader without allocating attribute objects when possible.
+     * Evaluates directly against raw attributes or StAX reader without allocating attribute items when possible.
      */
     public String getAttributeValue(String targetLocalName, String targetNamespaceUri) {
         if (nodeKind != NodeKind.ELEMENT || targetLocalName == null) {
             return null;
         }
         if (attributes != null) {
-            for (StreamedNodeItem attr : attributes) {
-                if (targetLocalName.equals(attr.localName()) &&
-                        (targetNamespaceUri == null || targetNamespaceUri.isEmpty() || targetNamespaceUri.equals(attr.uri()))) {
+            for (int i = 0, n = attributes.size(); i < n; i++) {
+                StreamedNodeItem attr = attributes.get(i);
+                if (targetLocalName.equals(attr.localName())
+                        && (targetNamespaceUri == null || targetNamespaceUri.isEmpty() || targetNamespaceUri.equals(attr.uri()))) {
                     return attr.stringValue();
+                }
+            }
+            return null;
+        }
+        if (rawAttributes != null) {
+            for (int i = 0, n = rawAttributes.size(); i < n; i++) {
+                StaxStreamCursor.AncestorElement.AttributeData ad = rawAttributes.get(i);
+                if (targetLocalName.equals(ad.localName())
+                        && (targetNamespaceUri == null || targetNamespaceUri.isEmpty() || targetNamespaceUri.equals(ad.uri()))) {
+                    return ad.value();
                 }
             }
             return null;
@@ -321,9 +337,22 @@ public final class StreamedNodeItem implements StreamedNode {
         if (nodeKind != NodeKind.ELEMENT || targetLocalName == null) {
             return null;
         }
-        for (StreamedNodeItem attr : attributes()) {
-            if (targetLocalName.equals(attr.localName()) &&
-                    (targetNamespaceUri == null || targetNamespaceUri.isEmpty() || targetNamespaceUri.equals(attr.uri()))) {
+        if (attributes == null && rawAttributes != null) {
+            for (int i = 0, n = rawAttributes.size(); i < n; i++) {
+                StaxStreamCursor.AncestorElement.AttributeData ad = rawAttributes.get(i);
+                if (targetLocalName.equals(ad.localName())
+                        && (targetNamespaceUri == null || targetNamespaceUri.isEmpty() || targetNamespaceUri.equals(ad.uri()))) {
+                    return new StreamedNodeItem(streamContext, NodeKind.ATTRIBUTE, depth,
+                            ad.prefix(), ad.localName(), ad.uri(), ad.value());
+                }
+            }
+            return null;
+        }
+        List<StreamedNodeItem> attrs = attributes();
+        for (int i = 0, n = attrs.size(); i < n; i++) {
+            StreamedNodeItem attr = attrs.get(i);
+            if (targetLocalName.equals(attr.localName())
+                    && (targetNamespaceUri == null || targetNamespaceUri.isEmpty() || targetNamespaceUri.equals(attr.uri()))) {
                 return attr;
             }
         }

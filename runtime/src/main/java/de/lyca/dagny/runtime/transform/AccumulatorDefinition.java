@@ -64,4 +64,19 @@ public interface AccumulatorDefinition {
     default Sequence evaluateLeaf(StreamedNodeItem node, Sequence currentVal, Controller ctrl) {
         return currentVal;
     }
+
+    /**
+     * Returns whether this accumulator defines any post-descent (end-tag) rules.
+     */
+    default boolean hasEndTagRules() {
+        return true;
+    }
+
+    /**
+     * Returns whether this accumulator defines any start-tag rules capable of matching
+     * non-element leaf events (text, comment, or processing-instruction nodes).
+     */
+    default boolean hasLeafMatchRules() {
+        return true;
+    }
 }

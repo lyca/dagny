@@ -273,7 +273,7 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
         while (c.hasNext()) {
             int ev = c.next();
             if (ev == XMLStreamConstants.START_ELEMENT) {
-                sCtx.updateCurrentNode();
+                sCtx.ensureCurrentNodeUpdated();
                 StreamedNodeItem item = sCtx.currentNode();
                 int itemDepth = sCtx.depth();
                 if (PatternMatcher.matchesNodeTest(step.nodeTest(), item, step.axis())) {
@@ -287,7 +287,7 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
                 }
             } else if (ev == XMLStreamConstants.CHARACTERS || ev == XMLStreamConstants.CDATA
                     || ev == XMLStreamConstants.COMMENT || ev == XMLStreamConstants.PROCESSING_INSTRUCTION) {
-                sCtx.updateCurrentNode();
+                sCtx.ensureCurrentNodeUpdated();
                 StreamedNodeItem item = sCtx.currentNode();
                 int itemDepth = sCtx.depth();
                 if (PatternMatcher.matchesNodeTest(step.nodeTest(), item, step.axis())) {
@@ -297,7 +297,7 @@ public final class StreamingPathNavigator implements Controller.StreamingNavigat
                     }
                 }
             } else if (ev == XMLStreamConstants.END_ELEMENT && (rootDepth == 0 ? c.depth() == 0 : c.depth() < rootDepth)) {
-                sCtx.updateCurrentNode();
+                sCtx.ensureCurrentNodeUpdated();
                 break;
             }
         }

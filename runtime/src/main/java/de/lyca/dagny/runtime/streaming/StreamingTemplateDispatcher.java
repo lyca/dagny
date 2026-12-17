@@ -10,7 +10,6 @@ import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.IterateRuntime;
-import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 
@@ -55,7 +54,7 @@ public final class StreamingTemplateDispatcher {
             if (selectAst != null) {
                 bridge.navigate(controller, sCtx, selectAst, (item, store, contextNode, depth) -> {
                     pos[0]++;
-                    TransformRuntime.pushIteration(pos[0], -1);
+                    controller.pushIteration(pos[0], -1);
                     boolean sliceMaterialized = false;
                     try {
                         if (store != null || contextNode >= 0) {
@@ -86,7 +85,7 @@ public final class StreamingTemplateDispatcher {
                             }
                         }
                     } finally {
-                        TransformRuntime.popIteration();
+                        controller.popIteration();
                     }
                     if (!sliceMaterialized && item != null && item.nodeKind() == de.lyca.dagny.runtime.nodestore.NodeKind.ELEMENT && sCtx.depth() >= depth) {
                         sCtx.cursor().skipSubtree(depth);
@@ -98,7 +97,7 @@ public final class StreamingTemplateDispatcher {
                     int chDepth = sCtx.depth();
                     StreamedNodeItem item = sCtx.currentNode();
                     pos[0]++;
-                    TransformRuntime.pushIteration(pos[0], -1);
+                    controller.pushIteration(pos[0], -1);
                     boolean sliceMaterialized = false;
                     try {
                         boolean isStreamable = stylesheet.isModeStreamable(effMode);
@@ -115,7 +114,7 @@ public final class StreamingTemplateDispatcher {
                             }
                         }
                     } finally {
-                        TransformRuntime.popIteration();
+                        controller.popIteration();
                     }
                     if (!sliceMaterialized && item != null && item.nodeKind() == de.lyca.dagny.runtime.nodestore.NodeKind.ELEMENT && sCtx.depth() >= chDepth) {
                         sCtx.cursor().skipSubtree(chDepth);
@@ -144,7 +143,7 @@ public final class StreamingTemplateDispatcher {
             if (bridge != null) {
                 bridge.navigate(controller, sCtx, selectAst, (item, store, contextNode, depth) -> {
                     pos[0]++;
-                    TransformRuntime.pushIteration(pos[0], -1);
+                    controller.pushIteration(pos[0], -1);
                     StreamedNodeItem prevNode = sCtx.currentNode();
                     if (item != null) sCtx.setCurrentNode(item);
                     int cNode = contextNode;
@@ -160,7 +159,7 @@ public final class StreamingTemplateDispatcher {
                             controller.removeSyntheticItem(cNode);
                         }
                         sCtx.setCurrentNode(prevNode);
-                        TransformRuntime.popIteration();
+                        controller.popIteration();
                     }
                 });
             } else {
@@ -168,14 +167,14 @@ public final class StreamingTemplateDispatcher {
                 while (sCtx.nextChildElement(parentDepth)) {
                     int chDepth = sCtx.depth();
                     pos[0]++;
-                    TransformRuntime.pushIteration(pos[0], -1);
+                    controller.pushIteration(pos[0], -1);
                     StreamedNodeItem item = sCtx.currentNode();
                     int cNode = controller.registerSyntheticItem(item);
                     try {
                         stylesheet.invokeForEachBody(feIdx, controller, null, cNode, serializer);
                     } finally {
                         controller.removeSyntheticItem(cNode);
-                        TransformRuntime.popIteration();
+                        controller.popIteration();
                     }
                     if (sCtx.depth() >= chDepth) {
                         sCtx.cursor().skipSubtree(chDepth);
@@ -208,7 +207,7 @@ public final class StreamingTemplateDispatcher {
                 bridge.navigate(controller, sCtx, selectAst, (item, store, contextNode, depth) -> {
                     if (broken[0]) return;
                     pos[0]++;
-                    TransformRuntime.pushIteration(pos[0], -1);
+                    controller.pushIteration(pos[0], -1);
                     StreamedNodeItem prevNode = sCtx.currentNode();
                     if (item != null) sCtx.setCurrentNode(item);
                     int cNode = contextNode;
@@ -224,7 +223,7 @@ public final class StreamingTemplateDispatcher {
                             controller.removeSyntheticItem(cNode);
                         }
                         sCtx.setCurrentNode(prevNode);
-                        TransformRuntime.popIteration();
+                        controller.popIteration();
                     }
                     if (IterateRuntime.isIterateBreak(controller)) {
                         IterateRuntime.clearIterateBreak(controller);
@@ -242,14 +241,14 @@ public final class StreamingTemplateDispatcher {
                     if (broken[0]) break;
                     int chDepth = sCtx.depth();
                     pos[0]++;
-                    TransformRuntime.pushIteration(pos[0], -1);
+                    controller.pushIteration(pos[0], -1);
                     StreamedNodeItem item = sCtx.currentNode();
                     int cNode = controller.registerSyntheticItem(item);
                     try {
                         stylesheet.invokeIterateBody(iterIdx, controller, null, cNode, serializer);
                     } finally {
                         controller.removeSyntheticItem(cNode);
-                        TransformRuntime.popIteration();
+                        controller.popIteration();
                     }
                     if (IterateRuntime.isIterateBreak(controller)) {
                         IterateRuntime.clearIterateBreak(controller);
