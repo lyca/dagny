@@ -126,6 +126,59 @@ class UcaCollationTest {
     }
 
     @Test
+    void lazyLevelBuffersAndNormalizationFastPathHandleAllStrengthsAndEdgeCases() {
+        String[] queries = {
+                "lang=en;strength=primary;fallback=no",
+                "lang=en;strength=primary;caseLevel=yes;fallback=no",
+                "lang=de;strength=secondary;fallback=no",
+                "lang=en;strength=secondary;caseLevel=yes;fallback=no",
+                "lang=en;strength=tertiary;fallback=no",
+                "lang=en;strength=quaternary;alternate=shifted;fallback=no",
+                "lang=en;strength=identical;normalization=yes;fallback=no",
+                "lang=en;strength=secondary;normalization=yes;fallback=no"
+        };
+        String[] inputs = {
+                "",
+                "plainAscii",
+                "PlainASCII",
+                "\u0301",
+                "e\u0301",
+                "\u00e9",
+                "Straße-01",
+                "Strasse-01",
+                "😀test",
+                "😀Test"
+        };
+        for (String q : queries) {
+            Collation c = uca(q);
+            for (String a : inputs) {
+                byte[] ka = c.getCollationKey(a);
+                assertThat(ka).isNotNull();
+                for (String b : inputs) {
+                    byte[] kb = c.getCollationKey(b);
+                    int keyCmp = Integer.signum(Arrays.compareUnsigned(ka, kb));
+                    assertThat(c.compare(a, b))
+                            .as("key vs compare mismatch for %s: '%s' vs '%s'", q, a, b)
+                            .isEqualTo(keyCmp);
+                }
+            }
+        }
+
+        // Primary without caseLevel must not contain any 0x00 level separator byte
+        Collation primaryOnly = uca("lang=en;strength=primary;caseLevel=no;fallback=no");
+        byte[] primaryKey = primaryOnly.getCollationKey("HelloWorld");
+        for (byte b : primaryKey) {
+            assertThat(b).isNotZero();
+        }
+
+        // Normalization=yes: ASCII fast path and NFD/NFC equivalence
+        Collation normIdentical = uca("lang=en;strength=identical;normalization=yes;fallback=no");
+        assertThat(normIdentical.compare("abc", "abc")).isZero();
+        assertThat(normIdentical.compare("caf\u00e9", "cafe\u0301")).isZero();
+        assertThat(normIdentical.compare("abc", "abd")).isEqualTo(-1);
+    }
+
+    @Test
     void substringMatchingAcrossAllStrengthsAndCaseOptions() {
         Collation primary = uca("lang=en;strength=primary;fallback=no");
         assertThat(primary.contains("Café", "afe")).isTrue();

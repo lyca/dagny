@@ -25,11 +25,19 @@ final class UcaCollationKeyBuilder {
 
     final UcaCollationParams params;
     final RuleBasedCollator forwardCollator;
+    private final boolean needL2;
+    private final boolean needCases;
+    private final boolean needL3;
+    private final boolean needL4;
     private final byte[] emptyKey;
     private final int[] asciiVarCe = new int[128];
 
     UcaCollationKeyBuilder(UcaCollationParams params) {
         this.params = params;
+        this.needL2 = params.strength >= 2;
+        this.needCases = params.caseLevel || params.strength >= 3;
+        this.needL3 = params.strength >= 3;
+        this.needL4 = params.strength >= 4;
         this.forwardCollator = createForwardCollator(params.locale);
         for (int cp = 0; cp < 128; cp++) {
             if (variableGroup(cp) >= 0) {
@@ -82,15 +90,15 @@ final class UcaCollationKeyBuilder {
 
     byte[] buildKey(String raw) {
         if (raw == null) return new byte[0];
-        String text = params.normalization ? Normalizer.normalize(raw, Normalizer.Form.NFD) : raw;
-
-        ByteList l1 = new ByteList(text.length() * 5 + 8);
-        IntList l2 = new IntList(text.length() + 4);
-        IntList cases = new IntList(text.length() + 4);
-        IntList l3 = new IntList(text.length() + 4);
-        IntList l4 = new IntList(text.length() + 4);
+        String text = params.normalization ? normalizeNfdIfNeeded(raw) : raw;
 
         int len = text.length();
+        ByteList l1 = new ByteList(len * 5 + 8);
+        IntList l2 = needL2 ? new IntList(len + 4) : null;
+        IntList cases = needCases ? new IntList(len + 4) : null;
+        IntList l3 = needL3 ? new IntList(len + 4) : null;
+        IntList l4 = needL4 ? new IntList(len + 4) : null;
+
         int i = 0;
         while (i < len) {
             int cp = text.codePointAt(i);
@@ -120,59 +128,99 @@ final class UcaCollationKeyBuilder {
                     }
                     end += Character.charCount(nextCp);
                 }
-                processCollatorRun(text.substring(i, end), l1, l2, cases, l3, l4);
+                String run = (i == 0 && end == len) ? text : text.substring(i, end);
+                processCollatorRun(run, l1, l2, cases, l3, l4);
                 i = end;
             }
         }
 
-        ByteList out = new ByteList(l1.size() + text.length() * 8 + 16);
-        out.writeFrom(l1);
+        if (params.strength == 1 && !params.caseLevel) {
+            return l1.toByteArray();
+        }
 
-        if (params.strength >= 2) {
-            out.write(0);
+        int exactSize = l1.size();
+        if (needL2) {
+            exactSize += 1 + l2.size() * 3;
+        }
+        if (params.caseLevel) {
+            exactSize += 1 + cases.size();
+        }
+        if (needL3) {
+            exactSize += 1 + l3.size() * 3;
+        }
+        if (needL4) {
+            exactSize += 1 + l4.size() * 3;
+        }
+        if (params.strength >= 5) {
+            exactSize += 1 + text.codePointCount(0, len) * 3;
+        }
+
+        byte[] out = new byte[exactSize];
+        l1.copyTo(out, 0);
+        int pos = l1.size();
+
+        if (needL2) {
+            out[pos++] = 0;
             if (params.backwards) {
                 for (int idx = l2.size() - 1; idx >= 0; idx--) {
-                    writeBase255_3(out, l2.get(idx));
+                    pos = writeBase255_3(out, pos, l2.get(idx));
                 }
             } else {
                 for (int idx = 0; idx < l2.size(); idx++) {
-                    writeBase255_3(out, l2.get(idx));
+                    pos = writeBase255_3(out, pos, l2.get(idx));
                 }
             }
         }
 
         if (params.caseLevel) {
-            out.write(0);
+            out[pos++] = 0;
             for (int idx = 0; idx < cases.size(); idx++) {
-                out.write(cases.get(idx) + 1);
+                out[pos++] = (byte) (cases.get(idx) + 1);
             }
         }
 
-        if (params.strength >= 3) {
-            out.write(0);
+        if (needL3) {
+            out[pos++] = 0;
             for (int idx = 0; idx < l3.size(); idx++) {
-                out.write(cases.get(idx) + 1);
-                writeBase255_2(out, l3.get(idx));
+                out[pos++] = (byte) (cases.get(idx) + 1);
+                pos = writeBase255_2(out, pos, l3.get(idx));
             }
         }
 
-        if (params.strength >= 4) {
-            out.write(0);
+        if (needL4) {
+            out[pos++] = 0;
             for (int idx = 0; idx < l4.size(); idx++) {
-                writeBase255_3(out, l4.get(idx));
+                pos = writeBase255_3(out, pos, l4.get(idx));
             }
         }
 
         if (params.strength >= 5) {
-            out.write(0);
+            out[pos++] = 0;
             for (int idx = 0; idx < len; ) {
                 int cp = text.codePointAt(idx);
-                writeBase255_3(out, cp);
+                pos = writeBase255_3(out, pos, cp);
                 idx += Character.charCount(cp);
             }
         }
 
-        return out.toByteArray();
+        return out;
+    }
+
+    private static String normalizeNfdIfNeeded(String raw) {
+        if (isAscii(raw) || Normalizer.isNormalized(raw, Normalizer.Form.NFD)) {
+            return raw;
+        }
+        return Normalizer.normalize(raw, Normalizer.Form.NFD);
+    }
+
+    private static boolean isAscii(String s) {
+        int len = s.length();
+        for (int i = 0; i < len; i++) {
+            if (s.charAt(i) >= 0x80) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private void processVariableChar(
@@ -192,15 +240,25 @@ final class UcaCollationKeyBuilder {
         int subPrimary = (p != 0) ? (0x110000 + p) : cp;
 
         if (isVariable && params.alternate == Alternate.SHIFTED) {
-            l4.add((groupId << 21) | subPrimary);
+            if (l4 != null) {
+                l4.add((groupId << 21) | subPrimary);
+            }
         } else {
             int rank = params.effectiveGroupRank(groupId);
             writeBase255_2(l1, rank);
             writeBase255_3(l1, subPrimary);
-            l2.add(sec);
-            cases.add(caseWeight(false));
-            l3.add(tert);
-            l4.add(L4_NON_VARIABLE_SENTINEL);
+            if (l2 != null) {
+                l2.add(sec);
+            }
+            if (cases != null) {
+                cases.add(caseWeight(false));
+            }
+            if (l3 != null) {
+                l3.add(tert);
+            }
+            if (l4 != null) {
+                l4.add(L4_NON_VARIABLE_SENTINEL);
+            }
         }
     }
 
@@ -224,10 +282,18 @@ final class UcaCollationKeyBuilder {
         for (int k = 0; k < digits.length(); k++) {
             l1.write((digits.charAt(k) - '0') + 1);
         }
-        l2.add(0);
-        cases.add(caseWeight(false));
-        l3.add(0);
-        l4.add(L4_NON_VARIABLE_SENTINEL);
+        if (l2 != null) {
+            l2.add(0);
+        }
+        if (cases != null) {
+            cases.add(caseWeight(false));
+        }
+        if (l3 != null) {
+            l3.add(0);
+        }
+        if (l4 != null) {
+            l4.add(L4_NON_VARIABLE_SENTINEL);
+        }
     }
 
     private void processCollatorRun(
@@ -257,23 +323,38 @@ final class UcaCollationKeyBuilder {
                 int rank = params.effectiveGroupRank(groupId);
                 writeBase255_2(l1, rank);
                 writeBase255_3(l1, p);
-                l2.add(sec);
-                boolean upper = Character.isUpperCase(cp) || Character.isTitleCase(cp);
-                cases.add(caseWeight(upper));
-                l3.add(tert);
-                l4.add(L4_NON_VARIABLE_SENTINEL);
-            } else {
-                if (l2.size() == 0) {
+                if (l2 != null) {
                     l2.add(sec);
-                    cases.add(caseWeight(false));
+                }
+                if (cases != null) {
+                    boolean upper = Character.isUpperCase(cp) || Character.isTitleCase(cp);
+                    cases.add(caseWeight(upper));
+                }
+                if (l3 != null) {
                     l3.add(tert);
+                }
+                if (l4 != null) {
+                    l4.add(L4_NON_VARIABLE_SENTINEL);
+                }
+            } else if (l2 != null || cases != null) {
+                boolean empty = (l2 != null) ? l2.size() == 0 : cases.size() == 0;
+                if (empty) {
+                    if (l2 != null) {
+                        l2.add(sec);
+                    }
+                    if (cases != null) {
+                        cases.add(caseWeight(false));
+                    }
+                    if (l3 != null) {
+                        l3.add(tert);
+                    }
                 } else {
-                    if (sec != 0) {
+                    if (l2 != null && sec != 0) {
                         int lastIdx = l2.size() - 1;
                         long combined = (long) l2.get(lastIdx) * 257L + sec;
                         l2.set(lastIdx, (int) Math.min(combined, MAX_BASE255_3 - 1));
                     }
-                    if (tert != 0) {
+                    if (l3 != null && tert != 0) {
                         int lastIdx = l3.size() - 1;
                         int combined = l3.get(lastIdx) * 64 + tert;
                         l3.set(lastIdx, Math.min(combined, 65024));
@@ -322,6 +403,25 @@ final class UcaCollationKeyBuilder {
         };
     }
 
+    private static int writeBase255_2(byte[] out, int pos, int v) {
+        int clamped = Math.max(0, Math.min(v, 65024));
+        out[pos] = (byte) ((clamped / 255) + 1);
+        out[pos + 1] = (byte) ((clamped % 255) + 1);
+        return pos + 2;
+    }
+
+    private static int writeBase255_3(byte[] out, int pos, int v) {
+        int clamped = Math.max(0, Math.min(v, MAX_BASE255_3 - 1));
+        int b2 = clamped % 255;
+        clamped /= 255;
+        int b1 = clamped % 255;
+        int b0 = clamped / 255;
+        out[pos] = (byte) (b0 + 1);
+        out[pos + 1] = (byte) (b1 + 1);
+        out[pos + 2] = (byte) (b2 + 1);
+        return pos + 3;
+    }
+
     private static void writeBase255_2(ByteList out, int v) {
         int clamped = Math.max(0, Math.min(v, 65024));
         out.write((clamped / 255) + 1);
@@ -354,18 +454,8 @@ final class UcaCollationKeyBuilder {
             data[size++] = (byte) b;
         }
 
-        void writeBytes(byte[] src, int off, int len) {
-            if (len <= 0) return;
-            int required = size + len;
-            if (required > data.length) {
-                data = Arrays.copyOf(data, Math.max(data.length * 2, required));
-            }
-            System.arraycopy(src, off, data, size, len);
-            size = required;
-        }
-
-        void writeFrom(ByteList other) {
-            writeBytes(other.data, 0, other.size);
+        void copyTo(byte[] dest, int offset) {
+            System.arraycopy(data, 0, dest, offset, size);
         }
 
         int size() {
