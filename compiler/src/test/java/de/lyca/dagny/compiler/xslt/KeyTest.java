@@ -9,11 +9,13 @@ import de.lyca.dagny.compiler.codegen.BytecodeCompiler;
 import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
+import de.lyca.dagny.compiler.xslt.model.KeyDefinition;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NamePool;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
 import java.io.StringReader;
 import java.io.StringWriter;
 import org.junit.jupiter.api.Test;
@@ -466,5 +468,87 @@ public class KeyTest {
         assertThat(res).contains("<sub2-p2>urn:two</sub2-p2>");
         assertThat(res).contains("<pred-p2>p2</pred-p2>");
         assertThat(res).contains("<union-p1>urn:one urn:one</union-p1>");
+    }
+
+    @Test
+    void testKeyPreFilterMetadataAndCompiledFastPaths() throws Exception {
+        String xslt = """
+                <xsl:stylesheet version="3.0"
+                                xmlns:xsl="http://www.w3.org/1999/XSL/Transform"
+                                xmlns:p="urn:prod"
+                                exclude-result-prefixes="p">
+                    <xsl:key name="by-sku" match="product" use="@sku"/>
+                    <xsl:key name="active-sku" match="product[@active='yes']" use="@sku"/>
+                    <xsl:key name="ns-prod" match="p:item" use="@p:code"/>
+                    <xsl:key name="attr-sku" match="@sku" use="."/>
+                    <xsl:key name="missing-el" match="does-not-exist" use="@sku"/>
+                    <xsl:key name="missing-attr" match="product" use="@no-such-attr"/>
+                    <xsl:key name="comp-attr" match="product" use="@sku" composite="yes"/>
+                    <xsl:key name="multi" match="product" use="@sku"/>
+                    <xsl:key name="multi" match="does-not-exist" use="@sku"/>
+                    <xsl:key name="multi" match="extra">
+                        <xsl:value-of select="@sku"/>
+                    </xsl:key>
+                    <xsl:template match="/">
+                        <out>
+                            <sku><xsl:value-of select="key('by-sku', 'S2')"/></sku>
+                            <active><xsl:value-of select="key('active-sku', 'S1')"/>|<xsl:value-of select="key('active-sku', 'S2')"/></active>
+                            <ns><xsl:value-of select="key('ns-prod', 'N1')"/></ns>
+                            <attr><xsl:value-of select="count(key('attr-sku', 'S1'))"/></attr>
+                            <miss-el><xsl:value-of select="count(key('missing-el', 'S1'))"/></miss-el>
+                            <miss-attr><xsl:value-of select="count(key('missing-attr', 'S1'))"/></miss-attr>
+                            <comp><xsl:value-of select="key('comp-attr', 'S2')"/></comp>
+                            <multi><xsl:value-of select="key('multi', 'S1')" separator=","/></multi>
+                        </out>
+                    </xsl:template>
+                </xsl:stylesheet>
+                """;
+        String xml = """
+                <catalog xmlns:p="urn:prod">
+                    <product sku="S1" active="no">P1</product>
+                    <product sku="S2" active="yes">P2</product>
+                    <extra sku="S1">E1</extra>
+                    <p:item p:code="N1">NS1</p:item>
+                </catalog>
+                """;
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
+
+        KeyDefinition bySku = stylesheet.keys().get(0);
+        assertThat(bySku.targetNodeKind()).isEqualTo(NodeKind.ELEMENT);
+        assertThat(bySku.targetNameUri()).isEmpty();
+        assertThat(bySku.targetLocalName()).isEqualTo("product");
+        assertThat(bySku.isSimpleNameMatch()).isTrue();
+        assertThat(bySku.simpleUseAttributeUri()).isEmpty();
+        assertThat(bySku.simpleUseAttributeLocalName()).isEqualTo("sku");
+
+        KeyDefinition activeSku = stylesheet.keys().get(1);
+        assertThat(activeSku.targetNodeKind()).isEqualTo(NodeKind.ELEMENT);
+        assertThat(activeSku.targetLocalName()).isEqualTo("product");
+        assertThat(activeSku.isSimpleNameMatch()).isFalse();
+        assertThat(activeSku.simpleUseAttributeLocalName()).isEqualTo("sku");
+
+        KeyDefinition nsProd = stylesheet.keys().get(2);
+        assertThat(nsProd.targetNodeKind()).isEqualTo(NodeKind.ELEMENT);
+        assertThat(nsProd.targetNameUri()).isEqualTo("urn:prod");
+        assertThat(nsProd.targetLocalName()).isEqualTo("item");
+        assertThat(nsProd.isSimpleNameMatch()).isTrue();
+        assertThat(nsProd.simpleUseAttributeUri()).isEqualTo("urn:prod");
+        assertThat(nsProd.simpleUseAttributeLocalName()).isEqualTo("code");
+
+        KeyDefinition attrSku = stylesheet.keys().get(3);
+        assertThat(attrSku.targetNodeKind()).isEqualTo(NodeKind.ATTRIBUTE);
+        assertThat(attrSku.targetLocalName()).isEqualTo("sku");
+        assertThat(attrSku.isSimpleNameMatch()).isTrue();
+        assertThat(attrSku.simpleUseAttributeLocalName()).isNull();
+
+        String res = runTransform(stylesheet, xml);
+        assertThat(res).contains("<sku>P2</sku>");
+        assertThat(res).contains("<active>|P2</active>");
+        assertThat(res).contains("<ns>NS1</ns>");
+        assertThat(res).contains("<attr>2</attr>");
+        assertThat(res).contains("<miss-el>0</miss-el>");
+        assertThat(res).contains("<miss-attr>0</miss-attr>");
+        assertThat(res).contains("<comp>P2</comp>");
+        assertThat(res).contains("<multi>P1,E1</multi>");
     }
 }

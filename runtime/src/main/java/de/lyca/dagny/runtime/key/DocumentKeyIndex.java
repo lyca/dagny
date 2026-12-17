@@ -5,10 +5,13 @@ package de.lyca.dagny.runtime.key;
 
 import de.lyca.dagny.runtime.collation.Collation;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
+import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.KeyDefinition;
+import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.transform.XdmKeyIndex;
 import de.lyca.dagny.runtime.xdm.DecimalValue;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
@@ -19,6 +22,7 @@ import de.lyca.dagny.runtime.xdm.NumericItem;
 import de.lyca.dagny.runtime.xdm.NumericOperations;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
+import de.lyca.dagny.runtime.xdm.UntypedAtomic;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
 import java.math.BigDecimal;
@@ -86,6 +90,62 @@ final class DocumentKeyIndex {
         return built;
     }
 
+    private static final class PreparedDef {
+        final KeyDefinition def;
+        final SubIndex sub;
+        final byte targetKind;
+        final boolean hasNameFilter;
+        final int targetFp;
+        final boolean simpleMatch;
+        final int patternIdx;
+        final boolean simpleUseAttr;
+        final int useAttrFp;
+        final int useBodyIdx;
+        final int useXPathIdx;
+        final boolean impossible;
+
+        PreparedDef(
+                KeyDefinition def,
+                SubIndex sub,
+                CompiledStylesheet compiled,
+                NamePool namePool) {
+            this.def = def;
+            this.sub = sub;
+            byte kind = def.targetNodeKind();
+            this.targetKind = kind;
+
+            String targetLocal = def.targetLocalName();
+            boolean nameFilter = namePool != null
+                    && targetLocal != null
+                    && (kind == NodeKind.ELEMENT || kind == NodeKind.ATTRIBUTE);
+            int fp = nameFilter ? namePool.findFingerprint(def.targetNameUri(), targetLocal) : -1;
+            boolean imp = nameFilter && fp < 0;
+
+            String useAttrLocal = def.simpleUseAttributeLocalName();
+            boolean useAttr = namePool != null && useAttrLocal != null;
+            int attrFp = useAttr ? namePool.findFingerprint(def.simpleUseAttributeUri(), useAttrLocal) : -1;
+            if (useAttr && attrFp < 0) {
+                imp = true;
+            }
+
+            this.hasNameFilter = nameFilter;
+            this.targetFp = fp;
+            this.impossible = imp;
+            this.simpleMatch = !imp && nameFilter && def.isSimpleNameMatch();
+            this.patternIdx = (!imp && !this.simpleMatch && compiled != null)
+                    ? def.resolveCompiledPatternIndex(compiled)
+                    : -1;
+            this.simpleUseAttr = !imp && useAttr;
+            this.useAttrFp = attrFp;
+            this.useBodyIdx = (!imp && !this.simpleUseAttr && compiled != null)
+                    ? def.resolveCompiledUseBodyIndex(compiled)
+                    : -1;
+            this.useXPathIdx = (!imp && !this.simpleUseAttr && this.useBodyIdx < 0 && compiled != null)
+                    ? def.resolveCompiledUseXPathIndex(compiled)
+                    : -1;
+        }
+    }
+
     private void populate(
             Controller ctrl,
             NodeStore store,
@@ -93,60 +153,226 @@ final class DocumentKeyIndex {
             KeyDefinition[] defs,
             SubIndex[] defSubIndices,
             boolean bc) {
-        boolean checkNamespaces = mayMatchNamespace(defs);
+        Controller effCtrl = ctrl != null ? ctrl : TransformRuntime.getController();
+        CompiledStylesheet compiled = resolveCompiledStylesheet(effCtrl);
+        NamePool namePool = store.getNamePool();
+
+        PreparedDef[] active = new PreparedDef[defs.length];
+        int activeCount = 0;
+        boolean checkNamespaces = false;
+        for (int i = 0; i < defs.length; i++) {
+            PreparedDef pd = new PreparedDef(defs[i], defSubIndices[i], compiled, namePool);
+            if (!pd.impossible) {
+                active[activeCount++] = pd;
+                if (!checkNamespaces && defs[i].mayMatchNamespaceNode()) {
+                    checkNamespaces = true;
+                }
+            }
+        }
+        if (activeCount == 0) {
+            return;
+        }
+
         int docEnd = store.getSubtreeEnd(docRoot);
+        if (activeCount == 1 && !checkNamespaces) {
+            populateSingleDef(effCtrl, compiled, store, docRoot, docEnd, active[0], bc);
+            return;
+        }
+
         for (int nodeId = docRoot; nodeId <= docEnd; nodeId++) {
-            indexNode(ctrl, store, nodeId, defs, defSubIndices, bc);
-            if (checkNamespaces && store.getNodeKind(nodeId) == NodeKind.ELEMENT) {
-                store.iterateNamespaces(nodeId, nsNode -> indexNode(ctrl, store, nsNode, defs, defSubIndices, bc));
+            byte kind = store.getNodeKind(nodeId);
+            indexNodePrepared(effCtrl, compiled, store, nodeId, kind, active, activeCount, bc);
+            if (checkNamespaces && kind == NodeKind.ELEMENT) {
+                int count = activeCount;
+                store.iterateNamespaces(nodeId, nsNode ->
+                        indexNodePrepared(effCtrl, compiled, store, nsNode, NodeKind.NAMESPACE, active, count, bc));
             }
         }
     }
 
-    private void indexNode(
-            Controller ctrl,
+    private void populateSingleDef(
+            Controller effCtrl,
+            CompiledStylesheet compiled,
             NodeStore store,
-            int nodeId,
-            KeyDefinition[] defs,
-            SubIndex[] defSubIndices,
+            int docRoot,
+            int docEnd,
+            PreparedDef pd,
             boolean bc) {
-        for (int i = 0; i < defs.length; i++) {
-            KeyDefinition def = defs[i];
-            if (!def.matches(store, nodeId, ctrl)) {
-                continue;
-            }
-            Sequence useSeq = def.evaluateUse(store, nodeId, ctrl);
-            if (useSeq == null || useSeq.isEmpty()) {
-                continue;
-            }
-            SubIndex sub = defSubIndices[i];
-            Sequence atomized = XdmCoercion.atomize(useSeq);
-            if (sub.composite) {
-                Sequence keySeq = bc ? convertSequenceBc(atomized) : atomized;
-                if (!bc && containsNaN(keySeq)) {
+        byte targetKind = pd.targetKind;
+        boolean hasNameFilter = pd.hasNameFilter;
+        int targetFp = pd.targetFp;
+        SubIndex sub = pd.sub;
+
+        if (pd.simpleMatch && pd.simpleUseAttr && targetKind == NodeKind.ELEMENT) {
+            int useAttrFp = pd.useAttrFp;
+            boolean composite = sub.composite;
+            for (int nodeId = docRoot; nodeId <= docEnd; nodeId++) {
+                if (store.getNodeKind(nodeId) != NodeKind.ELEMENT || store.getFingerprint(nodeId) != targetFp) {
                     continue;
                 }
-                IntBucket bucket = sub.index.findOrComputeComposite(keySeq, _ -> new IntBucket());
+                int attr = findAttributeByFingerprint(store, nodeId, useAttrFp);
+                if (attr != NodeStore.NULL_NODE) {
+                    String val = store.getStringValue(attr);
+                    Item keyItem = bc ? StringValue.of(val) : UntypedAtomic.of(val);
+                    indexSingleAtomic(sub, composite, keyItem, nodeId);
+                }
+            }
+            return;
+        }
+
+        boolean simpleMatch = pd.simpleMatch;
+        int patternIdx = pd.patternIdx;
+        KeyDefinition def = pd.def;
+        boolean simpleUseAttr = pd.simpleUseAttr;
+        int useAttrFp = pd.useAttrFp;
+        int useBodyIdx = pd.useBodyIdx;
+        int useXPathIdx = pd.useXPathIdx;
+
+        for (int nodeId = docRoot; nodeId <= docEnd; nodeId++) {
+            byte kind = store.getNodeKind(nodeId);
+            if (targetKind != NodeKind.ANY && kind != targetKind) {
+                continue;
+            }
+            if (hasNameFilter && store.getFingerprint(nodeId) != targetFp) {
+                continue;
+            }
+            if (!simpleMatch) {
+                boolean matched = patternIdx >= 0
+                        ? compiled.invokeCompiledPattern(patternIdx, effCtrl, store, nodeId)
+                        : def.matches(store, nodeId, effCtrl);
+                if (!matched) {
+                    continue;
+                }
+            }
+            evaluateAndIndex(effCtrl, compiled, store, nodeId, kind, def, sub,
+                    simpleUseAttr, useAttrFp, useBodyIdx, useXPathIdx, bc);
+        }
+    }
+
+    private void indexNodePrepared(
+            Controller effCtrl,
+            CompiledStylesheet compiled,
+            NodeStore store,
+            int nodeId,
+            byte kind,
+            PreparedDef[] active,
+            int activeCount,
+            boolean bc) {
+        int cachedFp = Integer.MIN_VALUE;
+        for (int i = 0; i < activeCount; i++) {
+            PreparedDef pd = active[i];
+            if (pd.targetKind != NodeKind.ANY && kind != pd.targetKind) {
+                continue;
+            }
+            if (pd.hasNameFilter) {
+                if (cachedFp == Integer.MIN_VALUE) {
+                    cachedFp = store.getFingerprint(nodeId);
+                }
+                if (cachedFp != pd.targetFp) {
+                    continue;
+                }
+            }
+            if (!pd.simpleMatch) {
+                boolean matched = pd.patternIdx >= 0
+                        ? compiled.invokeCompiledPattern(pd.patternIdx, effCtrl, store, nodeId)
+                        : pd.def.matches(store, nodeId, effCtrl);
+                if (!matched) {
+                    continue;
+                }
+            }
+            evaluateAndIndex(effCtrl, compiled, store, nodeId, kind, pd.def, pd.sub,
+                    pd.simpleUseAttr, pd.useAttrFp, pd.useBodyIdx, pd.useXPathIdx, bc);
+        }
+    }
+
+    private void evaluateAndIndex(
+            Controller effCtrl,
+            CompiledStylesheet compiled,
+            NodeStore store,
+            int nodeId,
+            byte kind,
+            KeyDefinition def,
+            SubIndex sub,
+            boolean simpleUseAttr,
+            int useAttrFp,
+            int useBodyIdx,
+            int useXPathIdx,
+            boolean bc) {
+        if (simpleUseAttr) {
+            if (kind != NodeKind.ELEMENT) {
+                return;
+            }
+            int attr = findAttributeByFingerprint(store, nodeId, useAttrFp);
+            if (attr != NodeStore.NULL_NODE) {
+                String val = store.getStringValue(attr);
+                Item keyItem = bc ? StringValue.of(val) : UntypedAtomic.of(val);
+                indexSingleAtomic(sub, sub.composite, keyItem, nodeId);
+            }
+            return;
+        }
+        Sequence useSeq;
+        if (useBodyIdx >= 0) {
+            useSeq = compiled.invokeCompiledBody(useBodyIdx, effCtrl, store, nodeId);
+        } else if (useXPathIdx >= 0) {
+            useSeq = compiled.invokeCompiledXPath(useXPathIdx, effCtrl, store, nodeId);
+        } else {
+            useSeq = def.evaluateUse(store, nodeId, effCtrl);
+        }
+        if (useSeq == null || useSeq.isEmpty()) {
+            return;
+        }
+        Sequence atomized = XdmCoercion.atomize(useSeq);
+        if (sub.composite) {
+            Sequence keySeq = bc ? convertSequenceBc(atomized) : atomized;
+            if (!bc && containsNaN(keySeq)) {
+                return;
+            }
+            IntBucket bucket = sub.index.findOrComputeComposite(keySeq, _ -> new IntBucket());
+            bucket.add(nodeId);
+            if (NodeStore.isVirtualNamespace(nodeId)) {
+                hasVirtualNs = true;
+            }
+        } else {
+            int count = atomized.size();
+            for (int j = 0; j < count; j++) {
+                Item rawItem = atomized.itemAt(j);
+                Item keyItem = bc ? toBackwardsCompatibleString(rawItem) : rawItem;
+                if (!bc && keyItem instanceof NumericItem ni && NumericOperations.isNaN(ni)) {
+                    continue;
+                }
+                IntBucket bucket = sub.index.findOrComputeSingle(keyItem, _ -> new IntBucket());
                 bucket.add(nodeId);
                 if (NodeStore.isVirtualNamespace(nodeId)) {
                     hasVirtualNs = true;
                 }
-            } else {
-                int count = atomized.size();
-                for (int j = 0; j < count; j++) {
-                    Item rawItem = atomized.itemAt(j);
-                    Item keyItem = bc ? toBackwardsCompatibleString(rawItem) : rawItem;
-                    if (!bc && keyItem instanceof NumericItem ni && NumericOperations.isNaN(ni)) {
-                        continue;
-                    }
-                    IntBucket bucket = sub.index.findOrComputeSingle(keyItem, _ -> new IntBucket());
-                    bucket.add(nodeId);
-                    if (NodeStore.isVirtualNamespace(nodeId)) {
-                        hasVirtualNs = true;
-                    }
-                }
             }
         }
+    }
+
+    private void indexSingleAtomic(SubIndex sub, boolean composite, Item keyItem, int nodeId) {
+        IntBucket bucket = composite
+                ? sub.index.findOrComputeComposite(keyItem, _ -> new IntBucket())
+                : sub.index.findOrComputeSingle(keyItem, _ -> new IntBucket());
+        bucket.add(nodeId);
+        if (NodeStore.isVirtualNamespace(nodeId)) {
+            hasVirtualNs = true;
+        }
+    }
+
+    private static int findAttributeByFingerprint(NodeStore store, int elemId, int attrFp) {
+        for (int attr = store.getFirstAttribute(elemId); attr != NodeStore.NULL_NODE; attr = store.getNextAttribute(attr)) {
+            if (store.getFingerprint(attr) == attrFp) {
+                return attr;
+            }
+        }
+        return NodeStore.NULL_NODE;
+    }
+
+    private static CompiledStylesheet resolveCompiledStylesheet(Controller effCtrl) {
+        if (effCtrl != null && effCtrl.activeCompiledStylesheet() != null) {
+            return effCtrl.activeCompiledStylesheet();
+        }
+        return TransformRuntime.getActiveStylesheet();
     }
 
     NodeSequence lookup(NodeStore store, int docRoot, int topNode, Sequence keyValSeq, boolean bc) {
@@ -230,15 +456,6 @@ final class DocumentKeyIndex {
                 hits.add(bucket);
             }
         }
-    }
-
-    private static boolean mayMatchNamespace(KeyDefinition[] defs) {
-        for (KeyDefinition def : defs) {
-            if (def.mayMatchNamespaceNode()) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static boolean containsNaN(Sequence seq) {

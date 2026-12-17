@@ -607,6 +607,17 @@ public final class FlatNodeStore implements NodeStore {
         if (isVirtualNamespace(nodeId)) {
             return getVirtualNsUri(nodeId);
         }
+        checkNodeId(nodeId);
+        byte kind = nodeKind[nodeId];
+        if (kind == NodeKind.TEXT || kind == NodeKind.ATTRIBUTE || kind == NodeKind.COMMENT
+                || kind == NodeKind.PROCESSING_INSTRUCTION || kind == NodeKind.NAMESPACE) {
+            int off = textOffset[nodeId];
+            int len = textOffset[nodeId + 1] - off;
+            if (len == 0 || textBuffer == null) {
+                return "";
+            }
+            return new String(textBuffer, off, len);
+        }
         return NodeStore.super.getStringValue(nodeId);
     }
 

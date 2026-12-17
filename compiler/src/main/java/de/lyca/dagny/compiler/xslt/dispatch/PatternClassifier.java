@@ -62,7 +62,7 @@ public final class PatternClassifier {
         XPathNode target = unwrap(patternAst);
 
         if (target instanceof PathExpr path) {
-            if (path.isAbsolute() && path.steps().isEmpty()) {
+            if (path.isAbsolute() && path.steps().isEmpty() && path.initialExpr() == null) {
                 return new PatternClassification(NodeKind.DOCUMENT, BucketKind.DOCUMENT, false, "", null, null, -1, -1);
             }
             if (!path.steps().isEmpty()) {

@@ -3,6 +3,7 @@
 
 package de.lyca.dagny.runtime.transform;
 
+import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
@@ -47,6 +48,76 @@ public interface KeyDefinition {
 
     default Sequence evaluateUse(NodeStore store, int node, Controller ctrl) {
         return Sequence.empty();
+    }
+
+    /**
+     * Exact {@link NodeKind} matched by this key's match pattern, or {@link NodeKind#ANY}
+     * when multiple node kinds may match or static metadata is unavailable.
+     */
+    default byte targetNodeKind() {
+        return NodeKind.ANY;
+    }
+
+    /**
+     * Exact namespace URI (empty string for no namespace) required on matched element/attribute nodes,
+     * or {@code null} when not restricted to a single expanded name.
+     */
+    default String targetNameUri() {
+        return null;
+    }
+
+    /**
+     * Exact local name required on matched element/attribute nodes,
+     * or {@code null} when not restricted to a single expanded name.
+     */
+    default String targetLocalName() {
+        return null;
+    }
+
+    /**
+     * Returns {@code true} iff this key's match pattern is strictly equivalent to matching
+     * {@link #targetNodeKind()} with expanded name {@code (targetNameUri(), targetLocalName())}
+     * without predicates, ancestor/parent path steps, or type checks.
+     */
+    default boolean isSimpleNameMatch() {
+        return false;
+    }
+
+    /**
+     * Namespace URI (empty string for no namespace) of the attribute if {@code use} is a simple
+     * unpredicated attribute step (e.g. {@code @sku} or {@code @xml:id}), or {@code null} otherwise.
+     */
+    default String simpleUseAttributeUri() {
+        return null;
+    }
+
+    /**
+     * Local name of the attribute if {@code use} is a simple unpredicated attribute step,
+     * or {@code null} otherwise.
+     */
+    default String simpleUseAttributeLocalName() {
+        return null;
+    }
+
+    /**
+     * Resolves the pre-compiled match pattern index on {@code compiled}, or {@code -1} if unavailable.
+     */
+    default int resolveCompiledPatternIndex(CompiledStylesheet compiled) {
+        return -1;
+    }
+
+    /**
+     * Resolves the pre-compiled {@code use} XPath index on {@code compiled}, or {@code -1} if unavailable.
+     */
+    default int resolveCompiledUseXPathIndex(CompiledStylesheet compiled) {
+        return -1;
+    }
+
+    /**
+     * Resolves the pre-compiled sequence-constructor body index on {@code compiled}, or {@code -1} if unavailable.
+     */
+    default int resolveCompiledUseBodyIndex(CompiledStylesheet compiled) {
+        return -1;
     }
 
     /**

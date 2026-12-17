@@ -11,8 +11,11 @@ import de.lyca.dagny.runtime.nodestore.FlatNodeStoreBuilder;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.serializer.XmlSerializer;
+import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.Executable;
+import de.lyca.dagny.runtime.transform.ExecutionEntry;
 import de.lyca.dagny.runtime.transform.KeyDefinition;
 import de.lyca.dagny.runtime.transform.RuleBook;
 import de.lyca.dagny.runtime.transform.StaticContext;
@@ -484,5 +487,187 @@ class KeyRuntimeIndexTest {
         Sequence ewiY = KeyRuntime.lookupElementWithId(ctrl, store, 0, StringValue.of("y"), null);
         assertThat(ewiY.size()).isEqualTo(1);
         assertThat(store.getLocalName(((NodeItem) ewiY.head()).nodeId())).isEqualTo("b");
+    }
+
+    @Test
+    void preFiltersByNodeKindAndFingerprintAndShortCircuitsMissingNames() {
+        FlatNodeStore store = buildSampleStore();
+        AtomicInteger simpleMatchCalls = new AtomicInteger();
+        AtomicInteger simpleUseCalls = new AtomicInteger();
+
+        // 1. Simple element match + simple @code use bypasses matches() and evaluateUse() completely
+        KeyDefinition simpleDef = new KeyDefinition() {
+            @Override public String name() { return "simple"; }
+            @Override public String match() { return "item"; }
+            @Override public String use() { return "@code"; }
+            @Override public boolean composite() { return false; }
+            @Override public String collation() { return null; }
+            @Override public boolean hasSequenceConstructor() { return false; }
+            @Override public byte targetNodeKind() { return NodeKind.ELEMENT; }
+            @Override public String targetNameUri() { return ""; }
+            @Override public String targetLocalName() { return "item"; }
+            @Override public boolean isSimpleNameMatch() { return true; }
+            @Override public String simpleUseAttributeUri() { return ""; }
+            @Override public String simpleUseAttributeLocalName() { return "code"; }
+            @Override public boolean matches(NodeStore s, int node, Controller ctrl) {
+                simpleMatchCalls.incrementAndGet();
+                return false;
+            }
+            @Override public Sequence evaluateUse(NodeStore s, int node, Controller ctrl) {
+                simpleUseCalls.incrementAndGet();
+                return Sequence.empty();
+            }
+        };
+
+        // 2. Complex predicate match only invokes matches() for <item> elements (3 total), never root/branch/attr/text
+        AtomicInteger predMatchCalls = new AtomicInteger();
+        KeyDefinition predDef = new KeyDefinition() {
+            @Override public String name() { return "pred"; }
+            @Override public String match() { return "item[@code='alpha']"; }
+            @Override public String use() { return "@code"; }
+            @Override public boolean composite() { return false; }
+            @Override public String collation() { return null; }
+            @Override public boolean hasSequenceConstructor() { return false; }
+            @Override public byte targetNodeKind() { return NodeKind.ELEMENT; }
+            @Override public String targetNameUri() { return ""; }
+            @Override public String targetLocalName() { return "item"; }
+            @Override public boolean isSimpleNameMatch() { return false; }
+            @Override public String simpleUseAttributeUri() { return ""; }
+            @Override public String simpleUseAttributeLocalName() { return "code"; }
+            @Override public boolean matches(NodeStore s, int node, Controller ctrl) {
+                predMatchCalls.incrementAndGet();
+                return "alpha".equals(s.getAttribute(node, "code"));
+            }
+        };
+
+        // 3. Missing element name short-circuits in O(1) with 0 match calls
+        AtomicInteger missingElemCalls = new AtomicInteger();
+        KeyDefinition missingElemDef = new KeyDefinition() {
+            @Override public String name() { return "missing-elem"; }
+            @Override public String match() { return "ghost"; }
+            @Override public String use() { return "@code"; }
+            @Override public boolean composite() { return false; }
+            @Override public String collation() { return null; }
+            @Override public boolean hasSequenceConstructor() { return false; }
+            @Override public byte targetNodeKind() { return NodeKind.ELEMENT; }
+            @Override public String targetNameUri() { return ""; }
+            @Override public String targetLocalName() { return "ghost"; }
+            @Override public boolean matches(NodeStore s, int node, Controller ctrl) {
+                missingElemCalls.incrementAndGet();
+                return true;
+            }
+        };
+
+        // 4. Missing use attribute name short-circuits in O(1) with 0 match calls
+        AtomicInteger missingAttrCalls = new AtomicInteger();
+        KeyDefinition missingAttrDef = new KeyDefinition() {
+            @Override public String name() { return "missing-attr"; }
+            @Override public String match() { return "item"; }
+            @Override public String use() { return "@nonexistent"; }
+            @Override public boolean composite() { return false; }
+            @Override public String collation() { return null; }
+            @Override public boolean hasSequenceConstructor() { return false; }
+            @Override public byte targetNodeKind() { return NodeKind.ELEMENT; }
+            @Override public String targetNameUri() { return ""; }
+            @Override public String targetLocalName() { return "item"; }
+            @Override public String simpleUseAttributeUri() { return ""; }
+            @Override public String simpleUseAttributeLocalName() { return "nonexistent"; }
+            @Override public boolean matches(NodeStore s, int node, Controller ctrl) {
+                missingAttrCalls.incrementAndGet();
+                return true;
+            }
+        };
+
+        Controller ctrl = new Controller();
+        ctrl.setCurrentKeys(List.of(simpleDef, predDef, missingElemDef, missingAttrDef));
+
+        Sequence simpleAlpha = KeyRuntime.lookupKey(ctrl, store, 0, StringValue.of("simple"), StringValue.of("alpha"), null);
+        assertThat(simpleAlpha.size()).isEqualTo(2);
+        assertThat(simpleAlpha.itemAt(0).stringValue()).isEqualTo("one");
+        assertThat(simpleAlpha.itemAt(1).stringValue()).isEqualTo("three");
+        assertThat(simpleMatchCalls.get()).isZero();
+        assertThat(simpleUseCalls.get()).isZero();
+
+        Sequence predAlpha = KeyRuntime.lookupKey(ctrl, store, 0, StringValue.of("pred"), StringValue.of("alpha"), null);
+        assertThat(predAlpha.size()).isEqualTo(2);
+        assertThat(predMatchCalls.get()).isEqualTo(3);
+
+        assertThat(KeyRuntime.lookupKey(ctrl, store, 0, StringValue.of("missing-elem"), StringValue.of("alpha"), null).isEmpty()).isTrue();
+        assertThat(missingElemCalls.get()).isZero();
+
+        assertThat(KeyRuntime.lookupKey(ctrl, store, 0, StringValue.of("missing-attr"), StringValue.of("alpha"), null).isEmpty()).isTrue();
+        assertThat(missingAttrCalls.get()).isZero();
+    }
+
+    @Test
+    void resolvesCompiledPatternAndUseIndicesOncePerBuildNotPerNode() {
+        FlatNodeStore store = buildSampleStore();
+        AtomicInteger patternIdxLookups = new AtomicInteger();
+        AtomicInteger xpathIdxLookups = new AtomicInteger();
+        AtomicInteger patternInvocations = new AtomicInteger();
+        AtomicInteger xpathInvocations = new AtomicInteger();
+
+        CompiledStylesheet stubCompiled = new CompiledStylesheet() {
+            @Override
+            public void transform(Controller controller, NodeStore s, String initialMode,
+                                  ExecutionEntry entry, String initialTemplate, XmlSerializer serializer) {
+            }
+
+            @Override
+            public int compiledPatternIndex(Object key) {
+                patternIdxLookups.incrementAndGet();
+                return 7;
+            }
+
+            @Override
+            public boolean invokeCompiledPattern(int index, Controller controller, NodeStore s, int contextNode) {
+                assertThat(index).isEqualTo(7);
+                patternInvocations.incrementAndGet();
+                return "alpha".equals(s.getAttribute(contextNode, "code"));
+            }
+
+            @Override
+            public int compiledXPathIndex(Object key, int slot) {
+                xpathIdxLookups.incrementAndGet();
+                return 11;
+            }
+
+            @Override
+            public Sequence invokeCompiledXPath(int index, Controller controller, NodeStore s, int contextNode) {
+                assertThat(index).isEqualTo(11);
+                xpathInvocations.incrementAndGet();
+                return StringValue.of(s.getStringValue(contextNode));
+            }
+        };
+
+        KeyDefinition def = new KeyDefinition() {
+            @Override public String name() { return "compiled-key"; }
+            @Override public String match() { return "item[@code='alpha']"; }
+            @Override public String use() { return "string(.)"; }
+            @Override public boolean composite() { return false; }
+            @Override public String collation() { return null; }
+            @Override public boolean hasSequenceConstructor() { return false; }
+            @Override public byte targetNodeKind() { return NodeKind.ELEMENT; }
+            @Override public String targetNameUri() { return ""; }
+            @Override public String targetLocalName() { return "item"; }
+            @Override public int resolveCompiledPatternIndex(CompiledStylesheet c) {
+                return c.compiledPatternIndex(this);
+            }
+            @Override public int resolveCompiledUseXPathIndex(CompiledStylesheet c) {
+                return c.compiledXPathIndex(this, 0);
+            }
+        };
+
+        Controller ctrl = new Controller();
+        ctrl.setActiveCompiledStylesheet(stubCompiled);
+        ctrl.setCurrentKeys(List.of(def));
+
+        Sequence hit = KeyRuntime.lookupKey(ctrl, store, 0, StringValue.of("compiled-key"), StringValue.of("three"), null);
+        assertThat(hit.size()).isEqualTo(1);
+        assertThat(hit.head().stringValue()).isEqualTo("three");
+        assertThat(patternIdxLookups.get()).isEqualTo(1);
+        assertThat(xpathIdxLookups.get()).isEqualTo(1);
+        assertThat(patternInvocations.get()).isEqualTo(3);
+        assertThat(xpathInvocations.get()).isEqualTo(2);
     }
 }

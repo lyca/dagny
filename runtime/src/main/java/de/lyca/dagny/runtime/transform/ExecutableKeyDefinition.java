@@ -76,6 +76,55 @@ public final class ExecutableKeyDefinition implements KeyDefinition {
     }
 
     @Override
+    public byte targetNodeKind() {
+        return delegate.targetNodeKind();
+    }
+
+    @Override
+    public String targetNameUri() {
+        return delegate.targetNameUri();
+    }
+
+    @Override
+    public String targetLocalName() {
+        return delegate.targetLocalName();
+    }
+
+    @Override
+    public boolean isSimpleNameMatch() {
+        return delegate.isSimpleNameMatch();
+    }
+
+    @Override
+    public String simpleUseAttributeUri() {
+        return bodyIndex >= 0 ? null : delegate.simpleUseAttributeUri();
+    }
+
+    @Override
+    public String simpleUseAttributeLocalName() {
+        return bodyIndex >= 0 ? null : delegate.simpleUseAttributeLocalName();
+    }
+
+    @Override
+    public int resolveCompiledPatternIndex(CompiledStylesheet compiledStylesheet) {
+        return delegate.resolveCompiledPatternIndex(compiledStylesheet);
+    }
+
+    @Override
+    public int resolveCompiledUseXPathIndex(CompiledStylesheet compiledStylesheet) {
+        return bodyIndex >= 0 ? -1 : delegate.resolveCompiledUseXPathIndex(compiledStylesheet);
+    }
+
+    @Override
+    public int resolveCompiledUseBodyIndex(CompiledStylesheet compiledStylesheet) {
+        if (bodyIndex >= 0 && compiledStylesheet != null
+                && (this.compiled == null || this.compiled == compiledStylesheet)) {
+            return bodyIndex;
+        }
+        return delegate.resolveCompiledUseBodyIndex(compiledStylesheet);
+    }
+
+    @Override
     public Sequence evaluateUse(NodeStore store, int node, Controller ctrl) {
         if (bodyIndex >= 0) {
             Controller effCtrl = ctrl != null ? ctrl : TransformRuntime.getController();
