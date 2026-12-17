@@ -7,6 +7,8 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.StringWriter;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -524,5 +526,61 @@ class FlatNodeStoreTest {
         assertThat(attrStore.getLocalName(0)).isEqualTo("attr");
         assertThat(attrStore.getUri(0)).isEqualTo("urn:example");
         assertThat(attrStore.getStringValue(0)).isEmpty();
+    }
+
+    @Test
+    void testSparseEmptyNamespaceArraysAndImplicitXmlNamespace() {
+        FlatNodeStoreBuilder builder = FlatNodeStore.builder();
+        builder.startDocument();
+        int root = builder.startElement("root");
+        int child = builder.startElement("child");
+        builder.addText("body");
+        builder.endElement();
+        builder.endElement();
+        builder.endDocument();
+
+        FlatNodeStore store = builder.build();
+
+        assertThat(store.getNsDeclStart()).isEmpty();
+        assertThat(store.getNsDeclCount()).isEmpty();
+        assertThat(store.getNsPrefixCodes()).isEmpty();
+        assertThat(store.getNsUriCodes()).isEmpty();
+
+        assertThat(store.getNsDeclStart(root)).isEqualTo(-1);
+        assertThat(store.getNsDeclCount(root)).isEqualTo(0);
+        assertThat(store.getNsDeclStart(child)).isEqualTo(-1);
+        assertThat(store.getNsDeclCount(child)).isEqualTo(0);
+        assertThat(store.hasDeclaredNamespaces(root)).isFalse();
+        assertThat(store.lookupNamespaceUri(child, "foo")).isNull();
+        assertThat(store.getInScopeNamespaces(child)).isEmpty();
+
+        List<String> virtualNs = new ArrayList<>();
+        store.iterateNamespaces(child, nsId -> virtualNs.add(store.getLocalName(nsId) + "=" + store.getStringValue(nsId)));
+        assertThat(virtualNs).containsExactly("xml=http://www.w3.org/XML/1998/namespace");
+    }
+
+    @Test
+    void testBuilderCannotBeReusedAfterBuildAndHighUtilizationAdoptsArrays() {
+        FlatNodeStoreBuilder builder = new FlatNodeStoreBuilder(new NamePool(), 256);
+        builder.startDocument();
+        int root = builder.startElement("root");
+        // 2 + 100*2 = 202 nodes in capacity 256 (>= 2/3 utilization -> adopts arrays without trim copy)
+        for (int i = 0; i < 100; i++) {
+            builder.startElement("item");
+            builder.addText("value-" + i);
+            builder.endElement();
+        }
+        builder.endElement();
+        builder.endDocument();
+
+        FlatNodeStore store = builder.build();
+        assertThat(store.nodeCount()).isEqualTo(202);
+        assertThat(store.getLocalName(root)).isEqualTo("root");
+        assertThat(store.getStringValue(store.nodeCount() - 1)).isEqualTo("value-99");
+        assertThatThrownBy(() -> store.getNodeKind(store.nodeCount()))
+                .isInstanceOf(IndexOutOfBoundsException.class);
+
+        assertThatThrownBy(builder::build).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> builder.startElement("extra")).isInstanceOf(IllegalStateException.class);
     }
 }

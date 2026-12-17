@@ -20,6 +20,7 @@ import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 import java.io.BufferedInputStream;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.Reader;
@@ -121,11 +122,20 @@ public final class XmlTreeLoader {
         return this;
     }
 
+    private FlatNodeStoreBuilder newFlatBuilder(long estimatedBytes) {
+        if (estimatedBytes <= 0L) {
+            return new FlatNodeStoreBuilder(namePool);
+        }
+        int initNodes = (int) Math.min(1_048_576L, Math.max(256L, estimatedBytes / 16L));
+        int initChars = (int) Math.min(16_777_216L, Math.max(1024L, (estimatedBytes * 2L) / 3L));
+        return new FlatNodeStoreBuilder(namePool, initNodes, initChars);
+    }
+
     private NodeStoreBuilder selectBuilder(long estimatedBytes) {
         if (offheapThresholdBytes >= 0 && estimatedBytes >= offheapThresholdBytes) {
             return new MemorySegmentNodeStoreBuilder(namePool);
         }
-        return new FlatNodeStoreBuilder(namePool);
+        return newFlatBuilder(estimatedBytes);
     }
 
     private NodeStoreBuilder selectStreamBuilder() {
@@ -166,10 +176,11 @@ public final class XmlTreeLoader {
     }
 
     public FlatNodeStore load(InputStream inputStream, WhitespaceFilter filter, String systemId) throws XMLStreamException {
+        long estimatedBytes = (inputStream instanceof ByteArrayInputStream bais) ? bais.available() : -1L;
         XMLStreamReader2 sr = systemId != null
                 ? (XMLStreamReader2) inputFactory.createXMLStreamReader(systemId, inputStream)
                 : (XMLStreamReader2) inputFactory.createXMLStreamReader(inputStream);
-        return load(sr, filter, systemId);
+        return (FlatNodeStore) loadWithBuilder(sr, filter, systemId, systemId, systemId, newFlatBuilder(estimatedBytes));
     }
 
     public FlatNodeStore load(Path path) throws IOException, XMLStreamException {
@@ -181,11 +192,12 @@ public final class XmlTreeLoader {
     }
 
     public FlatNodeStore load(Path path, WhitespaceFilter filter, String documentUri) throws IOException, XMLStreamException {
+        long size = Files.size(path);
         try (InputStream in = new BufferedInputStream(Files.newInputStream(path))) {
             String fileUri = path.toUri().toASCIIString();
             XMLStreamReader2 sr = (XMLStreamReader2) inputFactory.createXMLStreamReader(fileUri, in);
             String effUri = (documentUri != null && !documentUri.isEmpty()) ? documentUri : fileUri;
-            return load(sr, filter, effUri, effUri, fileUri);
+            return (FlatNodeStore) loadWithBuilder(sr, filter, effUri, effUri, fileUri, newFlatBuilder(size));
         }
     }
 

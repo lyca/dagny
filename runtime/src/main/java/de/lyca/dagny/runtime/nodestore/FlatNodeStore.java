@@ -68,7 +68,8 @@ public final class FlatNodeStore implements NodeStore {
     private static final int[] SINGLE_NULL_NODE_ARRAY = { NULL_NODE };
     private static final int[] SINGLE_ZERO_ARRAY = { 0 };
     private static final int[] DOUBLE_ZERO_ARRAY = { 0, 0 };
-    private static final int[] EMPTY_INT_ARRAY = new int[0];
+    static final int[] EMPTY_INT_ARRAY = new int[0];
+    static final char[] EMPTY_CHAR_ARRAY = new char[0];
     private static final byte[] SINGLE_KIND_TEXT = { NodeKind.TEXT };
     private static final byte[] SINGLE_KIND_ATTRIBUTE = { NodeKind.ATTRIBUTE };
     private static final byte[] SINGLE_KIND_NAMESPACE = { NodeKind.NAMESPACE };
@@ -127,10 +128,10 @@ public final class FlatNodeStore implements NodeStore {
         this.nameCode = Objects.requireNonNull(nameCode);
         this.textOffset = Objects.requireNonNull(textOffset);
         this.subtreeEnd = Objects.requireNonNull(subtreeEnd);
-        this.nsDeclStart = Objects.requireNonNull(nsDeclStart);
-        this.nsDeclCount = Objects.requireNonNull(nsDeclCount);
-        this.nsPrefixCodes = Objects.requireNonNull(nsPrefixCodes);
-        this.nsUriCodes = Objects.requireNonNull(nsUriCodes);
+        this.nsDeclStart = nsDeclStart != null ? nsDeclStart : EMPTY_INT_ARRAY;
+        this.nsDeclCount = nsDeclCount != null ? nsDeclCount : EMPTY_INT_ARRAY;
+        this.nsPrefixCodes = nsPrefixCodes != null ? nsPrefixCodes : EMPTY_INT_ARRAY;
+        this.nsUriCodes = nsUriCodes != null ? nsUriCodes : EMPTY_INT_ARRAY;
         this.textBuffer = textBuffer;
         this.namePool = Objects.requireNonNull(namePool);
         this.nodeCount = nodeCount;
@@ -157,8 +158,8 @@ public final class FlatNodeStore implements NodeStore {
             @Override public int nodeCount() { return nodeCount; }
             @Override public byte nodeKind(int nodeId) { return nodeKind[nodeId]; }
             @Override public int parent(int nodeId) { return parent[nodeId]; }
-            @Override public int nsDeclStart(int elemId) { return nsDeclStart[elemId]; }
-            @Override public int nsDeclCount(int elemId) { return nsDeclCount[elemId]; }
+            @Override public int nsDeclStart(int elemId) { return nsDeclStart.length == 0 ? -1 : nsDeclStart[elemId]; }
+            @Override public int nsDeclCount(int elemId) { return nsDeclCount.length == 0 ? 0 : nsDeclCount[elemId]; }
             @Override public int nsPrefixCode(int declIdx) { return nsPrefixCodes[declIdx]; }
             @Override public int nsUriCode(int declIdx) { return nsUriCodes[declIdx]; }
         };
@@ -293,7 +294,7 @@ public final class FlatNodeStore implements NodeStore {
         return new FlatNodeStore(
                 SINGLE_NULL_NODE_ARRAY, SINGLE_NULL_NODE_ARRAY, SINGLE_NULL_NODE_ARRAY,
                 kindArr, nameArr, offsets, SINGLE_ZERO_ARRAY,
-                SINGLE_ZERO_ARRAY, SINGLE_ZERO_ARRAY, EMPTY_INT_ARRAY, EMPTY_INT_ARRAY,
+                EMPTY_INT_ARRAY, EMPTY_INT_ARRAY, EMPTY_INT_ARRAY, EMPTY_INT_ARRAY,
                 buf, resolvedPool, 1
         );
     }
@@ -489,25 +490,27 @@ public final class FlatNodeStore implements NodeStore {
     public int getNsDeclStart(int elemId) {
         if (isVirtualNamespace(elemId)) return -1;
         checkNodeId(elemId);
-        return nsDeclStart[elemId];
+        return nsDeclStart.length == 0 ? -1 : nsDeclStart[elemId];
     }
 
     public int getNsDeclCount(int elemId) {
         if (isVirtualNamespace(elemId)) return 0;
         checkNodeId(elemId);
-        return nsDeclCount[elemId];
+        return nsDeclCount.length == 0 ? 0 : nsDeclCount[elemId];
     }
 
     @Override
     public boolean hasDeclaredNamespaces(int elemId) {
         return elemId >= 0 && !isVirtualNamespace(elemId) && elemId < nodeCount
-                && nsPrefixCodes.length > 0 && nodeKind[elemId] == NodeKind.ELEMENT && nsDeclCount[elemId] > 0;
+                && nsPrefixCodes.length > 0 && nsDeclCount.length > 0
+                && nodeKind[elemId] == NodeKind.ELEMENT && nsDeclCount[elemId] > 0;
     }
 
     @Override
     public void forEachDeclaredNamespace(int elemId, BiConsumer<String, String> consumer) {
         if (elemId < 0 || isVirtualNamespace(elemId) || elemId >= nodeCount
-                || nsPrefixCodes.length == 0 || nodeKind[elemId] != NodeKind.ELEMENT) return;
+                || nsPrefixCodes.length == 0 || nsDeclCount.length == 0
+                || nodeKind[elemId] != NodeKind.ELEMENT) return;
         int count = nsDeclCount[elemId];
         if (count <= 0) return;
         int start = nsDeclStart[elemId];
@@ -526,7 +529,8 @@ public final class FlatNodeStore implements NodeStore {
 
     @Override
     public String lookupNamespaceUri(int nodeId, String prefix) {
-        if (nodeId < 0 || isVirtualNamespace(nodeId) || nodeId >= nodeCount || nsPrefixCodes.length == 0) return null;
+        if (nodeId < 0 || isVirtualNamespace(nodeId) || nodeId >= nodeCount
+                || nsPrefixCodes.length == 0 || nsDeclCount.length == 0) return null;
         int targetCode = namePool.findPrefixCode(prefix != null ? prefix : "");
         if (targetCode < 0) return null;
         for (int curr = nodeId; curr != NULL_NODE; curr = parent[curr]) {
@@ -545,7 +549,8 @@ public final class FlatNodeStore implements NodeStore {
 
     @Override
     public Map<String, String> getInScopeNamespaces(int nodeId) {
-        if (nodeId == NULL_NODE || nodeId < 0 || isVirtualNamespace(nodeId) || nodeId >= nodeCount || nsPrefixCodes.length == 0) {
+        if (nodeId == NULL_NODE || nodeId < 0 || isVirtualNamespace(nodeId) || nodeId >= nodeCount
+                || nsPrefixCodes.length == 0 || nsDeclCount.length == 0) {
             return Map.of();
         }
         Map<String, String> inScope = null;
