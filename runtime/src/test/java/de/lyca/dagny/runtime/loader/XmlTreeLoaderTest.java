@@ -230,4 +230,97 @@ class XmlTreeLoaderTest {
         assertThat(store.getNodeKind(pi)).isEqualTo(NodeKind.PROCESSING_INSTRUCTION);
         assertThat(store.getLineNumber(pi)).isEqualTo(5);
     }
+
+    @Test
+    void testDeepNestingAndXmlSpaceInheritanceWithWhitespaceFilter() throws Exception {
+        int depth = 80;
+        StringBuilder sb = new StringBuilder();
+        sb.append("<root>");
+        for (int i = 0; i < depth; i++) {
+            sb.append("   <lvl");
+            if (i == 40) {
+                sb.append(" xml:space=\"preserve\"");
+            } else if (i == 70) {
+                sb.append(" xml:space=\"default\"");
+            }
+            sb.append(">");
+        }
+        sb.append("   ");
+        for (int i = 0; i < depth; i++) {
+            sb.append("</lvl>");
+        }
+        sb.append("</root>");
+
+        WhitespaceFilter stripAll = (uri, local) -> true;
+        FlatNodeStore store = new XmlTreeLoader().load(new StringReader(sb.toString()), stripAll);
+
+        int curr = store.getFirstChild(store.getDocumentNode());
+        for (int i = 0; i < depth; i++) {
+            int child = store.getFirstChild(curr);
+            if (i > 40 && i <= 70) {
+                // Inside xml:space="preserve", whitespace-only text node is preserved
+                assertThat(store.getNodeKind(child)).isEqualTo(NodeKind.TEXT);
+                assertThat(store.getStringValue(child)).isEqualTo("   ");
+                curr = store.getNextSibling(child);
+            } else {
+                // Outside xml:space="preserve" (or reset to "default"), whitespace-only text is stripped
+                assertThat(store.getNodeKind(child)).isEqualTo(NodeKind.ELEMENT);
+                curr = child;
+            }
+        }
+        // Deepest element is under xml:space="default", so its whitespace-only text is stripped
+        assertThat(store.getFirstChild(curr)).isEqualTo(NodeStore.NULL_NODE);
+    }
+
+    @Test
+    void testCdataFlaggingDirectAndStrippedPaths() throws Exception {
+        String xml = "<root><pure><![CDATA[raw]]></pure><mixed><![CDATA[a]]>b</mixed><rev>a<![CDATA[b]]></rev></root>";
+
+        for (WhitespaceFilter filter : new WhitespaceFilter[] { null, (uri, local) -> true }) {
+            FlatNodeStore store = new XmlTreeLoader().load(new StringReader(xml), filter);
+            int root = store.getFirstChild(store.getDocumentNode());
+            int pure = store.getFirstChild(root);
+            int mixed = store.getNextSibling(pure);
+            int rev = store.getNextSibling(mixed);
+
+            int pureText = store.getFirstChild(pure);
+            assertThat(store.getStringValue(pureText)).isEqualTo("raw");
+            assertThat(store.isCdata(pureText)).isTrue();
+
+            int mixedText = store.getFirstChild(mixed);
+            assertThat(store.getStringValue(mixedText)).isEqualTo("ab");
+            assertThat(store.isCdata(mixedText)).isFalse();
+
+            int revText = store.getFirstChild(rev);
+            assertThat(store.getStringValue(revText)).isEqualTo("ab");
+            assertThat(store.isCdata(revText)).isFalse();
+        }
+    }
+
+    @Test
+    void testExternalEntityBaseUriWithoutSourceLocations(@TempDir Path tempDir) throws Exception {
+        Path subDir = Files.createDirectories(tempDir.resolve("sub"));
+        Path extEntity = subDir.resolve("part.xml");
+        Files.writeString(extEntity, "<included><?ext-pi data?>hello</included>", StandardCharsets.UTF_8);
+
+        Path mainXml = tempDir.resolve("main.xml");
+        Files.writeString(mainXml, """
+                <!DOCTYPE root [
+                    <!ENTITY part SYSTEM "sub/part.xml">
+                ]>
+                <root>&part;</root>
+                """, StandardCharsets.UTF_8);
+
+        XmlTreeLoader loader = new XmlTreeLoader();
+        assertThat(loader.isTrackSourceLocations()).isFalse();
+        FlatNodeStore store = loader.load(mainXml);
+
+        int root = store.getFirstChild(store.getDocumentNode());
+        int included = store.getFirstChild(root);
+        int pi = store.getFirstChild(included);
+
+        assertThat(store.getBaseUri(root)).endsWith("/main.xml");
+        assertThat(store.getBaseUri(included)).endsWith("/sub/part.xml");
+        assertThat(store.getBaseUri(pi)).endsWith("/sub/part.xml");
+    }
 }

@@ -41,6 +41,8 @@ public interface NodeStoreBuilder extends AutoCloseable {
 
     int addText(CharSequence text, int line, int column, boolean isCdata);
 
+    int addText(char[] ch, int start, int length, int line, int column, boolean isCdata);
+
     int addComment(CharSequence text, int line, int column);
 
     int addProcessingInstruction(String target, CharSequence data, int line, int column);

@@ -251,6 +251,15 @@ public final class MemorySegmentNodeStoreBuilder implements NodeStoreBuilder {
         }
     }
 
+    private void appendChars(char[] ch, int start, int length) {
+        if (length <= 0) {
+            return;
+        }
+        ensureTextCapacity(length);
+        MemorySegment.copy(ch, start, textBuffer, ValueLayout.JAVA_CHAR, ((long) textLength) << 1, length);
+        textLength += length;
+    }
+
     private void pushStack(int parentId) {
         stackTop++;
         if (stackTop >= parentStack.length) {
@@ -464,6 +473,44 @@ public final class MemorySegmentNodeStoreBuilder implements NodeStoreBuilder {
             return prevChild;
         }
         int textId = initLeafChild(NodeKind.TEXT, NamePool.NULL_NAME, line, column, text);
+        if (isCdata) {
+            if (cdataNodes == null) {
+                cdataNodes = new BitSet();
+            }
+            cdataNodes.set(textId);
+        }
+        return textId;
+    }
+
+    @Override
+    public int addText(char[] ch, int start, int length, int line, int column, boolean isCdata) {
+        if (length <= 0) {
+            return NodeStore.NULL_NODE;
+        }
+        if (stackTop < 0) {
+            startDocument();
+        }
+        int prevChild = lastChildStack[stackTop];
+        if (prevChild != NodeStore.NULL_NODE && getByte(nodeKind, prevChild) == NodeKind.TEXT) {
+            appendChars(ch, start, length);
+            if (!isCdata && cdataNodes != null) {
+                cdataNodes.clear(prevChild);
+            }
+            return prevChild;
+        }
+        ensureCapacity();
+        int textId = nodeCount++;
+        setByte(nodeKind, textId, NodeKind.TEXT);
+        setInt(nameCode, textId, NamePool.NULL_NAME);
+        setInt(parent, textId, parentStack[stackTop]);
+        setInt(subtreeEnd, textId, textId);
+        recordLocation(textId, line, column);
+        setInt(textOffset, textId, textLength);
+        appendChars(ch, start, length);
+        if (prevChild != NodeStore.NULL_NODE) {
+            setInt(prevSibling, textId, prevChild);
+        }
+        lastChildStack[stackTop] = textId;
         if (isCdata) {
             if (cdataNodes == null) {
                 cdataNodes = new BitSet();

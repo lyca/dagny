@@ -98,6 +98,10 @@ public final class DtdMetadata {
         return elementOnlyNames != null && qname != null && elementOnlyNames.contains(qname);
     }
 
+    public boolean hasElementOnlyNames() {
+        return elementOnlyNames != null && !elementOnlyNames.isEmpty();
+    }
+
     public boolean isEmpty() {
         return !hasAttributeTypes() && !hasUnparsedEntities();
     }

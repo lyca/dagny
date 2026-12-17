@@ -25,7 +25,7 @@ import java.io.InputStream;
 import java.io.Reader;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -47,15 +47,8 @@ public final class XmlTreeLoader {
     private long offheapThresholdBytes = Long.getLong("dagny.nodestore.offheap.thresholdBytes", DEFAULT_OFFHEAP_THRESHOLD_BYTES);
     private boolean sharedOffheapArena;
 
-    private static class ElementContext {
-        final boolean preserveSpace;
-        final boolean stripChildren;
-
-        ElementContext(boolean preserveSpace, boolean stripChildren) {
-            this.preserveSpace = preserveSpace;
-            this.stripChildren = stripChildren;
-        }
-    }
+    private static final byte CTX_PRESERVE_SPACE = 1;
+    private static final byte CTX_STRIP_CHILDREN = 2;
 
     public XmlTreeLoader() {
         this(NamePool.getDefault(), false, XmlSecurityPolicy.DEFAULT);
@@ -257,47 +250,56 @@ public final class XmlTreeLoader {
             }
             builder.startDocument();
 
-            ArrayDeque<ElementContext> elementStack = new ArrayDeque<>();
-            StringBuilder textBuffer = new StringBuilder();
+            byte[] contextStack = new byte[64];
+            int contextDepth = 0;
+            StringBuilder textBuffer = null;
             int textLine = -1;
             int textCol = -1;
             boolean hasRegularText = false;
             boolean hasCdata = false;
-            String rootNormSysId = normalizeFileUri(parserSystemId != null ? parserSystemId : (baseUri != null ? baseUri : documentUri));
+            boolean inDirectText = false;
+            String rootNormSysId = null;
+            boolean rootNormSysIdInit = false;
             Map<Integer, String> entityBaseUris = null;
             DtdMetadata dtdMetadata = null;
+            boolean hasDtd = false;
 
             try {
                 while (reader.hasNext()) {
                     int eventType = reader.next();
                     switch (eventType) {
                         case XMLStreamConstants.START_ELEMENT -> {
-                            flushText(builder, textBuffer, elementStack, textLine, textCol, hasCdata && !hasRegularText);
+                            flushText(builder, textBuffer, contextStack, contextDepth, textLine, textCol, hasCdata && !hasRegularText);
                             textLine = -1;
                             textCol = -1;
                             hasRegularText = false;
                             hasCdata = false;
+                            inDirectText = false;
 
                             int elemLine = -1;
                             int elemCol = -1;
-                            Location loc = reader.getLocation();
-                            String elemSysId = loc != null ? loc.getSystemId() : null;
-                            if (trackSourceLocations && loc != null) {
-                                elemLine = loc.getLineNumber();
-                                elemCol = loc.getColumnNumber();
+                            String elemSysId = null;
+                            if (trackSourceLocations || hasDtd) {
+                                Location loc = reader.getLocation();
+                                if (loc != null) {
+                                    elemSysId = loc.getSystemId();
+                                    if (trackSourceLocations) {
+                                        elemLine = loc.getLineNumber();
+                                        elemCol = loc.getColumnNumber();
+                                    }
+                                }
                             }
 
                             String prefix = reader.getPrefix();
                             String uri = reader.getNamespaceURI();
                             String localName = reader.getLocalName();
 
-                            boolean parentPreserve = !elementStack.isEmpty() && elementStack.peek().preserveSpace;
+                            boolean parentPreserve = contextDepth > 0 && (contextStack[contextDepth - 1] & CTX_PRESERVE_SPACE) != 0;
                             boolean preserve = parentPreserve;
                             int attrCount = reader.getAttributeCount();
                             for (int i = 0; i < attrCount; i++) {
-                                String aPrefix = reader.getAttributePrefix(i);
-                                String aLocalName = reader.getAttributeLocalName(i);
-                                if ("xml".equals(aPrefix) && "space".equals(aLocalName)) {
+                                if ("xml".equals(reader.getAttributePrefix(i))
+                                        && "space".equals(reader.getAttributeLocalName(i))) {
                                     String val = reader.getAttributeValue(i);
                                     if ("preserve".equals(val)) {
                                         preserve = true;
@@ -307,13 +309,28 @@ public final class XmlTreeLoader {
                                 }
                             }
 
-                            String rawQName = (prefix != null && !prefix.isEmpty()) ? prefix + ":" + localName : localName;
-                            boolean dtdStrip = !preserve && dtdMetadata != null && dtdMetadata.isElementOnly(rawQName);
-                            boolean strip = (!preserve && filter != null && filter.shouldStrip(uri != null ? uri : "", localName)) || dtdStrip;
-                            elementStack.push(new ElementContext(preserve, strip));
+                            boolean dtdStrip = false;
+                            if (!preserve && dtdMetadata != null && dtdMetadata.hasElementOnlyNames()) {
+                                String rawQName = (prefix != null && !prefix.isEmpty())
+                                        ? prefix + ":" + localName
+                                        : localName;
+                                dtdStrip = dtdMetadata.isElementOnly(rawQName);
+                            }
+                            boolean strip = (!preserve && filter != null
+                                    && filter.shouldStrip(uri != null ? uri : "", localName)) || dtdStrip;
+                            if (contextDepth == contextStack.length) {
+                                contextStack = Arrays.copyOf(contextStack, contextStack.length * 2);
+                            }
+                            contextStack[contextDepth++] = (byte) ((preserve ? CTX_PRESERVE_SPACE : 0)
+                                    | (strip ? CTX_STRIP_CHILDREN : 0));
 
                             int elemId = builder.startElement(prefix, uri, localName, elemLine, elemCol);
                             if (elemSysId != null && !elemSysId.isEmpty()) {
+                                if (!rootNormSysIdInit) {
+                                    rootNormSysId = normalizeFileUri(parserSystemId != null
+                                            ? parserSystemId : (baseUri != null ? baseUri : documentUri));
+                                    rootNormSysIdInit = true;
+                                }
                                 String norm = normalizeFileUri(elemSysId);
                                 if (rootNormSysId == null) {
                                     rootNormSysId = norm;
@@ -346,13 +363,14 @@ public final class XmlTreeLoader {
                             }
                         }
                         case XMLStreamConstants.END_ELEMENT -> {
-                            flushText(builder, textBuffer, elementStack, textLine, textCol, hasCdata && !hasRegularText);
+                            flushText(builder, textBuffer, contextStack, contextDepth, textLine, textCol, hasCdata && !hasRegularText);
                             textLine = -1;
                             textCol = -1;
                             hasRegularText = false;
                             hasCdata = false;
-                            if (!elementStack.isEmpty()) {
-                                elementStack.pop();
+                            inDirectText = false;
+                            if (contextDepth > 0) {
+                                contextDepth--;
                             }
                             builder.endElement();
                         }
@@ -361,15 +379,34 @@ public final class XmlTreeLoader {
                             int start = reader.getTextStart();
                             int length = reader.getTextLength();
                             if (length > 0) {
-                                hasRegularText = true;
-                                if (trackSourceLocations && textBuffer.isEmpty()) {
-                                    Location loc = reader.getLocation();
-                                    if (loc != null) {
-                                        textLine = loc.getLineNumber();
-                                        textCol = loc.getColumnNumber();
+                                boolean stripChildren = contextDepth > 0
+                                        && (contextStack[contextDepth - 1] & CTX_STRIP_CHILDREN) != 0;
+                                if (!stripChildren) {
+                                    int line = -1;
+                                    int col = -1;
+                                    if (trackSourceLocations && !inDirectText) {
+                                        Location loc = reader.getLocation();
+                                        if (loc != null) {
+                                            line = loc.getLineNumber();
+                                            col = loc.getColumnNumber();
+                                        }
                                     }
+                                    builder.addText(textChars, start, length, line, col, false);
+                                    inDirectText = true;
+                                } else {
+                                    hasRegularText = true;
+                                    if (textBuffer == null) {
+                                        textBuffer = new StringBuilder(Math.max(64, length));
+                                    }
+                                    if (trackSourceLocations && textBuffer.isEmpty()) {
+                                        Location loc = reader.getLocation();
+                                        if (loc != null) {
+                                            textLine = loc.getLineNumber();
+                                            textCol = loc.getColumnNumber();
+                                        }
+                                    }
+                                    textBuffer.append(textChars, start, length);
                                 }
-                                textBuffer.append(textChars, start, length);
                             }
                         }
                         case XMLStreamConstants.CDATA -> {
@@ -377,26 +414,46 @@ public final class XmlTreeLoader {
                             int start = reader.getTextStart();
                             int length = reader.getTextLength();
                             if (length > 0) {
-                                hasCdata = true;
-                                if (trackSourceLocations && textBuffer.isEmpty()) {
-                                    Location loc = reader.getLocation();
-                                    if (loc != null) {
-                                        textLine = loc.getLineNumber();
-                                        textCol = loc.getColumnNumber();
+                                boolean stripChildren = contextDepth > 0
+                                        && (contextStack[contextDepth - 1] & CTX_STRIP_CHILDREN) != 0;
+                                if (!stripChildren) {
+                                    int line = -1;
+                                    int col = -1;
+                                    if (trackSourceLocations && !inDirectText) {
+                                        Location loc = reader.getLocation();
+                                        if (loc != null) {
+                                            line = loc.getLineNumber();
+                                            col = loc.getColumnNumber();
+                                        }
                                     }
+                                    builder.addText(textChars, start, length, line, col, true);
+                                    inDirectText = true;
+                                } else {
+                                    hasCdata = true;
+                                    if (textBuffer == null) {
+                                        textBuffer = new StringBuilder(Math.max(64, length));
+                                    }
+                                    if (trackSourceLocations && textBuffer.isEmpty()) {
+                                        Location loc = reader.getLocation();
+                                        if (loc != null) {
+                                            textLine = loc.getLineNumber();
+                                            textCol = loc.getColumnNumber();
+                                        }
+                                    }
+                                    textBuffer.append(textChars, start, length);
                                 }
-                                textBuffer.append(textChars, start, length);
                             }
                         }
                         case XMLStreamConstants.COMMENT -> {
                             if (stripCommentsAndPis) {
                                 break;
                             }
-                            flushText(builder, textBuffer, elementStack, textLine, textCol, hasCdata && !hasRegularText);
+                            flushText(builder, textBuffer, contextStack, contextDepth, textLine, textCol, hasCdata && !hasRegularText);
                             textLine = -1;
                             textCol = -1;
                             hasRegularText = false;
                             hasCdata = false;
+                            inDirectText = false;
                             int cLine = -1;
                             int cCol = -1;
                             if (trackSourceLocations) {
@@ -413,41 +470,54 @@ public final class XmlTreeLoader {
                             if (stripCommentsAndPis) {
                                 break;
                             }
-                            flushText(builder, textBuffer, elementStack, textLine, textCol, hasCdata && !hasRegularText);
+                            flushText(builder, textBuffer, contextStack, contextDepth, textLine, textCol, hasCdata && !hasRegularText);
                             textLine = -1;
                             textCol = -1;
                             hasRegularText = false;
                             hasCdata = false;
+                            inDirectText = false;
                             int piLine = -1;
                             int piCol = -1;
-                            Location piLoc = reader.getLocation();
-                            String piSysId = piLoc != null ? piLoc.getSystemId() : null;
-                            if (trackSourceLocations) {
+                            String piSysId = null;
+                            if (trackSourceLocations || hasDtd) {
+                                Location piLoc = reader.getLocation();
                                 if (piLoc != null) {
-                                    piLine = piLoc.getLineNumber();
-                                    piCol = piLoc.getColumnNumber();
+                                    piSysId = piLoc.getSystemId();
+                                    if (trackSourceLocations) {
+                                        piLine = piLoc.getLineNumber();
+                                        piCol = piLoc.getColumnNumber();
+                                    }
                                 }
                             }
                             String target = reader.getPITarget();
                             String data = reader.getPIData();
                             int piId = builder.addProcessingInstruction(target, data, piLine, piCol);
-                            if (piSysId != null && !piSysId.isEmpty() && rootNormSysId != null) {
-                                String norm = normalizeFileUri(piSysId);
-                                if (!norm.equals(rootNormSysId)) {
-                                    if (entityBaseUris == null) entityBaseUris = new HashMap<>();
-                                    entityBaseUris.put(piId, piSysId);
+                            if (piSysId != null && !piSysId.isEmpty()) {
+                                if (!rootNormSysIdInit) {
+                                    rootNormSysId = normalizeFileUri(parserSystemId != null
+                                            ? parserSystemId : (baseUri != null ? baseUri : documentUri));
+                                    rootNormSysIdInit = true;
+                                }
+                                if (rootNormSysId != null) {
+                                    String norm = normalizeFileUri(piSysId);
+                                    if (!norm.equals(rootNormSysId)) {
+                                        if (entityBaseUris == null) entityBaseUris = new HashMap<>();
+                                        entityBaseUris.put(piId, piSysId);
+                                    }
                                 }
                             }
                         }
                         case XMLStreamConstants.END_DOCUMENT -> {
-                            flushText(builder, textBuffer, elementStack, textLine, textCol, hasCdata && !hasRegularText);
+                            flushText(builder, textBuffer, contextStack, contextDepth, textLine, textCol, hasCdata && !hasRegularText);
                             textLine = -1;
                             textCol = -1;
                             hasRegularText = false;
                             hasCdata = false;
+                            inDirectText = false;
                             builder.endDocument();
                         }
                         case XMLStreamConstants.DTD -> {
+                            hasDtd = true;
                             DtdMetadata parsed = DtdMetadata.fromWoodstoxDtd(reader, baseUri != null ? baseUri : documentUri);
                             if (dtdMetadata == null) {
                                 dtdMetadata = parsed != null ? parsed : new DtdMetadata();
@@ -493,11 +563,11 @@ public final class XmlTreeLoader {
     }
 
     private static void flushText(NodeStoreBuilder builder, StringBuilder textBuffer,
-                                  ArrayDeque<ElementContext> elementStack, int textLine, int textCol, boolean isCdata) {
-        if (!textBuffer.isEmpty()) {
-            boolean stripChildren = !elementStack.isEmpty() && elementStack.peek().stripChildren;
+                                  byte[] contextStack, int contextDepth, int textLine, int textCol, boolean isCdata) {
+        if (textBuffer != null && !textBuffer.isEmpty()) {
+            boolean stripChildren = contextDepth > 0 && (contextStack[contextDepth - 1] & CTX_STRIP_CHILDREN) != 0;
             if (!stripChildren || !isAllWhitespace(textBuffer)) {
-                builder.addText(textBuffer.toString(), textLine, textCol, isCdata);
+                builder.addText(textBuffer, textLine, textCol, isCdata);
             }
             textBuffer.setLength(0);
         }

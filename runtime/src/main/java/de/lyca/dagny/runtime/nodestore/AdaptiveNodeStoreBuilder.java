@@ -176,6 +176,17 @@ public final class AdaptiveNodeStoreBuilder implements NodeStoreBuilder {
     }
 
     @Override
+    public int addText(char[] ch, int start, int length, int line, int column, boolean isCdata) {
+        if (length <= 0) {
+            return NodeStore.NULL_NODE;
+        }
+        checkSpill(1, length, 0);
+        return offheap != null
+                ? offheap.addText(ch, start, length, line, column, isCdata)
+                : flat.addText(ch, start, length, line, column, isCdata);
+    }
+
+    @Override
     public int addComment(CharSequence text, int line, int column) {
         int len = text != null ? text.length() : 0;
         checkSpill(1, len, 0);

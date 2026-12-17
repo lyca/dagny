@@ -211,6 +211,24 @@ public final class FlatNodeStoreBuilder implements NodeStoreBuilder {
         }
     }
 
+    private void appendChars(CharSequence text) {
+        int len = text != null ? text.length() : 0;
+        if (len <= 0) {
+            return;
+        }
+        ensureTextCapacity(len);
+        if (text instanceof String s) {
+            s.getChars(0, len, textBuffer, textLength);
+        } else if (text instanceof StringBuilder sb) {
+            sb.getChars(0, len, textBuffer, textLength);
+        } else {
+            for (int i = 0; i < len; i++) {
+                textBuffer[textLength + i] = text.charAt(i);
+            }
+        }
+        textLength += len;
+    }
+
     private void pushStack(int parentId) {
         stackTop++;
         if (stackTop >= parentStack.length) {
@@ -415,13 +433,7 @@ public final class FlatNodeStoreBuilder implements NodeStoreBuilder {
         recordLocation(attrId, line, column);
 
         textOffset[attrId] = textLength;
-        int valLen = value != null ? value.length() : 0;
-        if (valLen > 0) {
-            ensureTextCapacity(valLen);
-            for (int i = 0; i < valLen; i++) {
-                textBuffer[textLength++] = value.charAt(i);
-            }
-        }
+        appendChars(value);
 
         if (firstAttribute[elemId] == NodeStore.NULL_NODE) {
             firstAttribute[elemId] = attrId;
@@ -470,13 +482,7 @@ public final class FlatNodeStoreBuilder implements NodeStoreBuilder {
         recordLocation(attrId, line, column);
 
         textOffset[attrId] = textLength;
-        int valLen = value != null ? value.length() : 0;
-        if (valLen > 0) {
-            ensureTextCapacity(valLen);
-            for (int i = 0; i < valLen; i++) {
-                textBuffer[textLength++] = value.charAt(i);
-            }
-        }
+        appendChars(value);
         return attrId;
     }
 
@@ -495,13 +501,7 @@ public final class FlatNodeStoreBuilder implements NodeStoreBuilder {
         recordLocation(nsId, line, column);
 
         textOffset[nsId] = textLength;
-        int valLen = uri != null ? uri.length() : 0;
-        if (valLen > 0) {
-            ensureTextCapacity(valLen);
-            for (int i = 0; i < valLen; i++) {
-                textBuffer[textLength++] = uri.charAt(i);
-            }
-        }
+        appendChars(uri);
         return nsId;
     }
 
@@ -526,11 +526,7 @@ public final class FlatNodeStoreBuilder implements NodeStoreBuilder {
 
         // XDM normalisation: merge adjacent text nodes
         if (prevChild != NodeStore.NULL_NODE && nodeKind[prevChild] == NodeKind.TEXT) {
-            int appendLen = text.length();
-            ensureTextCapacity(appendLen);
-            for (int i = 0; i < appendLen; i++) {
-                textBuffer[textLength++] = text.charAt(i);
-            }
+            appendChars(text);
             if (!isCdata && cdataNodes != null) {
                 cdataNodes.clear(prevChild);
             }
@@ -545,12 +541,8 @@ public final class FlatNodeStoreBuilder implements NodeStoreBuilder {
         subtreeEnd[textId] = textId;
         recordLocation(textId, line, column);
 
-        int len = text.length();
-        ensureTextCapacity(len);
         textOffset[textId] = textLength;
-        for (int i = 0; i < len; i++) {
-            textBuffer[textLength++] = text.charAt(i);
-        }
+        appendChars(text);
 
         if (prevChild != NodeStore.NULL_NODE) {
             prevSibling[textId] = prevChild;
@@ -580,20 +572,21 @@ public final class FlatNodeStoreBuilder implements NodeStoreBuilder {
         subtreeEnd[textId] = textId;
         recordLocation(textId, line, column);
 
-        int len = text.length();
-        ensureTextCapacity(len);
         textOffset[textId] = textLength;
-        for (int i = 0; i < len; i++) {
-            textBuffer[textLength++] = text.charAt(i);
-        }
+        appendChars(text);
         return textId;
     }
 
     public int addText(char[] ch, int start, int length) {
-        return addText(ch, start, length, -1, -1);
+        return addText(ch, start, length, -1, -1, false);
     }
 
     public int addText(char[] ch, int start, int length, int line, int column) {
+        return addText(ch, start, length, line, column, false);
+    }
+
+    @Override
+    public int addText(char[] ch, int start, int length, int line, int column, boolean isCdata) {
         if (length <= 0) {
             return NodeStore.NULL_NODE;
         }
@@ -608,6 +601,9 @@ public final class FlatNodeStoreBuilder implements NodeStoreBuilder {
             ensureTextCapacity(length);
             System.arraycopy(ch, start, textBuffer, textLength, length);
             textLength += length;
+            if (!isCdata && cdataNodes != null) {
+                cdataNodes.clear(prevChild);
+            }
             return prevChild;
         }
 
@@ -628,6 +624,13 @@ public final class FlatNodeStoreBuilder implements NodeStoreBuilder {
             prevSibling[textId] = prevChild;
         }
         lastChildStack[stackTop] = textId;
+
+        if (isCdata) {
+            if (cdataNodes == null) {
+                cdataNodes = new BitSet();
+            }
+            cdataNodes.set(textId);
+        }
         return textId;
     }
 
@@ -651,13 +654,7 @@ public final class FlatNodeStoreBuilder implements NodeStoreBuilder {
         recordLocation(commentId, line, column);
 
         textOffset[commentId] = textLength;
-        int len = text != null ? text.length() : 0;
-        if (len > 0) {
-            ensureTextCapacity(len);
-            for (int i = 0; i < len; i++) {
-                textBuffer[textLength++] = text.charAt(i);
-            }
-        }
+        appendChars(text);
 
         if (prevChild != NodeStore.NULL_NODE) {
             prevSibling[commentId] = prevChild;
@@ -681,13 +678,7 @@ public final class FlatNodeStoreBuilder implements NodeStoreBuilder {
         recordLocation(commentId, line, column);
 
         textOffset[commentId] = textLength;
-        int len = text.length();
-        if (len > 0) {
-            ensureTextCapacity(len);
-            for (int i = 0; i < len; i++) {
-                textBuffer[textLength++] = text.charAt(i);
-            }
-        }
+        appendChars(text);
         return commentId;
     }
 
@@ -711,13 +702,7 @@ public final class FlatNodeStoreBuilder implements NodeStoreBuilder {
         recordLocation(piId, line, column);
 
         textOffset[piId] = textLength;
-        int len = data != null ? data.length() : 0;
-        if (len > 0) {
-            ensureTextCapacity(len);
-            for (int i = 0; i < len; i++) {
-                textBuffer[textLength++] = data.charAt(i);
-            }
-        }
+        appendChars(data);
 
         if (prevChild != NodeStore.NULL_NODE) {
             prevSibling[piId] = prevChild;
@@ -749,13 +734,7 @@ public final class FlatNodeStoreBuilder implements NodeStoreBuilder {
         recordLocation(piId, line, column);
 
         textOffset[piId] = textLength;
-        int len = data != null ? data.length() : 0;
-        if (len > 0) {
-            ensureTextCapacity(len);
-            for (int i = 0; i < len; i++) {
-                textBuffer[textLength++] = data.charAt(i);
-            }
-        }
+        appendChars(data);
         return piId;
     }
 
