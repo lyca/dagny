@@ -26,6 +26,12 @@ import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -425,5 +431,113 @@ class BenchmarkSmokeTest {
             benchmark.tearDown();
         }
         assertThat(stateOffHeapStore.isClosed()).isTrue();
+    }
+
+    @Test
+    void testConcurrentTransformationBenchmark() throws Exception {
+        ConcurrentTransformationBenchmark benchmark = new ConcurrentTransformationBenchmark();
+        benchmark.setBookCount(50);
+        benchmark.setDynamicElementCount(12);
+        benchmark.setupTrial();
+        benchmark.resetSharedDynamicPool();
+
+        assertThat(benchmark.getDagnyBaseNamePool().isFrozen()).isTrue();
+        assertThat(benchmark.getDagnyDynamicBaseNamePool().isFrozen()).isTrue();
+
+        // Single-thread parity across Dagný JAXP, Dagný Direct+ChildPool, Saxon-HE, and JDK Xalan
+        ConcurrentTransformationBenchmark.ThreadWorkState sampleWork =
+                new ConcurrentTransformationBenchmark.ThreadWorkState();
+        sampleWork.setup(benchmark);
+
+        String dagnyJaxp = normalizeXmlOutput(benchmark.dagnySharedTemplatesConcurrent(sampleWork));
+        String dagnyDirect = normalizeXmlOutput(benchmark.dagnyDirectChildPoolConcurrent(sampleWork));
+        String saxon = normalizeXmlOutput(benchmark.saxonConcurrent(sampleWork));
+        String jdkXalan = normalizeXmlOutput(benchmark.jdkXalanConcurrent(sampleWork));
+
+        assertThat(dagnyJaxp)
+                .startsWith("<catalog-html worker=\"w" + sampleWork.workerId() + "\">")
+                .contains("data-id=\"w" + sampleWork.workerId() + "-49\"")
+                .endsWith("</catalog-html>");
+        assertThat(dagnyDirect).isEqualTo(dagnyJaxp);
+        assertThat(saxon).isEqualTo(dagnyJaxp);
+        assertThat(jdkXalan).isEqualTo(dagnyJaxp);
+
+        // Verify strictBytecodeOnly on both catalog and dynamic-QName compiled stylesheets
+        CompiledStylesheet catalogCompiled = benchmark.getDagnyCompiled();
+        Controller catalogStrict = new Controller(catalogCompiled.getExecutable(), null, CompilerRuntimeBridge.SERVICES);
+        catalogStrict.setStrictBytecodeOnly(true);
+        FlatNodeStore catalogStore = new XmlTreeLoader(benchmark.getDagnyBaseNamePool().createTransformOverlay())
+                .load(new StringReader(sampleWork.catalogXml()), catalogCompiled.getWhitespaceFilter());
+        StringWriter catalogStrictWriter = new StringWriter(4096);
+        ScopedValue.where(Controller.CURRENT, catalogStrict).run(() ->
+                catalogCompiled.transform(catalogStrict, catalogStore,
+                        new XmlSerializer(catalogStrictWriter, ConcurrentTransformationBenchmark.OUTPUT_PROPERTIES)));
+        assertThat(normalizeXmlOutput(catalogStrictWriter.toString())).isEqualTo(dagnyJaxp);
+
+        CompiledStylesheet dynamicCompiled = benchmark.getDagnyDynamicCompiled();
+        Controller dynamicStrict = new Controller(dynamicCompiled.getExecutable(), null, CompilerRuntimeBridge.SERVICES);
+        dynamicStrict.setStrictBytecodeOnly(true);
+        String sampleDynamicXml = sampleWork.buildDynamicXml(999, 12);
+        FlatNodeStore dynamicStore = new XmlTreeLoader(benchmark.getDagnyDynamicBaseNamePool().createTransformOverlay())
+                .load(new StringReader(sampleDynamicXml), dynamicCompiled.getWhitespaceFilter());
+        StringWriter dynamicStrictWriter = new StringWriter(1024);
+        ScopedValue.where(Controller.CURRENT, dynamicStrict).run(() ->
+                dynamicCompiled.transform(dynamicStrict, dynamicStore,
+                        new XmlSerializer(dynamicStrictWriter, ConcurrentTransformationBenchmark.OUTPUT_PROPERTIES)));
+        assertThat(normalizeXmlOutput(dynamicStrictWriter.toString()))
+                .startsWith("<envelope worker=\"" + sampleWork.workerId() + "\" seq=\"999\">")
+                .contains("<field name=\"dyn_999_0\">v" + sampleWork.workerId() + "_0</field>")
+                .contains("<field name=\"dyn_999_11\">v" + sampleWork.workerId() + "_11</field>")
+                .endsWith("</envelope>");
+
+        // Parallel 8-thread stress & data-isolation check across all benchmark methods
+        int threadCount = 8;
+        int iterationsPerThread = 12;
+        CountDownLatch ready = new CountDownLatch(threadCount);
+        CountDownLatch start = new CountDownLatch(1);
+        List<Future<?>> futures = new ArrayList<>(threadCount);
+
+        try (ExecutorService pool = Executors.newFixedThreadPool(threadCount)) {
+            for (int t = 0; t < threadCount; t++) {
+                futures.add(pool.submit(() -> {
+                    ConcurrentTransformationBenchmark.ThreadWorkState work =
+                            new ConcurrentTransformationBenchmark.ThreadWorkState();
+                    work.setup(benchmark);
+                    String expectedWorkerAttr = "worker=\"w" + work.workerId() + "\"";
+                    String expectedLastId = "data-id=\"w" + work.workerId() + "-49\"";
+                    String expectedDynHeader = "<envelope worker=\"" + work.workerId() + "\" seq=\"";
+                    String expectedDynVal = ">v" + work.workerId() + "_11</field>";
+
+                    ready.countDown();
+                    start.await();
+
+                    for (int i = 0; i < iterationsPerThread; i++) {
+                        String jaxpOut = normalizeXmlOutput(benchmark.dagnySharedTemplatesConcurrent(work));
+                        String directOut = normalizeXmlOutput(benchmark.dagnyDirectChildPoolConcurrent(work));
+                        String saxonOut = normalizeXmlOutput(benchmark.saxonConcurrent(work));
+                        String xalanOut = normalizeXmlOutput(benchmark.jdkXalanConcurrent(work));
+
+                        assertThat(jaxpOut).contains(expectedWorkerAttr).contains(expectedLastId);
+                        assertThat(directOut).isEqualTo(jaxpOut);
+                        assertThat(saxonOut).isEqualTo(jaxpOut);
+                        assertThat(xalanOut).isEqualTo(jaxpOut);
+
+                        String dynShared = normalizeXmlOutput(benchmark.dagnyDynamicQNamesSharedPoolConcurrent(work));
+                        String dynChild = normalizeXmlOutput(benchmark.dagnyDynamicQNamesChildPoolConcurrent(work));
+                        String dynOverlay = normalizeXmlOutput(benchmark.dagnyDynamicQNamesOverlayPoolConcurrent(work));
+
+                        assertThat(dynShared).startsWith(expectedDynHeader).contains(expectedDynVal).endsWith("</envelope>");
+                        assertThat(dynChild).startsWith(expectedDynHeader).contains(expectedDynVal).endsWith("</envelope>");
+                        assertThat(dynOverlay).startsWith(expectedDynHeader).contains(expectedDynVal).endsWith("</envelope>");
+                    }
+                    return null;
+                }));
+            }
+            ready.await();
+            start.countDown();
+            for (Future<?> future : futures) {
+                future.get();
+            }
+        }
     }
 }
