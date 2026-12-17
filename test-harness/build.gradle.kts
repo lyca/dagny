@@ -32,12 +32,14 @@ tasks.test {
 
 val jmhReportDir = layout.buildDirectory.dir("reports/jmh")
 val jmhDefaultReportFile = jmhReportDir.map { it.file("results.json") }
+val jmhCompareReportFile = jmhReportDir.map { it.file("compare.json") }
 
 fun JavaExec.configureJmh(
     taskDescription: String,
     defaultBenchmarkArgs: List<String>,
     enableGcProfiler: Boolean,
-    enableJsonReport: Boolean
+    enableJsonReport: Boolean,
+    defaultReportFile: Provider<RegularFile> = jmhDefaultReportFile
 ) {
     group = "benchmark"
     description = taskDescription
@@ -57,7 +59,7 @@ fun JavaExec.configureJmh(
     val reportFile = if (customResultFile != null) {
         layout.projectDirectory.file(customResultFile).asFile
     } else {
-        jmhDefaultReportFile.get().asFile
+        defaultReportFile.get().asFile
     }
 
     val finalArgs = mutableListOf<String>()
@@ -105,6 +107,11 @@ val fullSuiteJmhRunArgs = listOf(
     ".*Benchmark.*"
 )
 
+val compareJmhRunArgs = listOf(
+    "-e", ".*\\.legacy.*",
+    ".*\\.(TransformationBenchmark|Xslt30FeatureBenchmark|PatternAndKeyDispatchBenchmark|StreamingThroughputBenchmark|LargeDocumentOffHeapBenchmark|ConcurrentTransformationBenchmark|VirtualThreadFanOutBenchmark|CompilerLoadingBenchmark|XmlIngestionBenchmark)\\..*"
+)
+
 tasks.register<JavaExec>("jmh") {
     configureJmh(
         taskDescription = "Runs JMH microbenchmarks (override with -PjmhArgs=..., optional -PjmhProf=gc and -PjmhResultFile=...).",
@@ -120,6 +127,16 @@ tasks.register<JavaExec>("jmhGc") {
         defaultBenchmarkArgs = defaultJmhRunArgs,
         enableGcProfiler = true,
         enableJsonReport = true
+    )
+}
+
+tasks.register<JavaExec>("jmhCompare") {
+    configureJmh(
+        taskDescription = "Runs curated cross-processor comparison benchmarks (Dagný vs Saxon-HE vs JDK Xalan, excluding legacy*) with -prof gc and exports JSON to build/reports/jmh/compare.json.",
+        defaultBenchmarkArgs = compareJmhRunArgs,
+        enableGcProfiler = true,
+        enableJsonReport = true,
+        defaultReportFile = jmhCompareReportFile
     )
 }
 
