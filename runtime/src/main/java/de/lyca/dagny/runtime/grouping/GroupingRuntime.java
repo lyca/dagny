@@ -13,6 +13,8 @@ import de.lyca.dagny.runtime.fn.regex.XPathRegexCache;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.CompiledBodyRef;
 import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.StableIntSort;
+import de.lyca.dagny.runtime.transform.TransformComparisonHelper;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
 import de.lyca.dagny.runtime.transform.XdmKeyEquality;
 import de.lyca.dagny.runtime.transform.XdmOrderComparator;
@@ -280,7 +282,21 @@ public final class GroupingRuntime {
                     : CodepointCollation.INSTANCE;
             int numKeys = sortSelectAsts.length;
             int n = groupList.size();
-            AtomicItem[][] keys = new AtomicItem[n][numKeys];
+            AtomicItem[][] keys = new AtomicItem[numKeys][n];
+            boolean[] descendingFlags = new boolean[numKeys];
+            boolean precomputeCollation = sortCollation != null && !(sortCollation instanceof CodepointCollation);
+            byte[][][] collationKeys = null;
+            for (int k = 0; k < numKeys; k++) {
+                String order = resolvedOrders != null && k < resolvedOrders.length ? resolvedOrders[k] : "ascending";
+                descendingFlags[k] = "descending".equalsIgnoreCase(order);
+                String dataType = (resolvedDataTypes != null && k < resolvedDataTypes.length) ? resolvedDataTypes[k] : null;
+                if (precomputeCollation && !"number".equalsIgnoreCase(dataType)) {
+                    if (collationKeys == null) {
+                        collationKeys = new byte[numKeys][][];
+                    }
+                    collationKeys[k] = new byte[n][];
+                }
+            }
 
             for (int i = 0; i < n; i++) {
                 GroupRecord grp = groupList.get(i);
@@ -321,6 +337,7 @@ public final class GroupingRuntime {
                         }
 
                         String dataType = (resolvedDataTypes != null && k < resolvedDataTypes.length) ? resolvedDataTypes[k] : null;
+                        AtomicItem keyVal;
                         if ("number".equalsIgnoreCase(dataType)) {
                             double d;
                             try {
@@ -328,17 +345,22 @@ public final class GroupingRuntime {
                             } catch (Exception e) {
                                 d = Double.NaN;
                             }
-                            keys[i][k] = DoubleValue.of(d);
+                            keyVal = DoubleValue.of(d);
                         } else if (dataType == null) {
                             if (head == null) {
-                                keys[i][k] = null;
+                                keyVal = null;
                             } else if (head instanceof AtomicItem ai) {
-                                keys[i][k] = ai;
+                                keyVal = ai;
                             } else {
-                                keys[i][k] = StringValue.of(rawStr);
+                                keyVal = StringValue.of(rawStr);
                             }
                         } else {
-                            keys[i][k] = StringValue.of(rawStr);
+                            keyVal = StringValue.of(rawStr);
+                        }
+                        keys[k][i] = keyVal;
+                        if (collationKeys != null && collationKeys[k] != null
+                                && keyVal != null && TransformComparisonHelper.isStringCompatible(keyVal)) {
+                            collationKeys[k][i] = sortCollation.getCollationKey(keyVal.stringValue());
                         }
                     }
                 } finally {
@@ -349,16 +371,11 @@ public final class GroupingRuntime {
                 }
             }
 
-            Integer[] indices = new Integer[n];
-            for (int i = 0; i < n; i++) indices[i] = i;
-
-            final String[] finalOrders = resolvedOrders;
-            Arrays.sort(indices, (i1, i2) -> {
+            final byte[][][] precomputedKeys = collationKeys;
+            int[] indices = StableIntSort.sortedIndices(n, (i1, i2) -> {
                 for (int k = 0; k < numKeys; k++) {
-                    String order = finalOrders != null && k < finalOrders.length ? finalOrders[k] : "ascending";
-                    boolean descending = "descending".equalsIgnoreCase(order);
-                    AtomicItem v1 = keys[i1][k];
-                    AtomicItem v2 = keys[i2][k];
+                    AtomicItem v1 = keys[k][i1];
+                    AtomicItem v2 = keys[k][i2];
                     int cmp;
                     if (v1 == null && v2 == null) {
                         cmp = 0;
@@ -367,13 +384,24 @@ public final class GroupingRuntime {
                     } else if (v2 == null) {
                         cmp = 1;
                     } else {
-                        cmp = XdmOrderComparator.compareOrder(v1, v2, sortCollation, "XTDE1030");
+                        byte[][] colKeys = precomputedKeys != null ? precomputedKeys[k] : null;
+                        if (colKeys != null) {
+                            byte[] ck1 = colKeys[i1];
+                            byte[] ck2 = colKeys[i2];
+                            if (ck1 != null && ck2 != null) {
+                                cmp = Arrays.compareUnsigned(ck1, ck2);
+                            } else {
+                                cmp = XdmOrderComparator.compareOrder(v1, v2, sortCollation, "XTDE1030");
+                            }
+                        } else {
+                            cmp = XdmOrderComparator.compareOrder(v1, v2, sortCollation, "XTDE1030");
+                        }
                     }
                     if (cmp != 0) {
-                        return descending ? -cmp : cmp;
+                        return descendingFlags[k] ? -cmp : cmp;
                     }
                 }
-                return Integer.compare(i1, i2);
+                return 0;
             });
 
             List<GroupRecord> sortedList = new ArrayList<>(n);

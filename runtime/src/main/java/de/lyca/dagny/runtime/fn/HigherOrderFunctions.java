@@ -3,6 +3,7 @@
 
 package de.lyca.dagny.runtime.fn;
 
+import de.lyca.dagny.runtime.transform.StableIntSort;
 import de.lyca.dagny.runtime.transform.TransformComparisonHelper;
 import de.lyca.dagny.runtime.transform.XdmKeyIndex;
 import de.lyca.dagny.runtime.error.TypeError;
@@ -28,6 +29,7 @@ import java.util.Map;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
+import de.lyca.dagny.runtime.collation.CodepointCollation;
 import de.lyca.dagny.runtime.collation.Collation;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
 import java.util.Arrays;
@@ -147,19 +149,47 @@ public final class HigherOrderFunctions {
             return input;
         }
 
-        Integer[] indices = new Integer[n];
-        for (int i = 0; i < n; i++) indices[i] = i;
-
-        Arrays.sort(indices, (i1, i2) -> {
-            int cmp = compareSortKeys(keys.get(i1), keys.get(i2), collation);
-            return cmp != 0 ? cmp : Integer.compare(i1, i2);
-        });
+        byte[][][] collationKeys = precomputeSequenceCollationKeys(keys, collation);
+        int[] indices = StableIntSort.sortedIndices(n, (i1, i2) -> compareSortKeys(
+                keys.get(i1), keys.get(i2),
+                collationKeys != null ? collationKeys[i1] : null,
+                collationKeys != null ? collationKeys[i2] : null,
+                collation));
 
         Item[] sorted = new Item[n];
         for (int i = 0; i < n; i++) {
             sorted[i] = items.get(indices[i]);
         }
         return Sequence.of(sorted);
+    }
+
+    static byte[][][] precomputeSequenceCollationKeys(List<Sequence> keys, Collation collation) {
+        if (collation == null || collation instanceof CodepointCollation) {
+            return null;
+        }
+        int n = keys.size();
+        byte[][][] collationKeys = null;
+        for (int i = 0; i < n; i++) {
+            Sequence keySeq = keys.get(i);
+            int len = keySeq.size();
+            byte[][] row = null;
+            for (int k = 0; k < len; k++) {
+                Item item = keySeq.itemAt(k);
+                if (TransformComparisonHelper.isStringCompatible(item)) {
+                    if (row == null) {
+                        row = new byte[len][];
+                    }
+                    row[k] = collation.getCollationKey(item.stringValue());
+                }
+            }
+            if (row != null) {
+                if (collationKeys == null) {
+                    collationKeys = new byte[n][][];
+                }
+                collationKeys[i] = row;
+            }
+        }
+        return collationKeys;
     }
 
     private static Collation resolveSortCollation(Sequence collationSeq) {
@@ -180,12 +210,23 @@ public final class HigherOrderFunctions {
         return CollationRegistry.getCollation(head.stringValue());
     }
 
-    private static int compareSortKeys(Sequence k1, Sequence k2, Collation collation) {
+    static int compareSortKeys(Sequence k1, Sequence k2, byte[][] ck1, byte[][] ck2, Collation collation) {
         int len1 = k1.size(), len2 = k2.size();
         int minLen = Math.min(len1, len2);
         for (int k = 0; k < minLen; k++) {
-            int cmp = TransformComparisonHelper.compareAtomicForSort(
-                    (AtomicItem) k1.itemAt(k), (AtomicItem) k2.itemAt(k), collation);
+            byte[] b1 = ck1 != null ? ck1[k] : null;
+            byte[] b2 = ck2 != null ? ck2[k] : null;
+            int cmp;
+            if (b1 != null && b2 != null) {
+                cmp = Arrays.compareUnsigned(b1, b2);
+            } else {
+                Item it1 = k1.itemAt(k);
+                Item it2 = k2.itemAt(k);
+                if (!(it1 instanceof AtomicItem a1) || !(it2 instanceof AtomicItem a2)) {
+                    throw new TypeError("XPTY0004", "Sort keys must be atomic values");
+                }
+                cmp = TransformComparisonHelper.compareAtomicForSort(a1, a2, collation);
+            }
             if (cmp != 0) return cmp;
         }
         return Integer.compare(len1, len2);

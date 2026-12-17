@@ -5,6 +5,7 @@ package de.lyca.dagny.runtime.transform;
 
 import java.util.Arrays;
 
+import de.lyca.dagny.runtime.collation.CodepointCollation;
 import de.lyca.dagny.runtime.collation.Collation;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
 import de.lyca.dagny.runtime.error.DynamicError;
@@ -99,11 +100,12 @@ final class NodeSorter {
                                      Collation[] collators, boolean evaluateAvts) {
         int numKeys = selectAsts.length;
         int n = nodes.length;
-        AtomicItem[][] keys = new AtomicItem[n][numKeys];
+        AtomicItem[][] keys = new AtomicItem[numKeys][n];
         Controller ctrl = TransformRuntime.getController();
 
         String[] resolvedDataTypes = new String[numKeys];
-        String[] resolvedOrders = new String[numKeys];
+        boolean[] descendingFlags = new boolean[numKeys];
+        byte[][][] collationKeys = null;
         for (int k = 0; k < numKeys; k++) {
             String dt = (dataTypes != null && k < dataTypes.length && dataTypes[k] != null && !dataTypes[k].isEmpty()) ? dataTypes[k] : null;
             if (evaluateAvts && dt != null && dt.contains("{")) {
@@ -118,7 +120,16 @@ final class NodeSorter {
             if (evaluateAvts && ord.contains("{")) {
                 ord = TransformRuntime.evaluateAvt(store, contextNode, ord);
             }
-            resolvedOrders[k] = ord;
+            descendingFlags[k] = "descending".equalsIgnoreCase(ord);
+
+            if (!"number".equalsIgnoreCase(dt)
+                    && collators[k] != null
+                    && !(collators[k] instanceof CodepointCollation)) {
+                if (collationKeys == null) {
+                    collationKeys = new byte[numKeys][][];
+                }
+                collationKeys[k] = new byte[n][];
+            }
         }
 
         for (int i = 0; i < n; i++) {
@@ -158,6 +169,7 @@ final class NodeSorter {
                 }
 
                 String dataType = resolvedDataTypes[k];
+                AtomicItem keyVal;
                 if ("number".equalsIgnoreCase(dataType)) {
                     double d;
                     try {
@@ -165,29 +177,31 @@ final class NodeSorter {
                     } catch (Exception e) {
                         d = Double.NaN;
                     }
-                    keys[i][k] = DoubleValue.of(d);
+                    keyVal = DoubleValue.of(d);
                 } else if (dataType == null) {
                     if (head == null) {
-                        keys[i][k] = null;
+                        keyVal = null;
                     } else if (head instanceof AtomicItem ai) {
-                        keys[i][k] = ai;
+                        keyVal = ai;
                     } else {
-                        keys[i][k] = StringValue.of(rawStr);
+                        keyVal = StringValue.of(rawStr);
                     }
                 } else {
-                    keys[i][k] = StringValue.of(rawStr);
+                    keyVal = StringValue.of(rawStr);
+                }
+                keys[k][i] = keyVal;
+                if (collationKeys != null && collationKeys[k] != null
+                        && keyVal != null && TransformComparisonHelper.isStringCompatible(keyVal)) {
+                    collationKeys[k][i] = collators[k].getCollationKey(keyVal.stringValue());
                 }
             }
         }
 
-        Integer[] indices = new Integer[n];
-        for (int i = 0; i < n; i++) indices[i] = i;
-
-        Arrays.sort(indices, (i1, i2) -> {
+        final byte[][][] precomputedKeys = collationKeys;
+        int[] indices = StableIntSort.sortedIndices(n, (i1, i2) -> {
             for (int k = 0; k < numKeys; k++) {
-                boolean descending = "descending".equalsIgnoreCase(resolvedOrders[k]);
-                AtomicItem v1 = keys[i1][k];
-                AtomicItem v2 = keys[i2][k];
+                AtomicItem v1 = keys[k][i1];
+                AtomicItem v2 = keys[k][i2];
 
                 int cmp;
                 if (v1 == null && v2 == null) {
@@ -197,14 +211,25 @@ final class NodeSorter {
                 } else if (v2 == null) {
                     cmp = 1;
                 } else {
-                    cmp = XdmOrderComparator.compareOrder(v1, v2, collators[k], "XTDE1030");
+                    byte[][] colKeys = precomputedKeys != null ? precomputedKeys[k] : null;
+                    if (colKeys != null) {
+                        byte[] ck1 = colKeys[i1];
+                        byte[] ck2 = colKeys[i2];
+                        if (ck1 != null && ck2 != null) {
+                            cmp = Arrays.compareUnsigned(ck1, ck2);
+                        } else {
+                            cmp = XdmOrderComparator.compareOrder(v1, v2, collators[k], "XTDE1030");
+                        }
+                    } else {
+                        cmp = XdmOrderComparator.compareOrder(v1, v2, collators[k], "XTDE1030");
+                    }
                 }
 
                 if (cmp != 0) {
-                    return descending ? -cmp : cmp;
+                    return descendingFlags[k] ? -cmp : cmp;
                 }
             }
-            return Integer.compare(i1, i2);
+            return 0;
         });
 
         int[] result = new int[n];

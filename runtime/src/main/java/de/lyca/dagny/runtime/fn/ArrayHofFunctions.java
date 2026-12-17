@@ -6,10 +6,9 @@ package de.lyca.dagny.runtime.fn;
 import de.lyca.dagny.runtime.collation.Collation;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
 import de.lyca.dagny.runtime.error.TypeError;
-import de.lyca.dagny.runtime.transform.TransformComparisonHelper;
+import de.lyca.dagny.runtime.transform.StableIntSort;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.ArrayItem;
-import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.DoeStringValue;
 import de.lyca.dagny.runtime.xdm.FunctionItem;
@@ -20,7 +19,6 @@ import de.lyca.dagny.runtime.xdm.UntypedAtomic;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -133,39 +131,18 @@ public final class ArrayHofFunctions {
             return arr;
         }
 
-        Integer[] indices = new Integer[n];
-        for (int i = 0; i < n; i++) {
-            indices[i] = i;
-        }
-
-        Arrays.sort(indices, (i1, i2) -> {
-            int cmp = compareSortKeys(keys.get(i1), keys.get(i2), collation);
-            return cmp != 0 ? cmp : Integer.compare(i1, i2);
-        });
+        byte[][][] collationKeys = HigherOrderFunctions.precomputeSequenceCollationKeys(keys, collation);
+        int[] indices = StableIntSort.sortedIndices(n, (i1, i2) -> HigherOrderFunctions.compareSortKeys(
+                keys.get(i1), keys.get(i2),
+                collationKeys != null ? collationKeys[i1] : null,
+                collationKeys != null ? collationKeys[i2] : null,
+                collation));
 
         List<Sequence> sorted = new ArrayList<>(n);
         for (int i = 0; i < n; i++) {
             sorted.add(members.get(indices[i]));
         }
         return new ArrayItem(sorted);
-    }
-
-    private static int compareSortKeys(Sequence k1, Sequence k2, Collation collation) {
-        int len1 = k1.size();
-        int len2 = k2.size();
-        int minLen = Math.min(len1, len2);
-        for (int k = 0; k < minLen; k++) {
-            Item it1 = k1.itemAt(k);
-            Item it2 = k2.itemAt(k);
-            if (!(it1 instanceof AtomicItem a1) || !(it2 instanceof AtomicItem a2)) {
-                throw new TypeError("XPTY0004", "Sort keys must be atomic values");
-            }
-            int cmp = TransformComparisonHelper.compareAtomicForSort(a1, a2, collation);
-            if (cmp != 0) {
-                return cmp;
-            }
-        }
-        return Integer.compare(len1, len2);
     }
 
     private static Collation resolveSortCollation(Sequence collationSeq) {
