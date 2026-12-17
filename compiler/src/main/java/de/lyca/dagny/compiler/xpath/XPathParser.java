@@ -127,7 +127,8 @@ public final class XPathParser {
     }
 
     static XPathNode parseUncached(String xpathExpr, String defaultElementNamespace, java.util.Map<String, String> namespaces) {
-        return parseWithAntlr(xpathExpr, defaultElementNamespace, namespaces);
+        XPathNode fast = XPathFastPathParser.tryParse(xpathExpr, defaultElementNamespace, namespaces);
+        return fast != null ? fast : parseWithAntlr(xpathExpr, defaultElementNamespace, namespaces);
     }
 
     static XPathNode parseWithAntlr(String xpathExpr, String defaultElementNamespace, java.util.Map<String, String> namespaces) {
