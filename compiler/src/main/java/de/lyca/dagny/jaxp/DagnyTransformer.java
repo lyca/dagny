@@ -65,12 +65,13 @@ public final class DagnyTransformer extends Transformer {
     private final boolean cachedBaseOutputPropertiesValid;
     private Properties outputProperties;
     private boolean outputPropertiesModified;
-    private final Map<String, Object> parameters = new HashMap<>();
+    private Map<String, Object> parameters;
     private URIResolver uriResolver;
     private ErrorListener errorListener;
     private final NamePool baseNamePool;
     private NamePool namePool;
     private boolean overlayUsedInTransform;
+    private boolean firstTransform;
     private Sequence lastRawResult;
     private final Controller controller;
     private final TransformOptions defaultOptions;
@@ -113,10 +114,12 @@ public final class DagnyTransformer extends Transformer {
     }
 
     public Controller getController() {
+        this.firstTransform = false;
         return controller;
     }
 
     public Controller controller() {
+        this.firstTransform = false;
         return controller;
     }
 
@@ -127,6 +130,7 @@ public final class DagnyTransformer extends Transformer {
             OutputProperties cachedBaseOutputProperties,
             boolean cachedBaseOutputPropertiesValid,
             Controller controller,
+            boolean freshController,
             NamePool namePool,
             TransformOptions defaultOptions
     ) {
@@ -151,6 +155,7 @@ public final class DagnyTransformer extends Transformer {
                 : resolvedPool;
         this.namePool = resolvedPool.isUnshared() ? resolvedPool : null;
         this.controller = controller != null ? controller : new Controller(compiledExec, null, CompilerRuntimeBridge.SERVICES);
+        this.firstTransform = controller == null || freshController;
         if (compiledExec != null) {
             this.controller.bindExecutableIfAbsent(compiledExec);
         }
@@ -171,7 +176,7 @@ public final class DagnyTransformer extends Transformer {
             CompiledStylesheet compiledStylesheet, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet,
             Properties outputProperties, Controller controller, NamePool namePool, TransformOptions defaultOptions) {
         this(compiledStylesheet, stylesheet, DagnyTemplates.toImmutablePropertyMap(outputProperties),
-                null, false, controller, namePool, defaultOptions);
+                null, false, controller, controller == null, namePool, defaultOptions);
     }
 
     public DagnyTransformer(CompiledStylesheet compiledStylesheet, de.lyca.dagny.compiler.xslt.model.Stylesheet stylesheet, Properties outputProperties, Controller controller, NamePool namePool) {
@@ -208,7 +213,9 @@ public final class DagnyTransformer extends Transformer {
 
     @Override
     public void reset() {
-        parameters.clear();
+        if (parameters != null) {
+            parameters.clear();
+        }
         this.outputProperties = null;
         this.outputPropertiesModified = false;
         this.uriResolver = null;
@@ -219,6 +226,7 @@ public final class DagnyTransformer extends Transformer {
         this.namePool = null;
         this.overlayUsedInTransform = false;
         controller.reset();
+        this.firstTransform = true;
     }
 
     @Override
@@ -249,7 +257,11 @@ public final class DagnyTransformer extends Transformer {
     }
 
     private void transformInternal(Source xmlSource, Result xmlResult) throws Exception {
-        controller.reset();
+        if (firstTransform) {
+            firstTransform = false;
+        } else {
+            controller.reset();
+        }
         this.lastRawResult = null;
         boolean rawDelivery = this.options.rawDeliveryFormat();
         boolean completedNormally = false;
@@ -377,86 +389,39 @@ public final class DagnyTransformer extends Transformer {
                 controller.setStylesheetStore(stylesheet.stylesheetStore());
             }
         }
+        boolean hasParams = parameters != null && !parameters.isEmpty();
         if (xmlResult != null && xmlResult.getSystemId() != null && !xmlResult.getSystemId().isEmpty()) {
             controller.setBaseOutputUri(xmlResult.getSystemId());
-        } else if (parameters.get("base-output-uri") instanceof String bou) {
+        } else if (hasParams && parameters.get("base-output-uri") instanceof String bou) {
             controller.setBaseOutputUri(bou);
         }
 
-        Map<String, Sequence> convertedParams = new HashMap<>();
-        for (Map.Entry<String, Object> e : parameters.entrySet()) {
-            convertedParams.put(e.getKey(), toSequence(e.getValue()));
-        }
-        controller.setSuppliedParameters(convertedParams);
-        for (var entry : convertedParams.entrySet()) {
-            controller.globalFrame().setVariable(entry.getKey(), entry.getValue());
-        }
-
-        Object itp = parameters.get("xsl:initial-template-params");
-        if (itp == null) itp = parameters.get("initial-template-params");
-        if (itp instanceof Map<?, ?> map) {
-            for (var entry : map.entrySet()) {
-                Sequence s = toSequence(entry.getValue());
-                controller.passParam(String.valueOf(entry.getKey()), s);
-                if (!controller.pendingParamsStack().isEmpty()) {
-                    controller.pendingParamsStack().peek().put(String.valueOf(entry.getKey()), s);
-                }
+        String initialTemplate = null;
+        String initialMode = null;
+        String initialFunction = null;
+        Object initMatchSel = null;
+        if (hasParams) {
+            Map<String, Sequence> convertedParams = HashMap.newHashMap(parameters.size());
+            for (Map.Entry<String, Object> e : parameters.entrySet()) {
+                Sequence seq = toSequence(e.getValue());
+                convertedParams.put(e.getKey(), seq);
+                controller.globalFrame().setVariable(e.getKey(), seq);
             }
-        }
-        Object ittp = parameters.get("xsl:initial-template-tunnel-params");
-        if (ittp == null) ittp = parameters.get("initial-template-tunnel-params");
-        if (ittp instanceof Map<?, ?> map) {
-            for (var entry : map.entrySet()) {
-                Sequence s = toSequence(entry.getValue());
-                controller.passTunnelParam(String.valueOf(entry.getKey()), s);
-                if (!controller.tunnelStack().isEmpty()) {
-                    controller.tunnelStack().peek().put(String.valueOf(entry.getKey()), s);
-                }
-            }
-        }
-        Object imp = parameters.get("xsl:initial-mode-params");
-        if (imp == null) imp = parameters.get("initial-mode-params");
-        if (imp instanceof Map<?, ?> map) {
-            for (var entry : map.entrySet()) {
-                Sequence s = toSequence(entry.getValue());
-                controller.passParam(String.valueOf(entry.getKey()), s);
-                if (!controller.pendingParamsStack().isEmpty()) {
-                    controller.pendingParamsStack().peek().put(String.valueOf(entry.getKey()), s);
-                }
-            }
-        }
-        Object imtp = parameters.get("xsl:initial-mode-tunnel-params");
-        if (imtp == null) imtp = parameters.get("initial-mode-tunnel-params");
-        if (imtp instanceof Map<?, ?> map) {
-            for (var entry : map.entrySet()) {
-                Sequence s = toSequence(entry.getValue());
-                controller.passTunnelParam(String.valueOf(entry.getKey()), s);
-                if (!controller.tunnelStack().isEmpty()) {
-                    controller.tunnelStack().peek().put(String.valueOf(entry.getKey()), s);
-                }
-            }
-        }
-
-        String initialTemplate = (String) parameters.get("xsl:initial-template");
-        if (initialTemplate == null) {
-            initialTemplate = (String) parameters.get("initial-template");
-        }
-        String initialMode = (String) parameters.get("xsl:initial-mode");
-        if (initialMode == null) {
-            initialMode = (String) parameters.get("initial-mode");
-        }
-        String initialFunction = (String) parameters.get("xsl:initial-function");
-        if (initialFunction == null) {
-            initialFunction = (String) parameters.get("initial-function");
+            controller.setSuppliedParameters(convertedParams);
+            applyInitialParamMap(firstParam("xsl:initial-template-params", "initial-template-params"), false);
+            applyInitialParamMap(firstParam("xsl:initial-template-tunnel-params", "initial-template-tunnel-params"), true);
+            applyInitialParamMap(firstParam("xsl:initial-mode-params", "initial-mode-params"), false);
+            applyInitialParamMap(firstParam("xsl:initial-mode-tunnel-params", "initial-mode-tunnel-params"), true);
+            initialTemplate = (String) firstParam("xsl:initial-template", "initial-template");
+            initialMode = (String) firstParam("xsl:initial-mode", "initial-mode");
+            initialFunction = (String) firstParam("xsl:initial-function", "initial-function");
+            initMatchSel = firstParam("initial-match-selection", "xsl:initial-match-selection");
         }
 
         if (initialFunction != null) {
             compiledStylesheet.transform(controller, store, null, ExecutionEntry.INITIAL_FUNCTION, null, serializer);
 
-            Object rawParams = parameters.get("initial-function-params");
-            if (rawParams == null) {
-                rawParams = parameters.get("xsl:initial-function-params");
-            }
+            Object rawParams = firstParam("initial-function-params", "xsl:initial-function-params");
             List<Sequence> funcArgs = new ArrayList<>();
             if (rawParams instanceof List<?> list) {
                 for (Object p : list) {
@@ -511,11 +476,6 @@ public final class DagnyTransformer extends Transformer {
             return;
         }
 
-        Object initMatchSel = parameters.get("initial-match-selection");
-        if (initMatchSel == null) {
-            initMatchSel = parameters.get("xsl:initial-match-selection");
-        }
-
         if (xmlSource == null && currentOptions.initialSourceStore() == null && initialTemplate == null && initMatchSel == null) {
             if (stylesheet != null && (stylesheet.findTemplateByName("xsl:initial-template") != null ||
                                        stylesheet.findTemplateByName("Q{http://www.w3.org/1999/XSL/Transform}initial-template") != null ||
@@ -558,6 +518,32 @@ public final class DagnyTransformer extends Transformer {
                 : ExecutionEntry.MATCH;
         compiledStylesheet.transform(controller, store, initialMode, entry, initialTemplate, serializer);
         finishTransformOutput(serializer, rawCapture, domCapture, domResult, managedWriter);
+    }
+
+    private Object firstParam(String primaryKey, String fallbackKey) {
+        Object val = parameters.get(primaryKey);
+        return val != null ? val : parameters.get(fallbackKey);
+    }
+
+    private void applyInitialParamMap(Object raw, boolean tunnel) {
+        if (!(raw instanceof Map<?, ?> map)) {
+            return;
+        }
+        for (var entry : map.entrySet()) {
+            String key = String.valueOf(entry.getKey());
+            Sequence seq = toSequence(entry.getValue());
+            if (tunnel) {
+                controller.passTunnelParam(key, seq);
+                if (!controller.tunnelStack().isEmpty()) {
+                    controller.tunnelStack().peek().put(key, seq);
+                }
+            } else {
+                controller.passParam(key, seq);
+                if (!controller.pendingParamsStack().isEmpty()) {
+                    controller.pendingParamsStack().peek().put(key, seq);
+                }
+            }
+        }
     }
 
     private void finishTransformOutput(
@@ -628,7 +614,9 @@ public final class DagnyTransformer extends Transformer {
             } else {
                 return FlatNodeStore.builder(overlay).build();
             }
-            controller.trackResource(loaded);
+            if (loaded instanceof AutoCloseable) {
+                controller.trackResource(loaded);
+            }
             return loaded;
         } else if (source instanceof javax.xml.transform.sax.SAXSource saxSource && saxSource.getInputSource() != null) {
             org.xml.sax.InputSource is = saxSource.getInputSource();
@@ -644,14 +632,18 @@ public final class DagnyTransformer extends Transformer {
             } else {
                 return FlatNodeStore.builder(overlay).build();
             }
-            controller.trackResource(loaded);
+            if (loaded instanceof AutoCloseable) {
+                controller.trackResource(loaded);
+            }
             return loaded;
         } else if (source instanceof DOMSource domSource) {
             String effectiveUri = (initialDocumentUri != null && !initialDocumentUri.isEmpty())
                     ? initialDocumentUri
                     : domSource.getSystemId();
             NodeStore loaded = DagnyDomBridge.fromDomDocument(domSource.getNode(), overlay, filter, effectiveUri).store();
-            controller.trackResource(loaded);
+            if (loaded instanceof AutoCloseable) {
+                controller.trackResource(loaded);
+            }
             return loaded;
         }
         throw new UnsupportedOperationException("Unsupported JAXP Source type: " + (source != null ? source.getClass().getName() : "null"));
@@ -723,17 +715,22 @@ public final class DagnyTransformer extends Transformer {
 
     @Override
     public void setParameter(String name, Object value) {
+        if (parameters == null) {
+            parameters = new HashMap<>();
+        }
         parameters.put(name, value);
     }
 
     @Override
     public Object getParameter(String name) {
-        return parameters.get(name);
+        return parameters != null ? parameters.get(name) : null;
     }
 
     @Override
     public void clearParameters() {
-        parameters.clear();
+        if (parameters != null) {
+            parameters.clear();
+        }
     }
 
     @Override

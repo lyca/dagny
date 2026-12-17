@@ -131,6 +131,32 @@ class DagnyTransformerOutputPropertiesTest {
     }
 
     @Test
+    @DisplayName("Repeated transforms and clearParameters reset controller state cleanly after firstTransform fast path")
+    void testRepeatedTransformAndClearParameters() throws Exception {
+        TransformerFactory factory = new DagnyTransformerFactory();
+        Templates templates = factory.newTemplates(new StreamSource(new StringReader(DEFAULT_XSLT)));
+        Transformer transformer = templates.newTransformer();
+
+        // First transform (empty parameters, fresh controller fast path)
+        StringWriter w1 = new StringWriter();
+        transformer.transform(new StreamSource(new StringReader("<in>first</in>")), new StreamResult(w1));
+        assertThat(w1.toString()).isEqualTo("<out tag=\"default\"><item>first</item></out>");
+
+        // Second transform with parameter
+        transformer.setParameter("tag", "second-run");
+        StringWriter w2 = new StringWriter();
+        transformer.transform(new StreamSource(new StringReader("<in>second</in>")), new StreamResult(w2));
+        assertThat(w2.toString()).isEqualTo("<out tag=\"second-run\"><item>second</item></out>");
+
+        // Third transform after clearParameters() must revert to default parameter value
+        transformer.clearParameters();
+        assertThat(transformer.getParameter("tag")).isNull();
+        StringWriter w3 = new StringWriter();
+        transformer.transform(new StreamSource(new StringReader("<in>third</in>")), new StreamResult(w3));
+        assertThat(w3.toString()).isEqualTo("<out tag=\"default\"><item>third</item></out>");
+    }
+
+    @Test
     @DisplayName("Invalid stylesheet xsl:output defers validation error until non-raw transform and allows override")
     void testDeferredOutputPropertiesValidationAndOverride() throws Exception {
         String invalidOutputXslt = """

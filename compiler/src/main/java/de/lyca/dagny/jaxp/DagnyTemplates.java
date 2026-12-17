@@ -230,6 +230,7 @@ public final class DagnyTemplates implements Templates {
                 cachedBaseOutputProperties,
                 cachedBaseOutputPropertiesValid,
                 controller,
+                true,
                 namePool,
                 defaultOptions);
         if (!staticParameters.isEmpty()) {
