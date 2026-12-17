@@ -3,6 +3,7 @@
 
 package de.lyca.dagny.runtime.transform;
 
+import de.lyca.dagny.runtime.collation.CodepointCollation;
 import de.lyca.dagny.runtime.collation.Collation;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 import de.lyca.dagny.runtime.xdm.FloatValue;
@@ -26,7 +27,27 @@ import java.util.function.Supplier;
  */
 public final class XdmKeyIndex<V> {
 
-    private static final class Entry<V> {
+    /**
+     * Read-only view of an index entry supporting inline primitive {@code int} single-hit storage
+     * ({@code !hasValue()}) alongside promoted multi-hit containers ({@code hasValue()}).
+     */
+    public interface Slot<V> {
+        boolean hasValue();
+        int intValue();
+        V value();
+    }
+
+    @FunctionalInterface
+    public interface IntPairFactory<V> {
+        V create(int first, int second);
+    }
+
+    @FunctionalInterface
+    public interface IntValueAppender<V> {
+        void add(V bucket, int value);
+    }
+
+    private static final class Entry<V> implements Slot<V> {
         final Item singleKey;
         final Sequence compositeKey;
         final int index;
@@ -38,14 +59,30 @@ public final class XdmKeyIndex<V> {
             this.index = index;
             this.value = value;
         }
+
+        @Override
+        public boolean hasValue() {
+            return value != null;
+        }
+
+        @Override
+        public int intValue() {
+            return index;
+        }
+
+        @Override
+        public V value() {
+            return value;
+        }
     }
 
     private final Collation collation;
     private final boolean nanEqualsNan;
-    private final List<Entry<V>> entries = new ArrayList<>();
-    private final List<V> values = new ArrayList<>();
-    private final List<V> unmodifiableValues = Collections.unmodifiableList(values);
+    private final List<Entry<V>> entries;
+    private final List<V> values;
+    private final List<V> unmodifiableValues;
     private final IntObjectHashMap<Object> primaryBuckets = new IntObjectHashMap<>();
+    private int size;
 
     // Lazy secondary float-quantized index for mixed xs:float vs xs:integer/xs:decimal rounding boundaries.
     private IntObjectHashMap<Object> floatBuckets;
@@ -58,17 +95,112 @@ public final class XdmKeyIndex<V> {
     };
 
     public XdmKeyIndex(Collation collation) {
-        this(collation, true);
+        this(collation, true, true);
     }
 
     public XdmKeyIndex(Collation collation, boolean nanEqualsNan) {
-        this.collation = collation;
-        this.nanEqualsNan = nanEqualsNan;
+        this(collation, nanEqualsNan, true);
     }
 
-    public List<V> values() { return unmodifiableValues; }
-    public int size() { return values.size(); }
-    public boolean isEmpty() { return values.isEmpty(); }
+    public XdmKeyIndex(Collation collation, boolean nanEqualsNan, boolean trackInsertionOrder) {
+        this.collation = collation == CodepointCollation.INSTANCE ? null : collation;
+        this.nanEqualsNan = nanEqualsNan;
+        if (trackInsertionOrder) {
+            this.entries = new ArrayList<>();
+            this.values = new ArrayList<>();
+            this.unmodifiableValues = Collections.unmodifiableList(this.values);
+        } else {
+            this.entries = null;
+            this.values = null;
+            this.unmodifiableValues = null;
+        }
+    }
+
+    public List<V> values() {
+        if (unmodifiableValues == null) {
+            throw new UnsupportedOperationException("Insertion order is not tracked for this XdmKeyIndex");
+        }
+        return unmodifiableValues;
+    }
+
+    public int size() { return size; }
+    public boolean isEmpty() { return size == 0; }
+
+    public Slot<V> findSingleSlot(Item key) {
+        if (key == null || (!nanEqualsNan && XdmKeyHashing.isNaN(key))) return null;
+        return findSingleHit(key, itemHash(key, false));
+    }
+
+    public Slot<V> findCompositeSlot(Sequence keySeq) {
+        if (keySeq == null || (!nanEqualsNan && XdmKeyHashing.containsNaN(keySeq))) return null;
+        return findCompositeHit(keySeq, sequenceHash(keySeq, false));
+    }
+
+    /**
+     * Associates a primitive {@code int} payload with a single key without boxing or allocating a
+     * container on the first hit. Requires {@code trackInsertionOrder == false}.
+     */
+    public void addIntSingle(Item key, int intVal, IntPairFactory<V> promoter, IntValueAppender<V> appender) {
+        Objects.requireNonNull(key, "key must not be null");
+        if (entries != null) {
+            throw new IllegalStateException("addIntSingle requires trackInsertionOrder == false");
+        }
+        if (!nanEqualsNan && XdmKeyHashing.isNaN(key)) {
+            return;
+        }
+        int hash = itemHash(key, false);
+        Entry<V> hit = findSingleHit(key, hash);
+        if (hit != null) {
+            V existing = hit.value;
+            if (existing != null) {
+                appender.add(existing, intVal);
+            } else if (hit.index != intVal) {
+                hit.value = promoter.create(hit.index, intVal);
+            }
+            return;
+        }
+        Entry<V> created = new Entry<>(key, null, intVal, null);
+        size++;
+        putBucket(primaryBuckets, hash, created);
+        trackFloatFlags(key);
+        if (floatBuckets != null && key instanceof NumericItem) {
+            putBucket(floatBuckets, itemHash(key, true), created);
+        }
+    }
+
+    /**
+     * Associates a primitive {@code int} payload with a composite key without boxing or allocating a
+     * container on the first hit. Requires {@code trackInsertionOrder == false}.
+     */
+    public void addIntComposite(Sequence keySeq, int intVal, IntPairFactory<V> promoter, IntValueAppender<V> appender) {
+        Objects.requireNonNull(keySeq, "keySeq must not be null");
+        if (entries != null) {
+            throw new IllegalStateException("addIntComposite requires trackInsertionOrder == false");
+        }
+        if (!nanEqualsNan && XdmKeyHashing.containsNaN(keySeq)) {
+            return;
+        }
+        int hash = sequenceHash(keySeq, false);
+        Entry<V> hit = findCompositeHit(keySeq, hash);
+        if (hit != null) {
+            V existing = hit.value;
+            if (existing != null) {
+                appender.add(existing, intVal);
+            } else if (hit.index != intVal) {
+                hit.value = promoter.create(hit.index, intVal);
+            }
+            return;
+        }
+        Entry<V> created = new Entry<>(null, keySeq, intVal, null);
+        size++;
+        putBucket(primaryBuckets, hash, created);
+        for (int i = 0, len = keySeq.size(); i < len; i++) {
+            trackFloatFlags(keySeq.itemAt(i));
+        }
+        if (floatBuckets != null) {
+            putBucket(floatBuckets, sequenceHash(keySeq, true), created);
+        }
+    }
 
     public V findSingle(Item key) {
         if (key == null || (!nanEqualsNan && XdmKeyHashing.isNaN(key))) return null;
@@ -170,16 +302,21 @@ public final class XdmKeyIndex<V> {
     }
 
     private Entry<V> appendEntry(Item singleKey, Sequence compositeKey, V value) {
-        Entry<V> created = new Entry<>(singleKey, compositeKey, values.size(), value);
-        entries.add(created);
-        values.add(value);
+        int idx = size++;
+        Entry<V> created = new Entry<>(singleKey, compositeKey, idx, value);
+        if (entries != null) {
+            entries.add(created);
+            values.add(value);
+        }
         return created;
     }
 
     private V replaceValue(Entry<V> entry, V newValue) {
         V prev = entry.value;
         entry.value = newValue;
-        values.set(entry.index, newValue);
+        if (values != null) {
+            values.set(entry.index, newValue);
+        }
         return prev;
     }
 
@@ -230,15 +367,33 @@ public final class XdmKeyIndex<V> {
         return null;
     }
 
+    @SuppressWarnings("unchecked")
     private void ensureFloatBuckets() {
         if (floatBuckets != null) return;
-        floatBuckets = new IntObjectHashMap<>(entries.size());
-        for (Entry<V> e : entries) {
-            if (e.compositeKey != null && (nanEqualsNan || !XdmKeyHashing.containsNaN(e.compositeKey))) {
-                putBucket(floatBuckets, sequenceHash(e.compositeKey, true), e);
-            } else if (e.singleKey instanceof NumericItem k && (nanEqualsNan || !NumericOperations.isNaN(k))) {
-                putBucket(floatBuckets, itemHash(k, true), e);
+        floatBuckets = new IntObjectHashMap<>(size);
+        if (entries != null) {
+            for (Entry<V> e : entries) {
+                indexIntoFloatBuckets(e);
             }
+        } else {
+            primaryBuckets.forEachValue(bucket -> {
+                if (bucket instanceof Entry<?> raw) {
+                    indexIntoFloatBuckets((Entry<V>) raw);
+                } else {
+                    List<Entry<V>> list = (List<Entry<V>>) bucket;
+                    for (int i = 0, n = list.size(); i < n; i++) {
+                        indexIntoFloatBuckets(list.get(i));
+                    }
+                }
+            });
+        }
+    }
+
+    private void indexIntoFloatBuckets(Entry<V> e) {
+        if (e.compositeKey != null && (nanEqualsNan || !XdmKeyHashing.containsNaN(e.compositeKey))) {
+            putBucket(floatBuckets, sequenceHash(e.compositeKey, true), e);
+        } else if (e.singleKey instanceof NumericItem k && (nanEqualsNan || !NumericOperations.isNaN(k))) {
+            putBucket(floatBuckets, itemHash(k, true), e);
         }
     }
 

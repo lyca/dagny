@@ -44,7 +44,7 @@ final class DocumentKeyIndex {
         SubIndex(Collation collation, boolean composite) {
             this.collation = collation;
             this.composite = composite;
-            this.index = new XdmKeyIndex<>(collation, false);
+            this.index = new XdmKeyIndex<>(collation, false, false);
         }
     }
 
@@ -206,11 +206,40 @@ final class DocumentKeyIndex {
         if (pd.simpleMatch && pd.simpleUseAttr && targetKind == NodeKind.ELEMENT) {
             int useAttrFp = pd.useAttrFp;
             boolean composite = sub.composite;
+            NamePool namePool = store.getNamePool();
+            int cachedElemMatchNc = NamePool.NULL_NAME;
+            int cachedElemMissNc = NamePool.NULL_NAME;
+            int cachedAttrMatchNc = NamePool.NULL_NAME;
+            int cachedAttrMissNc = NamePool.NULL_NAME;
             for (int nodeId = docRoot; nodeId <= docEnd; nodeId++) {
-                if (store.getNodeKind(nodeId) != NodeKind.ELEMENT || store.getFingerprint(nodeId) != targetFp) {
+                if (store.getNodeKind(nodeId) != NodeKind.ELEMENT) {
                     continue;
                 }
-                int attr = findAttributeByFingerprint(store, nodeId, useAttrFp);
+                int nc = store.getNameCode(nodeId);
+                if (nc != cachedElemMatchNc) {
+                    if (nc == cachedElemMissNc || nc == NamePool.NULL_NAME || namePool.getFingerprint(nc) != targetFp) {
+                        cachedElemMissNc = nc;
+                        continue;
+                    }
+                    cachedElemMatchNc = nc;
+                }
+                int attr = NodeStore.NULL_NODE;
+                for (int a = store.getFirstAttribute(nodeId); a != NodeStore.NULL_NODE; a = store.getNextAttribute(a)) {
+                    int anc = store.getNameCode(a);
+                    if (anc == cachedAttrMatchNc) {
+                        attr = a;
+                        break;
+                    }
+                    if (anc == cachedAttrMissNc) {
+                        continue;
+                    }
+                    if (anc != NamePool.NULL_NAME && namePool.getFingerprint(anc) == useAttrFp) {
+                        cachedAttrMatchNc = anc;
+                        attr = a;
+                        break;
+                    }
+                    cachedAttrMissNc = anc;
+                }
                 if (attr != NodeStore.NULL_NODE) {
                     String val = store.getStringValue(attr);
                     Item keyItem = bc ? StringValue.of(val) : UntypedAtomic.of(val);
@@ -327,8 +356,7 @@ final class DocumentKeyIndex {
             if (!bc && containsNaN(keySeq)) {
                 return;
             }
-            IntBucket bucket = sub.index.findOrComputeComposite(keySeq, _ -> new IntBucket());
-            bucket.add(nodeId);
+            sub.index.addIntComposite(keySeq, nodeId, IntBucket::ofPair, IntBucket::add);
             if (NodeStore.isVirtualNamespace(nodeId)) {
                 hasVirtualNs = true;
             }
@@ -340,8 +368,7 @@ final class DocumentKeyIndex {
                 if (!bc && keyItem instanceof NumericItem ni && NumericOperations.isNaN(ni)) {
                     continue;
                 }
-                IntBucket bucket = sub.index.findOrComputeSingle(keyItem, _ -> new IntBucket());
-                bucket.add(nodeId);
+                sub.index.addIntSingle(keyItem, nodeId, IntBucket::ofPair, IntBucket::add);
                 if (NodeStore.isVirtualNamespace(nodeId)) {
                     hasVirtualNs = true;
                 }
@@ -350,10 +377,11 @@ final class DocumentKeyIndex {
     }
 
     private void indexSingleAtomic(SubIndex sub, boolean composite, Item keyItem, int nodeId) {
-        IntBucket bucket = composite
-                ? sub.index.findOrComputeComposite(keyItem, _ -> new IntBucket())
-                : sub.index.findOrComputeSingle(keyItem, _ -> new IntBucket());
-        bucket.add(nodeId);
+        if (composite) {
+            sub.index.addIntComposite(keyItem, nodeId, IntBucket::ofPair, IntBucket::add);
+        } else {
+            sub.index.addIntSingle(keyItem, nodeId, IntBucket::ofPair, IntBucket::add);
+        }
         if (NodeStore.isVirtualNamespace(nodeId)) {
             hasVirtualNs = true;
         }
@@ -384,8 +412,7 @@ final class DocumentKeyIndex {
                 if (!bc && containsNaN(searchSeq)) {
                     return NodeSequence.empty(store);
                 }
-                IntBucket bucket = sub.index.findComposite(searchSeq);
-                return singleBucketResult(store, bucket, docRoot, topNode);
+                return IntBucket.singleSlotResult(store, sub.index.findCompositeSlot(searchSeq), docRoot, topNode, hasVirtualNs);
             }
             int count = atomized.size();
             if (count == 0) {
@@ -396,14 +423,14 @@ final class DocumentKeyIndex {
                 if (!bc && keyItem instanceof NumericItem ni && NumericOperations.isNaN(ni)) {
                     return NodeSequence.empty(store);
                 }
-                return singleBucketResult(store, sub.index.findSingle(keyItem), docRoot, topNode);
+                return IntBucket.singleSlotResult(store, sub.index.findSingleSlot(keyItem), docRoot, topNode, hasVirtualNs);
             }
-            List<IntBucket> hits = new ArrayList<>(count);
+            List<XdmKeyIndex.Slot<IntBucket>> hits = new ArrayList<>(count);
             collectSingleHits(sub, atomized, count, bc, hits);
-            return IntBucket.toNodeSequence(store, hits, docRoot, topNode, hasVirtualNs);
+            return IntBucket.slotsToNodeSequence(store, hits, docRoot, topNode, hasVirtualNs);
         }
 
-        List<IntBucket> hits = new ArrayList<>(subIndices.length * Math.max(1, atomized.size()));
+        List<XdmKeyIndex.Slot<IntBucket>> hits = new ArrayList<>(subIndices.length * Math.max(1, atomized.size()));
         Sequence bcComposite = null;
         for (SubIndex sub : subIndices) {
             if (sub.composite) {
@@ -417,27 +444,16 @@ final class DocumentKeyIndex {
                     searchSeq = atomized;
                 }
                 if (bc || !containsNaN(searchSeq)) {
-                    IntBucket bucket = sub.index.findComposite(searchSeq);
-                    if (bucket != null && bucket.size() > 0) {
-                        hits.add(bucket);
+                    XdmKeyIndex.Slot<IntBucket> slot = sub.index.findCompositeSlot(searchSeq);
+                    if (slot != null) {
+                        hits.add(slot);
                     }
                 }
             } else {
                 collectSingleHits(sub, atomized, atomized.size(), bc, hits);
             }
         }
-        return IntBucket.toNodeSequence(store, hits, docRoot, topNode, hasVirtualNs);
-    }
-
-    private NodeSequence singleBucketResult(NodeStore store, IntBucket bucket, int docRoot, int topNode) {
-        if (bucket == null || bucket.size() == 0) {
-            return NodeSequence.empty(store);
-        }
-        if (topNode == docRoot) {
-            return NodeSequence.ofCanonical(store, bucket.rawIds(), bucket.size());
-        }
-        int[] filtered = IntBucket.filterSubtree(store, bucket, topNode, hasVirtualNs);
-        return NodeSequence.ofCanonical(store, filtered, filtered.length);
+        return IntBucket.slotsToNodeSequence(store, hits, docRoot, topNode, hasVirtualNs);
     }
 
     private static void collectSingleHits(
@@ -445,15 +461,15 @@ final class DocumentKeyIndex {
             Sequence atomized,
             int count,
             boolean bc,
-            List<IntBucket> hits) {
+            List<XdmKeyIndex.Slot<IntBucket>> hits) {
         for (int i = 0; i < count; i++) {
             Item keyItem = bc ? toBackwardsCompatibleString(atomized.itemAt(i)) : atomized.itemAt(i);
             if (!bc && keyItem instanceof NumericItem ni && NumericOperations.isNaN(ni)) {
                 continue;
             }
-            IntBucket bucket = sub.index.findSingle(keyItem);
-            if (bucket != null && bucket.size() > 0) {
-                hits.add(bucket);
+            XdmKeyIndex.Slot<IntBucket> slot = sub.index.findSingleSlot(keyItem);
+            if (slot != null) {
+                hits.add(slot);
             }
         }
     }

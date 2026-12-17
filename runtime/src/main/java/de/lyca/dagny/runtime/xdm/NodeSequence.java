@@ -28,7 +28,8 @@ public final class NodeSequence implements Sequence {
     private static final int[] EMPTY_INT_ARRAY = new int[0];
 
     private final NodeStore nodeStore;
-    private final int[] nodeIds;
+    private volatile int[] nodeIds;
+    private final int singleNodeId;
     private final int count;
     private final boolean canonical;
 
@@ -42,12 +43,28 @@ public final class NodeSequence implements Sequence {
         if (count < 0 || count > nodeIds.length) {
             throw new IllegalArgumentException("Invalid count: " + count + ", array length: " + nodeIds.length);
         }
+        this.singleNodeId = count == 1 ? nodeIds[0] : NodeStore.NULL_NODE;
         this.count = count;
         this.canonical = canonical || count <= 1;
     }
 
+    private NodeSequence(NodeStore nodeStore, int singleNodeId) {
+        this.nodeStore = Objects.requireNonNull(nodeStore, "nodeStore must not be null");
+        this.nodeIds = null;
+        this.singleNodeId = singleNodeId;
+        this.count = 1;
+        this.canonical = true;
+    }
+
     public static NodeSequence of(NodeStore nodeStore, int[] nodeIds, int count) {
         return new NodeSequence(nodeStore, nodeIds, count, count <= 1);
+    }
+
+    /**
+     * Creates a canonical single-node sequence without allocating a backing {@code int[]} array.
+     */
+    public static NodeSequence ofSingle(NodeStore nodeStore, int nodeId) {
+        return new NodeSequence(nodeStore, nodeId);
     }
 
     /**
@@ -74,7 +91,7 @@ public final class NodeSequence implements Sequence {
             return empty(store);
         }
         if (length == 1) {
-            return new NodeSequence(store, ids.length == 1 ? ids : new int[]{ids[0]}, 1, true);
+            return ofSingle(store, ids[0]);
         }
 
         if (!hasVirtualNamespace(ids, length)) {
@@ -149,7 +166,12 @@ public final class NodeSequence implements Sequence {
     }
 
     public int[] nodeIds() {
-        return nodeIds;
+        int[] ids = this.nodeIds;
+        if (ids == null) {
+            ids = new int[] { singleNodeId };
+            this.nodeIds = ids;
+        }
+        return ids;
     }
 
     public boolean isCanonical() {
@@ -194,8 +216,8 @@ public final class NodeSequence implements Sequence {
         }
         NodeSequence left = this.toCanonicalNodeSequence();
         NodeSequence right = other.toCanonicalNodeSequence();
-        int[] a = left.nodeIds;
-        int[] b = right.nodeIds;
+        int[] a = left.nodeIds();
+        int[] b = right.nodeIds();
         int lenA = left.count;
         int lenB = right.count;
         int[] out = new int[lenA + lenB];
@@ -259,8 +281,8 @@ public final class NodeSequence implements Sequence {
         }
         NodeSequence left = this.toCanonicalNodeSequence();
         NodeSequence right = other.toCanonicalNodeSequence();
-        int[] a = left.nodeIds;
-        int[] b = right.nodeIds;
+        int[] a = left.nodeIds();
+        int[] b = right.nodeIds();
         int lenA = left.count;
         int lenB = right.count;
         int[] out = new int[Math.min(lenA, lenB)];
@@ -317,8 +339,8 @@ public final class NodeSequence implements Sequence {
         }
         NodeSequence left = this.toCanonicalNodeSequence();
         NodeSequence right = other.toCanonicalNodeSequence();
-        int[] a = left.nodeIds;
-        int[] b = right.nodeIds;
+        int[] a = left.nodeIds();
+        int[] b = right.nodeIds();
         int lenA = left.count;
         int lenB = right.count;
         int[] out = new int[lenA];
@@ -368,8 +390,16 @@ public final class NodeSequence implements Sequence {
     }
 
     public void forEachNodeId(IntConsumer consumer) {
+        if (count == 0) {
+            return;
+        }
+        int[] ids = this.nodeIds;
+        if (ids == null) {
+            consumer.accept(singleNodeId);
+            return;
+        }
         for (int i = 0; i < count; i++) {
-            consumer.accept(nodeIds[i]);
+            consumer.accept(ids[i]);
         }
     }
 
@@ -385,7 +415,11 @@ public final class NodeSequence implements Sequence {
 
     @Override
     public Item head() {
-        return count > 0 ? new NodeItem(nodeStore, nodeIds[0]) : null;
+        if (count == 0) {
+            return null;
+        }
+        int[] ids = this.nodeIds;
+        return new NodeItem(nodeStore, ids != null ? ids[0] : singleNodeId);
     }
 
     @Override
@@ -393,7 +427,8 @@ public final class NodeSequence implements Sequence {
         if (index < 0 || index >= count) {
             throw new IndexOutOfBoundsException("index: " + index + ", size: " + count);
         }
-        return new NodeItem(nodeStore, nodeIds[index]);
+        int[] ids = this.nodeIds;
+        return new NodeItem(nodeStore, ids != null ? ids[index] : singleNodeId);
     }
 
     @Override
@@ -421,11 +456,13 @@ public final class NodeSequence implements Sequence {
             return Sequence.empty();
         }
         if (count == 1) {
-            byte kind = nodeStore.getNodeKind(nodeIds[0]);
+            int[] ids = this.nodeIds;
+            int id = ids != null ? ids[0] : singleNodeId;
+            byte kind = nodeStore.getNodeKind(id);
             if (kind == de.lyca.dagny.runtime.nodestore.NodeKind.COMMENT || kind == de.lyca.dagny.runtime.nodestore.NodeKind.PROCESSING_INSTRUCTION || kind == de.lyca.dagny.runtime.nodestore.NodeKind.NAMESPACE) {
-                return StringValue.of(nodeStore.getStringValue(nodeIds[0]));
+                return StringValue.of(nodeStore.getStringValue(id));
             }
-            return UntypedAtomic.of(nodeStore.getStringValue(nodeIds[0]));
+            return UntypedAtomic.of(nodeStore.getStringValue(id));
         }
         Item[] items = new Item[count];
         for (int i = 0; i < count; i++) {
@@ -454,7 +491,9 @@ public final class NodeSequence implements Sequence {
             baseType = baseType.substring(0, baseType.length() - 1).trim();
         }
         if (count == 1) {
-            return Sequence.of(castStringToTargetType(nodeStore.getStringValue(nodeIds[0]), baseType));
+            int[] ids = this.nodeIds;
+            int id = ids != null ? ids[0] : singleNodeId;
+            return Sequence.of(castStringToTargetType(nodeStore.getStringValue(id), baseType));
         }
         Item[] items = new Item[count];
         for (int i = 0; i < count; i++) {
@@ -475,7 +514,9 @@ public final class NodeSequence implements Sequence {
         }
         if (targetType instanceof AtomicItemType ait) {
             if (count == 1) {
-                return Sequence.of(castStringToTargetType(nodeStore.getStringValue(nodeIds[0]), ait));
+                int[] ids = this.nodeIds;
+                int id = ids != null ? ids[0] : singleNodeId;
+                return Sequence.of(castStringToTargetType(nodeStore.getStringValue(id), ait));
             }
             Item[] items = new Item[count];
             for (int i = 0; i < count; i++) {

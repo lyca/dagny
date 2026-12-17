@@ -670,4 +670,30 @@ class KeyRuntimeIndexTest {
         assertThat(patternInvocations.get()).isEqualTo(3);
         assertThat(xpathInvocations.get()).isEqualTo(2);
     }
+
+    @Test
+    void singleHitNodeSequenceSupportsAllOperationsWithoutIntermediateArray() {
+        FlatNodeStore store = buildSampleStore();
+        int root = store.getFirstChild(0);
+        int branch1 = store.getFirstChild(root);
+        int branch2 = store.getNextSibling(branch1);
+
+        NodeSequence single = NodeSequence.ofSingle(store, branch1);
+        assertThat(single.size()).isEqualTo(1);
+        assertThat(single.isEmpty()).isFalse();
+        assertThat(single.isCanonical()).isTrue();
+        assertThat(single.toCanonicalNodeSequence()).isSameAs(single);
+        assertThat(((NodeItem) single.head()).nodeId()).isEqualTo(branch1);
+        assertThat(((NodeItem) single.itemAt(0)).nodeId()).isEqualTo(branch1);
+        assertThat(single.atomize().head().stringValue()).isEqualTo("onetwo");
+
+        AtomicInteger visited = new AtomicInteger();
+        single.forEachNodeId(visited::set);
+        assertThat(visited.get()).isEqualTo(branch1);
+
+        NodeSequence union = single.union(NodeSequence.ofSingle(store, branch2));
+        assertThat(union.size()).isEqualTo(2);
+        assertThat(union.nodeIds()).containsExactly(branch1, branch2);
+        assertThat(single.nodeIds()).containsExactly(branch1);
+    }
 }

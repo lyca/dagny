@@ -102,14 +102,7 @@ public final class KeyRuntime {
         }
 
         List<KeyDefinition> currentKeys = ctrl != null ? ctrl.currentKeys() : List.of();
-        List<KeyDefinition> matchingDefs = new ArrayList<>();
-        for (KeyDefinition kd : currentKeys) {
-            String defName = kd.name();
-            if (defName.equals(resolvedKeyName) || defName.equals(rawKeyName)) {
-                matchingDefs.add(kd);
-            }
-        }
-        if (matchingDefs.isEmpty()) {
+        if (!hasMatchingKey(currentKeys, resolvedKeyName, rawKeyName)) {
             throw new DynamicError("XTDE1260", "Key '" + rawKeyName + "' has not been declared in xsl:key");
         }
         if (keyValSeq == null || keyValSeq.isEmpty()) {
@@ -162,11 +155,6 @@ public final class KeyRuntime {
         }
 
         Object activePkg = ctrl != null ? ctrl.currentPackageStylesheet() : null;
-        String keyEvalId = (activePkg != null ? System.identityHashCode(activePkg) + "#" : "") + resolvedKeyName;
-        if (ctrl != null && ctrl.isKeyEvaluating(keyEvalId)) {
-            throw new DynamicError("XTDE0640", "Circular dependency detected for key: " + rawKeyName);
-        }
-
         boolean bc = ctrl != null ? ctrl.isBackwardsCompatible() : NumericOperations.isBackwardsCompatible();
         Object cachePkg = (activePkg != null && ctrl != null && ctrl.exec().hasPackageKeys(activePkg)) ? activePkg : null;
         Map<Object, Object> storeCache = ctrl != null ? ctrl.keyIndexCache().get(targetStore) : null;
@@ -174,6 +162,11 @@ public final class KeyRuntime {
         DocumentKeyIndex index = storeCache != null ? (DocumentKeyIndex) storeCache.get(cacheKey) : null;
 
         if (index == null) {
+            String keyEvalId = (activePkg != null ? System.identityHashCode(activePkg) + "#" : "") + resolvedKeyName;
+            if (ctrl != null && ctrl.isKeyEvaluating(keyEvalId)) {
+                throw new DynamicError("XTDE0640", "Circular dependency detected for key: " + rawKeyName);
+            }
+            List<KeyDefinition> matchingDefs = collectMatchingKeys(currentKeys, resolvedKeyName, rawKeyName);
             if (ctrl != null) {
                 ctrl.startEvaluatingKey(keyEvalId);
             }
@@ -191,6 +184,29 @@ public final class KeyRuntime {
             }
         }
         return index.lookup(targetStore, docRoot, topNode, keyValSeq, bc);
+    }
+
+    private static boolean hasMatchingKey(List<KeyDefinition> currentKeys, String resolvedKeyName, String rawKeyName) {
+        for (int i = 0, n = currentKeys.size(); i < n; i++) {
+            String defName = currentKeys.get(i).name();
+            if (defName.equals(resolvedKeyName) || defName.equals(rawKeyName)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<KeyDefinition> collectMatchingKeys(
+            List<KeyDefinition> currentKeys, String resolvedKeyName, String rawKeyName) {
+        List<KeyDefinition> matchingDefs = new ArrayList<>(2);
+        for (int i = 0, n = currentKeys.size(); i < n; i++) {
+            KeyDefinition kd = currentKeys.get(i);
+            String defName = kd.name();
+            if (defName.equals(resolvedKeyName) || defName.equals(rawKeyName)) {
+                matchingDefs.add(kd);
+            }
+        }
+        return matchingDefs;
     }
 
     public static Sequence lookupId(NodeStore store, int contextNode, Sequence idRefsSeq, Sequence topSeq) {

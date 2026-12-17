@@ -14,7 +14,11 @@ import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class XdmKeyIndexTest {
 
@@ -65,5 +69,63 @@ class XdmKeyIndexTest {
         assertThat(XdmKeyEquality.atomicItemsEqual(FloatValue.NaN, DoubleValue.NaN, CodepointCollation.INSTANCE, true)).isTrue();
         assertThat(XdmKeyEquality.atomicItemsEqual(FloatValue.NaN, FloatValue.NaN, CodepointCollation.INSTANCE, false)).isFalse();
         assertThat(XdmKeyEquality.atomicItemsEqual(FloatValue.NaN, DoubleValue.NaN, CodepointCollation.INSTANCE, false)).isFalse();
+    }
+
+    @Test
+    void testCompactNoInsertionOrderIntSlotAndFloatFallback() {
+        XdmKeyIndex<List<Integer>> idx = new XdmKeyIndex<>(CodepointCollation.INSTANCE, false, false);
+        assertThat(idx.isEmpty()).isTrue();
+        assertThatThrownBy(idx::values).isInstanceOf(UnsupportedOperationException.class);
+
+        XdmKeyIndex.IntPairFactory<List<Integer>> promoter = (a, b) -> {
+            List<Integer> list = new ArrayList<>();
+            list.add(a);
+            list.add(b);
+            return list;
+        };
+        XdmKeyIndex.IntValueAppender<List<Integer>> appender = List::add;
+
+        // First hit stored inline without container promotion
+        idx.addIntSingle(StringValue.of("sku-1"), 42, promoter, appender);
+        assertThat(idx.size()).isEqualTo(1);
+        XdmKeyIndex.Slot<List<Integer>> slot1 = idx.findSingleSlot(StringValue.of("sku-1"));
+        assertThat(slot1).isNotNull();
+        assertThat(slot1.hasValue()).isFalse();
+        assertThat(slot1.intValue()).isEqualTo(42);
+
+        // Duplicate intVal does not promote
+        idx.addIntSingle(StringValue.of("sku-1"), 42, promoter, appender);
+        assertThat(slot1.hasValue()).isFalse();
+        assertThat(slot1.intValue()).isEqualTo(42);
+
+        // Distinct second & third hits promote to container
+        idx.addIntSingle(StringValue.of("sku-1"), 99, promoter, appender);
+        idx.addIntSingle(StringValue.of("sku-1"), 123, promoter, appender);
+        assertThat(slot1.hasValue()).isTrue();
+        assertThat(slot1.value()).containsExactly(42, 99, 123);
+
+        // NaN with nanEqualsNan=false is not indexed
+        idx.addIntSingle(DoubleValue.NaN, 7, promoter, appender);
+        assertThat(idx.findSingleSlot(DoubleValue.NaN)).isNull();
+        assertThat(idx.size()).isEqualTo(1);
+
+        // Float/decimal/integer rounding boundary works with entries == null (primaryBuckets scan)
+        idx.addIntSingle(IntegerValue.of(16777217L), 500, promoter, appender);
+        XdmKeyIndex.Slot<List<Integer>> floatHit = idx.findSingleSlot(FloatValue.of(16777216.0f));
+        assertThat(floatHit).isNotNull();
+        assertThat(floatHit.hasValue()).isFalse();
+        assertThat(floatHit.intValue()).isEqualTo(500);
+
+        // Composite inline single hit and promotion
+        Sequence compKey = Sequence.of(StringValue.of("c"), DecimalValue.of("0.1"));
+        idx.addIntComposite(compKey, 10, promoter, appender);
+        XdmKeyIndex.Slot<List<Integer>> compSlot = idx.findCompositeSlot(Sequence.of(StringValue.of("c"), FloatValue.of(0.1f)));
+        assertThat(compSlot).isNotNull();
+        assertThat(compSlot.hasValue()).isFalse();
+        assertThat(compSlot.intValue()).isEqualTo(10);
+
+        idx.addIntComposite(compKey, 20, promoter, appender);
+        assertThat(compSlot.hasValue()).isTrue();
+        assertThat(compSlot.value()).containsExactly(10, 20);
     }
 }

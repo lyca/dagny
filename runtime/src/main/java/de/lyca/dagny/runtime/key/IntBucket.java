@@ -4,6 +4,7 @@
 package de.lyca.dagny.runtime.key;
 
 import de.lyca.dagny.runtime.nodestore.NodeStore;
+import de.lyca.dagny.runtime.transform.XdmKeyIndex;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
 
 import java.util.ArrayList;
@@ -20,6 +21,13 @@ final class IntBucket {
 
     private int[] ids = EMPTY_INT_ARRAY;
     private int size;
+
+    static IntBucket ofPair(int first, int second) {
+        IntBucket bucket = new IntBucket();
+        bucket.ids = new int[] { first, second, 0, 0 };
+        bucket.size = 2;
+        return bucket;
+    }
 
     void add(int nodeId) {
         if (size > 0 && ids[size - 1] == nodeId) {
@@ -46,6 +54,85 @@ final class IntBucket {
         return size == ids.length ? ids : Arrays.copyOf(ids, size);
     }
 
+    static boolean isNodeInSubtree(NodeStore store, int nodeId, int topNode, boolean hasVirtualNs) {
+        if (NodeStore.isVirtualNamespace(topNode)) {
+            return hasVirtualNs && nodeId == topNode;
+        }
+        int checkId = (hasVirtualNs && NodeStore.isVirtualNamespace(nodeId))
+                ? store.getParent(nodeId)
+                : nodeId;
+        return checkId >= topNode && checkId <= store.getSubtreeEnd(topNode);
+    }
+
+    static NodeSequence singleSlotResult(
+            NodeStore store,
+            XdmKeyIndex.Slot<IntBucket> slot,
+            int docRoot,
+            int topNode,
+            boolean hasVirtualNs) {
+        if (slot == null) {
+            return NodeSequence.empty(store);
+        }
+        if (!slot.hasValue()) {
+            int nodeId = slot.intValue();
+            if (topNode == docRoot || isNodeInSubtree(store, nodeId, topNode, hasVirtualNs)) {
+                return NodeSequence.ofSingle(store, nodeId);
+            }
+            return NodeSequence.empty(store);
+        }
+        IntBucket bucket = slot.value();
+        if (bucket.size == 0) {
+            return NodeSequence.empty(store);
+        }
+        if (topNode == docRoot) {
+            return bucket.size == 1
+                    ? NodeSequence.ofSingle(store, bucket.ids[0])
+                    : NodeSequence.ofCanonical(store, bucket.ids, bucket.size);
+        }
+        int[] filtered = filterSubtree(store, bucket, topNode, hasVirtualNs);
+        if (filtered.length == 0) {
+            return NodeSequence.empty(store);
+        }
+        if (filtered.length == 1) {
+            return NodeSequence.ofSingle(store, filtered[0]);
+        }
+        return NodeSequence.ofCanonical(store, filtered, filtered.length);
+    }
+
+    static NodeSequence slotsToNodeSequence(
+            NodeStore store,
+            List<XdmKeyIndex.Slot<IntBucket>> slots,
+            int docRoot,
+            int topNode,
+            boolean hasVirtualNs) {
+        if (slots.isEmpty()) {
+            return NodeSequence.empty(store);
+        }
+        if (slots.size() == 1) {
+            return singleSlotResult(store, slots.get(0), docRoot, topNode, hasVirtualNs);
+        }
+        List<int[]> slices = new ArrayList<>(slots.size());
+        for (int i = 0, n = slots.size(); i < n; i++) {
+            XdmKeyIndex.Slot<IntBucket> slot = slots.get(i);
+            if (!slot.hasValue()) {
+                int nodeId = slot.intValue();
+                if (topNode == docRoot || isNodeInSubtree(store, nodeId, topNode, hasVirtualNs)) {
+                    slices.add(new int[] { nodeId });
+                }
+                continue;
+            }
+            IntBucket b = slot.value();
+            if (b.size == 0) {
+                continue;
+            }
+            int[] slice = (topNode == docRoot) ? b.toArray() : filterSubtree(store, b, topNode, hasVirtualNs);
+            if (slice.length > 0) {
+                slices.add(slice);
+            }
+        }
+        return slicesToNodeSequence(store, slices, hasVirtualNs);
+    }
+
     static NodeSequence toNodeSequence(
             NodeStore store,
             List<IntBucket> buckets,
@@ -61,10 +148,16 @@ final class IntBucket {
                 return NodeSequence.empty(store);
             }
             if (topNode == docRoot) {
-                return NodeSequence.ofCanonical(store, single.ids, single.size);
+                return single.size == 1
+                        ? NodeSequence.ofSingle(store, single.ids[0])
+                        : NodeSequence.ofCanonical(store, single.ids, single.size);
             }
             int[] filtered = filterSubtree(store, single, topNode, hasVirtualNs);
-            return NodeSequence.ofCanonical(store, filtered, filtered.length);
+            return filtered.length == 0
+                    ? NodeSequence.empty(store)
+                    : filtered.length == 1
+                            ? NodeSequence.ofSingle(store, filtered[0])
+                            : NodeSequence.ofCanonical(store, filtered, filtered.length);
         }
         List<int[]> slices = new ArrayList<>(buckets.size());
         for (int i = 0, n = buckets.size(); i < n; i++) {
@@ -77,15 +170,23 @@ final class IntBucket {
                 slices.add(slice);
             }
         }
+        return slicesToNodeSequence(store, slices, hasVirtualNs);
+    }
+
+    private static NodeSequence slicesToNodeSequence(NodeStore store, List<int[]> slices, boolean hasVirtualNs) {
         if (slices.isEmpty()) {
             return NodeSequence.empty(store);
         }
         if (slices.size() == 1) {
             int[] only = slices.get(0);
-            return NodeSequence.ofCanonical(store, only, only.length);
+            return only.length == 1
+                    ? NodeSequence.ofSingle(store, only[0])
+                    : NodeSequence.ofCanonical(store, only, only.length);
         }
         int[] merged = mergeSortedUnique(slices, store, hasVirtualNs);
-        return NodeSequence.ofCanonical(store, merged, merged.length);
+        return merged.length == 1
+                ? NodeSequence.ofSingle(store, merged[0])
+                : NodeSequence.ofCanonical(store, merged, merged.length);
     }
 
     static int[] filterSubtree(NodeStore store, IntBucket bucket, int topNode, boolean hasVirtualNs) {

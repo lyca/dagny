@@ -4,6 +4,7 @@
 package de.lyca.dagny.runtime.transform;
 
 import java.util.Objects;
+import java.util.function.Consumer;
 
 /**
  * Compact open-addressing primitive {@code int -> V} hash map with power-of-two capacity,
@@ -94,6 +95,17 @@ final class IntObjectHashMap<V> {
 
     int size() {
         return size;
+    }
+
+    @SuppressWarnings("unchecked")
+    void forEachValue(Consumer<V> action) {
+        Object[] vals = this.values;
+        for (int i = 0, len = vals.length; i < len; i++) {
+            Object v = vals[i];
+            if (v != null) {
+                action.accept((V) v);
+            }
+        }
     }
 
     private void rehash() {

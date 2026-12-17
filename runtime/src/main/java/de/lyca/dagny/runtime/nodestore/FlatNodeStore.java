@@ -618,6 +618,25 @@ public final class FlatNodeStore implements NodeStore {
             }
             return new String(textBuffer, off, len);
         }
+        if (kind == NodeKind.ELEMENT) {
+            int end = subtreeEnd[nodeId];
+            if (end == nodeId) {
+                return "";
+            }
+            byte endKind = nodeKind[end];
+            if (endKind == NodeKind.ATTRIBUTE && parent[end] == nodeId) {
+                return "";
+            }
+            if (endKind == NodeKind.TEXT && parent[end] == nodeId
+                    && (end - 1 == nodeId || (nodeKind[end - 1] == NodeKind.ATTRIBUTE && parent[end - 1] == nodeId))) {
+                int off = textOffset[end];
+                int len = textOffset[end + 1] - off;
+                if (len == 0 || textBuffer == null) {
+                    return "";
+                }
+                return new String(textBuffer, off, len);
+            }
+        }
         return NodeStore.super.getStringValue(nodeId);
     }
 
