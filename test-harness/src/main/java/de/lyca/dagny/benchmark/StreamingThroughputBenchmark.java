@@ -53,6 +53,16 @@ import java.util.concurrent.TimeUnit;
  *     <li>{@code saxonInMemoryMode}: identical non-streamable stylesheet on Saxon-HE 12.5
  *         (Saxon-HE does not support XSLT 3.0 streaming, which requires Saxon-EE) as throughput baseline.</li>
  * </ul>
+ *
+ * <p><strong>Interpreting {@code -prof gc} Allocation Rate vs. Peak Live Heap:</strong>
+ * {@code gc.alloc.rate.norm} measures <em>cumulative young-generation allocation volume</em> per
+ * transformation across the entire input stream (~1.5 MB for {@code elementCount=10000}, ~15.4 MB
+ * for {@code elementCount=100000}) — including short-lived StAX parser buffers and transient item
+ * objects that are immediately reclaimed in young GC. It does <em>not</em> measure retained live
+ * heap. Constant {@code O(1)} peak live-heap retention for {@code dagnyStreamingMode} is verified
+ * deterministically by
+ * {@code de.lyca.dagny.harness.streaming.StreamingLargeFileMemoryIntegrationTest}, which transforms
+ * a {@code > 100 MB} XML catalog inside a {@code -Xmx64m} child JVM without {@link OutOfMemoryError}.
  */
 @State(Scope.Benchmark)
 @BenchmarkMode(Mode.AverageTime)

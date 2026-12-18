@@ -33,6 +33,7 @@ tasks.test {
 val jmhReportDir = layout.buildDirectory.dir("reports/jmh")
 val jmhDefaultReportFile = jmhReportDir.map { it.file("results.json") }
 val jmhCompareReportFile = jmhReportDir.map { it.file("compare.json") }
+val jmhQuickCompareReportFile = jmhReportDir.map { it.file("quick-compare.json") }
 
 fun JavaExec.configureJmh(
     taskDescription: String,
@@ -107,9 +108,25 @@ val fullSuiteJmhRunArgs = listOf(
     ".*Benchmark.*"
 )
 
+val compareBenchmarkPattern =
+    ".*\\.(TransformationBenchmark|Xslt30FeatureBenchmark|PatternAndKeyDispatchBenchmark|StreamingThroughputBenchmark|LargeDocumentOffHeapBenchmark|ConcurrentTransformationBenchmark|VirtualThreadFanOutBenchmark|CompilerLoadingBenchmark|XmlIngestionBenchmark)\\..*"
+
 val compareJmhRunArgs = listOf(
     "-e", ".*\\.legacy.*",
-    ".*\\.(TransformationBenchmark|Xslt30FeatureBenchmark|PatternAndKeyDispatchBenchmark|StreamingThroughputBenchmark|LargeDocumentOffHeapBenchmark|ConcurrentTransformationBenchmark|VirtualThreadFanOutBenchmark|CompilerLoadingBenchmark|XmlIngestionBenchmark)\\..*"
+    compareBenchmarkPattern
+)
+
+val quickCompareJmhRunArgs = listOf(
+    "-f", "1",
+    "-wi", "4",
+    "-w", "500ms",
+    "-i", "5",
+    "-r", "500ms",
+    "-p", "bookCount=1000",
+    "-p", "templateCount=100",
+    "-p", "elementCount=100000",
+    "-e", ".*\\.(?:legacy.*|modernSinglePassIngestion|modernXsltLoader|saxonCompileFreshProcessor|dagnyFullCompile|dagnyJaxpNewTemplates|dagnyJaxpEndToEndTransform|dagnyJaxpVirtualThreads|dagnySharedTemplatesConcurrent|dagnyDirectChildPoolConcurrent|dagnyDynamicQNamesSharedPoolConcurrent|dagnyDynamicQNamesChildPoolConcurrent)$",
+    compareBenchmarkPattern
 )
 
 tasks.register<JavaExec>("jmh") {
@@ -137,6 +154,16 @@ tasks.register<JavaExec>("jmhCompare") {
         enableGcProfiler = true,
         enableJsonReport = true,
         defaultReportFile = jmhCompareReportFile
+    )
+}
+
+tasks.register<JavaExec>("jmhQuickCompare") {
+    configureJmh(
+        taskDescription = "Runs a fast (~3-5 min) curated cross-processor comparison subset (-f 1 -wi 4 -w 500ms -i 5 -r 500ms, representative params, excluding duplicate diagnostic variants) with -prof gc and exports JSON to build/reports/jmh/quick-compare.json.",
+        defaultBenchmarkArgs = quickCompareJmhRunArgs,
+        enableGcProfiler = true,
+        enableJsonReport = true,
+        defaultReportFile = jmhQuickCompareReportFile
     )
 }
 

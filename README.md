@@ -280,8 +280,20 @@ On first run, `:test-harness:w3cTest` and `:test-harness:qt3Test` automatically 
 # Writes test-harness/build/reports/jmh/results.json (override path via -PjmhResultFile=...)
 ./gradlew :test-harness:jmhGc -PjmhArgs="-f 1 -wi 3 -w 500ms -i 3 -r 500ms .*TransformationBenchmark.*"
 
+# Run a fast (~3-5 min) curated cross-processor check (single fork, representative params, -prof gc)
+# Writes test-harness/build/reports/jmh/quick-compare.json
+./gradlew :test-harness:jmhQuickCompare
+
+# Run the full curated cross-processor comparison suite (2 forks, all parameter sizes, -prof gc)
+# Writes test-harness/build/reports/jmh/compare.json
+./gradlew :test-harness:jmhCompare
+
 # Run the full benchmark suite with -prof gc and JSON report generation
 ./gradlew :test-harness:jmhReport
+
+# Render Markdown comparison tables (incl. median, Δ Baseline, Δ Alloc & optional CI alloc gate)
+python3 -u scripts/jmh_summary.py test-harness/build/reports/jmh/quick-compare.json
+python3 -u scripts/jmh_summary.py --show-median --fail-on-alloc-regression 5.0 current.json baseline.json
 ```
 
 ---
