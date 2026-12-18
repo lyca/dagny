@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.Writer;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.util.Objects;
 
 /**
  * Zero-copy {@link CharSequence} view over a UTF-16 slice stored inside a native
@@ -33,6 +34,20 @@ public final class OffHeapCharSequenceSlice implements CharSequence, Comparable<
         this.charLength = charLength;
     }
 
+    private OffHeapCharSequenceSlice(MemorySegment segment, long byteOffset, int charLength, boolean trusted) {
+        this.segment = segment;
+        this.byteOffset = byteOffset;
+        this.charLength = charLength;
+    }
+
+    /**
+     * Trusted internal factory for already-validated off-heap text slices from
+     * {@link MemorySegmentNodeStore} and {@link #subSequence(int, int)}.
+     */
+    static OffHeapCharSequenceSlice ofTrusted(MemorySegment segment, long byteOffset, int charLength) {
+        return new OffHeapCharSequenceSlice(segment, byteOffset, charLength, true);
+    }
+
     @Override
     public int length() {
         return charLength;
@@ -40,10 +55,8 @@ public final class OffHeapCharSequenceSlice implements CharSequence, Comparable<
 
     @Override
     public char charAt(int index) {
-        if (index < 0 || index >= charLength) {
-            throw new IndexOutOfBoundsException("Index: " + index + ", length: " + charLength);
-        }
-        return segment.get(ValueLayout.JAVA_CHAR, byteOffset + (((long) index) << 1));
+        Objects.checkIndex(index, charLength);
+        return segment.get(ValueLayout.JAVA_CHAR_UNALIGNED, byteOffset + (((long) index) << 1));
     }
 
     @Override
@@ -57,7 +70,19 @@ public final class OffHeapCharSequenceSlice implements CharSequence, Comparable<
         if (start == end) {
             return CharSequenceSlice.EMPTY;
         }
-        return new OffHeapCharSequenceSlice(segment, byteOffset + (((long) start) << 1), end - start);
+        return ofTrusted(segment, byteOffset + (((long) start) << 1), end - start);
+    }
+
+    /**
+     * Bulk-copies {@code len} UTF-16 characters starting at {@code srcOffset} into {@code dst}
+     * starting at {@code dstOffset} without intermediate heap allocation.
+     */
+    public void copyChars(int srcOffset, char[] dst, int dstOffset, int len) {
+        Objects.requireNonNull(dst, "dst must not be null");
+        Objects.checkFromIndexSize(srcOffset, len, charLength);
+        Objects.checkFromIndexSize(dstOffset, len, dst.length);
+        MemorySegment.copy(segment, ValueLayout.JAVA_CHAR_UNALIGNED,
+                byteOffset + (((long) srcOffset) << 1), dst, dstOffset, len);
     }
 
     public void writeTo(Appendable out) throws IOException {
@@ -66,23 +91,38 @@ public final class OffHeapCharSequenceSlice implements CharSequence, Comparable<
         }
         if (charLength <= 64) {
             for (int i = 0; i < charLength; i++) {
-                out.append(segment.get(ValueLayout.JAVA_CHAR, byteOffset + (((long) i) << 1)));
+                out.append(segment.get(ValueLayout.JAVA_CHAR_UNALIGNED, byteOffset + (((long) i) << 1)));
             }
             return;
         }
-        char[] chunk = new char[Math.min(charLength, 1024)];
+        writeTo(out, new char[Math.min(charLength, 1024)]);
+    }
+
+    /**
+     * Streams the slice into {@code out} using a caller-supplied reusable {@code scratch} buffer
+     * with zero heap allocation.
+     */
+    public void writeTo(Appendable out, char[] scratch) throws IOException {
+        Objects.requireNonNull(out, "out must not be null");
+        Objects.requireNonNull(scratch, "scratch must not be null");
+        if (scratch.length == 0) {
+            throw new IllegalArgumentException("scratch buffer must not be empty");
+        }
+        if (charLength <= 0) {
+            return;
+        }
         int remaining = charLength;
         long pos = byteOffset;
         while (remaining > 0) {
-            int n = Math.min(remaining, chunk.length);
-            MemorySegment.copy(segment, ValueLayout.JAVA_CHAR, pos, chunk, 0, n);
-            if (out instanceof StringBuilder sb) {
-                sb.append(chunk, 0, n);
-            } else if (out instanceof Writer w) {
-                w.write(chunk, 0, n);
+            int n = Math.min(remaining, scratch.length);
+            MemorySegment.copy(segment, ValueLayout.JAVA_CHAR_UNALIGNED, pos, scratch, 0, n);
+            if (out instanceof Writer w) {
+                w.write(scratch, 0, n);
+            } else if (out instanceof StringBuilder sb) {
+                sb.append(scratch, 0, n);
             } else {
                 for (int i = 0; i < n; i++) {
-                    out.append(chunk[i]);
+                    out.append(scratch[i]);
                 }
             }
             pos += ((long) n) << 1;
@@ -109,14 +149,14 @@ public final class OffHeapCharSequenceSlice implements CharSequence, Comparable<
             }
             if (cs instanceof String s) {
                 for (int i = 0; i < charLength; i++) {
-                    if (segment.get(ValueLayout.JAVA_CHAR, byteOffset + (((long) i) << 1)) != s.charAt(i)) {
+                    if (segment.get(ValueLayout.JAVA_CHAR_UNALIGNED, byteOffset + (((long) i) << 1)) != s.charAt(i)) {
                         return false;
                     }
                 }
                 return true;
             }
             for (int i = 0; i < charLength; i++) {
-                if (segment.get(ValueLayout.JAVA_CHAR, byteOffset + (((long) i) << 1)) != cs.charAt(i)) {
+                if (segment.get(ValueLayout.JAVA_CHAR_UNALIGNED, byteOffset + (((long) i) << 1)) != cs.charAt(i)) {
                     return false;
                 }
             }
@@ -130,7 +170,7 @@ public final class OffHeapCharSequenceSlice implements CharSequence, Comparable<
         int h = hash;
         if (h == 0 && charLength > 0) {
             for (int i = 0; i < charLength; i++) {
-                h = 31 * h + segment.get(ValueLayout.JAVA_CHAR, byteOffset + (((long) i) << 1));
+                h = 31 * h + segment.get(ValueLayout.JAVA_CHAR_UNALIGNED, byteOffset + (((long) i) << 1));
             }
             hash = h;
         }
@@ -142,9 +182,23 @@ public final class OffHeapCharSequenceSlice implements CharSequence, Comparable<
         int len1 = this.charLength;
         int len2 = other.charLength;
         int lim = Math.min(len1, len2);
+        if (lim >= 8) {
+            long byteLim = ((long) lim) << 1;
+            long mismatch = MemorySegment.mismatch(
+                    this.segment, this.byteOffset, this.byteOffset + byteLim,
+                    other.segment, other.byteOffset, other.byteOffset + byteLim);
+            if (mismatch == -1L) {
+                return len1 - len2;
+            }
+            int charIdx = (int) (mismatch >>> 1);
+            char c1 = this.segment.get(ValueLayout.JAVA_CHAR_UNALIGNED, this.byteOffset + (((long) charIdx) << 1));
+            char c2 = other.segment.get(ValueLayout.JAVA_CHAR_UNALIGNED, other.byteOffset + (((long) charIdx) << 1));
+            return c1 - c2;
+        }
         for (int k = 0; k < lim; k++) {
-            char c1 = this.charAt(k);
-            char c2 = other.charAt(k);
+            long off = ((long) k) << 1;
+            char c1 = this.segment.get(ValueLayout.JAVA_CHAR_UNALIGNED, this.byteOffset + off);
+            char c2 = other.segment.get(ValueLayout.JAVA_CHAR_UNALIGNED, other.byteOffset + off);
             if (c1 != c2) {
                 return c1 - c2;
             }
@@ -158,7 +212,7 @@ public final class OffHeapCharSequenceSlice implements CharSequence, Comparable<
             return "";
         }
         char[] chars = new char[charLength];
-        MemorySegment.copy(segment, ValueLayout.JAVA_CHAR, byteOffset, chars, 0, charLength);
+        MemorySegment.copy(segment, ValueLayout.JAVA_CHAR_UNALIGNED, byteOffset, chars, 0, charLength);
         return new String(chars);
     }
 }

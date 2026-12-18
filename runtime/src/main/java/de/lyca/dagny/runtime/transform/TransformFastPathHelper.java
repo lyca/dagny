@@ -58,7 +58,7 @@ public final class TransformFastPathHelper {
 
     static int findAttributeByFingerprint(NodeStore store, int elemId, int fp) {
         for (int a = store.getFirstAttribute(elemId); a != NodeStore.NULL_NODE; a = store.getNextAttribute(a)) {
-            if (store.getFingerprint(a) == fp && store.getNodeKind(a) == NodeKind.ATTRIBUTE) {
+            if (store.getFingerprint(a) == fp) {
                 return a;
             }
         }

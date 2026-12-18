@@ -13,6 +13,7 @@ import java.lang.foreign.ValueLayout;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.VarHandle;
 import java.lang.ref.Cleaner;
+import java.nio.ByteOrder;
 import java.util.BitSet;
 import java.util.Map;
 import java.util.Objects;
@@ -30,6 +31,8 @@ public final class MemorySegmentNodeStore implements NodeStore, AutoCloseable {
 
     private static final Cleaner ARENA_CLEANER = Cleaner.create();
     private static final VarHandle CACHE_VH;
+    private static final boolean LITTLE_ENDIAN = ByteOrder.nativeOrder() == ByteOrder.LITTLE_ENDIAN;
+    private static final short TWO_ATTR_KINDS = (short) ((NodeKind.ATTRIBUTE << 8) | NodeKind.ATTRIBUTE);
 
     static {
         try {
@@ -57,6 +60,14 @@ public final class MemorySegmentNodeStore implements NodeStore, AutoCloseable {
     }
 
     private final MemorySegment data;
+    private final MemorySegment parentSeg;
+    private final MemorySegment prevSiblingSeg;
+    private final MemorySegment firstAttrSeg;
+    private final MemorySegment nameCodeSeg;
+    private final MemorySegment textOffsetSeg;
+    private final MemorySegment subtreeEndSeg;
+    private final MemorySegment nodeKindSeg;
+    private final MemorySegment textBufSeg;
     private final Arena ownedArena;
     private final Cleaner.Cleanable cleanable;
     private final OffHeapLayout layout;
@@ -86,9 +97,18 @@ public final class MemorySegmentNodeStore implements NodeStore, AutoCloseable {
             Map<Integer, String> entityBaseUris,
             DtdMetadata dtdMetadata) {
         this.data = Objects.requireNonNull(data);
+        this.layout = Objects.requireNonNull(layout);
+        long intNodeBytes = ((long) nodeCount) << 2;
+        this.parentSeg = data.asSlice(layout.parentOff(), intNodeBytes);
+        this.prevSiblingSeg = data.asSlice(layout.prevSiblingOff(), intNodeBytes);
+        this.firstAttrSeg = data.asSlice(layout.firstAttrOff(), intNodeBytes);
+        this.nameCodeSeg = data.asSlice(layout.nameCodeOff(), intNodeBytes);
+        this.textOffsetSeg = data.asSlice(layout.textOffsetOff(), ((long) nodeCount + 1L) << 2);
+        this.subtreeEndSeg = data.asSlice(layout.subtreeEndOff(), intNodeBytes);
+        this.nodeKindSeg = data.asSlice(layout.nodeKindOff(), nodeCount);
+        this.textBufSeg = data.asSlice(layout.textBufOff(), ((long) textLength) << 1);
         this.ownedArena = ownedArena;
         this.cleanable = ownedArena != null ? ARENA_CLEANER.register(this, new ArenaCloser(ownedArena)) : null;
-        this.layout = Objects.requireNonNull(layout);
         this.nodeCount = nodeCount;
         this.nsTotalCount = nsTotalCount;
         this.textLength = textLength;
@@ -130,13 +150,24 @@ public final class MemorySegmentNodeStore implements NodeStore, AutoCloseable {
     public boolean hasSourceLocations() { return layout.lineOff() >= 0 && layout.colOff() >= 0; }
 
     private int intAt(long colOff, int id) { return data.get(ValueLayout.JAVA_INT, colOff + (((long) id) << 2)); }
-    private int parentAt(int id) { return intAt(layout.parentOff(), id); }
-    private int prevSiblingAt(int id) { return intAt(layout.prevSiblingOff(), id); }
-    private int firstAttrAt(int id) { return intAt(layout.firstAttrOff(), id); }
-    private int nameCodeAt(int id) { return intAt(layout.nameCodeOff(), id); }
-    private int textOffsetAt(int id) { return intAt(layout.textOffsetOff(), id); }
-    private int subtreeEndAt(int id) { return intAt(layout.subtreeEndOff(), id); }
-    private byte nodeKindAt(int id) { return data.get(ValueLayout.JAVA_BYTE, layout.nodeKindOff() + id); }
+    private int parentAt(int id) { return parentSeg.getAtIndex(ValueLayout.JAVA_INT, id); }
+    private int prevSiblingAt(int id) { return prevSiblingSeg.getAtIndex(ValueLayout.JAVA_INT, id); }
+    private int firstAttrAt(int id) { return firstAttrSeg.getAtIndex(ValueLayout.JAVA_INT, id); }
+    private int nameCodeAt(int id) { return nameCodeSeg.getAtIndex(ValueLayout.JAVA_INT, id); }
+    private int subtreeEndAt(int id) { return subtreeEndSeg.getAtIndex(ValueLayout.JAVA_INT, id); }
+    private byte nodeKindAt(int id) { return nodeKindSeg.get(ValueLayout.JAVA_BYTE, id); }
+
+    private long textRangePair(int id) {
+        return textOffsetSeg.get(ValueLayout.JAVA_LONG_UNALIGNED, ((long) id) << 2);
+    }
+
+    private static int rangeStart(long pair) {
+        return LITTLE_ENDIAN ? (int) pair : (int) (pair >>> 32);
+    }
+
+    private static int rangeEnd(long pair) {
+        return LITTLE_ENDIAN ? (int) (pair >>> 32) : (int) pair;
+    }
 
     private VirtualNamespaceCache getOrCreateCache() {
         VirtualNamespaceCache cache = (VirtualNamespaceCache) CACHE_VH.getAcquire(this);
@@ -212,119 +243,148 @@ public final class MemorySegmentNodeStore implements NodeStore, AutoCloseable {
 
     @Override
     public int getFirstChild(int nodeId) {
-        if (NodeStore.isVirtualNamespace(nodeId)) {
-            return NULL_NODE;
-        }
-        checkNodeId(nodeId);
-        if (subtreeEndAt(nodeId) == nodeId) {
-            return NULL_NODE;
-        }
-        byte kind = nodeKindAt(nodeId);
-        if (kind != NodeKind.ELEMENT && kind != NodeKind.DOCUMENT) {
-            return NULL_NODE;
-        }
-        int firstAttr = firstAttrAt(nodeId);
-        int cand;
-        if (firstAttr != NULL_NODE) {
-            cand = firstAttr;
-            while (cand < nodeCount && parentAt(cand) == nodeId && nodeKindAt(cand) == NodeKind.ATTRIBUTE) {
-                cand++;
+        if (nodeId >= 0 && nodeId < nodeCount) {
+            if (subtreeEndAt(nodeId) == nodeId) {
+                return NULL_NODE;
             }
-        } else {
-            cand = nodeId + 1;
+            byte kind = nodeKindAt(nodeId);
+            if (kind != NodeKind.ELEMENT && kind != NodeKind.DOCUMENT) {
+                return NULL_NODE;
+            }
+            int firstAttr = firstAttrAt(nodeId);
+            int cand;
+            if (firstAttr != NULL_NODE) {
+                cand = firstAttr;
+                while (cand < nodeCount && nodeKindAt(cand) == NodeKind.ATTRIBUTE && parentAt(cand) == nodeId) {
+                    cand++;
+                }
+            } else {
+                cand = nodeId + 1;
+            }
+            return (cand < nodeCount && parentAt(cand) == nodeId) ? cand : NULL_NODE;
         }
-        return (cand < nodeCount && parentAt(cand) == nodeId) ? cand : NULL_NODE;
+        return getNullOrThrow(nodeId);
     }
 
     @Override
     public int getNextSibling(int nodeId) {
-        if (NodeStore.isVirtualNamespace(nodeId)) {
-            return NULL_NODE;
+        if (nodeId >= 0 && nodeId < nodeCount) {
+            if (nodeKindAt(nodeId) == NodeKind.ATTRIBUTE) {
+                return NULL_NODE;
+            }
+            int p = parentAt(nodeId);
+            if (p == NULL_NODE) {
+                return NULL_NODE;
+            }
+            int cand = subtreeEndAt(nodeId) + 1;
+            return (cand < nodeCount && parentAt(cand) == p && nodeKindAt(cand) != NodeKind.ATTRIBUTE) ? cand : NULL_NODE;
         }
-        checkNodeId(nodeId);
-        if (nodeKindAt(nodeId) == NodeKind.ATTRIBUTE) {
-            return NULL_NODE;
-        }
-        int p = parentAt(nodeId);
-        if (p == NULL_NODE) {
-            return NULL_NODE;
-        }
-        int cand = subtreeEndAt(nodeId) + 1;
-        return (cand < nodeCount && parentAt(cand) == p && nodeKindAt(cand) != NodeKind.ATTRIBUTE) ? cand : NULL_NODE;
+        return getNullOrThrow(nodeId);
     }
 
     @Override
     public int getPrevSibling(int nodeId) {
-        if (NodeStore.isVirtualNamespace(nodeId)) {
-            return NULL_NODE;
+        if (nodeId >= 0 && nodeId < nodeCount) {
+            return nodeKindAt(nodeId) == NodeKind.ATTRIBUTE ? NULL_NODE : prevSiblingAt(nodeId);
         }
-        checkNodeId(nodeId);
-        return nodeKindAt(nodeId) == NodeKind.ATTRIBUTE ? NULL_NODE : prevSiblingAt(nodeId);
+        return getNullOrThrow(nodeId);
     }
 
     @Override
     public int getParent(int nodeId) {
+        if (nodeId >= 0 && nodeId < nodeCount) {
+            return parentAt(nodeId);
+        }
+        return getParentSlow(nodeId);
+    }
+
+    private int getParentSlow(int nodeId) {
         if (NodeStore.isVirtualNamespace(nodeId)) {
             return requireCache(nodeId).getParent(nodeId);
         }
-        checkNodeId(nodeId);
-        return parentAt(nodeId);
+        throw outOfBounds(nodeId);
     }
 
     @Override
     public int getFirstAttribute(int nodeId) {
-        if (NodeStore.isVirtualNamespace(nodeId)) {
-            return NULL_NODE;
+        if (nodeId >= 0 && nodeId < nodeCount) {
+            return firstAttrAt(nodeId);
         }
-        checkNodeId(nodeId);
-        return firstAttrAt(nodeId);
+        return getNullOrThrow(nodeId);
     }
 
     @Override
     public int getNextAttribute(int attrId) {
-        if (NodeStore.isVirtualNamespace(attrId)) {
+        if (attrId >= 0 && attrId + 1 < nodeCount) {
+            if (nodeKindSeg.get(ValueLayout.JAVA_SHORT_UNALIGNED, attrId) != TWO_ATTR_KINDS) {
+                return NULL_NODE;
+            }
+            long parents = parentSeg.get(ValueLayout.JAVA_LONG_UNALIGNED, ((long) attrId) << 2);
+            return ((int) parents == (int) (parents >>> 32)) ? attrId + 1 : NULL_NODE;
+        }
+        return getNextAttributeSlow(attrId);
+    }
+
+    private int getNextAttributeSlow(int attrId) {
+        if (attrId >= 0 && attrId == nodeCount - 1) {
+            nodeKindAt(attrId);
             return NULL_NODE;
         }
-        checkNodeId(attrId);
-        if (nodeKindAt(attrId) != NodeKind.ATTRIBUTE) {
-            return NULL_NODE;
-        }
-        int next = attrId + 1;
-        return (next < nodeCount && parentAt(next) == parentAt(attrId)
-                && nodeKindAt(next) == NodeKind.ATTRIBUTE) ? next : NULL_NODE;
+        return getNullOrThrow(attrId);
     }
 
     @Override
     public byte getNodeKind(int nodeId) {
+        if (nodeId >= 0 && nodeId < nodeCount) {
+            return nodeKindAt(nodeId);
+        }
+        return getNodeKindSlow(nodeId);
+    }
+
+    private byte getNodeKindSlow(int nodeId) {
         if (NodeStore.isVirtualNamespace(nodeId)) {
             return NodeKind.NAMESPACE;
         }
-        checkNodeId(nodeId);
-        return nodeKindAt(nodeId);
+        throw outOfBounds(nodeId);
     }
 
     @Override
     public int getNameCode(int nodeId) {
+        if (nodeId >= 0 && nodeId < nodeCount) {
+            return nameCodeAt(nodeId);
+        }
+        return getNameCodeSlow(nodeId);
+    }
+
+    private int getNameCodeSlow(int nodeId) {
         if (NodeStore.isVirtualNamespace(nodeId)) {
             return requireCache(nodeId).getNameCode(nodeId);
         }
-        checkNodeId(nodeId);
-        return nameCodeAt(nodeId);
+        throw outOfBounds(nodeId);
     }
 
     @Override
     public int getLocalNameCode(int nodeId) {
-        int code = getNameCode(nodeId);
+        int code = (nodeId >= 0 && nodeId < nodeCount) ? nameCodeAt(nodeId) : getNameCodeSlow(nodeId);
         return code != NamePool.NULL_NAME ? namePool.getLocalNameCode(code) : -1;
     }
 
     @Override
     public int getUriCode(int nodeId) {
+        if (nodeId >= 0 && nodeId < nodeCount) {
+            int code = nameCodeAt(nodeId);
+            return code != NamePool.NULL_NAME ? namePool.getUriCode(code) : -1;
+        }
         if (NodeStore.isVirtualNamespace(nodeId)) {
             return NamePool.URI_NONE;
         }
-        int code = getNameCode(nodeId);
-        return code != NamePool.NULL_NAME ? namePool.getUriCode(code) : -1;
+        throw outOfBounds(nodeId);
+    }
+
+    @Override
+    public int getFingerprint(int nodeId) {
+        int code = (nodeId >= 0 && nodeId < nodeCount) ? nameCodeAt(nodeId) : getNameCodeSlow(nodeId);
+        return code != NamePool.NULL_NAME ? namePool.getFingerprint(code) : -1;
     }
 
     @Override
@@ -375,20 +435,23 @@ public final class MemorySegmentNodeStore implements NodeStore, AutoCloseable {
 
     @Override
     public CharSequence getRawValue(int nodeId) {
-        if (NodeStore.isVirtualNamespace(nodeId)) {
-            return getVirtualNsUri(nodeId);
-        }
-        checkNodeId(nodeId);
-        byte kind = nodeKindAt(nodeId);
-        if (kind == NodeKind.TEXT || kind == NodeKind.ATTRIBUTE || kind == NodeKind.COMMENT
-                || kind == NodeKind.PROCESSING_INSTRUCTION || kind == NodeKind.NAMESPACE) {
-            int off = textOffsetAt(nodeId);
-            int len = textOffsetAt(nodeId + 1) - off;
-            if (len == 0 || textLength == 0) {
-                return CharSequenceSlice.EMPTY;
+        if (nodeId >= 0 && nodeId < nodeCount) {
+            byte kind = nodeKindAt(nodeId);
+            if (kind >= NodeKind.ATTRIBUTE && kind <= NodeKind.NAMESPACE) {
+                long pair = textRangePair(nodeId);
+                int off = rangeStart(pair);
+                int len = rangeEnd(pair) - off;
+                if (len == 0 || textLength == 0) {
+                    return CharSequenceSlice.EMPTY;
+                }
+                return OffHeapCharSequenceSlice.ofTrusted(textBufSeg, ((long) off) << 1, len);
             }
-            return new OffHeapCharSequenceSlice(data, layout.textBufOff() + (((long) off) << 1), len);
+            return getContainerRawValue(nodeId, kind);
         }
+        return getRawValueSlow(nodeId);
+    }
+
+    private CharSequence getContainerRawValue(int nodeId, byte kind) {
         if (kind == NodeKind.ELEMENT || kind == NodeKind.DOCUMENT) {
             StringBuilder sb = new StringBuilder();
             try {
@@ -401,9 +464,77 @@ public final class MemorySegmentNodeStore implements NodeStore, AutoCloseable {
         return "";
     }
 
+    private CharSequence getRawValueSlow(int nodeId) {
+        if (NodeStore.isVirtualNamespace(nodeId)) {
+            return getVirtualNsUri(nodeId);
+        }
+        throw outOfBounds(nodeId);
+    }
+
+    @Override
+    public int copyRawValue(int nodeId, int srcOffset, char[] dst, int dstOffset, int maxLen) {
+        Objects.requireNonNull(dst, "dst must not be null");
+        if (srcOffset < 0) {
+            throw new IndexOutOfBoundsException("srcOffset: " + srcOffset);
+        }
+        Objects.checkFromIndexSize(dstOffset, maxLen, dst.length);
+        if (nodeId >= 0 && nodeId < nodeCount) {
+            byte kind = nodeKindAt(nodeId);
+            if (kind >= NodeKind.ATTRIBUTE && kind <= NodeKind.NAMESPACE) {
+                long pair = textRangePair(nodeId);
+                int off = rangeStart(pair);
+                int len = rangeEnd(pair) - off;
+                if (len <= srcOffset || maxLen == 0 || textLength == 0) {
+                    return 0;
+                }
+                int n = Math.min(maxLen, len - srcOffset);
+                MemorySegment.copy(textBufSeg, ValueLayout.JAVA_CHAR_UNALIGNED,
+                        ((long) (off + srcOffset)) << 1, dst, dstOffset, n);
+                return n;
+            }
+        }
+        return NodeStore.super.copyRawValue(nodeId, srcOffset, dst, dstOffset, maxLen);
+    }
+
     @Override
     public String getStringValue(int nodeId) {
-        return NodeStore.isVirtualNamespace(nodeId) ? getVirtualNsUri(nodeId) : NodeStore.super.getStringValue(nodeId);
+        if (nodeId >= 0 && nodeId < nodeCount) {
+            byte kind = nodeKindAt(nodeId);
+            if (kind >= NodeKind.ATTRIBUTE && kind <= NodeKind.NAMESPACE) {
+                return readDirectString(nodeId);
+            }
+            if (kind == NodeKind.ELEMENT) {
+                int end = subtreeEndAt(nodeId);
+                if (end == nodeId) {
+                    return "";
+                }
+                byte endKind = nodeKindAt(end);
+                if (endKind == NodeKind.ATTRIBUTE && parentAt(end) == nodeId) {
+                    return "";
+                }
+                if (endKind == NodeKind.TEXT && parentAt(end) == nodeId
+                        && (end - 1 == nodeId || (nodeKindAt(end - 1) == NodeKind.ATTRIBUTE && parentAt(end - 1) == nodeId))) {
+                    return readDirectString(end);
+                }
+            }
+            return getContainerRawValue(nodeId, kind).toString();
+        }
+        if (NodeStore.isVirtualNamespace(nodeId)) {
+            return getVirtualNsUri(nodeId);
+        }
+        throw outOfBounds(nodeId);
+    }
+
+    private String readDirectString(int nodeId) {
+        long pair = textRangePair(nodeId);
+        int off = rangeStart(pair);
+        int len = rangeEnd(pair) - off;
+        if (len == 0 || textLength == 0) {
+            return "";
+        }
+        char[] chars = new char[len];
+        MemorySegment.copy(textBufSeg, ValueLayout.JAVA_CHAR_UNALIGNED, ((long) off) << 1, chars, 0, len);
+        return new String(chars);
     }
 
     @Override
@@ -417,8 +548,7 @@ public final class MemorySegmentNodeStore implements NodeStore, AutoCloseable {
         }
         checkNodeId(nodeId);
         byte kind = nodeKindAt(nodeId);
-        if (kind == NodeKind.TEXT || kind == NodeKind.ATTRIBUTE || kind == NodeKind.COMMENT
-                || kind == NodeKind.PROCESSING_INSTRUCTION || kind == NodeKind.NAMESPACE) {
+        if (kind >= NodeKind.ATTRIBUTE && kind <= NodeKind.NAMESPACE) {
             writeDirectValue(nodeId, out);
         } else if (kind == NodeKind.ELEMENT || kind == NodeKind.DOCUMENT) {
             int end = subtreeEndAt(nodeId);
@@ -431,10 +561,11 @@ public final class MemorySegmentNodeStore implements NodeStore, AutoCloseable {
     }
 
     private void writeDirectValue(int nodeId, Appendable out) throws IOException {
-        int off = textOffsetAt(nodeId);
-        int len = textOffsetAt(nodeId + 1) - off;
+        long pair = textRangePair(nodeId);
+        int off = rangeStart(pair);
+        int len = rangeEnd(pair) - off;
         if (len > 0 && textLength > 0) {
-            new OffHeapCharSequenceSlice(data, layout.textBufOff() + (((long) off) << 1), len).writeTo(out);
+            OffHeapCharSequenceSlice.ofTrusted(textBufSeg, ((long) off) << 1, len).writeTo(out);
         }
     }
 
@@ -471,11 +602,24 @@ public final class MemorySegmentNodeStore implements NodeStore, AutoCloseable {
 
     @Override
     public int getSubtreeEnd(int nodeId) {
+        if (nodeId >= 0 && nodeId < nodeCount) {
+            return subtreeEndAt(nodeId);
+        }
         if (NodeStore.isVirtualNamespace(nodeId)) {
             return nodeId;
         }
-        checkNodeId(nodeId);
-        return subtreeEndAt(nodeId);
+        throw outOfBounds(nodeId);
+    }
+
+    private int getNullOrThrow(int nodeId) {
+        if (NodeStore.isVirtualNamespace(nodeId)) {
+            return NULL_NODE;
+        }
+        throw outOfBounds(nodeId);
+    }
+
+    private IndexOutOfBoundsException outOfBounds(int nodeId) {
+        return new IndexOutOfBoundsException("nodeId: " + nodeId + ", nodeCount: " + nodeCount);
     }
 
     @Override

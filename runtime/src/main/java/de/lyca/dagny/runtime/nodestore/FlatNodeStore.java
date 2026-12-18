@@ -646,6 +646,29 @@ public final class FlatNodeStore implements NodeStore {
     }
 
     @Override
+    public int copyRawValue(int nodeId, int srcOffset, char[] dst, int dstOffset, int maxLen) {
+        Objects.requireNonNull(dst, "dst must not be null");
+        if (srcOffset < 0) {
+            throw new IndexOutOfBoundsException("srcOffset: " + srcOffset);
+        }
+        Objects.checkFromIndexSize(dstOffset, maxLen, dst.length);
+        if (nodeId >= 0 && nodeId < nodeCount) {
+            byte kind = nodeKind[nodeId];
+            if (kind >= NodeKind.ATTRIBUTE && kind <= NodeKind.NAMESPACE) {
+                int off = textOffset[nodeId];
+                int len = textOffset[nodeId + 1] - off;
+                if (len <= srcOffset || maxLen == 0 || textBuffer == null) {
+                    return 0;
+                }
+                int n = Math.min(maxLen, len - srcOffset);
+                System.arraycopy(textBuffer, off + srcOffset, dst, dstOffset, n);
+                return n;
+            }
+        }
+        return NodeStore.super.copyRawValue(nodeId, srcOffset, dst, dstOffset, maxLen);
+    }
+
+    @Override
     public void writeStringValue(int nodeId, Appendable out) throws IOException {
         if (isVirtualNamespace(nodeId)) {
             String uri = getVirtualNsUri(nodeId);

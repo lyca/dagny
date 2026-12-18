@@ -6,8 +6,11 @@ package de.lyca.dagny.runtime.nodestore;
 import de.lyca.dagny.runtime.axis.AxisKind;
 import de.lyca.dagny.runtime.axis.AxisNavigator;
 import de.lyca.dagny.runtime.axis.NodeFilters;
+import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
+import de.lyca.dagny.runtime.serializer.OutputProperties;
+import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.xdm.NodeSequence;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -20,6 +23,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
@@ -355,5 +360,176 @@ class MemorySegmentNodeStoreTest {
         String brokenAfterSpill = largeBuilder.substring(0, largeBuilder.length() - "</catalog>".length()) + "<unclosed>";
         assertThatThrownBy(() -> sharedAdaptive.loadNodeStore(new StringReader(brokenAfterSpill), null, null))
                 .isInstanceOf(Exception.class);
+    }
+
+    @Test
+    void testCopyCharsCopyRawValueAndCompareTo() throws Exception {
+        String payload = "Alpha-Beta-Gamma-0123456789";
+        MemorySegmentNodeStoreBuilder mb = MemorySegmentNodeStore.builder();
+        mb.startDocument();
+        int root = mb.startElement("root");
+        int attr = mb.addAttribute("k", "val-1234567890");
+        int text = mb.addText(payload);
+        int tailElem = mb.startElement("tail");
+        int lastAttr = mb.addAttribute("z", "end");
+        mb.endElement();
+        mb.endElement();
+        mb.endDocument();
+
+        FlatNodeStoreBuilder fb = FlatNodeStore.builder();
+        fb.startDocument();
+        int fRoot = fb.startElement("root");
+        int fAttr = fb.addAttribute("k", "val-1234567890");
+        int fText = fb.addText(payload);
+        fb.startElement("tail");
+        fb.addAttribute("z", "end");
+        fb.endElement();
+        fb.endElement();
+        fb.endDocument();
+        FlatNodeStore flat = fb.build();
+
+        MemorySegmentNodeStore mem = mb.buildShared();
+        OffHeapCharSequenceSlice slice;
+        char[] buf = new char[16];
+        try (mem) {
+            slice = (OffHeapCharSequenceSlice) mem.getRawValue(text);
+            slice.copyChars(6, buf, 2, 10);
+            assertThat(new String(buf, 2, 10)).isEqualTo("Beta-Gamma");
+            slice.copyChars(payload.length(), buf, 0, 0);
+
+            assertThatThrownBy(() -> slice.copyChars(0, null, 0, 1))
+                    .isInstanceOf(NullPointerException.class);
+            assertThatThrownBy(() -> slice.copyChars(-1, buf, 0, 1))
+                    .isInstanceOf(IndexOutOfBoundsException.class);
+            assertThatThrownBy(() -> slice.copyChars(payload.length(), buf, 0, 1))
+                    .isInstanceOf(IndexOutOfBoundsException.class);
+            assertThatThrownBy(() -> slice.copyChars(0, buf, 12, 8))
+                    .isInstanceOf(IndexOutOfBoundsException.class);
+
+            // Chunked copyRawValue parity between FlatNodeStore and MemorySegmentNodeStore
+            assertThat(readChunked(mem, text, 5)).isEqualTo(payload);
+            assertThat(readChunked(flat, fText, 5)).isEqualTo(payload);
+            assertThat(readChunked(mem, attr, 4)).isEqualTo("val-1234567890");
+            assertThat(readChunked(flat, fAttr, 4)).isEqualTo("val-1234567890");
+            assertThat(readChunked(mem, root, 7)).isEqualTo(payload);
+            assertThat(readChunked(flat, fRoot, 7)).isEqualTo(payload);
+            assertThat(mem.copyRawValue(text, payload.length() + 5, buf, 0, 4)).isZero();
+            assertThat(flat.copyRawValue(fText, payload.length() + 5, buf, 0, 4)).isZero();
+
+            // writeTo with caller scratch buffer
+            StringWriter sw = new StringWriter();
+            slice.writeTo(sw, new char[8]);
+            assertThat(sw.toString()).isEqualTo(payload);
+            StringBuilder sb = new StringBuilder();
+            slice.writeTo(sb, new char[8]);
+            assertThat(sb.toString()).isEqualTo(payload);
+
+            // compareTo >= 8 chars mismatch fast path
+            OffHeapCharSequenceSlice aSlice = (OffHeapCharSequenceSlice) mem.getRawValue(attr);
+            assertThat(slice.compareTo(slice)).isZero();
+            assertThat(slice.compareTo(aSlice)).isLessThan(0);
+            assertThat(aSlice.compareTo(slice)).isGreaterThan(0);
+
+            // getNextAttribute edge cases (including very last node in store)
+            assertThat(mem.getNextAttribute(attr)).isEqualTo(NodeStore.NULL_NODE);
+            assertThat(mem.getNextAttribute(lastAttr)).isEqualTo(NodeStore.NULL_NODE);
+            assertThat(mem.getNextAttribute(text)).isEqualTo(NodeStore.NULL_NODE);
+            assertThat(mem.getStringValue(tailElem)).isEmpty();
+            assertThat(mem.getStringValue(root)).isEqualTo(payload);
+        }
+        assertThatThrownBy(() -> slice.copyChars(0, buf, 0, 4))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> mem.copyRawValue(text, 0, buf, 0, 4))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> mem.getNextAttribute(lastAttr))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void testOffHeapBulkXmlSerializationAndChunkBoundarySurrogates() {
+        // Place a supplementary emoji ("\uD83D\uDE00", U+1F600) across the 1024-char scratch boundary:
+        // index 1023 = high surrogate, index 1024 = low surrogate
+        String prefix = "a".repeat(1020) + "<>&";
+        String emoji = "\uD83D\uDE00";
+        String suffix = "\r" + "b".repeat(50);
+        String longPayload = prefix + emoji + suffix;
+
+        MemorySegmentNodeStoreBuilder b = MemorySegmentNodeStore.builder();
+        b.startDocument();
+        b.startElement("root");
+        int attrId = b.addAttribute("data", longPayload + "\"\n\t");
+        int textId = b.addText(longPayload);
+        b.endElement();
+        b.endDocument();
+
+        try (MemorySegmentNodeStore store = b.buildShared()) {
+            CharSequence offText = store.getRawValue(textId);
+            CharSequence offAttr = store.getRawValue(attrId);
+            assertThat(offText).isInstanceOf(OffHeapCharSequenceSlice.class);
+            assertThat(offAttr).isInstanceOf(OffHeapCharSequenceSlice.class);
+
+            // 1. UTF-8 XML serialization via Writer
+            OutputProperties utf8Props = OutputProperties.DEFAULT.withOmitXmlDeclaration(true);
+            StringWriter utf8Writer = new StringWriter();
+            XmlSerializer utf8Ser = new XmlSerializer(utf8Writer, utf8Props);
+            utf8Ser.startElement("e");
+            utf8Ser.attribute("a", offAttr);
+            utf8Ser.characters(offText, false);
+            utf8Ser.endElement("e");
+            String expectedEscaped = "a".repeat(1020) + "&lt;&gt;&amp;" + emoji + "&#xD;" + "b".repeat(50);
+            assertThat(utf8Writer.toString())
+                    .isEqualTo("<e a=\"" + expectedEscaped + "&quot;&#xA;&#x9;\">" + expectedEscaped + "</e>");
+
+            // 2. US-ASCII XML serialization via StringBuilder: surrogate pair across 1024 boundary must emit &#x1F600;
+            OutputProperties asciiProps = new OutputProperties(
+                    "xml", false, Set.of(), null, null, "US-ASCII", false, null, true, null,
+                    "1.0", Map.of(), true, true, true, null, false, false, null);
+            StringBuilder asciiSb = new StringBuilder();
+            XmlSerializer asciiSer = new XmlSerializer(asciiSb, asciiProps);
+            asciiSer.startElement("e");
+            asciiSer.attribute("a", offAttr);
+            asciiSer.characters(offText, false);
+            asciiSer.endElement("e");
+            String expectedAscii = "a".repeat(1020) + "&lt;&gt;&amp;&#x1F600;&#xD;" + "b".repeat(50);
+            assertThat(asciiSb.toString())
+                    .isEqualTo("<e a=\"" + expectedAscii + "&quot;&#xA;&#x9;\">" + expectedAscii + "</e>");
+
+            // 3. Text output method: UTF-8 preserves full payload; US-ASCII raises SERE0008 for U+1F600
+            StringWriter textOut = new StringWriter();
+            XmlSerializer textSer = new XmlSerializer(textOut, OutputProperties.DEFAULT.withMethod("text"));
+            textSer.characters(offText, false);
+            assertThat(textOut.toString()).isEqualTo(longPayload);
+
+            OutputProperties asciiTextProps = new OutputProperties(
+                    "text", false, Set.of(), null, null, "US-ASCII", false, null, true, null,
+                    "1.0", Map.of(), true, true, true, null, false, false, null);
+            XmlSerializer asciiTextSer = new XmlSerializer(new StringWriter(), asciiTextProps);
+            assertThatThrownBy(() -> asciiTextSer.characters(offText, false))
+                    .isInstanceOf(DynamicError.class)
+                    .hasMessageContaining("1f600");
+
+            // 4. disable-output-escaping="yes" streams off-heap slice without escaping
+            StringWriter doeOut = new StringWriter();
+            XmlSerializer doeSer = new XmlSerializer(doeOut, utf8Props);
+            doeSer.startElement("raw");
+            doeSer.characters(offText, true);
+            doeSer.endElement("raw");
+            assertThat(doeOut.toString()).isEqualTo("<raw>" + longPayload + "</raw>");
+        }
+    }
+
+    private static String readChunked(NodeStore store, int nodeId, int chunkSize) {
+        StringBuilder sb = new StringBuilder();
+        char[] chunk = new char[chunkSize];
+        int offset = 0;
+        while (true) {
+            int n = store.copyRawValue(nodeId, offset, chunk, 0, chunk.length);
+            if (n == 0) {
+                break;
+            }
+            sb.append(chunk, 0, n);
+            offset += n;
+        }
+        return sb.toString();
     }
 }

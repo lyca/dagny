@@ -4,6 +4,7 @@
 package de.lyca.dagny.runtime.serializer;
 
 import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.nodestore.CharSequenceSlice;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
@@ -353,6 +354,16 @@ public class XmlSerializer {
     }
 
     private static boolean isBlankCharSequence(CharSequence text) {
+        if (text instanceof CharSequenceSlice slice) {
+            char[] buf = slice.buffer();
+            int off = slice.offset();
+            for (int i = off, lim = off + slice.length(); i < lim; i++) {
+                if (!Character.isWhitespace(buf[i])) {
+                    return false;
+                }
+            }
+            return true;
+        }
         int len = text.length();
         for (int i = 0; i < len; i++) {
             if (!Character.isWhitespace(text.charAt(i))) {
@@ -402,9 +413,9 @@ public class XmlSerializer {
             } else {
                 textEscaper.closeCdataIfNeeded(out);
                 if (disableOutputEscaping && !temporaryOutputState) {
-                    out.append(text);
+                    textEscaper.writeRawUnescaped(out, text);
                 } else if (isHtmlMethod && HtmlSerializationSupport.isRawHtmlElement(currentElem)) {
-                    out.append(text);
+                    textEscaper.writeRawUnescaped(out, text);
                 } else {
                     textEscaper.writeEscapedText(out, properties, text);
                 }

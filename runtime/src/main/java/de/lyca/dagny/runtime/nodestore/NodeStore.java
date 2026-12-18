@@ -169,6 +169,40 @@ public interface NodeStore {
 
     CharSequence getRawValue(int nodeId);
 
+    /**
+     * Copies up to {@code maxLen} characters of a node's raw value starting at {@code srcOffset}
+     * into {@code dst} starting at {@code dstOffset}, returning the number of characters copied
+     * (or {@code 0} if {@code srcOffset} is at or past the end of the value).
+     */
+    default int copyRawValue(int nodeId, int srcOffset, char[] dst, int dstOffset, int maxLen) {
+        Objects.requireNonNull(dst, "dst must not be null");
+        if (srcOffset < 0) {
+            throw new IndexOutOfBoundsException("srcOffset: " + srcOffset);
+        }
+        Objects.checkFromIndexSize(dstOffset, maxLen, dst.length);
+        CharSequence raw = getRawValue(nodeId);
+        if (raw == null) {
+            return 0;
+        }
+        int total = raw.length();
+        if (srcOffset >= total || maxLen == 0) {
+            return 0;
+        }
+        int n = Math.min(maxLen, total - srcOffset);
+        if (raw instanceof String s) {
+            s.getChars(srcOffset, srcOffset + n, dst, dstOffset);
+        } else if (raw instanceof CharSequenceSlice slice) {
+            System.arraycopy(slice.buffer(), slice.offset() + srcOffset, dst, dstOffset, n);
+        } else if (raw instanceof OffHeapCharSequenceSlice offHeap) {
+            offHeap.copyChars(srcOffset, dst, dstOffset, n);
+        } else {
+            for (int i = 0; i < n; i++) {
+                dst[dstOffset + i] = raw.charAt(srcOffset + i);
+            }
+        }
+        return n;
+    }
+
     default String getStringValue(int nodeId) {
         CharSequence raw = getRawValue(nodeId);
         return raw != null ? raw.toString() : "";
