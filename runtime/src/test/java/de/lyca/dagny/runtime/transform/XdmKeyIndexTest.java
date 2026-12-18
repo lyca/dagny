@@ -7,11 +7,13 @@ import de.lyca.dagny.runtime.collation.CodepointCollation;
 import de.lyca.dagny.runtime.collation.HtmlAsciiCaseInsensitiveCollation;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.DecimalValue;
+import de.lyca.dagny.runtime.xdm.DoeStringValue;
 import de.lyca.dagny.runtime.xdm.DoubleValue;
 import de.lyca.dagny.runtime.xdm.FloatValue;
 import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
+import de.lyca.dagny.runtime.xdm.UntypedAtomic;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -127,5 +129,36 @@ class XdmKeyIndexTest {
         idx.addIntComposite(compKey, 20, promoter, appender);
         assertThat(compSlot.hasValue()).isTrue();
         assertThat(compSlot.value()).containsExactly(10, 20);
+    }
+
+    @Test
+    void testPresizedCodepointFastPathHashCollisionsAndCrossTypeStringKeys() {
+        XdmKeyIndex<List<Integer>> idx = new XdmKeyIndex<>(CodepointCollation.INSTANCE, false, false, 128);
+        XdmKeyIndex.IntPairFactory<List<Integer>> promoter = (a, b) -> {
+            List<Integer> list = new ArrayList<>();
+            list.add(a);
+            list.add(b);
+            return list;
+        };
+        XdmKeyIndex.IntValueAppender<List<Integer>> appender = List::add;
+
+        // "AaAa", "BBBB", "AaBB", "BBAa" all share the exact same String.hashCode()
+        idx.addIntSingle(UntypedAtomic.of("AaAa"), 1, promoter, appender);
+        idx.addIntSingle(StringValue.of("BBBB"), 2, promoter, appender);
+        idx.addIntSingle(AnyUriValue.of("AaBB"), 3, promoter, appender);
+        idx.addIntSingle(new DoeStringValue("BBAa"), 4, promoter, appender);
+        assertThat(idx.size()).isEqualTo(4);
+
+        // Cross-type matching on the same codepoint-collation hash bucket
+        idx.addIntSingle(StringValue.of("AaAa"), 11, promoter, appender);
+        idx.addIntSingle(UntypedAtomic.of("BBBB"), 22, promoter, appender);
+        idx.addIntSingle(UntypedAtomic.of("AaBB"), 33, promoter, appender);
+        idx.addIntSingle(StringValue.of("BBAa"), 44, promoter, appender);
+        assertThat(idx.size()).isEqualTo(4);
+
+        assertThat(idx.findSingleSlot(AnyUriValue.of("AaAa")).value()).containsExactly(1, 11);
+        assertThat(idx.findSingleSlot(UntypedAtomic.of("BBBB")).value()).containsExactly(2, 22);
+        assertThat(idx.findSingleSlot(StringValue.of("AaBB")).value()).containsExactly(3, 33);
+        assertThat(idx.findSingleSlot(UntypedAtomic.of("BBAa")).value()).containsExactly(4, 44);
     }
 }

@@ -41,10 +41,10 @@ final class DocumentKeyIndex {
         final boolean composite;
         final XdmKeyIndex<IntBucket> index;
 
-        SubIndex(Collation collation, boolean composite) {
+        SubIndex(Collation collation, boolean composite, int expectedEntries) {
             this.collation = collation;
             this.composite = composite;
-            this.index = new XdmKeyIndex<>(collation, false, false);
+            this.index = new XdmKeyIndex<>(collation, false, false, expectedEntries);
         }
     }
 
@@ -66,6 +66,10 @@ final class DocumentKeyIndex {
         SubIndex[] defSubIndices = new SubIndex[defCount];
         List<SubIndex> uniqueSubs = new ArrayList<>(defCount);
 
+        int docEnd = store.getSubtreeEnd(docRoot);
+        int subtreeNodes = Math.max(1, docEnd - docRoot + 1);
+        int expectedEntries = Math.min(4096, Math.max(32, subtreeNodes >>> 3));
+
         for (int i = 0; i < defCount; i++) {
             KeyDefinition kd = defs[i];
             Collation col = CollationRegistry.getCollation(kd.collation());
@@ -79,14 +83,14 @@ final class DocumentKeyIndex {
                 }
             }
             if (found == null) {
-                found = new SubIndex(col, comp);
+                found = new SubIndex(col, comp, expectedEntries);
                 uniqueSubs.add(found);
             }
             defSubIndices[i] = found;
         }
 
         DocumentKeyIndex built = new DocumentKeyIndex(uniqueSubs.toArray(new SubIndex[0]));
-        built.populate(ctrl, store, docRoot, defs, defSubIndices, bc);
+        built.populate(ctrl, store, docRoot, docEnd, defs, defSubIndices, bc);
         return built;
     }
 
@@ -150,6 +154,7 @@ final class DocumentKeyIndex {
             Controller ctrl,
             NodeStore store,
             int docRoot,
+            int docEnd,
             KeyDefinition[] defs,
             SubIndex[] defSubIndices,
             boolean bc) {
@@ -173,7 +178,6 @@ final class DocumentKeyIndex {
             return;
         }
 
-        int docEnd = store.getSubtreeEnd(docRoot);
         if (activeCount == 1 && !checkNamespaces) {
             populateSingleDef(effCtrl, compiled, store, docRoot, docEnd, active[0], bc);
             return;

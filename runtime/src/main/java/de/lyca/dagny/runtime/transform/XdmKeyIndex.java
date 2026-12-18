@@ -11,6 +11,8 @@ import de.lyca.dagny.runtime.xdm.Item;
 import de.lyca.dagny.runtime.xdm.NumericItem;
 import de.lyca.dagny.runtime.xdm.NumericOperations;
 import de.lyca.dagny.runtime.xdm.Sequence;
+import de.lyca.dagny.runtime.xdm.StringValue;
+import de.lyca.dagny.runtime.xdm.UntypedAtomic;
 
 import java.time.ZoneOffset;
 import java.util.ArrayList;
@@ -76,12 +78,15 @@ public final class XdmKeyIndex<V> {
         }
     }
 
+    private static final int STRING_HASH_SEED = 2 * 0x9E3779B9;
+
     private final Collation collation;
+    private final boolean isCodepointCollation;
     private final boolean nanEqualsNan;
     private final List<Entry<V>> entries;
     private final List<V> values;
     private final List<V> unmodifiableValues;
-    private final IntObjectHashMap<Object> primaryBuckets = new IntObjectHashMap<>();
+    private final IntObjectHashMap<Object> primaryBuckets;
     private int size;
 
     // Lazy secondary float-quantized index for mixed xs:float vs xs:integer/xs:decimal rounding boundaries.
@@ -95,16 +100,22 @@ public final class XdmKeyIndex<V> {
     };
 
     public XdmKeyIndex(Collation collation) {
-        this(collation, true, true);
+        this(collation, true, true, 0);
     }
 
     public XdmKeyIndex(Collation collation, boolean nanEqualsNan) {
-        this(collation, nanEqualsNan, true);
+        this(collation, nanEqualsNan, true, 0);
     }
 
     public XdmKeyIndex(Collation collation, boolean nanEqualsNan, boolean trackInsertionOrder) {
-        this.collation = collation == CodepointCollation.INSTANCE ? null : collation;
+        this(collation, nanEqualsNan, trackInsertionOrder, 0);
+    }
+
+    public XdmKeyIndex(Collation collation, boolean nanEqualsNan, boolean trackInsertionOrder, int expectedEntries) {
+        this.isCodepointCollation = (collation == null || collation instanceof CodepointCollation);
+        this.collation = this.isCodepointCollation ? null : collation;
         this.nanEqualsNan = nanEqualsNan;
+        this.primaryBuckets = expectedEntries > 0 ? new IntObjectHashMap<>(expectedEntries) : new IntObjectHashMap<>();
         if (trackInsertionOrder) {
             this.entries = new ArrayList<>();
             this.values = new ArrayList<>();
@@ -145,27 +156,42 @@ public final class XdmKeyIndex<V> {
         if (entries != null) {
             throw new IllegalStateException("addIntSingle requires trackInsertionOrder == false");
         }
-        if (!nanEqualsNan && XdmKeyHashing.isNaN(key)) {
+        if (!nanEqualsNan && key instanceof NumericItem ni && NumericOperations.isNaN(ni)) {
             return;
         }
         int hash = itemHash(key, false);
-        Entry<V> hit = findSingleHit(key, hash);
-        if (hit != null) {
-            V existing = hit.value;
-            if (existing != null) {
-                appender.add(existing, intVal);
-            } else if (hit.index != intVal) {
-                hit.value = promoter.create(hit.index, intVal);
+        int slot = primaryBuckets.findSlot(hash);
+        if (slot >= 0) {
+            Object bucket = primaryBuckets.valueAt(slot);
+            Entry<V> hit = lookupSingle(bucket, key);
+            if (hit != null) {
+                recordIntHit(hit, intVal, promoter, appender);
+                return;
             }
+            if (key instanceof NumericItem ni) {
+                Entry<V> floatHit = findSingleFloatFallback(ni);
+                if (floatHit != null) {
+                    recordIntHit(floatHit, intVal, promoter, appender);
+                    return;
+                }
+            }
+            Entry<V> created = new Entry<>(key, null, intVal, null);
+            size++;
+            appendBucketAtSlot(primaryBuckets, slot, bucket, created);
+            afterInsertSingle(key, created);
             return;
+        }
+        if (key instanceof NumericItem ni) {
+            Entry<V> floatHit = findSingleFloatFallback(ni);
+            if (floatHit != null) {
+                recordIntHit(floatHit, intVal, promoter, appender);
+                return;
+            }
         }
         Entry<V> created = new Entry<>(key, null, intVal, null);
         size++;
-        putBucket(primaryBuckets, hash, created);
-        trackFloatFlags(key);
-        if (floatBuckets != null && key instanceof NumericItem) {
-            putBucket(floatBuckets, itemHash(key, true), created);
-        }
+        primaryBuckets.insertAtEmptySlot(~slot, hash, created);
+        afterInsertSingle(key, created);
     }
 
     /**
@@ -181,24 +207,42 @@ public final class XdmKeyIndex<V> {
             return;
         }
         int hash = sequenceHash(keySeq, false);
-        Entry<V> hit = findCompositeHit(keySeq, hash);
-        if (hit != null) {
-            V existing = hit.value;
-            if (existing != null) {
-                appender.add(existing, intVal);
-            } else if (hit.index != intVal) {
-                hit.value = promoter.create(hit.index, intVal);
+        int slot = primaryBuckets.findSlot(hash);
+        if (slot >= 0) {
+            Object bucket = primaryBuckets.valueAt(slot);
+            Entry<V> hit = lookupComposite(bucket, keySeq);
+            if (hit != null) {
+                recordIntHit(hit, intVal, promoter, appender);
+                return;
             }
+            Entry<V> floatHit = findCompositeFloatFallback(keySeq);
+            if (floatHit != null) {
+                recordIntHit(floatHit, intVal, promoter, appender);
+                return;
+            }
+            Entry<V> created = new Entry<>(null, keySeq, intVal, null);
+            size++;
+            appendBucketAtSlot(primaryBuckets, slot, bucket, created);
+            afterInsertComposite(keySeq, created);
+            return;
+        }
+        Entry<V> floatHit = findCompositeFloatFallback(keySeq);
+        if (floatHit != null) {
+            recordIntHit(floatHit, intVal, promoter, appender);
             return;
         }
         Entry<V> created = new Entry<>(null, keySeq, intVal, null);
         size++;
-        putBucket(primaryBuckets, hash, created);
-        for (int i = 0, len = keySeq.size(); i < len; i++) {
-            trackFloatFlags(keySeq.itemAt(i));
-        }
-        if (floatBuckets != null) {
-            putBucket(floatBuckets, sequenceHash(keySeq, true), created);
+        primaryBuckets.insertAtEmptySlot(~slot, hash, created);
+        afterInsertComposite(keySeq, created);
+    }
+
+    private static <V> void recordIntHit(Entry<V> hit, int intVal, IntPairFactory<V> promoter, IntValueAppender<V> appender) {
+        V existing = hit.value;
+        if (existing != null) {
+            appender.add(existing, intVal);
+        } else if (hit.index != intVal) {
+            hit.value = promoter.create(hit.index, intVal);
         }
     }
 
@@ -215,9 +259,27 @@ public final class XdmKeyIndex<V> {
             return null;
         }
         int hash = itemHash(key, false);
-        Entry<V> hit = findSingleHit(key, hash);
-        if (hit != null) return replaceValue(hit, value);
-        insertSingle(key, hash, value);
+        int slot = primaryBuckets.findSlot(hash);
+        if (slot >= 0) {
+            Object bucket = primaryBuckets.valueAt(slot);
+            Entry<V> hit = lookupSingle(bucket, key);
+            if (hit != null) return replaceValue(hit, value);
+            if (key instanceof NumericItem ni) {
+                Entry<V> floatHit = findSingleFloatFallback(ni);
+                if (floatHit != null) return replaceValue(floatHit, value);
+            }
+            Entry<V> created = appendEntry(key, null, value);
+            appendBucketAtSlot(primaryBuckets, slot, bucket, created);
+            afterInsertSingle(key, created);
+            return null;
+        }
+        if (key instanceof NumericItem ni) {
+            Entry<V> floatHit = findSingleFloatFallback(ni);
+            if (floatHit != null) return replaceValue(floatHit, value);
+        }
+        Entry<V> created = appendEntry(key, null, value);
+        primaryBuckets.insertAtEmptySlot(~slot, hash, created);
+        afterInsertSingle(key, created);
         return null;
     }
 
@@ -250,9 +312,23 @@ public final class XdmKeyIndex<V> {
             return null;
         }
         int hash = sequenceHash(keySeq, false);
-        Entry<V> hit = findCompositeHit(keySeq, hash);
-        if (hit != null) return replaceValue(hit, value);
-        insertComposite(keySeq, hash, value);
+        int slot = primaryBuckets.findSlot(hash);
+        if (slot >= 0) {
+            Object bucket = primaryBuckets.valueAt(slot);
+            Entry<V> hit = lookupComposite(bucket, keySeq);
+            if (hit != null) return replaceValue(hit, value);
+            Entry<V> floatHit = findCompositeFloatFallback(keySeq);
+            if (floatHit != null) return replaceValue(floatHit, value);
+            Entry<V> created = appendEntry(null, keySeq, value);
+            appendBucketAtSlot(primaryBuckets, slot, bucket, created);
+            afterInsertComposite(keySeq, created);
+            return null;
+        }
+        Entry<V> floatHit = findCompositeFloatFallback(keySeq);
+        if (floatHit != null) return replaceValue(floatHit, value);
+        Entry<V> created = appendEntry(null, keySeq, value);
+        primaryBuckets.insertAtEmptySlot(~slot, hash, created);
+        afterInsertComposite(keySeq, created);
         return null;
     }
 
@@ -275,9 +351,15 @@ public final class XdmKeyIndex<V> {
     private Entry<V> findSingleHit(Item key, int hash) {
         Entry<V> hit = lookupSingle(primaryBuckets.get(hash), key);
         if (hit != null) return hit;
-        if (key instanceof NumericItem ni
-                && ((ni instanceof FloatValue && hasInexactForFloat)
-                        || (hasFloat && XdmKeyHashing.isExactNumericType(ni) && XdmKeyHashing.isDoubleFloatMismatch(ni)))) {
+        if (key instanceof NumericItem ni) {
+            return findSingleFloatFallback(ni);
+        }
+        return null;
+    }
+
+    private Entry<V> findSingleFloatFallback(NumericItem ni) {
+        if ((ni instanceof FloatValue && hasInexactForFloat)
+                || (hasFloat && XdmKeyHashing.isExactNumericType(ni) && XdmKeyHashing.isDoubleFloatMismatch(ni))) {
             ensureFloatBuckets();
             return lookupSingle(floatBuckets.get(itemHash(ni, true)), ni);
         }
@@ -287,6 +369,13 @@ public final class XdmKeyIndex<V> {
     private Entry<V> findCompositeHit(Sequence keySeq, int hash) {
         Entry<V> hit = lookupComposite(primaryBuckets.get(hash), keySeq);
         if (hit != null) return hit;
+        return findCompositeFloatFallback(keySeq);
+    }
+
+    private Entry<V> findCompositeFloatFallback(Sequence keySeq) {
+        if (!hasFloat && !hasInexactForFloat) {
+            return null;
+        }
         boolean keyHasFloat = false;
         boolean keyHasMismatch = false;
         for (int i = 0, len = keySeq.size(); i < len; i++) {
@@ -323,22 +412,38 @@ public final class XdmKeyIndex<V> {
     private void insertSingle(Item key, int hash, V value) {
         Entry<V> created = appendEntry(key, null, value);
         putBucket(primaryBuckets, hash, created);
-        trackFloatFlags(key);
-        if (floatBuckets != null && key instanceof NumericItem) {
-            putBucket(floatBuckets, itemHash(key, true), created);
-        }
+        afterInsertSingle(key, created);
     }
 
     private void insertComposite(Sequence keySeq, int hash, V value) {
         Entry<V> created = appendEntry(null, keySeq, value);
         putBucket(primaryBuckets, hash, created);
-        for (int i = 0, len = keySeq.size(); i < len; i++) trackFloatFlags(keySeq.itemAt(i));
-        if (floatBuckets != null) putBucket(floatBuckets, sequenceHash(keySeq, true), created);
+        afterInsertComposite(keySeq, created);
     }
 
-    private void trackFloatFlags(Item item) {
-        if (item instanceof FloatValue) hasFloat = true;
-        else if (item instanceof NumericItem ni && XdmKeyHashing.isExactNumericType(ni) && XdmKeyHashing.isDoubleFloatMismatch(ni)) hasInexactForFloat = true;
+    private void afterInsertSingle(Item key, Entry<V> created) {
+        if (key instanceof NumericItem ni) {
+            trackFloatFlagsNumeric(ni);
+            if (floatBuckets != null) {
+                putBucket(floatBuckets, itemHash(ni, true), created);
+            }
+        }
+    }
+
+    private void afterInsertComposite(Sequence keySeq, Entry<V> created) {
+        for (int i = 0, len = keySeq.size(); i < len; i++) {
+            if (keySeq.itemAt(i) instanceof NumericItem ni) {
+                trackFloatFlagsNumeric(ni);
+            }
+        }
+        if (floatBuckets != null) {
+            putBucket(floatBuckets, sequenceHash(keySeq, true), created);
+        }
+    }
+
+    private void trackFloatFlagsNumeric(NumericItem ni) {
+        if (ni instanceof FloatValue) hasFloat = true;
+        else if (XdmKeyHashing.isExactNumericType(ni) && XdmKeyHashing.isDoubleFloatMismatch(ni)) hasInexactForFloat = true;
     }
 
     @SuppressWarnings("unchecked")
@@ -346,12 +451,33 @@ public final class XdmKeyIndex<V> {
         if (bucket == null) return null;
         if (bucket instanceof Entry<?> raw) {
             Entry<V> e = (Entry<V>) raw;
-            return e.singleKey != null && XdmKeyEquality.itemsEqual(e.singleKey, key, collation, nanEqualsNan) ? e : null;
+            return e.singleKey != null && singleKeysEqual(e.singleKey, key) ? e : null;
         }
         for (Entry<V> e : (List<Entry<V>>) bucket) {
-            if (e.singleKey != null && XdmKeyEquality.itemsEqual(e.singleKey, key, collation, nanEqualsNan)) return e;
+            if (e.singleKey != null && singleKeysEqual(e.singleKey, key)) return e;
         }
         return null;
+    }
+
+    private boolean singleKeysEqual(Item k1, Item k2) {
+        if (isCodepointCollation) {
+            if (k1 instanceof UntypedAtomic u1) {
+                if (k2 instanceof UntypedAtomic u2) {
+                    return u1.value().equals(u2.value());
+                }
+                if (k2 instanceof StringValue s2) {
+                    return u1.value().equals(s2.value());
+                }
+            } else if (k1 instanceof StringValue s1) {
+                if (k2 instanceof StringValue s2) {
+                    return s1.value().equals(s2.value());
+                }
+                if (k2 instanceof UntypedAtomic u2) {
+                    return s1.value().equals(u2.value());
+                }
+            }
+        }
+        return XdmKeyEquality.itemsEqual(k1, k2, collation, nanEqualsNan);
     }
 
     @SuppressWarnings("unchecked")
@@ -398,23 +524,42 @@ public final class XdmKeyIndex<V> {
     }
 
     @SuppressWarnings("unchecked")
-    private static <V> void putBucket(IntObjectHashMap<Object> map, int hash, Entry<V> entry) {
-        Object existing = map.putIfAbsent(hash, entry);
-        if (existing == null) {
-            return;
-        }
+    private static <V> void appendBucketAtSlot(IntObjectHashMap<Object> map, int slot, Object existing, Entry<V> entry) {
         if (existing instanceof Entry<?> first) {
             List<Entry<V>> list = new ArrayList<>(4);
             list.add((Entry<V>) first);
             list.add(entry);
-            map.put(hash, list);
+            map.setValueAt(slot, list);
         } else {
             ((List<Entry<V>>) existing).add(entry);
         }
     }
 
+    @SuppressWarnings("unchecked")
+    private static <V> void putBucket(IntObjectHashMap<Object> map, int hash, Entry<V> entry) {
+        int slot = map.findSlot(hash);
+        if (slot < 0) {
+            map.insertAtEmptySlot(~slot, hash, entry);
+            return;
+        }
+        appendBucketAtSlot(map, slot, map.valueAt(slot), entry);
+    }
+
     private int itemHash(Item item, boolean useFloat) {
+        if (!useFloat && isCodepointCollation) {
+            if (item instanceof UntypedAtomic ua) {
+                return mixStringHash(ua.value());
+            }
+            if (item instanceof StringValue sv) {
+                return mixStringHash(sv.value());
+            }
+        }
         return XdmKeyHashing.itemHash(item, collation, implicitTzSupplier, useFloat);
+    }
+
+    private static int mixStringHash(String s) {
+        int h = STRING_HASH_SEED ^ s.hashCode();
+        return h ^ (h >>> 16);
     }
 
     private int sequenceHash(Sequence seq, boolean useFloat) {

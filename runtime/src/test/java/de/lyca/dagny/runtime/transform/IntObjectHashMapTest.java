@@ -57,4 +57,28 @@ class IntObjectHashMapTest {
             assertThat(map.get(key + 1)).isNull();
         }
     }
+
+    @Test
+    void testSingleProbeSlotApiAndPresizing() {
+        IntObjectHashMap<String> map = new IntObjectHashMap<>(1024);
+        assertThat(new IntObjectHashMap<>(-5).size()).isZero();
+        assertThat(new IntObjectHashMap<>(0).size()).isZero();
+
+        for (int i = 0; i < 1500; i++) {
+            int key = i * 31 - 700;
+            int slot = map.findSlot(key);
+            assertThat(slot).isNegative();
+            map.insertAtEmptySlot(~slot, key, "init-" + i);
+        }
+        assertThat(map.size()).isEqualTo(1500);
+
+        for (int i = 0; i < 1500; i++) {
+            int key = i * 31 - 700;
+            int slot = map.findSlot(key);
+            assertThat(slot).isNotNegative();
+            assertThat(map.valueAt(slot)).isEqualTo("init-" + i);
+            map.setValueAt(slot, "upd-" + i);
+            assertThat(map.get(key)).isEqualTo("upd-" + i);
+        }
+    }
 }

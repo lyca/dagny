@@ -26,7 +26,10 @@ final class IntObjectHashMap<V> {
     }
 
     IntObjectHashMap(int expectedEntries) {
-        int cap = tableSizeFor(Math.max(DEFAULT_CAPACITY, (int) (expectedEntries / LOAD_FACTOR) + 1));
+        int desired = expectedEntries <= 0
+                ? DEFAULT_CAPACITY
+                : (int) Math.min(MAX_CAPACITY, (long) (expectedEntries / LOAD_FACTOR) + 1L);
+        int cap = tableSizeFor(Math.max(DEFAULT_CAPACITY, desired));
         this.keys = new int[cap];
         this.values = new Object[cap];
         this.threshold = (int) (cap * LOAD_FACTOR);
@@ -34,17 +37,60 @@ final class IntObjectHashMap<V> {
 
     @SuppressWarnings("unchecked")
     V get(int key) {
-        int mask = keys.length - 1;
+        int[] ks = this.keys;
+        Object[] vs = this.values;
+        int mask = ks.length - 1;
         int slot = mix(key) & mask;
         while (true) {
-            Object v = values[slot];
+            Object v = vs[slot];
             if (v == null) {
                 return null;
             }
-            if (keys[slot] == key) {
+            if (ks[slot] == key) {
                 return (V) v;
             }
             slot = (slot + 1) & mask;
+        }
+    }
+
+    /**
+     * Probes for {@code key}. Returns a non-negative slot index if {@code key} is present,
+     * or {@code ~emptySlot} (negative) identifying the first empty slot in the probe chain
+     * where {@code key} can be inserted via {@link #insertAtEmptySlot(int, int, Object)}.
+     */
+    int findSlot(int key) {
+        int[] ks = this.keys;
+        Object[] vs = this.values;
+        int mask = ks.length - 1;
+        int slot = mix(key) & mask;
+        while (true) {
+            Object v = vs[slot];
+            if (v == null) {
+                return ~slot;
+            }
+            if (ks[slot] == key) {
+                return slot;
+            }
+            slot = (slot + 1) & mask;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    V valueAt(int slot) {
+        return (V) values[slot];
+    }
+
+    void setValueAt(int slot, V value) {
+        Objects.requireNonNull(value, "value must not be null");
+        values[slot] = value;
+    }
+
+    void insertAtEmptySlot(int emptySlot, int key, V value) {
+        Objects.requireNonNull(value, "value must not be null");
+        keys[emptySlot] = key;
+        values[emptySlot] = value;
+        if (++size >= threshold) {
+            rehash();
         }
     }
 
