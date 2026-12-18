@@ -313,4 +313,52 @@ class MathFunctionsTest {
         assertThat(MathFunctions.sum(NodeSequence.ofSingle(store, doc))).isEqualTo(DoubleValue.of(42.5));
         assertThat(MathFunctions.avg(NodeSequence.ofSingle(store, doc))).isEqualTo(DoubleValue.of(42.5));
     }
+
+    @Test
+    void testDirectFlatNodeStoreSumEdgeCases() {
+        // Element with a child element having an attribute followed by a sibling text node must NOT use directTextNodeId
+        FlatNodeStoreBuilder b = new FlatNodeStoreBuilder();
+        b.startDocument();
+        int root = b.startElement("root");
+        int emptyAttr = b.addAttribute("emptyAttr", "");
+        int tricky = b.startElement("tricky");
+        b.startElement("child");
+        b.addAttribute("a", "ignored");
+        b.addText("1");
+        b.endElement();
+        b.addText("2");
+        b.endElement();
+        int singleDigit = b.startElement("d1");
+        b.addText("7");
+        b.endElement();
+        int twoDigit = b.startElement("d2");
+        b.addText("42");
+        b.endElement();
+        int nineDigit = b.startElement("d9");
+        b.addText("999999999");
+        b.endElement();
+        b.endElement();
+        b.endDocument();
+        FlatNodeStore store = b.build();
+
+        assertThat(store.directTextNodeId(tricky)).isEqualTo(NodeStore.NULL_NODE);
+        assertThat(store.directTextNodeId(singleDigit)).isNotEqualTo(NodeStore.NULL_NODE);
+        assertThat(store.directTextNodeId(twoDigit)).isNotEqualTo(NodeStore.NULL_NODE);
+        assertThat(store.directTextNodeId(nineDigit)).isNotEqualTo(NodeStore.NULL_NODE);
+        assertThat(store.directTextNodeId(root)).isEqualTo(NodeStore.NULL_NODE);
+
+        NodeSequence seq = NodeSequence.of(store, new int[] { tricky, singleDigit, twoDigit, nineDigit }, 4);
+        assertThat(MathFunctions.sum(seq)).isEqualTo(DoubleValue.of(12.0 + 7.0 + 42.0 + 999999999.0));
+        assertThat(MathFunctions.avg(seq)).isEqualTo(DoubleValue.of((12.0 + 7.0 + 42.0 + 999999999.0) / 4.0));
+
+        assertThatThrownBy(() -> MathFunctions.sum(NodeSequence.ofSingle(store, emptyAttr)))
+                .isInstanceOf(DynamicError.class)
+                .satisfies(e -> assertThat(((DynamicError) e).errorCode()).isEqualTo("FORG0001"));
+
+        // Single-node store with null textBuffer (empty text node) throws FORG0001 cleanly
+        FlatNodeStore emptyTextStore = FlatNodeStore.singleRootNode(null, NodeKind.TEXT, -1, "");
+        assertThatThrownBy(() -> MathFunctions.sum(NodeSequence.ofSingle(emptyTextStore, 0)))
+                .isInstanceOf(DynamicError.class)
+                .satisfies(e -> assertThat(((DynamicError) e).errorCode()).isEqualTo("FORG0001"));
+    }
 }

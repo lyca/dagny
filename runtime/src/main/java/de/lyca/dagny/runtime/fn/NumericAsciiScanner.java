@@ -36,7 +36,37 @@ final class NumericAsciiScanner {
         return parseSumDoubleSequence(raw);
     }
 
-    private static double parseSumDoubleChars(char[] buf, int off, int len) {
+    static double parseSumDoubleChars(char[] buf, int off, int len) {
+        if (buf == null || len == 0) {
+            return parseSumDoubleFallback("");
+        }
+        if (len <= 9) {
+            int d0 = buf[off] - '0';
+            if ((char) d0 <= 9) {
+                if (len == 1) {
+                    return d0;
+                }
+                int d1 = buf[off + 1] - '0';
+                if ((char) d1 <= 9) {
+                    int acc = d0 * 10 + d1;
+                    if (len == 2) {
+                        return acc;
+                    }
+                    int i = off + 2;
+                    int end = off + len;
+                    while (true) {
+                        int d = buf[i] - '0';
+                        if ((char) d > 9) {
+                            break;
+                        }
+                        acc = acc * 10 + d;
+                        if (++i == end) {
+                            return acc;
+                        }
+                    }
+                }
+            }
+        }
         int start = off;
         int end = off + len;
         while (start < end && isXmlWhitespace(buf[start])) {

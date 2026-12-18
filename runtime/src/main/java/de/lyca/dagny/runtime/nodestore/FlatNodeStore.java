@@ -616,33 +616,40 @@ public final class FlatNodeStore implements NodeStore {
         byte kind = nodeKind[nodeId];
         if (kind == NodeKind.TEXT || kind == NodeKind.ATTRIBUTE || kind == NodeKind.COMMENT
                 || kind == NodeKind.PROCESSING_INSTRUCTION || kind == NodeKind.NAMESPACE) {
-            int off = textOffset[nodeId];
-            int len = textOffset[nodeId + 1] - off;
-            if (len == 0 || textBuffer == null) {
-                return "";
-            }
-            return new String(textBuffer, off, len);
+            return sliceString(nodeId);
         }
         if (kind == NodeKind.ELEMENT) {
             int end = subtreeEnd[nodeId];
-            if (end == nodeId) {
+            if (end == nodeId || (nodeKind[end] == NodeKind.ATTRIBUTE && parent[end] == nodeId)) {
                 return "";
             }
-            byte endKind = nodeKind[end];
-            if (endKind == NodeKind.ATTRIBUTE && parent[end] == nodeId) {
-                return "";
-            }
-            if (endKind == NodeKind.TEXT && parent[end] == nodeId
+            if (nodeKind[end] == NodeKind.TEXT && parent[end] == nodeId
                     && (end - 1 == nodeId || (nodeKind[end - 1] == NodeKind.ATTRIBUTE && parent[end - 1] == nodeId))) {
-                int off = textOffset[end];
-                int len = textOffset[end + 1] - off;
-                if (len == 0 || textBuffer == null) {
-                    return "";
-                }
-                return new String(textBuffer, off, len);
+                return sliceString(end);
             }
         }
         return NodeStore.super.getStringValue(nodeId);
+    }
+
+    private String sliceString(int id) {
+        int off = textOffset[id];
+        int len = textOffset[id + 1] - off;
+        return (len == 0 || textBuffer == null) ? "" : new String(textBuffer, off, len);
+    }
+
+    /** Returns the direct TEXT/ATTRIBUTE node ID (or sole TEXT child of an ELEMENT), or {@link #NULL_NODE}. */
+    public int directTextNodeId(int nodeId) {
+        if (isVirtualNamespace(nodeId) || nodeId < 0 || nodeId >= nodeCount) return NULL_NODE;
+        byte kind = nodeKind[nodeId];
+        if (kind == NodeKind.TEXT || kind == NodeKind.ATTRIBUTE) return nodeId;
+        if (kind == NodeKind.ELEMENT) {
+            int end = subtreeEnd[nodeId];
+            if (end > nodeId && nodeKind[end] == NodeKind.TEXT && parent[end] == nodeId
+                    && (end - 1 == nodeId || (nodeKind[end - 1] == NodeKind.ATTRIBUTE && parent[end - 1] == nodeId))) {
+                return end;
+            }
+        }
+        return NULL_NODE;
     }
 
     @Override

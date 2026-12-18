@@ -7,6 +7,7 @@ import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
+import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
@@ -553,6 +554,9 @@ public final class MathFunctions {
             return zero != null ? zero : IntegerValue.ZERO;
         }
         NodeStore store = ns.nodeStore();
+        if (store instanceof FlatNodeStore flat) {
+            return DoubleValue.of(sumFlatNodes(flat, ns, count, "Invalid item type in fn:sum: "));
+        }
         if (count == 1) {
             int id = ns.firstNodeId();
             byte kind = store.getNodeKind(id);
@@ -581,6 +585,10 @@ public final class MathFunctions {
             return Sequence.empty();
         }
         NodeStore store = ns.nodeStore();
+        if (store instanceof FlatNodeStore flat) {
+            double total = sumFlatNodes(flat, ns, count, "Cannot average non-numeric item: ");
+            return DoubleValue.of(count == 1 ? total : total / count);
+        }
         if (count == 1) {
             int id = ns.firstNodeId();
             byte kind = store.getNodeKind(id);
@@ -601,6 +609,35 @@ public final class MathFunctions {
             acc = i == 0 ? v : acc + v;
         }
         return DoubleValue.of(acc / count);
+    }
+
+    private static double sumFlatNodes(FlatNodeStore flat, NodeSequence ns, int count, String errorPrefix) {
+        char[] textBuf = flat.getTextBuffer();
+        int[] textOff = flat.getTextOffset();
+        if (count == 1) {
+            return parseFlatNodeDouble(flat, textBuf, textOff, ns.firstNodeId(), errorPrefix);
+        }
+        int[] ids = ns.nodeIds();
+        double acc = parseFlatNodeDouble(flat, textBuf, textOff, ids[0], errorPrefix);
+        for (int i = 1; i < count; i++) {
+            acc += parseFlatNodeDouble(flat, textBuf, textOff, ids[i], errorPrefix);
+        }
+        return acc;
+    }
+
+    private static double parseFlatNodeDouble(
+            FlatNodeStore flat, char[] textBuf, int[] textOff, int id, String errorPrefix) {
+        int textNodeId = flat.directTextNodeId(id);
+        if (textNodeId != NodeStore.NULL_NODE) {
+            int off = textOff[textNodeId];
+            int len = textOff[textNodeId + 1] - off;
+            return NumericAsciiScanner.parseSumDoubleChars(textBuf, off, len);
+        }
+        byte kind = flat.getNodeKind(id);
+        if (kind == NodeKind.COMMENT || kind == NodeKind.PROCESSING_INSTRUCTION || kind == NodeKind.NAMESPACE) {
+            throw new TypeError("FORG0006", errorPrefix + StringValue.of(flat.getStringValue(id)));
+        }
+        return NumericAsciiScanner.parseSumDouble(flat.getStringValue(id));
     }
 
     static CharSequence fastNodeTextOrNull(NodeStore store, int id, byte kind) {
