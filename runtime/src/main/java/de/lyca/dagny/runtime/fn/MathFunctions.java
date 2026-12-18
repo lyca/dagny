@@ -214,6 +214,9 @@ public final class MathFunctions {
         if (seq == null || seq.isEmpty()) {
             return Sequence.empty();
         }
+        if (seq instanceof NodeSequence ns) {
+            return avgNodeSequence(ns);
+        }
         Sequence atom = XdmCoercion.atomize(seq);
         if (atom.isEmpty()) {
             return Sequence.empty();
@@ -244,11 +247,7 @@ public final class MathFunctions {
         }
         AtomicItem acc;
         if (first instanceof UntypedAtomic ua) {
-            try {
-                acc = DoubleValue.of(Double.parseDouble(ua.stringValue().trim()));
-            } catch (NumberFormatException e) {
-                throw new DynamicError("FORG0001", "Cannot convert untypedAtomic to double in fn:avg: " + ua.stringValue());
-            }
+            acc = DoubleValue.of(parseSumDouble(ua.stringValue()));
         } else if (first instanceof AtomicItem ai && NumericOperations.isNumeric(ai)) {
             acc = ai;
         } else {
@@ -260,11 +259,7 @@ public final class MathFunctions {
             Item item = atom.itemAt(i);
             AtomicItem next;
             if (item instanceof UntypedAtomic ua) {
-                try {
-                    next = DoubleValue.of(Double.parseDouble(ua.stringValue().trim()));
-                } catch (NumberFormatException e) {
-                    throw new DynamicError("FORG0001", "Cannot convert untypedAtomic to double in fn:avg: " + ua.stringValue());
-                }
+                next = DoubleValue.of(parseSumDouble(ua.stringValue()));
             } else if (item instanceof AtomicItem ai && NumericOperations.isNumeric(ai)) {
                 next = ai;
             } else {
@@ -501,31 +496,7 @@ public final class MathFunctions {
             return zero != null ? zero : IntegerValue.ZERO;
         }
         if (seq instanceof NodeSequence ns) {
-            int count = ns.size();
-            if (count == 0) {
-                return zero != null ? zero : IntegerValue.ZERO;
-            }
-            NodeStore store = ns.nodeStore();
-            if (count == 1) {
-                int id = ns.firstNodeId();
-                byte kind = store.getNodeKind(id);
-                if (kind == NodeKind.COMMENT || kind == NodeKind.PROCESSING_INSTRUCTION || kind == NodeKind.NAMESPACE) {
-                    throw new TypeError("FORG0006", "Invalid item type in fn:sum: " + StringValue.of(store.getStringValue(id)));
-                }
-                return DoubleValue.of(parseSumDouble(store.getStringValue(id)));
-            }
-            int[] ids = ns.nodeIds();
-            double acc = 0.0;
-            for (int i = 0; i < count; i++) {
-                int id = ids[i];
-                byte kind = store.getNodeKind(id);
-                if (kind == NodeKind.COMMENT || kind == NodeKind.PROCESSING_INSTRUCTION || kind == NodeKind.NAMESPACE) {
-                    throw new TypeError("FORG0006", "Invalid item type in fn:sum: " + StringValue.of(store.getStringValue(id)));
-                }
-                double v = parseSumDouble(store.getStringValue(id));
-                acc = i == 0 ? v : acc + v;
-            }
-            return DoubleValue.of(acc);
+            return sumNodeSequence(ns, zero);
         }
         Sequence atom = XdmCoercion.atomize(seq);
         if (atom.isEmpty()) {
@@ -554,11 +525,7 @@ public final class MathFunctions {
         }
         AtomicItem acc;
         if (first instanceof UntypedAtomic ua) {
-            try {
-                acc = DoubleValue.of(Double.parseDouble(ua.stringValue().trim()));
-            } catch (NumberFormatException e) {
-                throw new DynamicError("FORG0001", "Cannot convert untypedAtomic to double in fn:sum: " + ua.stringValue());
-            }
+            acc = DoubleValue.of(parseSumDouble(ua.stringValue()));
         } else if (first instanceof AtomicItem ai && NumericOperations.isNumeric(ai)) {
             acc = ai;
         } else {
@@ -569,11 +536,7 @@ public final class MathFunctions {
             Item item = atom.itemAt(i);
             AtomicItem next;
             if (item instanceof UntypedAtomic ua) {
-                try {
-                    next = DoubleValue.of(Double.parseDouble(ua.stringValue().trim()));
-                } catch (NumberFormatException e) {
-                    throw new DynamicError("FORG0001", "Cannot convert untypedAtomic to double in fn:sum: " + ua.stringValue());
-                }
+                next = DoubleValue.of(parseSumDouble(ua.stringValue()));
             } else if (item instanceof AtomicItem ai && NumericOperations.isNumeric(ai)) {
                 next = ai;
             } else {
@@ -584,12 +547,84 @@ public final class MathFunctions {
         return acc;
     }
 
-    private static double parseSumDouble(String raw) {
-        try {
-            return Double.parseDouble(raw.trim());
-        } catch (NumberFormatException e) {
-            throw new DynamicError("FORG0001", "Cannot convert untypedAtomic to double in fn:sum: " + raw);
+    private static Sequence sumNodeSequence(NodeSequence ns, Sequence zero) {
+        int count = ns.size();
+        if (count == 0) {
+            return zero != null ? zero : IntegerValue.ZERO;
         }
+        NodeStore store = ns.nodeStore();
+        if (count == 1) {
+            int id = ns.firstNodeId();
+            byte kind = store.getNodeKind(id);
+            if (kind == NodeKind.COMMENT || kind == NodeKind.PROCESSING_INSTRUCTION || kind == NodeKind.NAMESPACE) {
+                throw new TypeError("FORG0006", "Invalid item type in fn:sum: " + StringValue.of(store.getStringValue(id)));
+            }
+            return DoubleValue.of(parseNodeDouble(store, id, kind));
+        }
+        int[] ids = ns.nodeIds();
+        double acc = 0.0;
+        for (int i = 0; i < count; i++) {
+            int id = ids[i];
+            byte kind = store.getNodeKind(id);
+            if (kind == NodeKind.COMMENT || kind == NodeKind.PROCESSING_INSTRUCTION || kind == NodeKind.NAMESPACE) {
+                throw new TypeError("FORG0006", "Invalid item type in fn:sum: " + StringValue.of(store.getStringValue(id)));
+            }
+            double v = parseNodeDouble(store, id, kind);
+            acc = i == 0 ? v : acc + v;
+        }
+        return DoubleValue.of(acc);
+    }
+
+    private static Sequence avgNodeSequence(NodeSequence ns) {
+        int count = ns.size();
+        if (count == 0) {
+            return Sequence.empty();
+        }
+        NodeStore store = ns.nodeStore();
+        if (count == 1) {
+            int id = ns.firstNodeId();
+            byte kind = store.getNodeKind(id);
+            if (kind == NodeKind.COMMENT || kind == NodeKind.PROCESSING_INSTRUCTION || kind == NodeKind.NAMESPACE) {
+                throw new TypeError("FORG0006", "Cannot average non-numeric item: " + StringValue.of(store.getStringValue(id)));
+            }
+            return DoubleValue.of(parseNodeDouble(store, id, kind));
+        }
+        int[] ids = ns.nodeIds();
+        double acc = 0.0;
+        for (int i = 0; i < count; i++) {
+            int id = ids[i];
+            byte kind = store.getNodeKind(id);
+            if (kind == NodeKind.COMMENT || kind == NodeKind.PROCESSING_INSTRUCTION || kind == NodeKind.NAMESPACE) {
+                throw new TypeError("FORG0006", "Cannot average non-numeric item: " + StringValue.of(store.getStringValue(id)));
+            }
+            double v = parseNodeDouble(store, id, kind);
+            acc = i == 0 ? v : acc + v;
+        }
+        return DoubleValue.of(acc / count);
+    }
+
+    static CharSequence fastNodeTextOrNull(NodeStore store, int id, byte kind) {
+        if (kind == NodeKind.ATTRIBUTE || kind == NodeKind.TEXT) {
+            return store.getRawValue(id);
+        }
+        if (kind == NodeKind.ELEMENT) {
+            int fc = store.getFirstChild(id);
+            if (fc != NodeStore.NULL_NODE
+                    && store.getNextSibling(fc) == NodeStore.NULL_NODE
+                    && store.getNodeKind(fc) == NodeKind.TEXT) {
+                return store.getRawValue(fc);
+            }
+        }
+        return null;
+    }
+
+    private static double parseNodeDouble(NodeStore store, int id, byte kind) {
+        CharSequence raw = fastNodeTextOrNull(store, id, kind);
+        return raw != null ? NumericAsciiScanner.parseSumDouble(raw) : NumericAsciiScanner.parseSumDouble(store.getStringValue(id));
+    }
+
+    static double parseSumDouble(CharSequence raw) {
+        return NumericAsciiScanner.parseSumDouble(raw);
     }
 
     public static Sequence formatNumber(Sequence value, Sequence picture, Sequence formatName) {
