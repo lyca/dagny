@@ -40,6 +40,10 @@ final class XPathPathBytecodeCompiler {
     private static final MethodTypeDesc MTD_STEP_NAME = MethodTypeDesc.of(
             XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_SEQUENCE,
             ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_boolean);
+    private static final MethodTypeDesc MTD_STEP_NAME_FP = MethodTypeDesc.of(
+            XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_CONTROLLER, XPathBytecodeCompiler.CD_SEQUENCE,
+            ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_boolean,
+            ConstantDescs.CD_int);
     private static final MethodTypeDesc MTD_BEGIN_STEP_NAME = MethodTypeDesc.of(
             CD_STEP_STATE, XPathBytecodeCompiler.CD_SEQUENCE,
             ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_boolean);
@@ -256,6 +260,23 @@ final class XPathPathBytecodeCompiler {
     private static void emitStepOnSequence(CodeBuilder cob, StepExpr step, int seqSlot,
                                            StylesheetConstantPool pool, int controllerSlot, PrimitiveVarContext varCtx) {
         if (step.predicates().isEmpty()) {
+            if (step.nodeTest() instanceof NameTest nt && pool != null) {
+                String uri = step.resolvedName() != null ? step.resolvedName().uri() : nt.uri();
+                String local = step.resolvedName() != null ? step.resolvedName().localName() : nt.localName();
+                if (uri == null && "xml".equals(nt.prefix())) {
+                    uri = "http://www.w3.org/XML/1998/namespace";
+                }
+                int preFp = pool.resolveFingerprint(uri != null ? uri : "", local);
+                if (preFp >= 0) {
+                    cob.aload(controllerSlot);
+                    cob.aload(seqSlot);
+                    emitNodeTestArgs(cob, step);
+                    cob.loadConstant(preFp);
+                    cob.invokestatic(CD_PATH_HELPER, "stepName", MTD_STEP_NAME_FP);
+                    cob.astore(seqSlot);
+                    return;
+                }
+            }
             cob.aload(seqSlot);
             emitNodeTestArgs(cob, step);
             String mName = switch (step.nodeTest()) {

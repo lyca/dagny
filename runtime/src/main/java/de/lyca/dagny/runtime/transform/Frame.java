@@ -361,6 +361,19 @@ public final class Frame {
         return slots.length;
     }
 
+    void ensureSlotCapacity(int minSlots) {
+        if (minSlots > slots.length) {
+            slots = new Sequence[minSlots];
+        }
+    }
+
+    void copySlotsFrom(Sequence[] source) {
+        if (source != null && source.length > 0) {
+            ensureSlotCapacity(source.length);
+            System.arraycopy(source, 0, slots, 0, source.length);
+        }
+    }
+
     boolean hasAllocatedMaps() {
         return namedVariables != null || parameters != null || tunnelParameters != null;
     }

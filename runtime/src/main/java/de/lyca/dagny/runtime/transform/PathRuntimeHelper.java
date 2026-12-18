@@ -140,20 +140,26 @@ public final class PathRuntimeHelper {
     // --- Unpredicated Step Execution ---
 
     public static Sequence stepName(Sequence current, int axisOrd, String uri, String local, boolean disallowNsPrefix) {
+        return stepName(null, current, axisOrd, uri, local, disallowNsPrefix, -1);
+    }
+
+    public static Sequence stepName(Controller ctrl, Sequence current, int axisOrd, String uri, String local,
+                                    boolean disallowNsPrefix, int preResolvedFp) {
         AxisKind axis = AXIS_VALUES[axisOrd];
         if (current instanceof NodeSequence ns) {
             if (axis == AxisKind.ATTRIBUTE) {
-                return stepAttributeByName(ns, uri, local);
+                return stepAttributeByName(ctrl, ns, uri, local, preResolvedFp);
             }
             if (axis == AxisKind.CHILD && ns.size() == 1) {
-                return stepSingleChildByName(ns.nodeStore(), ns.firstNodeId(), uri, local);
+                return stepSingleChildByName(ctrl, ns.nodeStore(), ns.firstNodeId(), uri, local, preResolvedFp);
             }
         }
         return evalUnpredicatedStep(current, axis, store -> resolveNameFilter(store, axis, uri, local, disallowNsPrefix));
     }
 
-    private static Sequence stepSingleChildByName(NodeStore store, int parentId, String uri, String local) {
-        int fp = store.getNamePool().findFingerprint(uri != null ? uri : "", local);
+    private static Sequence stepSingleChildByName(Controller ctrl, NodeStore store, int parentId,
+                                                  String uri, String local, int preResolvedFp) {
+        int fp = TransformFastPathHelper.resolveFingerprint(ctrl, store, uri, local, preResolvedFp);
         if (fp < 0) return Sequence.empty();
         int first = NodeStore.NULL_NODE;
         IntNodeBuffer buf = null;
@@ -174,11 +180,11 @@ public final class PathRuntimeHelper {
         return buf == null ? NodeSequence.ofSingle(store, first) : buf.toNodeSequence(store, AxisKind.CHILD, true);
     }
 
-    private static Sequence stepAttributeByName(NodeSequence ns, String uri, String local) {
+    private static Sequence stepAttributeByName(Controller ctrl, NodeSequence ns, String uri, String local, int preResolvedFp) {
         int contextCount = ns.size();
         if (contextCount == 0) return Sequence.empty();
         NodeStore store = ns.nodeStore();
-        int fp = store.getNamePool().findFingerprint(uri != null ? uri : "", local);
+        int fp = TransformFastPathHelper.resolveFingerprint(ctrl, store, uri, local, preResolvedFp);
         if (fp < 0) return Sequence.empty();
         if (contextCount == 1) {
             int attr = findAttributeByFingerprint(store, ns.firstNodeId(), fp);

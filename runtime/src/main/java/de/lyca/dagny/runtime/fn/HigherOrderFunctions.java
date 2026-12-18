@@ -3,6 +3,8 @@
 
 package de.lyca.dagny.runtime.fn;
 
+import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.HofRuntimeHelper;
 import de.lyca.dagny.runtime.transform.StableIntSort;
 import de.lyca.dagny.runtime.transform.TransformComparisonHelper;
 import de.lyca.dagny.runtime.transform.XdmKeyIndex;
@@ -46,14 +48,20 @@ public final class HigherOrderFunctions {
         }
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         Sequence.Builder builder = Sequence.builder();
+        Controller ctrl = (fn instanceof HofRuntimeHelper.ControllerAwareCallable) ? Controller.current() : null;
+        HofRuntimeHelper.ControllerAwareCallable direct = (ctrl != null) ? (HofRuntimeHelper.ControllerAwareCallable) fn : null;
         SequenceIterator it = seq.iterate();
         while (it.hasNext()) {
             Item item = it.next();
-            Sequence res = fn.invoke(List.of(item));
+            Sequence res = direct != null ? direct.invoke1(ctrl, item) : fn.invoke1(item);
             if (res != null && !res.isEmpty()) {
-                SequenceIterator resIt = res.iterate();
-                while (resIt.hasNext()) {
-                    builder.add(resIt.next());
+                if (res instanceof Item single) {
+                    builder.add(single);
+                } else {
+                    SequenceIterator resIt = res.iterate();
+                    while (resIt.hasNext()) {
+                        builder.add(resIt.next());
+                    }
                 }
             }
         }
@@ -66,15 +74,22 @@ public final class HigherOrderFunctions {
         }
         if (seq == null || seq.isEmpty()) return Sequence.empty();
         Sequence.Builder builder = Sequence.builder();
+        Controller ctrl = (fn instanceof HofRuntimeHelper.ControllerAwareCallable) ? Controller.current() : null;
+        HofRuntimeHelper.ControllerAwareCallable direct = (ctrl != null) ? (HofRuntimeHelper.ControllerAwareCallable) fn : null;
         SequenceIterator it = seq.iterate();
         while (it.hasNext()) {
             Item item = it.next();
-            Sequence res = fn.invoke(List.of(item));
-            if (res == null || res.size() != 1 || !(res.head() instanceof BooleanValue bv)) {
+            Sequence res = direct != null ? direct.invoke1(ctrl, item) : fn.invoke1(item);
+            if (res instanceof BooleanValue bv) {
+                if (bv.asBoolean()) {
+                    builder.add(item);
+                }
+            } else if (res != null && res.size() == 1 && res.head() instanceof BooleanValue bv) {
+                if (bv.asBoolean()) {
+                    builder.add(item);
+                }
+            } else {
                 throw new TypeError("XPTY0004", "Predicate function in fn:filter must return a single xs:boolean");
-            }
-            if (bv.asBoolean()) {
-                builder.add(item);
             }
         }
         return builder.build();
@@ -135,8 +150,12 @@ public final class HigherOrderFunctions {
 
         int n = items.size();
         List<Sequence> keys = new ArrayList<>(n);
+        Controller ctrl = (keyFunc instanceof HofRuntimeHelper.ControllerAwareCallable) ? Controller.current() : null;
+        HofRuntimeHelper.ControllerAwareCallable direct = (ctrl != null) ? (HofRuntimeHelper.ControllerAwareCallable) keyFunc : null;
         for (Item item : items) {
-            Sequence rawKey = (keyFunc != null) ? keyFunc.invoke(List.of(Sequence.of(item))) : Sequence.of(item);
+            Sequence rawKey = (keyFunc != null)
+                    ? (direct != null ? direct.invoke1(ctrl, item) : keyFunc.invoke1(item))
+                    : item;
             Sequence atomKey = XdmCoercion.atomize(rawKey);
             for (int k = 0; k < atomKey.size(); k++) {
                 if (!(atomKey.itemAt(k) instanceof AtomicItem)) {
@@ -238,10 +257,12 @@ public final class HigherOrderFunctions {
         }
         Sequence result = zero != null ? zero : Sequence.empty();
         if (seq == null || seq.isEmpty()) return result;
+        Controller ctrl = (fn instanceof HofRuntimeHelper.ControllerAwareCallable) ? Controller.current() : null;
+        HofRuntimeHelper.ControllerAwareCallable direct = (ctrl != null) ? (HofRuntimeHelper.ControllerAwareCallable) fn : null;
         SequenceIterator it = seq.iterate();
         while (it.hasNext()) {
             Item item = it.next();
-            result = fn.invoke(List.of(result, item));
+            result = direct != null ? direct.invoke2(ctrl, result, item) : fn.invoke2(result, item);
         }
         return result;
     }
@@ -257,8 +278,11 @@ public final class HigherOrderFunctions {
         while (it.hasNext()) {
             items.add(it.next());
         }
+        Controller ctrl = (fn instanceof HofRuntimeHelper.ControllerAwareCallable) ? Controller.current() : null;
+        HofRuntimeHelper.ControllerAwareCallable direct = (ctrl != null) ? (HofRuntimeHelper.ControllerAwareCallable) fn : null;
         for (int i = items.size() - 1; i >= 0; i--) {
-            result = fn.invoke(List.of(items.get(i), result));
+            Item item = items.get(i);
+            result = direct != null ? direct.invoke2(ctrl, item, result) : fn.invoke2(item, result);
         }
         return result;
     }
@@ -269,16 +293,22 @@ public final class HigherOrderFunctions {
         }
         if (seq1 == null || seq1.isEmpty() || seq2 == null || seq2.isEmpty()) return Sequence.empty();
         Sequence.Builder builder = Sequence.builder();
+        Controller ctrl = (fn instanceof HofRuntimeHelper.ControllerAwareCallable) ? Controller.current() : null;
+        HofRuntimeHelper.ControllerAwareCallable direct = (ctrl != null) ? (HofRuntimeHelper.ControllerAwareCallable) fn : null;
         SequenceIterator it1 = seq1.iterate();
         SequenceIterator it2 = seq2.iterate();
         while (it1.hasNext() && it2.hasNext()) {
             Item item1 = it1.next();
             Item item2 = it2.next();
-            Sequence res = fn.invoke(List.of(item1, item2));
+            Sequence res = direct != null ? direct.invoke2(ctrl, item1, item2) : fn.invoke2(item1, item2);
             if (res != null && !res.isEmpty()) {
-                SequenceIterator resIt = res.iterate();
-                while (resIt.hasNext()) {
-                    builder.add(resIt.next());
+                if (res instanceof Item single) {
+                    builder.add(single);
+                } else {
+                    SequenceIterator resIt = res.iterate();
+                    while (resIt.hasNext()) {
+                        builder.add(resIt.next());
+                    }
                 }
             }
         }

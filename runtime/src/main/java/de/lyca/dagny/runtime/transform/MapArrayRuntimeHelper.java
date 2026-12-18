@@ -17,6 +17,7 @@ import de.lyca.dagny.runtime.xdm.MapItem;
 import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
+import de.lyca.dagny.runtime.xdm.StringValue;
 import de.lyca.dagny.runtime.xdm.UntypedAtomic;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 import de.lyca.dagny.runtime.xdm.XdmNode;
@@ -34,6 +35,13 @@ public final class MapArrayRuntimeHelper {
     private MapArrayRuntimeHelper() {}
 
     public static void putMapConstructorEntry(MapItem.Builder builder, Sequence keySeq, Sequence valSeq) {
+        if (keySeq instanceof StringValue sv) {
+            if (builder.containsKey(sv)) {
+                throw new DynamicError("XQDY0137", "Duplicate key in map constructor: " + sv);
+            }
+            builder.put(sv, valSeq != null ? valSeq : Sequence.empty());
+            return;
+        }
         if (keySeq == null || keySeq.isEmpty()) {
             throw new TypeError("XPTY0004", "Map key cannot be empty in map constructor");
         }

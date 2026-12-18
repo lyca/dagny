@@ -5,6 +5,7 @@ package de.lyca.dagny.runtime.xdm;
 
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BiConsumer;
 
 /**
  * Package-private persistent Hash Array Mapped Trie (HAMT) nodes backing {@link MapItem}.
@@ -14,11 +15,15 @@ sealed interface MapHamtNode
 
     Sequence get(MapItem.ItemKey key, int hash, int shift);
 
+    Sequence getByString(String keyStr, int hash, int shift);
+
     MapHamtNode put(MapItem.ItemKey key, Sequence value, int hash, int shift, boolean[] added);
 
     MapHamtNode remove(MapItem.ItemKey key, int hash, int shift, boolean[] removed);
 
     void collectEntries(Map<MapItem.ItemKey, Sequence> map);
+
+    void forEach(BiConsumer<MapItem.ItemKey, Sequence> consumer);
 
     boolean entriesMatch(MapHamtNode otherRoot);
 
@@ -31,6 +36,11 @@ sealed interface MapHamtNode
 
         @Override
         public Sequence get(MapItem.ItemKey key, int hash, int shift) {
+            return null;
+        }
+
+        @Override
+        public Sequence getByString(String keyStr, int hash, int shift) {
             return null;
         }
 
@@ -48,6 +58,9 @@ sealed interface MapHamtNode
 
         @Override
         public void collectEntries(Map<MapItem.ItemKey, Sequence> map) {}
+
+        @Override
+        public void forEach(BiConsumer<MapItem.ItemKey, Sequence> consumer) {}
 
         @Override
         public boolean entriesMatch(MapHamtNode otherRoot) {
@@ -74,6 +87,14 @@ sealed interface MapHamtNode
         @Override
         public Sequence get(MapItem.ItemKey key, int hash, int shift) {
             if (this.hash == hash && this.key.equals(key)) {
+                return this.value;
+            }
+            return null;
+        }
+
+        @Override
+        public Sequence getByString(String keyStr, int hash, int shift) {
+            if (this.hash == hash && MapItem.ItemKey.matchesString(this.key.item(), keyStr)) {
                 return this.value;
             }
             return null;
@@ -111,6 +132,11 @@ sealed interface MapHamtNode
         }
 
         @Override
+        public void forEach(BiConsumer<MapItem.ItemKey, Sequence> consumer) {
+            consumer.accept(key, value);
+        }
+
+        @Override
         public boolean entriesMatch(MapHamtNode otherRoot) {
             Sequence otherVal = otherRoot.get(key, hash, 0);
             return otherVal != null && Objects.equals(value, otherVal);
@@ -136,6 +162,17 @@ sealed interface MapHamtNode
             if (this.hash != hash) return null;
             for (LeafNode leaf : leaves) {
                 if (leaf.key.equals(key)) {
+                    return leaf.value;
+                }
+            }
+            return null;
+        }
+
+        @Override
+        public Sequence getByString(String keyStr, int hash, int shift) {
+            if (this.hash != hash) return null;
+            for (LeafNode leaf : leaves) {
+                if (MapItem.ItemKey.matchesString(leaf.key.item(), keyStr)) {
                     return leaf.value;
                 }
             }
@@ -195,6 +232,13 @@ sealed interface MapHamtNode
         }
 
         @Override
+        public void forEach(BiConsumer<MapItem.ItemKey, Sequence> consumer) {
+            for (LeafNode leaf : leaves) {
+                consumer.accept(leaf.key, leaf.value);
+            }
+        }
+
+        @Override
         public boolean entriesMatch(MapHamtNode otherRoot) {
             for (LeafNode leaf : leaves) {
                 if (!leaf.entriesMatch(otherRoot)) return false;
@@ -227,6 +271,14 @@ sealed interface MapHamtNode
             if ((bitmap & mask) == 0) return null;
             int index = Integer.bitCount(bitmap & (mask - 1));
             return children[index].get(key, hash, shift + 5);
+        }
+
+        @Override
+        public Sequence getByString(String keyStr, int hash, int shift) {
+            int mask = 1 << ((hash >>> shift) & 0x1F);
+            if ((bitmap & mask) == 0) return null;
+            int index = Integer.bitCount(bitmap & (mask - 1));
+            return children[index].getByString(keyStr, hash, shift + 5);
         }
 
         @Override
@@ -284,6 +336,13 @@ sealed interface MapHamtNode
         public void collectEntries(Map<MapItem.ItemKey, Sequence> map) {
             for (MapHamtNode child : children) {
                 child.collectEntries(map);
+            }
+        }
+
+        @Override
+        public void forEach(BiConsumer<MapItem.ItemKey, Sequence> consumer) {
+            for (MapHamtNode child : children) {
+                child.forEach(consumer);
             }
         }
 

@@ -6,6 +6,8 @@ package de.lyca.dagny.runtime.fn;
 import de.lyca.dagny.runtime.collation.Collation;
 import de.lyca.dagny.runtime.collation.CollationRegistry;
 import de.lyca.dagny.runtime.error.TypeError;
+import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.HofRuntimeHelper;
 import de.lyca.dagny.runtime.transform.StableIntSort;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
 import de.lyca.dagny.runtime.xdm.ArrayItem;
@@ -33,8 +35,10 @@ public final class ArrayHofFunctions {
         ArrayItem arr = requireArray(arraySeq, "array:filter");
         FunctionItem fn = requireFunction(fnSeq, 1, "array:filter");
         List<Sequence> kept = new ArrayList<>();
+        Controller ctrl = (fn instanceof HofRuntimeHelper.ControllerAwareCallable) ? Controller.current() : null;
+        HofRuntimeHelper.ControllerAwareCallable direct = (ctrl != null) ? (HofRuntimeHelper.ControllerAwareCallable) fn : null;
         for (Sequence member : arr.members()) {
-            Sequence res = fn.invoke(List.of(member));
+            Sequence res = direct != null ? direct.invoke1(ctrl, member) : fn.invoke1(member);
             if (res == null || res.size() != 1 || !(res.head() instanceof BooleanValue bv)) {
                 throw new TypeError("XPTY0004",
                         "Callback function in array:filter must return a single xs:boolean");
@@ -50,8 +54,10 @@ public final class ArrayHofFunctions {
         ArrayItem arr = requireArray(arraySeq, "array:for-each");
         FunctionItem fn = requireFunction(fnSeq, 1, "array:for-each");
         List<Sequence> mapped = new ArrayList<>(arr.arrayLength());
+        Controller ctrl = (fn instanceof HofRuntimeHelper.ControllerAwareCallable) ? Controller.current() : null;
+        HofRuntimeHelper.ControllerAwareCallable direct = (ctrl != null) ? (HofRuntimeHelper.ControllerAwareCallable) fn : null;
         for (Sequence member : arr.members()) {
-            Sequence res = fn.invoke(List.of(member));
+            Sequence res = direct != null ? direct.invoke1(ctrl, member) : fn.invoke1(member);
             mapped.add(res != null ? res : Sequence.empty());
         }
         return new ArrayItem(mapped);
@@ -63,8 +69,12 @@ public final class ArrayHofFunctions {
         FunctionItem fn = requireFunction(fnSeq, 2, "array:for-each-pair");
         int len = Math.min(arr1.arrayLength(), arr2.arrayLength());
         List<Sequence> result = new ArrayList<>(len);
+        Controller ctrl = (fn instanceof HofRuntimeHelper.ControllerAwareCallable) ? Controller.current() : null;
+        HofRuntimeHelper.ControllerAwareCallable direct = (ctrl != null) ? (HofRuntimeHelper.ControllerAwareCallable) fn : null;
         for (int i = 1; i <= len; i++) {
-            Sequence res = fn.invoke(List.of(arr1.get(i), arr2.get(i)));
+            Sequence a1 = arr1.get(i);
+            Sequence a2 = arr2.get(i);
+            Sequence res = direct != null ? direct.invoke2(ctrl, a1, a2) : fn.invoke2(a1, a2);
             result.add(res != null ? res : Sequence.empty());
         }
         return new ArrayItem(result);
@@ -74,8 +84,10 @@ public final class ArrayHofFunctions {
         ArrayItem arr = requireArray(arraySeq, "array:fold-left");
         FunctionItem fn = requireFunction(fnSeq, 2, "array:fold-left");
         Sequence acc = zeroSeq != null ? zeroSeq : Sequence.empty();
+        Controller ctrl = (fn instanceof HofRuntimeHelper.ControllerAwareCallable) ? Controller.current() : null;
+        HofRuntimeHelper.ControllerAwareCallable direct = (ctrl != null) ? (HofRuntimeHelper.ControllerAwareCallable) fn : null;
         for (Sequence member : arr.members()) {
-            acc = fn.invoke(List.of(acc, member));
+            acc = direct != null ? direct.invoke2(ctrl, acc, member) : fn.invoke2(acc, member);
             if (acc == null) {
                 acc = Sequence.empty();
             }
@@ -87,8 +99,11 @@ public final class ArrayHofFunctions {
         ArrayItem arr = requireArray(arraySeq, "array:fold-right");
         FunctionItem fn = requireFunction(fnSeq, 2, "array:fold-right");
         Sequence acc = zeroSeq != null ? zeroSeq : Sequence.empty();
+        Controller ctrl = (fn instanceof HofRuntimeHelper.ControllerAwareCallable) ? Controller.current() : null;
+        HofRuntimeHelper.ControllerAwareCallable direct = (ctrl != null) ? (HofRuntimeHelper.ControllerAwareCallable) fn : null;
         for (int i = arr.arrayLength(); i >= 1; i--) {
-            acc = fn.invoke(List.of(arr.get(i), acc));
+            Sequence member = arr.get(i);
+            acc = direct != null ? direct.invoke2(ctrl, member, acc) : fn.invoke2(member, acc);
             if (acc == null) {
                 acc = Sequence.empty();
             }
@@ -123,8 +138,12 @@ public final class ArrayHofFunctions {
 
         List<Sequence> members = arr.members();
         List<Sequence> keys = new ArrayList<>(n);
+        Controller ctrl = (keyFunc instanceof HofRuntimeHelper.ControllerAwareCallable) ? Controller.current() : null;
+        HofRuntimeHelper.ControllerAwareCallable direct = (ctrl != null) ? (HofRuntimeHelper.ControllerAwareCallable) keyFunc : null;
         for (Sequence member : members) {
-            Sequence rawKey = (keyFunc != null) ? keyFunc.invoke(List.of(member)) : member;
+            Sequence rawKey = (keyFunc != null)
+                    ? (direct != null ? direct.invoke1(ctrl, member) : keyFunc.invoke1(member))
+                    : member;
             keys.add(XdmCoercion.atomize(rawKey));
         }
         if (n == 1) {

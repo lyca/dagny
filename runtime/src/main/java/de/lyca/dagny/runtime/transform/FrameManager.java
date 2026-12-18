@@ -171,6 +171,24 @@ public final class FrameManager {
         return frame;
     }
 
+    public Frame pushClosureFrame(Sequence[] capturedSlots, Map<String, Sequence> capturedVars, int minSlots) {
+        if ((capturedVars == null || capturedVars.isEmpty()) && templatePoolTop > 0) {
+            Frame frame = templatePool[--templatePoolTop];
+            templatePool[templatePoolTop] = null;
+            frame.resetScope(globalFrame);
+            int cap = Math.max(minSlots, capturedSlots != null ? capturedSlots.length : 0);
+            frame.ensureSlotCapacity(cap);
+            if (capturedSlots != null && capturedSlots.length > 0) {
+                frame.copySlotsFrom(capturedSlots);
+            }
+            frames.push(frame);
+            return frame;
+        }
+        Frame frame = Frame.forClosure(globalFrame, capturedSlots, capturedVars, minSlots);
+        frames.push(frame);
+        return frame;
+    }
+
     public void popTemplateFrame() {
         if (frames.size() > 1) {
             Frame popped = frames.pop();

@@ -37,6 +37,34 @@ public non-sealed interface FunctionItem extends Item {
         return invoke(args);
     }
 
+    /**
+     * Fast-path 1-argument invocation avoiding intermediate {@link List} allocation.
+     */
+    default Sequence invoke1(Sequence arg0) {
+        return invoke(List.of(arg0));
+    }
+
+    /**
+     * Fast-path 1-argument invocation with dynamic call context.
+     */
+    default Sequence invoke1(Sequence arg0, DynamicCallContext callContext) {
+        return invoke(List.of(arg0), callContext);
+    }
+
+    /**
+     * Fast-path 2-argument invocation avoiding intermediate {@link List} allocation.
+     */
+    default Sequence invoke2(Sequence arg0, Sequence arg1) {
+        return invoke(List.of(arg0, arg1));
+    }
+
+    /**
+     * Fast-path 2-argument invocation with dynamic call context.
+     */
+    default Sequence invoke2(Sequence arg0, Sequence arg1, DynamicCallContext callContext) {
+        return invoke(List.of(arg0, arg1), callContext);
+    }
+
     @Override
     default String stringValue() {
         throw new TypeError("FOTY0014", "Function item does not have a string value");

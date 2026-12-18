@@ -695,6 +695,8 @@ public final class Controller {
     public void popScope() { frameManager.popScope(); }
     public Frame pushTemplateFrame(int slotCapacity) { return frameManager.pushTemplateFrame(slotCapacity); }
     public Frame pushTemplateFrame() { return frameManager.pushTemplateFrame(0); }
+    public Frame pushClosureFrame(Sequence[] capturedSlots, Map<String, Sequence> capturedVars, int minSlots) { return frameManager.pushClosureFrame(capturedSlots, capturedVars, minSlots); }
+    public void popTemplateFrame() { frameManager.popTemplateFrame(); }
     public Frame pushFrame(int slotCapacity) { return frameManager.pushFrame(slotCapacity); }
     public Frame pushFrame() { return frameManager.pushFrame(0); }
     public void pushExistingFrame(Frame frame) { frameManager.pushExistingFrame(frame); }

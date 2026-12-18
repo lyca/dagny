@@ -5,6 +5,8 @@ package de.lyca.dagny.runtime.fn;
 
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.TypeError;
+import de.lyca.dagny.runtime.transform.Controller;
+import de.lyca.dagny.runtime.transform.HofRuntimeHelper;
 import de.lyca.dagny.runtime.json.JsonParser;
 import de.lyca.dagny.runtime.json.JsonToXmlConverter;
 import de.lyca.dagny.runtime.json.XmlToJsonConverter;
@@ -37,6 +39,9 @@ public final class MapArrayFunctions {
 
     // --- Map Functions ---
     public static Sequence mapEntry(Sequence key, Sequence value) {
+        if (key instanceof StringValue sv) {
+            return MapItem.of(sv, value != null ? value : EmptySequence.INSTANCE);
+        }
         if (key == null || key.isEmpty()) {
             throw new TypeError("XPTY0004", "Map key cannot be empty in map:entry");
         }
@@ -58,6 +63,9 @@ public final class MapArrayFunctions {
     }
 
     public static Sequence mapGet(Sequence mapSeq, Sequence keySeq) {
+        if (mapSeq instanceof MapItem mapItem && keySeq instanceof StringValue sv) {
+            return mapItem.get(sv);
+        }
         if (mapSeq == null || mapSeq.size() != 1 || !(mapSeq.head() instanceof MapItem mapItem)) {
             throw new TypeError("XPTY0004", "First argument to map:get must be a single map item");
         }
@@ -78,6 +86,9 @@ public final class MapArrayFunctions {
     }
 
     public static Sequence mapPut(Sequence mapSeq, Sequence keySeq, Sequence valueSeq) {
+        if (mapSeq instanceof MapItem mapItem && keySeq instanceof StringValue sv) {
+            return mapItem.put(sv, valueSeq != null ? valueSeq : EmptySequence.INSTANCE);
+        }
         if (mapSeq == null || mapSeq.isEmpty() || !(mapSeq.head() instanceof MapItem mapItem)) {
             throw new TypeError("XPTY0004", "Expected map item in map:put");
         }
@@ -102,6 +113,9 @@ public final class MapArrayFunctions {
     }
 
     public static Sequence mapContains(Sequence mapSeq, Sequence keySeq) {
+        if (mapSeq instanceof MapItem mapItem && keySeq instanceof StringValue sv) {
+            return BooleanValue.of(mapItem.contains(sv));
+        }
         if (mapSeq == null || mapSeq.size() != 1 || !(mapSeq.head() instanceof MapItem mapItem)) {
             throw new TypeError("XPTY0004", "First argument to map:contains must be a single map item");
         }
@@ -176,6 +190,7 @@ public final class MapArrayFunctions {
                 duplicates = dupSeq.head().stringValue().trim();
             }
         }
+        final String dupPolicy = duplicates;
         MapItem.Builder builder = MapItem.builder();
         SequenceIterator it = mapsSeq.iterate();
         while (it.hasNext()) {
@@ -183,22 +198,26 @@ public final class MapArrayFunctions {
             if (!(item instanceof MapItem mapItem)) {
                 throw new TypeError("XPTY0004", "Operand in map:merge must be a map, found: " + item);
             }
-            for (var entry : mapItem.getEntries().entrySet()) {
-                if ("use-last".equals(duplicates)) {
-                    builder.put(entry.getKey(), entry.getValue());
-                } else if ("combine".equals(duplicates)) {
-                    Sequence existing = builder.get(entry.getKey());
-                    builder.put(entry.getKey(), existing == null ? entry.getValue() : Sequence.concat(existing, entry.getValue()));
-                } else if ("reject".equals(duplicates)) {
-                    if (builder.containsKey(entry.getKey())) {
-                        throw new DynamicError("FOJS0003", "Duplicate key found in map:merge: " + entry.getKey().item());
+            if ("use-last".equals(dupPolicy)) {
+                mapItem.forEachEntry(builder::put);
+            } else if ("combine".equals(dupPolicy)) {
+                mapItem.forEachEntry((k, v) -> {
+                    Sequence existing = builder.get(k);
+                    builder.put(k, existing == null ? v : Sequence.concat(existing, v));
+                });
+            } else if ("reject".equals(dupPolicy)) {
+                mapItem.forEachEntry((k, v) -> {
+                    if (builder.containsKey(k)) {
+                        throw new DynamicError("FOJS0003", "Duplicate key found in map:merge: " + k.item());
                     }
-                    builder.put(entry.getKey(), entry.getValue());
-                } else { // "use-first" (default)
-                    if (!builder.containsKey(entry.getKey())) {
-                        builder.put(entry.getKey(), entry.getValue());
+                    builder.put(k, v);
+                });
+            } else { // "use-first" (default)
+                mapItem.forEachEntry((k, v) -> {
+                    if (!builder.containsKey(k)) {
+                        builder.put(k, v);
                     }
-                }
+                });
             }
         }
         return builder.build();
@@ -217,15 +236,21 @@ public final class MapArrayFunctions {
             throw new TypeError("XPTY0004", "Second argument to map:for-each must be a function, found: " + actionItem);
         }
         List<Item> result = new ArrayList<>();
-        for (java.util.Map.Entry<Item, Sequence> entry : mi.asMap().entrySet()) {
-            Sequence res = fi.invoke(List.of(Sequence.of(entry.getKey()), entry.getValue()));
+        Controller ctrl = (fi instanceof HofRuntimeHelper.ControllerAwareCallable) ? Controller.current() : null;
+        HofRuntimeHelper.ControllerAwareCallable direct = (ctrl != null) ? (HofRuntimeHelper.ControllerAwareCallable) fi : null;
+        mi.forEachEntry((k, v) -> {
+            Sequence res = direct != null ? direct.invoke2(ctrl, k.item(), v) : fi.invoke2(k.item(), v);
             if (res != null && !res.isEmpty()) {
-                SequenceIterator it = res.iterate();
-                while (it.hasNext()) {
-                    result.add(it.next());
+                if (res instanceof Item single) {
+                    result.add(single);
+                } else {
+                    SequenceIterator it = res.iterate();
+                    while (it.hasNext()) {
+                        result.add(it.next());
+                    }
                 }
             }
-        }
+        });
         return Sequence.of(result.toArray(Item[]::new));
     }
 

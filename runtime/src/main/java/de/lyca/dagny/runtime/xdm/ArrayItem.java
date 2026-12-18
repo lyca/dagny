@@ -127,6 +127,16 @@ public final class ArrayItem implements FunctionItem {
 
     private static void flattenSequence(Sequence seq, Sequence.Builder builder) {
         if (seq == null || seq.isEmpty()) return;
+        if (seq instanceof Item single) {
+            if (single instanceof ArrayItem nestedArray) {
+                for (Sequence subSeq : nestedArray.members) {
+                    flattenSequence(subSeq, builder);
+                }
+            } else {
+                builder.add(single);
+            }
+            return;
+        }
         SequenceIterator it = seq.iterate();
         while (it.hasNext()) {
             Item item = it.next();
@@ -145,7 +155,19 @@ public final class ArrayItem implements FunctionItem {
         if (args == null || args.size() != 1) {
             throw new TypeError("XPTY0004", "Array invocation requires exactly 1 argument (the 1-based position)");
         }
-        Sequence idxSeq = XdmCoercion.atomize(args.get(0));
+        return invoke1(args.get(0));
+    }
+
+    @Override
+    public Sequence invoke1(Sequence arg0) {
+        if (arg0 instanceof IntegerValue iv) {
+            long val = iv.value();
+            if (val < 1 || val > members.size()) {
+                throw new DynamicError("FOAY0001", "Array index out of bounds: " + val + " (size: " + members.size() + ")");
+            }
+            return members.get((int) val - 1);
+        }
+        Sequence idxSeq = XdmCoercion.atomize(arg0);
         if (idxSeq.isEmpty() || idxSeq.size() > 1) {
             throw new TypeError("XPTY0004", "Array position must be a single xs:integer");
         }
@@ -175,6 +197,11 @@ public final class ArrayItem implements FunctionItem {
             }
         };
         return get(index);
+    }
+
+    @Override
+    public Sequence invoke1(Sequence arg0, DynamicCallContext callContext) {
+        return invoke1(arg0);
     }
 
     @Override

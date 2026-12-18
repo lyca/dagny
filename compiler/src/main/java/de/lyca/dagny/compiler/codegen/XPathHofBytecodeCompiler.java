@@ -9,7 +9,9 @@ import de.lyca.dagny.compiler.xpath.ast.ArrowExpr;
 import de.lyca.dagny.compiler.xpath.ast.BinaryExpr;
 import de.lyca.dagny.compiler.xpath.ast.CastExpr;
 import de.lyca.dagny.compiler.xpath.ast.CastableExpr;
+import de.lyca.dagny.compiler.xpath.ast.ContextItemExpr;
 import de.lyca.dagny.compiler.xpath.ast.DynamicFunctionCallExpr;
+import de.lyca.dagny.compiler.xpath.ast.EmptySequenceExpr;
 import de.lyca.dagny.compiler.xpath.ast.FilterExpr;
 import de.lyca.dagny.compiler.xpath.ast.ForExpr;
 import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
@@ -17,6 +19,7 @@ import de.lyca.dagny.compiler.xpath.ast.IfExpr;
 import de.lyca.dagny.compiler.xpath.ast.InlineFunctionExpr;
 import de.lyca.dagny.compiler.xpath.ast.InstanceOfExpr;
 import de.lyca.dagny.compiler.xpath.ast.LetExpr;
+import de.lyca.dagny.compiler.xpath.ast.LiteralExpr;
 import de.lyca.dagny.compiler.xpath.ast.LookupExpr;
 import de.lyca.dagny.compiler.xpath.ast.MapConstructorExpr;
 import de.lyca.dagny.compiler.xpath.ast.NamedFunctionRefExpr;
@@ -38,9 +41,11 @@ import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Bytecode compiler for XPath 3.1 Higher-Order Function constructs:
@@ -117,6 +122,42 @@ final class XPathHofBytecodeCompiler {
         cob.astore(targetSlot);
 
         List<XPathNode> args = dfc.arguments();
+        if (!hasPlaceholders(args)) {
+            if (args.size() == 1) {
+                int arg0Slot = cob.allocateLocal(TypeKind.REFERENCE);
+                XPathBytecodeCompiler.emitSubExpr(cob, args.get(0), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
+                cob.astore(arg0Slot);
+                cob.aload(controllerSlot);
+                cob.aload(storeSlot);
+                cob.iload(contextNodeSlot);
+                cob.aload(targetSlot);
+                cob.aload(arg0Slot);
+                cob.invokestatic(CD_HOF_HELPER, "invokeDynamic1", MethodTypeDesc.of(
+                        XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_CONTROLLER, XPathBytecodeCompiler.CD_NODE_STORE,
+                        ConstantDescs.CD_int, XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_SEQUENCE));
+                return;
+            }
+            if (args.size() == 2) {
+                int arg0Slot = cob.allocateLocal(TypeKind.REFERENCE);
+                int arg1Slot = cob.allocateLocal(TypeKind.REFERENCE);
+                XPathBytecodeCompiler.emitSubExpr(cob, args.get(0), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
+                cob.astore(arg0Slot);
+                XPathBytecodeCompiler.emitSubExpr(cob, args.get(1), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
+                cob.astore(arg1Slot);
+                cob.aload(controllerSlot);
+                cob.aload(storeSlot);
+                cob.iload(contextNodeSlot);
+                cob.aload(targetSlot);
+                cob.aload(arg0Slot);
+                cob.aload(arg1Slot);
+                cob.invokestatic(CD_HOF_HELPER, "invokeDynamic2", MethodTypeDesc.of(
+                        XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_CONTROLLER, XPathBytecodeCompiler.CD_NODE_STORE,
+                        ConstantDescs.CD_int, XPathBytecodeCompiler.CD_SEQUENCE,
+                        XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_SEQUENCE));
+                return;
+            }
+        }
+
         int argsArraySlot = emitArgsArray(cob, args, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
 
         if (hasPlaceholders(args)) {
@@ -176,8 +217,21 @@ final class XPathHofBytecodeCompiler {
                 ? ife.paramTypes().toArray(SequenceType[]::new)
                 : new SequenceType[0];
         int minSlots = Math.max(0, maxSlot(ife) + 1);
+        boolean allParamsSlotted = true;
+        Set<Integer> localSlots = new HashSet<>(paramSlots.length * 2 + 2);
+        for (int s : paramSlots) {
+            if (s < 0) {
+                allParamsSlotted = false;
+            } else {
+                localSlots.add(s);
+            }
+        }
+        boolean directBody = XPathBytecodeCompiler.canEmitDirect(ife.body());
+        boolean needsNamedVars = !allParamsSlotted || !directBody;
+        boolean capturesOuterSlots = needsNamedVars || referencesOuterSlot(ife.body(), localSlots);
         HofRuntimeHelper.InlineFunctionMeta meta = new HofRuntimeHelper.InlineFunctionMeta(
-                fnIndex, paramNames, paramSlots, paramTypes, ife.returnType(), minSlots);
+                fnIndex, paramNames, paramSlots, paramTypes, ife.returnType(), minSlots,
+                needsNamedVars, capturesOuterSlots);
         int metaIdx = pool.registerObject(meta);
 
         cob.aload(0);
@@ -352,6 +406,100 @@ final class XPathHofBytecodeCompiler {
             case TreatExpr t -> maxSlot(t.expr());
             case InstanceOfExpr i -> maxSlot(i.expr());
             default -> -1;
+        };
+    }
+
+    private static boolean referencesOuterSlotInList(List<? extends XPathNode> nodes, Set<Integer> localSlots) {
+        if (nodes == null || nodes.isEmpty()) {
+            return false;
+        }
+        for (XPathNode n : nodes) {
+            if (referencesOuterSlot(n, localSlots)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean referencesOuterSlot(XPathNode node, Set<Integer> localSlots) {
+        if (node == null) {
+            return false;
+        }
+        return switch (node) {
+            case LiteralExpr _, ContextItemExpr _, EmptySequenceExpr _, NamedFunctionRefExpr _ -> false;
+            case VariableRefExpr vr -> vr.slotIndex() < 0 || !localSlots.contains(vr.slotIndex());
+            case LetExpr le -> {
+                Set<Integer> childLocals = new HashSet<>(localSlots);
+                for (var b : le.bindings()) {
+                    if (referencesOuterSlot(b.assignExpr(), childLocals)) {
+                        yield true;
+                    }
+                    if (b.slotIndex() < 0) {
+                        yield true;
+                    }
+                    childLocals.add(b.slotIndex());
+                }
+                yield referencesOuterSlot(le.returnExpr(), childLocals);
+            }
+            case ForExpr fe -> {
+                Set<Integer> childLocals = new HashSet<>(localSlots);
+                for (var b : fe.bindings()) {
+                    if (referencesOuterSlot(b.inExpr(), childLocals)) {
+                        yield true;
+                    }
+                    if (b.slotIndex() < 0) {
+                        yield true;
+                    }
+                    childLocals.add(b.slotIndex());
+                }
+                yield referencesOuterSlot(fe.returnExpr(), childLocals);
+            }
+            case QuantifiedExpr qe -> {
+                Set<Integer> childLocals = new HashSet<>(localSlots);
+                for (var b : qe.bindings()) {
+                    if (referencesOuterSlot(b.inExpr(), childLocals)) {
+                        yield true;
+                    }
+                    if (b.slotIndex() < 0) {
+                        yield true;
+                    }
+                    childLocals.add(b.slotIndex());
+                }
+                yield referencesOuterSlot(qe.satisfiesExpr(), childLocals);
+            }
+            case BinaryExpr b -> referencesOuterSlot(b.left(), localSlots) || referencesOuterSlot(b.right(), localSlots);
+            case UnaryExpr u -> referencesOuterSlot(u.operand(), localSlots);
+            case IfExpr i -> referencesOuterSlot(i.condition(), localSlots)
+                    || referencesOuterSlot(i.thenExpr(), localSlots)
+                    || referencesOuterSlot(i.elseExpr(), localSlots);
+            case FunctionCallExpr fn -> referencesOuterSlotInList(fn.arguments(), localSlots);
+            case DynamicFunctionCallExpr dfc -> referencesOuterSlot(dfc.functionExpr(), localSlots)
+                    || referencesOuterSlotInList(dfc.arguments(), localSlots);
+            case ArrowExpr a -> referencesOuterSlot(a.target(), localSlots) || referencesOuterSlot(a.functionCall(), localSlots);
+            case PathExpr p -> referencesOuterSlot(p.initialExpr(), localSlots)
+                    || referencesOuterSlotInList(p.steps(), localSlots);
+            case StepExpr s -> referencesOuterSlotInList(s.predicates(), localSlots);
+            case FilterExpr f -> referencesOuterSlot(f.expr(), localSlots)
+                    || referencesOuterSlotInList(f.predicates(), localSlots);
+            case SequenceConstructorExpr s -> referencesOuterSlotInList(s.items(), localSlots);
+            case ArrayConstructorExpr a -> referencesOuterSlotInList(a.items(), localSlots);
+            case MapConstructorExpr m -> {
+                for (var e : m.entries()) {
+                    if (referencesOuterSlot(e.key(), localSlots) || referencesOuterSlot(e.value(), localSlots)) {
+                        yield true;
+                    }
+                }
+                yield false;
+            }
+            case LookupExpr l -> referencesOuterSlot(l.target(), localSlots)
+                    || referencesOuterSlot(l.keySpecifier(), localSlots);
+            case SimpleMapExpr sm -> referencesOuterSlot(sm.left(), localSlots)
+                    || referencesOuterSlot(sm.right(), localSlots);
+            case CastExpr c -> referencesOuterSlot(c.expr(), localSlots);
+            case CastableExpr c -> referencesOuterSlot(c.expr(), localSlots);
+            case TreatExpr t -> referencesOuterSlot(t.expr(), localSlots);
+            case InstanceOfExpr i -> referencesOuterSlot(i.expr(), localSlots);
+            default -> true;
         };
     }
 }

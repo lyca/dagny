@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiConsumer;
 
 /**
  * Represents an XPath 3.1 Map Item (map(*)) backed by a persistent Hash Array Mapped Trie (HAMT).
@@ -58,7 +59,14 @@ public final class MapItem implements FunctionItem {
     }
 
     public static MapItem of(Item key, Sequence value) {
-        return EMPTY.put(key, value);
+        if (key == null) {
+            throw new TypeError("XPTY0004", "Map key cannot be empty/null");
+        }
+        if (key instanceof FunctionItem) {
+            throw new TypeError("XPTY0004", "Function items cannot be used as map keys");
+        }
+        ItemKey ik = new ItemKey(key);
+        return new MapItem(new MapHamtNode.LeafNode(ik, value != null ? value : EmptySequence.INSTANCE, ik.hashCode()), 1, null);
     }
 
     public static MapItem of(Map<Item, Sequence> map) {
@@ -72,11 +80,22 @@ public final class MapItem implements FunctionItem {
 
     public Sequence get(Item key) {
         if (key == null) return EmptySequence.INSTANCE;
+        if (key instanceof StringValue sv) {
+            String s = sv.value();
+            Sequence seq = root.getByString(s, s.hashCode(), 0);
+            return seq != null ? seq : EmptySequence.INSTANCE;
+        }
         if (key instanceof FunctionItem) {
             throw new TypeError("XPTY0004", "Map key cannot be a function item");
         }
         ItemKey ik = new ItemKey(key);
         Sequence seq = root.get(ik, ik.hashCode(), 0);
+        return seq != null ? seq : EmptySequence.INSTANCE;
+    }
+
+    public Sequence getByString(String key) {
+        if (key == null) return EmptySequence.INSTANCE;
+        Sequence seq = root.getByString(key, key.hashCode(), 0);
         return seq != null ? seq : EmptySequence.INSTANCE;
     }
 
@@ -112,6 +131,10 @@ public final class MapItem implements FunctionItem {
 
     public boolean contains(Item key) {
         if (key == null) return false;
+        if (key instanceof StringValue sv) {
+            String s = sv.value();
+            return root.getByString(s, s.hashCode(), 0) != null;
+        }
         if (key instanceof FunctionItem) {
             throw new TypeError("XPTY0004", "Map key cannot be a function item");
         }
@@ -136,6 +159,10 @@ public final class MapItem implements FunctionItem {
         return asMap().keySet();
     }
 
+    public void forEachEntry(BiConsumer<ItemKey, Sequence> consumer) {
+        root.forEach(consumer);
+    }
+
     public Map<ItemKey, Sequence> getEntries() {
         if (cachedEntries == null) {
             Map<ItemKey, Sequence> map = new LinkedHashMap<>();
@@ -158,21 +185,38 @@ public final class MapItem implements FunctionItem {
         if (args == null || args.size() != 1) {
             throw new TypeError("XPTY0004", "Map invocation requires exactly 1 argument (the key)");
         }
-        Sequence argSeq = args.get(0);
-        if (argSeq == null || argSeq.isEmpty()) {
+        return invoke1(args.get(0));
+    }
+
+    @Override
+    public Sequence invoke1(Sequence arg0) {
+        if (arg0 instanceof StringValue sv) {
+            String s = sv.value();
+            Sequence seq = root.getByString(s, s.hashCode(), 0);
+            return seq != null ? seq : EmptySequence.INSTANCE;
+        }
+        if (arg0 == null || arg0.isEmpty()) {
             return EmptySequence.INSTANCE;
         }
-        if (argSeq.size() > 1) {
+        if (arg0 instanceof AtomicItem ai) {
+            return get(ai);
+        }
+        if (arg0.size() > 1) {
             throw new TypeError("XPTY0004", "Map invocation key cannot contain multiple items");
         }
-        if (argSeq.head() instanceof FunctionItem) {
+        if (arg0.head() instanceof FunctionItem) {
             throw new TypeError("XPTY0004", "Map invocation key cannot be a function item");
         }
-        Sequence atom = XdmCoercion.atomize(argSeq);
+        Sequence atom = XdmCoercion.atomize(arg0);
         if (atom.isEmpty()) {
             return EmptySequence.INSTANCE;
         }
         return get(atom.head());
+    }
+
+    @Override
+    public Sequence invoke1(Sequence arg0, DynamicCallContext callContext) {
+        return invoke1(arg0);
     }
 
     @Override
@@ -242,46 +286,53 @@ public final class MapItem implements FunctionItem {
      * Transient builder for bulk MapItem construction (e.g. MapConstructorExpr, map:merge).
      */
     public static final class Builder {
-        private final Map<ItemKey, Sequence> entries = new LinkedHashMap<>();
+        private MapHamtNode root = MapHamtNode.EmptyNode.INSTANCE;
+        private int size;
+        private final boolean[] added = new boolean[1];
 
         public Builder put(Item key, Sequence value) {
-            entries.put(new ItemKey(key), value != null ? value : EmptySequence.INSTANCE);
-            return this;
+            return put(new ItemKey(key), value);
         }
 
         public Builder put(ItemKey key, Sequence value) {
-            entries.put(key, value != null ? value : EmptySequence.INSTANCE);
+            added[0] = false;
+            root = root.put(key, value != null ? value : EmptySequence.INSTANCE, key.hashCode(), 0, added);
+            if (added[0]) {
+                size++;
+            }
             return this;
         }
 
         public boolean containsKey(Item key) {
-            return entries.containsKey(new ItemKey(key));
+            if (key instanceof StringValue sv) {
+                String s = sv.value();
+                return root.getByString(s, s.hashCode(), 0) != null;
+            }
+            return containsKey(new ItemKey(key));
         }
 
         public boolean containsKey(ItemKey key) {
-            return entries.containsKey(key);
+            return root.get(key, key.hashCode(), 0) != null;
         }
 
         public Sequence get(ItemKey key) {
-            return entries.get(key);
+            return root.get(key, key.hashCode(), 0);
         }
 
         public Sequence get(Item key) {
-            return entries.get(new ItemKey(key));
+            if (key instanceof StringValue sv) {
+                String s = sv.value();
+                return root.getByString(s, s.hashCode(), 0);
+            }
+            return get(new ItemKey(key));
         }
 
         public int size() {
-            return entries.size();
+            return size;
         }
 
         public MapItem build() {
-            if (entries.isEmpty()) return EMPTY;
-            MapHamtNode root = MapHamtNode.EmptyNode.INSTANCE;
-            boolean[] added = new boolean[1];
-            for (var e : entries.entrySet()) {
-                root = root.put(e.getKey(), e.getValue(), e.getKey().hashCode(), 0, added);
-            }
-            return new MapItem(root, entries.size(), Collections.unmodifiableMap(new LinkedHashMap<>(entries)));
+            return size == 0 ? EMPTY : new MapItem(root, size, null);
         }
     }
 
@@ -293,6 +344,11 @@ public final class MapItem implements FunctionItem {
         private final int hash;
 
         public ItemKey(Item item) {
+            if (item instanceof StringValue sv) {
+                this.item = sv;
+                this.hash = sv.value().hashCode();
+                return;
+            }
             if (item == null) {
                 throw new TypeError("XPTY0004", "Key item cannot be null");
             }
@@ -305,6 +361,13 @@ public final class MapItem implements FunctionItem {
                 this.item = item;
             }
             this.hash = computeHash(this.item);
+        }
+
+        static boolean matchesString(Item item, String keyStr) {
+            if (item instanceof StringValue sv) {
+                return sv.value().equals(keyStr);
+            }
+            return isStringLike(item) && item.stringValue().equals(keyStr);
         }
 
         public Item item() {
@@ -331,6 +394,9 @@ public final class MapItem implements FunctionItem {
         public static boolean sameKey(Item i1, Item i2) {
             if (i1 == i2) return true;
             if (i1 == null || i2 == null) return false;
+            if (i1 instanceof StringValue s1 && i2 instanceof StringValue s2) {
+                return s1.value().equals(s2.value());
+            }
 
             if (i1 instanceof AtomicItem a1 && i2 instanceof AtomicItem a2) {
                 if (a1 instanceof NumericItem n1 && a2 instanceof NumericItem n2) {
@@ -566,6 +632,9 @@ public final class MapItem implements FunctionItem {
         }
 
         private static int computeHash(Item item) {
+            if (item instanceof StringValue sv) {
+                return sv.value().hashCode();
+            }
             if (item instanceof AtomicItem a) {
                 if (a instanceof NumericItem n) {
                     return numericHash(n);
