@@ -68,12 +68,11 @@ final class PatternPredicateBytecodeCompiler {
 
     private static final MethodTypeDesc MTD_RETHROW_ERR =
             MethodTypeDesc.of(ConstantDescs.CD_void, CD_THROWABLE);
+    private static final MethodTypeDesc MTD_STORE_NODE_BOOL = MethodTypeDesc.of(
+            ConstantDescs.CD_boolean, CD_NODE_STORE, ConstantDescs.CD_int);
     private static final MethodTypeDesc MTD_CHILD_POS_NAME = MethodTypeDesc.of(
             ConstantDescs.CD_boolean, CD_NODE_STORE, ConstantDescs.CD_int,
             ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_long);
-    private static final MethodTypeDesc MTD_CHILD_LAST_NAME = MethodTypeDesc.of(
-            ConstantDescs.CD_boolean, CD_NODE_STORE, ConstantDescs.CD_int,
-            ConstantDescs.CD_String, ConstantDescs.CD_String);
     private static final MethodTypeDesc MTD_CHILD_POS_WILDCARD = MethodTypeDesc.of(
             ConstantDescs.CD_boolean, CD_NODE_STORE, ConstantDescs.CD_int,
             ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_long);
@@ -362,11 +361,13 @@ final class PatternPredicateBytecodeCompiler {
         if (test instanceof NameTest nt) {
             cob.aload(2);
             cob.iload(nodeSlot);
-            cob.loadConstant(nt.uri() != null ? nt.uri() : "");
-            cob.loadConstant(nt.localName() != null ? nt.localName() : "");
             if (isLast) {
-                cob.invokestatic(CD_PATTERN_HELPER, "isLastChildMatchingName", MTD_CHILD_LAST_NAME);
+                cob.invokestatic(CD_PATTERN_HELPER, "isLastChildSameName", MTD_STORE_NODE_BOOL);
+            } else if (targetPos == 1L) {
+                cob.invokestatic(CD_PATTERN_HELPER, "isFirstChildSameName", MTD_STORE_NODE_BOOL);
             } else {
+                cob.loadConstant(nt.uri() != null ? nt.uri() : "");
+                cob.loadConstant(nt.localName() != null ? nt.localName() : "");
                 cob.loadConstant(targetPos);
                 cob.invokestatic(CD_PATTERN_HELPER, "isChildPositionMatchingName", MTD_CHILD_POS_NAME);
             }

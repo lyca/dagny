@@ -16,8 +16,8 @@ import de.lyca.dagny.runtime.xdm.SequenceIterator;
 import de.lyca.dagny.runtime.xdm.StringValue;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -36,36 +36,42 @@ public final class RuntimeTemplateHelper {
         if (ctrl.frameCount() > 5000) {
             throw new DynamicError("XTDE0640", "Exceeded maximum template recursion depth (circular dependency detected)");
         }
-        int effPrec = !ctrl.precedenceStack().isEmpty() ? ctrl.precedenceStack().peek() : precedence;
-        int effMinPrec = !ctrl.minPrecedenceStack().isEmpty() ? ctrl.minPrecedenceStack().peek() : minPrecedence;
-        int effRank = !ctrl.ruleRankStack().isEmpty() ? ctrl.ruleRankStack().peek() : -1;
-        int effDeclId = !ctrl.declarationIdStack().isEmpty() ? ctrl.declarationIdStack().peek() : declId;
-        double effPriority = !ctrl.priorityStack().isEmpty() ? ctrl.priorityStack().peek() : priority;
-        int effNode = !ctrl.templateContextNodeStack().isEmpty() ? ctrl.templateContextNodeStack().peek() : -1;
-
-        ctrl.precedenceStack().push(ruleRank >= 0 ? precedence : effPrec);
-        ctrl.minPrecedenceStack().push(ruleRank >= 0 ? minPrecedence : effMinPrec);
-        ctrl.ruleRankStack().push(ruleRank >= 0 ? ruleRank : effRank);
-        ctrl.declarationIdStack().push(ruleRank >= 0 ? declId : effDeclId);
-        ctrl.priorityStack().push(ruleRank >= 0 ? priority : effPriority);
-        ctrl.templateContextNodeStack().push(ruleRank >= 0 ? contextNode : effNode);
-        ctrl.focusResetStack().push(ruleRank >= 0 ? false : (!ctrl.focusResetStack().isEmpty() ? ctrl.focusResetStack().peek() : false));
-        ctrl.pushMergeContext(Controller.MergeGroup.ABSENT);
-        ctrl.pushGroupingContext(ruleRank >= 0
-                ? Controller.GroupingContext.ABSENT
-                : (!ctrl.groupingStack().isEmpty() ? ctrl.groupingStack().peek() : Controller.GroupingContext.ABSENT));
-        ctrl.pushTemplateFrame(0);
-        Deque<Map<String, Sequence>> pendingStack = ctrl.pendingParamsStack();
+        ControllerExecutionStacks stacks = ctrl.stacks();
+        FrameManager fm = ctrl.frameManager();
+        if (ruleRank >= 0) {
+            stacks.pushPrecedence(precedence);
+            stacks.pushMinPrecedence(minPrecedence);
+            stacks.pushRuleRank(ruleRank);
+            stacks.pushDeclarationId(declId);
+            stacks.pushPriority(priority);
+            fm.pushTemplateContextNode(contextNode);
+            stacks.pushFocusReset(false);
+            ctrl.pushMergeContext(Controller.MergeGroup.ABSENT);
+            ctrl.pushGroupingContext(Controller.GroupingContext.ABSENT);
+        } else {
+            stacks.pushPrecedence(stacks.peekPrecedence(precedence));
+            stacks.pushMinPrecedence(stacks.peekMinPrecedence(minPrecedence));
+            stacks.pushRuleRank(stacks.peekRuleRank(-1));
+            stacks.pushDeclarationId(stacks.peekDeclarationId(declId));
+            stacks.pushPriority(stacks.peekPriority(priority));
+            fm.pushTemplateContextNode(fm.peekTemplateContextNode(-1));
+            stacks.pushFocusReset(stacks.isFocusReset());
+            ctrl.pushMergeContext(Controller.MergeGroup.ABSENT);
+            ctrl.pushGroupingContext(!ctrl.groupingStack().isEmpty() ? ctrl.groupingStack().peek() : Controller.GroupingContext.ABSENT);
+        }
+        fm.pushTemplateFrame(0);
+        Deque<Map<String, Sequence>> pendingStack = fm.pendingParamsStack();
         if (!pendingStack.isEmpty()) {
             Map<String, Sequence> incoming = pendingStack.peek();
             if (!incoming.isEmpty()) {
+                Frame current = fm.currentFrame();
                 for (Map.Entry<String, Sequence> e : incoming.entrySet()) {
-                    ctrl.currentFrame().setParam(e.getKey(), e.getValue());
+                    current.setParam(e.getKey(), e.getValue());
                 }
             }
         }
-        pendingStack.push(new HashMap<>());
-        ctrl.templateFrameStack().push(new TemplateFrame(asType, asType != null ? new ArrayList<>() : null));
+        pendingStack.push(Collections.emptyMap());
+        fm.pushTemplateFrameEntry(asType != null ? new TemplateFrame(asType, new ArrayList<>()) : TemplateFrame.VOID);
     }
 
     public static void validateApplyImportsContext(Controller controller, int contextNode) {
@@ -73,11 +79,11 @@ public final class RuntimeTemplateHelper {
         if (ctrl.isFocusReset()) {
             throw new DynamicError("XTDE0560", "Context item is absent for xsl:apply-imports");
         }
-        int currentRank = !ctrl.ruleRankStack().isEmpty() ? ctrl.ruleRankStack().peek() : -1;
+        int currentRank = ctrl.stacks().peekRuleRank(-1);
         if (currentRank < 0) {
             throw new DynamicError("XTDE0560", "No current template rule found for xsl:apply-imports");
         }
-        int expectedNode = !ctrl.templateContextNodeStack().isEmpty() ? ctrl.templateContextNodeStack().peek() : -1;
+        int expectedNode = ctrl.frameManager().peekTemplateContextNode(-1);
         if (expectedNode != -1 && contextNode != expectedNode) {
             throw new DynamicError("XTDE0560", "Context item for xsl:apply-imports (" + contextNode + ") is not the same as the context item for current template rule (" + expectedNode + ")");
         }
@@ -88,11 +94,11 @@ public final class RuntimeTemplateHelper {
         if (ctrl.isFocusReset()) {
             throw new DynamicError("XTDE0560", "Context item is absent for xsl:next-match");
         }
-        int currentRank = !ctrl.ruleRankStack().isEmpty() ? ctrl.ruleRankStack().peek() : -1;
+        int currentRank = ctrl.stacks().peekRuleRank(-1);
         if (currentRank < 0) {
             throw new DynamicError("XTDE0560", "No current template rule found for xsl:next-match");
         }
-        int expectedNode = !ctrl.templateContextNodeStack().isEmpty() ? ctrl.templateContextNodeStack().peek() : -1;
+        int expectedNode = ctrl.frameManager().peekTemplateContextNode(-1);
         if (expectedNode != -1 && contextNode != expectedNode) {
             throw new DynamicError("XTDE0560", "Context item for xsl:next-match (" + contextNode + ") is not the same as the context item for current template rule (" + expectedNode + ")");
         }
@@ -100,19 +106,21 @@ public final class RuntimeTemplateHelper {
 
     public static void exitTemplate(Controller controller, XmlSerializer serializer) {
         Controller ctrl = controller != null ? controller : getController();
-        if (!ctrl.templateContextNodeStack().isEmpty()) ctrl.templateContextNodeStack().pop();
-        if (!ctrl.focusResetStack().isEmpty()) ctrl.focusResetStack().pop();
-        TemplateFrame frame = !ctrl.templateFrameStack().isEmpty() ? ctrl.templateFrameStack().pop() : null;
-        if (!ctrl.precedenceStack().isEmpty()) ctrl.precedenceStack().pop();
-        if (!ctrl.minPrecedenceStack().isEmpty()) ctrl.minPrecedenceStack().pop();
-        if (!ctrl.ruleRankStack().isEmpty()) ctrl.ruleRankStack().pop();
-        if (!ctrl.declarationIdStack().isEmpty()) ctrl.declarationIdStack().pop();
-        if (!ctrl.priorityStack().isEmpty()) ctrl.priorityStack().pop();
+        ControllerExecutionStacks stacks = ctrl.stacks();
+        FrameManager fm = ctrl.frameManager();
+        fm.popTemplateContextNode();
+        stacks.exitFocusReset();
+        TemplateFrame frame = fm.popTemplateFrameEntry();
+        stacks.popPrecedence();
+        stacks.popMinPrecedence();
+        stacks.popRuleRank();
+        stacks.popDeclarationId();
+        stacks.popPriority();
         ctrl.popMergeContext();
         ctrl.popGroupingContext();
-        ctrl.popFrame();
-        if (!ctrl.pendingParamsStack().isEmpty()) {
-            ctrl.pendingParamsStack().pop();
+        fm.popTemplateFrame();
+        if (!fm.pendingParamsStack().isEmpty()) {
+            fm.pendingParamsStack().pop();
         }
 
         if (frame != null && frame.asType() != null) {
@@ -162,32 +170,37 @@ public final class RuntimeTemplateHelper {
 
     public static void abortTemplate(Controller controller) {
         Controller ctrl = controller != null ? controller : getController();
-        if (!ctrl.templateContextNodeStack().isEmpty()) ctrl.templateContextNodeStack().pop();
-        if (!ctrl.focusResetStack().isEmpty()) ctrl.focusResetStack().pop();
-        if (!ctrl.templateFrameStack().isEmpty()) ctrl.templateFrameStack().pop();
-        if (!ctrl.precedenceStack().isEmpty()) ctrl.precedenceStack().pop();
-        if (!ctrl.minPrecedenceStack().isEmpty()) ctrl.minPrecedenceStack().pop();
-        if (!ctrl.ruleRankStack().isEmpty()) ctrl.ruleRankStack().pop();
-        if (!ctrl.declarationIdStack().isEmpty()) ctrl.declarationIdStack().pop();
-        if (!ctrl.priorityStack().isEmpty()) ctrl.priorityStack().pop();
+        ControllerExecutionStacks stacks = ctrl.stacks();
+        FrameManager fm = ctrl.frameManager();
+        fm.popTemplateContextNode();
+        stacks.exitFocusReset();
+        fm.popTemplateFrameEntry();
+        stacks.popPrecedence();
+        stacks.popMinPrecedence();
+        stacks.popRuleRank();
+        stacks.popDeclarationId();
+        stacks.popPriority();
         ctrl.popMergeContext();
         ctrl.popGroupingContext();
-        ctrl.popFrame();
-        if (!ctrl.pendingParamsStack().isEmpty()) ctrl.pendingParamsStack().pop();
+        fm.popTemplateFrame();
+        if (!fm.pendingParamsStack().isEmpty()) fm.pendingParamsStack().pop();
     }
 
-    public static boolean isNextMatchCandidate(int ruleRank, int ruleDeclId, double rulePriority) {
-        Controller ctrl = getController();
-        int currentRank = !ctrl.ruleRankStack().isEmpty() ? ctrl.ruleRankStack().peek() : -1;
-        if (currentRank < 0) return false;
-        if (ruleRank <= currentRank) return false;
-        int currentDeclId = !ctrl.declarationIdStack().isEmpty() ? ctrl.declarationIdStack().peek() : -1;
-        Deque<Double> pStack = ctrl.priorityStack();
-        double currentPriority = pStack.isEmpty() ? Double.NEGATIVE_INFINITY : pStack.peek();
+    public static boolean isNextMatchCandidate(Controller controller, int ruleRank, int ruleDeclId, double rulePriority) {
+        Controller ctrl = controller != null ? controller : getController();
+        ControllerExecutionStacks stacks = ctrl.stacks();
+        int currentRank = stacks.peekRuleRank(-1);
+        if (currentRank < 0 || ruleRank <= currentRank) return false;
+        int currentDeclId = stacks.peekDeclarationId(-1);
+        double currentPriority = stacks.peekPriority(Double.NEGATIVE_INFINITY);
         if (ruleDeclId >= 0 && ruleDeclId == currentDeclId && Double.compare(rulePriority, currentPriority) == 0) {
             return false;
         }
         return true;
+    }
+
+    public static boolean isNextMatchCandidate(int ruleRank, int ruleDeclId, double rulePriority) {
+        return isNextMatchCandidate(null, ruleRank, ruleDeclId, rulePriority);
     }
 
     public static void raiseMultipleMatchError(String mode, int contextNode) {
@@ -203,40 +216,39 @@ public final class RuntimeTemplateHelper {
     }
 
     public static int getCurrentPrecedence() {
-        Deque<Integer> s = getController().precedenceStack();
-        return !s.isEmpty() ? s.peek() : -1;
+        return getController().stacks().peekPrecedence(-1);
     }
 
     public static void enterTemplateRuleAbsent() {
-        Controller ctrl = getController();
-        ctrl.precedenceStack().push(-1);
-        ctrl.ruleRankStack().push(-1);
+        ControllerExecutionStacks stacks = getController().stacks();
+        stacks.pushPrecedence(-1);
+        stacks.pushRuleRank(-1);
     }
 
     public static void exitTemplateRuleAbsent() {
-        Controller ctrl = getController();
-        if (!ctrl.precedenceStack().isEmpty()) ctrl.precedenceStack().pop();
-        if (!ctrl.ruleRankStack().isEmpty()) ctrl.ruleRankStack().pop();
+        ControllerExecutionStacks stacks = getController().stacks();
+        stacks.popPrecedence();
+        stacks.popRuleRank();
     }
 
     public static int getCurrentMinPrecedence() {
-        Deque<Integer> s = getController().minPrecedenceStack();
-        return !s.isEmpty() ? s.peek() : 0;
+        return getController().stacks().peekMinPrecedence(0);
     }
 
     public static int getCurrentRuleRank() {
-        Deque<Integer> s = getController().ruleRankStack();
-        return !s.isEmpty() ? s.peek() : -1;
+        return getController().stacks().peekRuleRank(-1);
+    }
+
+    public static int getCurrentRuleRank(Controller controller) {
+        return (controller != null ? controller : getController()).stacks().peekRuleRank(-1);
     }
 
     public static int getCurrentDeclarationId() {
-        Deque<Integer> s = getController().declarationIdStack();
-        return !s.isEmpty() ? s.peek() : -1;
+        return getController().stacks().peekDeclarationId(-1);
     }
 
     public static double getCurrentPriority() {
-        Deque<Double> s = getController().priorityStack();
-        return !s.isEmpty() ? s.peek() : Double.NEGATIVE_INFINITY;
+        return getController().stacks().peekPriority(Double.NEGATIVE_INFINITY);
     }
 
     public static void recordTemplateItems(Deque<TemplateFrame> templateFrameStack, Sequence seq) {

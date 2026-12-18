@@ -522,6 +522,11 @@ public final class XPathBytecodeCompiler {
         if (XPathPrimitiveBytecodeCompiler.tryEmitTest(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx)) {
             return;
         }
+        if (node instanceof BinaryExpr bin
+                && !XPathAstAnalysis.containsCurrentCall(node)
+                && XPathFastPathCompiler.tryEmitFastComparisonTest(cob, bin, pool, controllerSlot, storeSlot, contextNodeSlot)) {
+            return;
+        }
         if (node instanceof IfExpr ifExpr && (pool != null || canEmitDirectInternal(ifExpr))
                 && !XPathAstAnalysis.containsCurrentCall(node)) {
             Label elseLabel = cob.newLabel();

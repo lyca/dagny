@@ -225,6 +225,10 @@ final class XPathPathBytecodeCompiler {
             XPathBytecodeCompiler.emitSubExpr(cob, path.initialExpr(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
             return;
         }
+        if (path.initialExpr() == null && !path.isAbsolute() && steps.size() == 1) {
+            emitStep(cob, steps.get(0), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
+            return;
+        }
         int seqSlot = cob.allocateLocal(TypeKind.REFERENCE);
         if (path.initialExpr() != null) {
             XPathBytecodeCompiler.emitSubExpr(cob, path.initialExpr(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
@@ -341,10 +345,12 @@ final class XPathPathBytecodeCompiler {
         }
 
         boolean needsPush = XPathAstAnalysis.needsIterationPush(pred, pool != null);
+        boolean useBoolFastPath = !needsPush && PatternPredicateBytecodeCompiler.isStaticallyNonNumeric(pred);
         int iSlot = cob.allocateLocal(TypeKind.INT);
         int countSlot = cob.allocateLocal(TypeKind.INT);
         int candNodeSlot = cob.allocateLocal(TypeKind.INT);
-        int resSlot = cob.allocateLocal(TypeKind.REFERENCE);
+        int resSlot = useBoolFastPath ? -1 : cob.allocateLocal(TypeKind.REFERENCE);
+        int boolResSlot = useBoolFastPath ? cob.allocateLocal(TypeKind.INT) : -1;
 
         cob.aload(stateSlot);
         cob.invokevirtual(CD_STEP_STATE, "beginPredicate", ConstantDescs.MTD_void);
@@ -366,35 +372,45 @@ final class XPathPathBytecodeCompiler {
         cob.invokevirtual(CD_STEP_STATE, "candidateNodeId", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_int));
         cob.istore(candNodeSlot);
 
-        if (needsPush) {
+        if (useBoolFastPath) {
+            XPathBytecodeCompiler.emitTest(cob, pred, pool, controllerSlot, activeStoreSlot, candNodeSlot, varCtx);
+            cob.istore(boolResSlot);
             cob.aload(stateSlot);
-            cob.aload(controllerSlot);
+            cob.iload(boolResSlot);
             cob.iload(iSlot);
-            cob.invokevirtual(CD_STEP_STATE, "pushCandidateIteration",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, XPathBytecodeCompiler.CD_CONTROLLER, ConstantDescs.CD_int));
-            cob.trying(tryCob -> {
-                XPathBytecodeCompiler.emitSubExpr(tryCob, pred, pool, controllerSlot, activeStoreSlot, candNodeSlot, varCtx);
-                tryCob.astore(resSlot);
-                tryCob.aload(controllerSlot);
-                tryCob.invokevirtual(XPathBytecodeCompiler.CD_CONTROLLER, "popIteration", ConstantDescs.MTD_void);
-            }, catches -> catches.catching(CD_THROWABLE, catchCob -> {
-                int exSlot = catchCob.allocateLocal(TypeKind.REFERENCE);
-                catchCob.astore(exSlot);
-                catchCob.aload(controllerSlot);
-                catchCob.invokevirtual(XPathBytecodeCompiler.CD_CONTROLLER, "popIteration", ConstantDescs.MTD_void);
-                catchCob.aload(exSlot);
-                catchCob.athrow();
-            }));
+            cob.invokevirtual(CD_STEP_STATE, "acceptIfTrue",
+                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_boolean, ConstantDescs.CD_int));
         } else {
-            XPathBytecodeCompiler.emitSubExpr(cob, pred, pool, controllerSlot, activeStoreSlot, candNodeSlot, varCtx);
-            cob.astore(resSlot);
-        }
+            if (needsPush) {
+                cob.aload(stateSlot);
+                cob.aload(controllerSlot);
+                cob.iload(iSlot);
+                cob.invokevirtual(CD_STEP_STATE, "pushCandidateIteration",
+                        MethodTypeDesc.of(ConstantDescs.CD_void, XPathBytecodeCompiler.CD_CONTROLLER, ConstantDescs.CD_int));
+                cob.trying(tryCob -> {
+                    XPathBytecodeCompiler.emitSubExpr(tryCob, pred, pool, controllerSlot, activeStoreSlot, candNodeSlot, varCtx);
+                    tryCob.astore(resSlot);
+                    tryCob.aload(controllerSlot);
+                    tryCob.invokevirtual(XPathBytecodeCompiler.CD_CONTROLLER, "popIteration", ConstantDescs.MTD_void);
+                }, catches -> catches.catching(CD_THROWABLE, catchCob -> {
+                    int exSlot = catchCob.allocateLocal(TypeKind.REFERENCE);
+                    catchCob.astore(exSlot);
+                    catchCob.aload(controllerSlot);
+                    catchCob.invokevirtual(XPathBytecodeCompiler.CD_CONTROLLER, "popIteration", ConstantDescs.MTD_void);
+                    catchCob.aload(exSlot);
+                    catchCob.athrow();
+                }));
+            } else {
+                XPathBytecodeCompiler.emitSubExpr(cob, pred, pool, controllerSlot, activeStoreSlot, candNodeSlot, varCtx);
+                cob.astore(resSlot);
+            }
 
-        cob.aload(stateSlot);
-        cob.aload(resSlot);
-        cob.iload(iSlot);
-        cob.invokevirtual(CD_STEP_STATE, "acceptIfMatches",
-                MethodTypeDesc.of(ConstantDescs.CD_void, XPathBytecodeCompiler.CD_SEQUENCE, ConstantDescs.CD_int));
+            cob.aload(stateSlot);
+            cob.aload(resSlot);
+            cob.iload(iSlot);
+            cob.invokevirtual(CD_STEP_STATE, "acceptIfMatches",
+                    MethodTypeDesc.of(ConstantDescs.CD_void, XPathBytecodeCompiler.CD_SEQUENCE, ConstantDescs.CD_int));
+        }
         cob.iinc(iSlot, 1);
         cob.goto_(candLoop);
 

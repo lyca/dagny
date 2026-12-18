@@ -25,7 +25,7 @@ final class PerformSortRuntime {
 
     static XmlSerializer beginPerformSortCapture() {
         XmlSerializer ser = TransformRuntime.createCaptureSerializer(true);
-        TransformRuntime.getController().templateFrameStack().push(new TemplateFrame(null, null, true));
+        TransformRuntime.getController().pushTemplateFrameEntry(TemplateFrame.BARRIER);
         return ser;
     }
 
@@ -57,7 +57,7 @@ final class PerformSortRuntime {
             return idx == result.length ? result : Arrays.copyOf(result, idx);
         } finally {
             if (!ctrl.templateFrameStack().isEmpty() && ctrl.templateFrameStack().peek().barrier()) {
-                ctrl.templateFrameStack().pop();
+                ctrl.popTemplateFrameEntry();
             }
             TransformRuntime.exitTemporaryOutputState();
         }

@@ -13,6 +13,9 @@ import java.util.List;
  */
 public final class TemplateFrame {
 
+    public static final TemplateFrame VOID = new TemplateFrame(null, null, false);
+    public static final TemplateFrame BARRIER = new TemplateFrame(null, null, true);
+
     private final SequenceType asType;
     private final List<Item> outputItems;
     private final boolean barrier;

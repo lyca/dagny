@@ -140,7 +140,7 @@ public final class TransformFunctionHelper {
     }
 
     public static CaptureSerializer createFunctionSequenceCollector(Controller ctrl) {
-        ctrl.templateFrameStack().push(new TemplateFrame(null, null, true));
+        ctrl.pushTemplateFrameEntry(TemplateFrame.BARRIER);
         return new CaptureSerializer(true);
     }
 
@@ -157,7 +157,7 @@ public final class TransformFunctionHelper {
 
     public static void abortFunctionSequenceCollector(Controller ctrl) {
         if (ctrl != null && !ctrl.templateFrameStack().isEmpty()) {
-            ctrl.templateFrameStack().pop();
+            ctrl.popTemplateFrameEntry();
         }
     }
 

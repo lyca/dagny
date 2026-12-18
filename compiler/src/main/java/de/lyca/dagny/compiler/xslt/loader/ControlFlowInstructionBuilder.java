@@ -167,7 +167,10 @@ final class ControlFlowInstructionBuilder {
         String elemVer = LoaderUtils.extractVersion(store, elemId, context.attributeOverrides());
         if (elemVer != null && !elemVer.isEmpty()) {
             try {
-                backwardsCompatible = Double.parseDouble(elemVer) < 2.0;
+                boolean bc = Double.parseDouble(elemVer) < 2.0;
+                if (bc || context.hasAttribute(store, elemId, "version")) {
+                    backwardsCompatible = bc;
+                }
             } catch (Exception ignored) {}
         }
         return new IfInstruction(test, testAst, body, backwardsCompatible);

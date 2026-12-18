@@ -125,13 +125,22 @@ final class LiteralAndCopyInstructionCompiler {
                         MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
             } else {
                 int valSlot = cob.allocateLocal(TypeKind.REFERENCE);
-                AvtBytecodeCompiler.emitAvtEvaluation(cob, avt, null, ctx.constantPool(), 1, 2, 3);
-                cob.astore(valSlot);
-                cob.aload(4);
-                cob.loadConstant(attr.getKey());
-                cob.aload(valSlot);
-                cob.invokevirtual(ctx.cdXmlSerializer(), "attribute",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                if (XPathFastPathCompiler.tryEmitFastAvtCharSequence(cob, avt, ctx.constantPool(), 1, 2, 3)) {
+                    cob.astore(valSlot);
+                    cob.aload(4);
+                    cob.loadConstant(attr.getKey());
+                    cob.aload(valSlot);
+                    cob.invokevirtual(ctx.cdXmlSerializer(), "attribute",
+                            MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ctx.cdCharSequence()));
+                } else {
+                    AvtBytecodeCompiler.emitAvtEvaluation(cob, avt, null, ctx.constantPool(), 1, 2, 3);
+                    cob.astore(valSlot);
+                    cob.aload(4);
+                    cob.loadConstant(attr.getKey());
+                    cob.aload(valSlot);
+                    cob.invokevirtual(ctx.cdXmlSerializer(), "attribute",
+                            MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                }
             }
         }
 
@@ -309,6 +318,9 @@ final class LiteralAndCopyInstructionCompiler {
                 cob.iconst_0();
                 cob.invokevirtual(ctx.cdXmlSerializer(), "characters",
                         MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdCharSequence(), ConstantDescs.CD_boolean));
+            } else if (!hasDynSep && val.defaultCollation() == null
+                    && XPathFastPathCompiler.tryEmitFastValueOf(cob, selectAst, val.disableOutputEscaping(), staticSep, ctx.constantPool(), 1, 2, 3, 4)) {
+                // Fast zero-sequence value-of emitted directly
             } else {
                 if (val.defaultCollation() != null) {
                     cob.loadConstant(val.defaultCollation());

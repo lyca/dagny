@@ -585,8 +585,8 @@ class ControllerTest {
         c.enterTryScope(origSer, true);
 
         c.pushFrame(2);
-        c.templateFrameStack().push(new TemplateFrame(null, List.of()));
-        c.templateContextNodeStack().push(42);
+        c.pushTemplateFrameEntry(new TemplateFrame(null, List.of()));
+        c.pushTemplateContextNode(42);
         c.backwardsCompatibleStack().push(true);
         c.pushPackageStylesheet("pkg");
         c.pushMode("inner-mode");
@@ -607,11 +607,11 @@ class ControllerTest {
         c.pushIteration(2, 5);
         c.iterateStack().push("iter-state");
         c.enterFocusReset();
-        c.precedenceStack().push(9);
-        c.minPrecedenceStack().push(8);
-        c.ruleRankStack().push(7);
-        c.declarationIdStack().push(6);
-        c.priorityStack().push(3.5);
+        c.pushPrecedence(9);
+        c.pushMinPrecedence(8);
+        c.pushRuleRank(7);
+        c.pushDeclarationId(6);
+        c.pushPriority(3.5);
         c.pushDefaultCollation("http://www.w3.org/2005/xpath-functions/collation/html-ascii-case-insensitive");
         c.pushBaseUri("http://example.com/inner.xsl");
         c.serializerStack().push(origSer);
@@ -625,7 +625,7 @@ class ControllerTest {
         assertThat(restored).isSameAs(origSer);
         assertThat(c.frameCount()).isEqualTo(initialFrames + 1);
         assertThat(c.templateFrameStack()).isEmpty();
-        assertThat(c.templateContextNodeStack()).isEmpty();
+        assertThat(c.templateContextNodeDepth()).isZero();
         assertThat(c.backwardsCompatibleStack()).isEmpty();
         assertThat(c.currentPackageStylesheet()).isNull();
         assertThat(c.modeStack()).isEmpty();
@@ -643,12 +643,12 @@ class ControllerTest {
         assertThat(c.currentPosition()).isEqualTo(1);
         assertThat(c.currentSize()).isEqualTo(3);
         assertThat(c.iterateStack()).isEmpty();
-        assertThat(c.focusResetStack()).isEmpty();
-        assertThat(c.precedenceStack()).isEmpty();
-        assertThat(c.minPrecedenceStack()).isEmpty();
-        assertThat(c.ruleRankStack()).isEmpty();
-        assertThat(c.declarationIdStack()).isEmpty();
-        assertThat(c.priorityStack()).isEmpty();
+        assertThat(c.focusResetDepth()).isZero();
+        assertThat(c.precedenceDepth()).isZero();
+        assertThat(c.minPrecedenceDepth()).isZero();
+        assertThat(c.ruleRankDepth()).isZero();
+        assertThat(c.declarationIdDepth()).isZero();
+        assertThat(c.priorityDepth()).isZero();
         assertThat(c.defaultCollationStack()).isEmpty();
         assertThat(c.baseUriStack()).isEmpty();
         assertThat(c.serializerStack()).isEmpty();

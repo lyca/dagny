@@ -346,7 +346,7 @@ public final class Controller {
     public void enterFocusReset() { stacks.enterFocusReset(); }
     public void enterFocusEstablished() { stacks.enterFocusEstablished(); }
     public void exitFocusReset() { stacks.exitFocusReset(); }
-    public Deque<Boolean> focusResetStack() { return stacks.focusResetStack(); }
+    public int focusResetDepth() { return stacks.focusResetDepth(); }
     public boolean isFocusReset() { return stacks.isFocusReset(); }
 
     // --- Executable & Dynamic Context ---
@@ -532,11 +532,21 @@ public final class Controller {
     }
     public Map<String, ResourceMapping> resources() { return resources; }
 
-    public Deque<Integer> precedenceStack() { return stacks.precedenceStack(); }
-    public Deque<Integer> minPrecedenceStack() { return stacks.minPrecedenceStack(); }
-    public Deque<Integer> ruleRankStack() { return stacks.ruleRankStack(); }
-    public Deque<Integer> declarationIdStack() { return stacks.declarationIdStack(); }
-    public Deque<Double> priorityStack() { return stacks.priorityStack(); }
+    ControllerExecutionStacks stacks() { return stacks; }
+    FrameManager frameManager() { return frameManager; }
+
+    public void pushPrecedence(int v) { stacks.pushPrecedence(v); }
+    public void popPrecedence() { stacks.popPrecedence(); }
+    public int peekPrecedence(int defaultVal) { return stacks.peekPrecedence(defaultVal); }
+    public int precedenceDepth() { return stacks.precedenceDepth(); }
+    public void pushMinPrecedence(int v) { stacks.pushMinPrecedence(v); }
+    public int minPrecedenceDepth() { return stacks.minPrecedenceDepth(); }
+    public void pushRuleRank(int v) { stacks.pushRuleRank(v); }
+    public int ruleRankDepth() { return stacks.ruleRankDepth(); }
+    public void pushDeclarationId(int v) { stacks.pushDeclarationId(v); }
+    public int declarationIdDepth() { return stacks.declarationIdDepth(); }
+    public void pushPriority(double v) { stacks.pushPriority(v); }
+    public int priorityDepth() { return stacks.priorityDepth(); }
 
     public Deque<String> defaultCollationStack() { return stacks.defaultCollationStack(); }
     public String defaultCollation() { return stacks.defaultCollation(); }
@@ -580,28 +590,23 @@ public final class Controller {
     public int temporaryOutputDepth() { return temporaryOutputDepth; }
     public void setTemporaryOutputDepth(int depth) { this.temporaryOutputDepth = depth; }
 
-    public void enterTemporaryOutputState() {
-        temporaryOutputDepth++;
-        frameManager.templateFrameStack().push(new TemplateFrame(null, null, true));
-    }
-
+    public void enterTemporaryOutputState() { temporaryOutputDepth++; frameManager.pushTemplateFrameEntry(TemplateFrame.BARRIER); }
     public void exitTemporaryOutputState() {
-        if (temporaryOutputDepth > 0) {
-            temporaryOutputDepth--;
-        }
+        if (temporaryOutputDepth > 0) temporaryOutputDepth--;
         Deque<TemplateFrame> stack = frameManager.templateFrameStack();
-        if (!stack.isEmpty() && stack.peek().barrier()) {
-            stack.pop();
-        }
+        if (!stack.isEmpty() && stack.peek().barrier()) frameManager.popTemplateFrameEntry();
     }
 
     // --- Template Frames, Packages, Attachments & Keys ---
     public Deque<TemplateFrame> templateFrameStack() { return frameManager.templateFrameStack(); }
-    public Deque<Integer> templateContextNodeStack() { return frameManager.templateContextNodeStack(); }
-    public void recordTemplateItems(Sequence seq) { RuntimeTemplateHelper.recordTemplateItems(frameManager.templateFrameStack(), seq); }
-    public void recordTemplateItem(Item item) { RuntimeTemplateHelper.recordTemplateItem(frameManager.templateFrameStack(), item); }
-    public void recordTemplateText(CharSequence text, boolean disableOutputEscaping) { RuntimeTemplateHelper.recordTemplateText(frameManager.templateFrameStack(), text, disableOutputEscaping); }
-    public boolean isTemplateReturningSequence() { return RuntimeTemplateHelper.isTemplateReturningSequence(frameManager.templateFrameStack()); }
+    public void pushTemplateFrameEntry(TemplateFrame frame) { frameManager.pushTemplateFrameEntry(frame); }
+    public TemplateFrame popTemplateFrameEntry() { return frameManager.popTemplateFrameEntry(); }
+    public void pushTemplateContextNode(int nodeId) { frameManager.pushTemplateContextNode(nodeId); }
+    public int templateContextNodeDepth() { return frameManager.templateContextNodeDepth(); }
+    public void recordTemplateItems(Sequence seq) { if (frameManager.hasCapturingTemplateFrame()) RuntimeTemplateHelper.recordTemplateItems(frameManager.templateFrameStack(), seq); }
+    public void recordTemplateItem(Item item) { if (frameManager.hasCapturingTemplateFrame()) RuntimeTemplateHelper.recordTemplateItem(frameManager.templateFrameStack(), item); }
+    public void recordTemplateText(CharSequence text, boolean disableOutputEscaping) { if (frameManager.hasCapturingTemplateFrame()) RuntimeTemplateHelper.recordTemplateText(frameManager.templateFrameStack(), text, disableOutputEscaping); }
+    public boolean isTemplateReturningSequence() { return frameManager.hasCapturingTemplateFrame() && RuntimeTemplateHelper.isTemplateReturningSequence(frameManager.templateFrameStack()); }
 
     public void pushPackageStylesheet(Object stylesheet) { stacks.pushPackageStylesheet(stylesheet); }
     public void popPackageStylesheet() { stacks.popPackageStylesheet(); }

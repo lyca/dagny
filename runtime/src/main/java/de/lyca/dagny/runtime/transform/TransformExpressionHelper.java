@@ -74,7 +74,7 @@ public final class TransformExpressionHelper {
             Item synth = controller.getSyntheticItem(contextNode);
             if (synth instanceof NodeItem ni) return ni.nodeId();
             if (synth != null) {
-                throw new TypeError("XPTY0019", "Context item is not a node for axis step: " + synth);
+                throw new TypeError("XPTY0020", "Context item is not a node for axis step: " + synth);
             }
         }
         if (contextNode < 0 && controller != null) {
@@ -83,7 +83,7 @@ public final class TransformExpressionHelper {
                 return ni.nodeId();
             }
             if (it != null) {
-                throw new TypeError("XPTY0019", "Context item is not a node for axis step: " + it);
+                throw new TypeError("XPTY0020", "Context item is not a node for axis step: " + it);
             }
         }
         if (store == null || contextNode < 0) {
@@ -139,12 +139,30 @@ public final class TransformExpressionHelper {
         return Sequence.empty();
     }
 
-    public static Sequence selectChildElements(Controller controller, NodeStore store, int contextNode) {
-        if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
-            StreamedNodeItem sni = controller.currentStreamedNode();
-            if (sni != null) {
-                return selectStreamedChildElements(sni, null, null);
+    private static StreamedNodeItem resolveStreamedContext(Controller controller, NodeStore store, int contextNode) {
+        if (controller == null) {
+            return null;
+        }
+        if (TransientNodeRegistry.isSyntheticId(contextNode)) {
+            Item synth = controller.getSyntheticItem(contextNode);
+            return synth instanceof StreamedNodeItem sni ? sni : null;
+        }
+        if (store == null || contextNode < 0) {
+            Item iterItem = controller.currentIterationItem();
+            if (iterItem instanceof StreamedNodeItem sni) {
+                return sni;
             }
+            if (iterItem == null && controller.hasStreamContext()) {
+                return controller.currentStreamedNode();
+            }
+        }
+        return null;
+    }
+
+    public static Sequence selectChildElements(Controller controller, NodeStore store, int contextNode) {
+        StreamedNodeItem sni = resolveStreamedContext(controller, store, contextNode);
+        if (sni != null) {
+            return selectStreamedChildElements(sni, null, null);
         }
         NodeStore s = resolveStore(controller, store, contextNode);
         int id = resolveNodeId(controller, store, contextNode);
@@ -156,11 +174,9 @@ public final class TransformExpressionHelper {
     }
 
     public static Sequence selectChildByName(Controller controller, NodeStore store, int contextNode, String localName, int preResolvedFp) {
-        if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
-            StreamedNodeItem sni = controller.currentStreamedNode();
-            if (sni != null) {
-                return selectStreamedChildElements(sni, localName, null);
-            }
+        StreamedNodeItem sni = resolveStreamedContext(controller, store, contextNode);
+        if (sni != null) {
+            return selectStreamedChildElements(sni, localName, null);
         }
         NodeStore s = resolveStore(controller, store, contextNode);
         int id = resolveNodeId(controller, store, contextNode);
@@ -176,11 +192,9 @@ public final class TransformExpressionHelper {
     }
 
     public static Sequence selectChildByUriAndLocalName(Controller controller, NodeStore store, int contextNode, String uri, String localName, int preResolvedFp) {
-        if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
-            StreamedNodeItem sni = controller.currentStreamedNode();
-            if (sni != null) {
-                return selectStreamedChildElements(sni, localName, uri);
-            }
+        StreamedNodeItem sni = resolveStreamedContext(controller, store, contextNode);
+        if (sni != null) {
+            return selectStreamedChildElements(sni, localName, uri);
         }
         NodeStore s = resolveStore(controller, store, contextNode);
         int id = resolveNodeId(controller, store, contextNode);
@@ -196,16 +210,14 @@ public final class TransformExpressionHelper {
     }
 
     public static Sequence selectAttribute(Controller controller, NodeStore store, int contextNode, String localName, int preResolvedFp) {
-        if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
-            StreamedNodeItem sni = controller.currentStreamedNode();
-            if (sni != null) {
-                for (StreamedNodeItem attr : sni.attributes()) {
-                    if (localName.equals(attr.localName()) && (attr.uri() == null || attr.uri().isEmpty())) {
-                        return attr;
-                    }
+        StreamedNodeItem sni = resolveStreamedContext(controller, store, contextNode);
+        if (sni != null) {
+            for (StreamedNodeItem attr : sni.attributes()) {
+                if (localName.equals(attr.localName()) && (attr.uri() == null || attr.uri().isEmpty())) {
+                    return attr;
                 }
-                return Sequence.empty();
             }
+            return Sequence.empty();
         }
         NodeStore s = resolveStore(controller, store, contextNode);
         int id = resolveNodeId(controller, store, contextNode);
@@ -228,16 +240,14 @@ public final class TransformExpressionHelper {
     }
 
     public static Sequence selectAttributeByUriAndLocalName(Controller controller, NodeStore store, int contextNode, String uri, String localName, int preResolvedFp) {
-        if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
-            StreamedNodeItem sni = controller.currentStreamedNode();
-            if (sni != null) {
-                for (StreamedNodeItem attr : sni.attributes()) {
-                    if (localName.equals(attr.localName()) && Objects.equals(uri, attr.uri())) {
-                        return attr;
-                    }
+        StreamedNodeItem sni = resolveStreamedContext(controller, store, contextNode);
+        if (sni != null) {
+            for (StreamedNodeItem attr : sni.attributes()) {
+                if (localName.equals(attr.localName()) && Objects.equals(uri, attr.uri())) {
+                    return attr;
                 }
-                return Sequence.empty();
             }
+            return Sequence.empty();
         }
         NodeStore s = resolveStore(controller, store, contextNode);
         int id = resolveNodeId(controller, store, contextNode);
@@ -267,13 +277,11 @@ public final class TransformExpressionHelper {
     }
 
     public static Sequence selectAllAttributes(Controller controller, NodeStore store, int contextNode) {
-        if ((store == null || contextNode < 0) && controller != null && controller.hasStreamContext()) {
-            StreamedNodeItem sni = controller.currentStreamedNode();
-            if (sni != null) {
-                List<StreamedNodeItem> attrs = sni.attributes();
-                if (attrs.isEmpty()) return Sequence.empty();
-                return Sequence.of(attrs.toArray(Item[]::new));
-            }
+        StreamedNodeItem sni = resolveStreamedContext(controller, store, contextNode);
+        if (sni != null) {
+            List<StreamedNodeItem> attrs = sni.attributes();
+            if (attrs.isEmpty()) return Sequence.empty();
+            return Sequence.of(attrs.toArray(Item[]::new));
         }
         NodeStore s = resolveStore(controller, store, contextNode);
         int id = resolveNodeId(controller, store, contextNode);

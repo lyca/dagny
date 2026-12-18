@@ -398,6 +398,11 @@ public class RecordingXmlSerializer extends XmlSerializer {
     }
 
     @Override
+    public void attribute(String name, CharSequence value) {
+        attribute(name, value != null ? value.toString() : null);
+    }
+
+    @Override
     public void attribute(String name, String value) {
         if (elementDepth == 0 && parentSerializer != null) {
             parentSerializer.validateCanWriteAttributeOrNamespace("attribute");

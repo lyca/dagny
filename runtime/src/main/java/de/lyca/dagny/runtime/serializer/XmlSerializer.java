@@ -16,7 +16,6 @@ import de.lyca.dagny.runtime.xdm.Sequence;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayDeque;
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -44,10 +43,19 @@ public class XmlSerializer {
     private boolean headHasMetaContentType = false;
     private Appendable originalOut = null;
 
-    private final Map<String, String> pendingAttributes = new LinkedHashMap<>();
+    private final PendingAttributeList pendingAttributes = new PendingAttributeList();
     private final XmlNamespaceTracker nsTracker = new XmlNamespaceTracker();
     private final XmlTextEscaper textEscaper = new XmlTextEscaper();
     private final ArrayDeque<Integer> documentDepthStack = new ArrayDeque<>();
+
+    private boolean isTextMethod;
+    private boolean isHtmlMethod;
+    private boolean isXhtmlMethod;
+    private boolean isAdaptiveMethod;
+    private boolean isJsonMethod;
+    private boolean isXmlOrXhtmlMethod;
+    private boolean isHtmlOrXhtml;
+    private boolean isHtml5;
 
     private boolean startTagEmitted = false;
     private int indentLevel = 0;
@@ -67,6 +75,19 @@ public class XmlSerializer {
         this.properties = properties != null ? properties : OutputProperties.DEFAULT;
         this.properties.validate();
         this.textEscaper.initCharsetEncoder(this.properties.encoding());
+        refreshMethodFlags();
+    }
+
+    private void refreshMethodFlags() {
+        String m = this.properties.method();
+        this.isTextMethod = "text".equalsIgnoreCase(m);
+        this.isHtmlMethod = "html".equalsIgnoreCase(m);
+        this.isXhtmlMethod = "xhtml".equalsIgnoreCase(m);
+        this.isAdaptiveMethod = "adaptive".equalsIgnoreCase(m);
+        this.isJsonMethod = "json".equalsIgnoreCase(m);
+        this.isXmlOrXhtmlMethod = m == null || m.isEmpty() || "xml".equalsIgnoreCase(m) || this.isXhtmlMethod;
+        this.isHtmlOrXhtml = this.isHtmlMethod || this.isXhtmlMethod;
+        this.isHtml5 = this.isHtmlOrXhtml && HtmlSerializationSupport.isHtml5(this.properties);
     }
 
     public boolean isClosed() { return isClosed; }
@@ -111,6 +132,7 @@ public class XmlSerializer {
             this.suppressImplicitXhtmlDefault = false;
             this.properties.validate();
             this.textEscaper.initCharsetEncoder(this.properties.encoding());
+            refreshMethodFlags();
         }
     }
 
@@ -212,13 +234,14 @@ public class XmlSerializer {
             if (!properties.isMethodExplicit() && nsTracker.isEmpty() && "html".equalsIgnoreCase(localName)) {
                 if (uri == null || uri.isEmpty()) {
                     properties = properties.withMethod("html");
+                    refreshMethodFlags();
                 } else if (HtmlSerializationSupport.XHTML_NS.equals(uri) && !suppressImplicitXhtmlDefault && "html".equals(localName)) {
                     properties = properties.withMethod("xhtml");
+                    refreshMethodFlags();
                 }
             }
 
-            boolean normalizeHtml5 = HtmlSerializationSupport.isHtmlOrXhtml(properties)
-                    && HtmlSerializationSupport.isHtml5(properties);
+            boolean normalizeHtml5 = isHtml5;
             String p = prefix != null ? prefix : "";
             String u = uri != null ? uri : "";
             if (normalizeHtml5 && HtmlSerializationSupport.isNormalizedHtml5Uri(u)) {
@@ -230,7 +253,7 @@ public class XmlSerializer {
                 emitItemSeparatorIfNeeded();
                 topLevelItemCount++;
                 rootElementCount++;
-                if (rootElementCount > 1 && isXmlOrXhtmlMethod()
+                if (rootElementCount > 1 && isXmlOrXhtmlMethod
                         && ((properties.standalone() != null && !"omit".equalsIgnoreCase(properties.standalone()))
                         || (properties.doctypeSystem() != null && !properties.doctypeSystem().isEmpty()))) {
                     throw new DynamicError("SEPM0004", "Cannot have multiple root elements when standalone or doctype-system is specified");
@@ -244,7 +267,7 @@ public class XmlSerializer {
             }
             closeStartTagIfNeeded();
 
-            boolean isHead = HtmlSerializationSupport.isHtmlOrXhtml(properties) && "head".equalsIgnoreCase(localName);
+            boolean isHead = isHtmlOrXhtml && "head".equalsIgnoreCase(localName);
             if (isHead && headDepth == 0 && properties.includeContentType()) {
                 pendingHead = true;
                 headDepth = 1;
@@ -256,7 +279,7 @@ public class XmlSerializer {
             nsTracker.pushElement(p, localName, u);
 
             insideTag = true;
-            if ("text".equalsIgnoreCase(properties.method())) {
+            if (isTextMethod) {
                 startTagEmitted = true;
                 indentLevel++;
                 return;
@@ -285,14 +308,18 @@ public class XmlSerializer {
     }
 
     public void attribute(String name, String value) {
+        attribute(name, (CharSequence) value);
+    }
+
+    public void attribute(String name, CharSequence value) {
         if (isClosed) {
             throw new DynamicError("XTDE1490", "Primary result document is already closed");
         }
-        if ("text".equalsIgnoreCase(properties.method())) {
+        if (isTextMethod) {
             return;
         }
-        if ("adaptive".equalsIgnoreCase(properties.method()) && !isInsideElement()) {
-            writeRawSerialized(AdaptiveSerializationSupport.formatStandaloneAttribute(name, value));
+        if (isAdaptiveMethod && !isInsideElement()) {
+            writeRawSerialized(AdaptiveSerializationSupport.formatStandaloneAttribute(name, value != null ? value.toString() : null));
             return;
         }
         validateCanWriteAttributeOrNamespace("attribute");
@@ -300,9 +327,7 @@ public class XmlSerializer {
             throw new DynamicError("XTDE0855", "Cannot create attribute named 'xmlns' or with prefix 'xmlns'");
         }
         contentMutationCount++;
-        boolean normalizeHtml5 = HtmlSerializationSupport.isHtmlOrXhtml(properties)
-                && HtmlSerializationSupport.isHtml5(properties);
-        if (normalizeHtml5) {
+        if (isHtml5) {
             nsTracker.promoteSuppressedPrefixForAttribute(name, pendingAttributes);
         }
         pendingAttributes.put(name, value != null ? value : "");
@@ -312,21 +337,29 @@ public class XmlSerializer {
         if (isClosed) {
             throw new DynamicError("XTDE1490", "Primary result document is already closed");
         }
-        if ("text".equalsIgnoreCase(properties.method())) {
+        if (isTextMethod) {
             return;
         }
         validateCanWriteAttributeOrNamespace("namespace declaration");
         contentMutationCount++;
-        boolean normalizeHtml5 = HtmlSerializationSupport.isHtmlOrXhtml(properties)
-                && HtmlSerializationSupport.isHtml5(properties);
         nsTracker.declareNamespace(prefix != null ? prefix : "", uri != null ? uri : "",
-                properties.undeclarePrefixes(), normalizeHtml5, pendingAttributes);
+                properties.undeclarePrefixes(), isHtml5, pendingAttributes);
     }
 
     public void undeclareMissingNamespaces(Map<String, String> inScope) {
-        if (!"text".equalsIgnoreCase(properties.method())) {
+        if (!isTextMethod) {
             nsTracker.undeclareMissingNamespaces(inScope, properties.undeclarePrefixes(), pendingAttributes);
         }
+    }
+
+    private static boolean isBlankCharSequence(CharSequence text) {
+        int len = text.length();
+        for (int i = 0; i < len; i++) {
+            if (!Character.isWhitespace(text.charAt(i))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public void characters(CharSequence text, boolean disableOutputEscaping) {
@@ -334,11 +367,11 @@ public class XmlSerializer {
         if (text == null || text.length() == 0) {
             return;
         }
-        boolean blank = text.toString().isBlank();
+        boolean blank = isBlankCharSequence(text);
         if (isClosed && !blank) {
             throw new DynamicError("XTDE1490", "Primary result document is already closed");
         }
-        if (nsTracker.isEmpty() && !blank && isXmlOrXhtmlMethod()) {
+        if (nsTracker.isEmpty() && !blank && isXmlOrXhtmlMethod) {
             if ((properties.standalone() != null && !"omit".equalsIgnoreCase(properties.standalone()))
                     || (properties.doctypeSystem() != null && !properties.doctypeSystem().isEmpty())) {
                 throw new DynamicError("SEPM0004", "Cannot have text node at root level when standalone or doctype-system is specified");
@@ -356,7 +389,7 @@ public class XmlSerializer {
             ensureDocumentStarted(null, null);
             closeStartTagIfNeeded();
 
-            if ("text".equalsIgnoreCase(properties.method())) {
+            if (isTextMethod) {
                 textEscaper.writeTextMethod(out, properties, text);
                 lastWasText = true;
                 return;
@@ -370,9 +403,7 @@ public class XmlSerializer {
                 textEscaper.closeCdataIfNeeded(out);
                 if (disableOutputEscaping && !temporaryOutputState) {
                     out.append(text);
-                } else if (HtmlSerializationSupport.isHtmlOrXhtml(properties)
-                        && "html".equalsIgnoreCase(properties.method())
-                        && HtmlSerializationSupport.isRawHtmlElement(currentElem)) {
+                } else if (isHtmlMethod && HtmlSerializationSupport.isRawHtmlElement(currentElem)) {
                     out.append(text);
                 } else {
                     textEscaper.writeEscapedText(out, properties, text);
@@ -420,13 +451,12 @@ public class XmlSerializer {
 
     public boolean writeTypedItemIfSpecial(Item item) {
         if (item == null) return true;
-        String m = properties.method();
         if (!isInsideElement()) {
-            if ("json".equalsIgnoreCase(m)) {
+            if (isJsonMethod) {
                 writeRawSerialized(JsonSerializationSupport.serializeJson(item, properties));
                 return true;
             }
-            if ("adaptive".equalsIgnoreCase(m)) {
+            if (isAdaptiveMethod) {
                 if ((item instanceof NodeItem ni && ni.nodeKind() != NodeKind.ATTRIBUTE && ni.nodeKind() != NodeKind.NAMESPACE)
                         || (item instanceof StreamedNodeItem sni && sni.nodeKind() != NodeKind.ATTRIBUTE)) {
                     return false;
@@ -439,7 +469,7 @@ public class XmlSerializer {
             if (isInsideElement()) {
                 throw new DynamicError("XTDE0450", "Cannot copy a function or map item into an element or document");
             }
-            throw new DynamicError("SENR0001", "Cannot serialize function or map item with output method " + m);
+            throw new DynamicError("SENR0001", "Cannot serialize function or map item with output method " + properties.method());
         }
         return false;
     }
@@ -504,19 +534,16 @@ public class XmlSerializer {
             String peekElem = nsTracker.currentQName();
             String checkName = (localName != null && !localName.isEmpty()) ? localName
                     : (peekElem != null && peekElem.contains(":") ? peekElem.substring(peekElem.indexOf(':') + 1) : peekElem);
-            String method = properties.method();
-            boolean isHtmlOrXhtml = HtmlSerializationSupport.isHtmlOrXhtml(properties);
-            boolean html5 = HtmlSerializationSupport.isHtml5(properties);
-            boolean isVoid = isHtmlOrXhtml && checkName != null && HtmlSerializationSupport.isVoidElement(checkName, html5);
+            boolean isVoid = isHtmlOrXhtml && checkName != null && HtmlSerializationSupport.isVoidElement(checkName, isHtml5);
             String elemUri = nsTracker.currentUri();
             boolean isHtmlNs = elemUri == null || elemUri.isEmpty() || HtmlSerializationSupport.XHTML_NS.equals(elemUri);
             boolean htmlVoidRule = isVoid && (elemUri == null || elemUri.isEmpty()
-                    || (html5 && HtmlSerializationSupport.XHTML_NS.equals(elemUri)));
+                    || (isHtml5 && HtmlSerializationSupport.XHTML_NS.equals(elemUri)));
 
             if (insideTag) {
-                boolean shouldSelfClose = ("xhtml".equalsIgnoreCase(method) && ((isVoid && isHtmlNs) || !isHtmlNs))
-                        || ("html".equalsIgnoreCase(method) && htmlVoidRule)
-                        || "adaptive".equalsIgnoreCase(method);
+                boolean shouldSelfClose = (isXhtmlMethod && ((isVoid && isHtmlNs) || !isHtmlNs))
+                        || (isHtmlMethod && htmlVoidRule)
+                        || isAdaptiveMethod;
                 if (shouldSelfClose) {
                     closeTag(true);
                     nsTracker.popElement(prefix, localName);
@@ -532,7 +559,7 @@ public class XmlSerializer {
             String currentElem = nsTracker.popElement(prefix, localName);
             indentLevel = Math.max(0, indentLevel - 1);
 
-            if ("text".equalsIgnoreCase(method)) {
+            if (isTextMethod) {
                 insideTag = false;
                 return;
             }
@@ -551,7 +578,7 @@ public class XmlSerializer {
                 headDepth--;
             }
 
-            if ("html".equalsIgnoreCase(method) && htmlVoidRule) {
+            if (isHtmlMethod && htmlVoidRule) {
                 lastWasStartTag = false;
                 lastWasEndTag = true;
                 lastWasText = false;
@@ -635,9 +662,9 @@ public class XmlSerializer {
     private void emitItemSeparatorIfNeeded() throws IOException {
         String itemSep = effectiveItemSeparator();
         if (topLevelItemCount > 0 && itemSep != null) {
-            if ("text".equalsIgnoreCase(properties.method())) {
+            if (isTextMethod) {
                 textEscaper.writeTextMethod(out, properties, itemSep);
-            } else if ("json".equalsIgnoreCase(properties.method()) || "adaptive".equalsIgnoreCase(properties.method())) {
+            } else if (isJsonMethod || isAdaptiveMethod) {
                 out.append(itemSep);
             } else {
                 textEscaper.writeEscapedText(out, properties, itemSep);
@@ -682,7 +709,7 @@ public class XmlSerializer {
 
     private void emitStartTagHeader() throws IOException {
         if (!startTagEmitted && insideTag && !nsTracker.isEmpty()) {
-            if ("text".equalsIgnoreCase(properties.method())) {
+            if (isTextMethod) {
                 startTagEmitted = true;
                 return;
             }
@@ -704,7 +731,7 @@ public class XmlSerializer {
 
     private void closeTag(boolean emptyElement) throws IOException {
         if (!insideTag) return;
-        if ("text".equalsIgnoreCase(properties.method())) {
+        if (isTextMethod) {
             insideTag = false;
             pendingAttributes.clear();
             return;
@@ -712,40 +739,48 @@ public class XmlSerializer {
         nsTracker.ensureElementNamespaceDeclared(pendingAttributes);
         emitStartTagHeader();
         if (!emptyElement && nsTracker.depth() == 1 && !properties.isMethodExplicit()) {
-            properties = HtmlSerializationSupport.detectImpliedMethodIfNeeded(
+            OutputProperties updated = HtmlSerializationSupport.detectImpliedMethodIfNeeded(
                     properties, nsTracker.currentQName(), pendingAttributes, !suppressImplicitXhtmlDefault);
+            if (updated != properties) {
+                properties = updated;
+                refreshMethodFlags();
+            }
         }
         if (headDepth > 0 && !nsTracker.isEmpty()
                 && HtmlSerializationSupport.isMetaContentTypeElement(nsTracker.currentQName(), pendingAttributes)) {
             headHasMetaContentType = true;
         }
-        boolean isHtmlMethod = "html".equalsIgnoreCase(properties.method());
-        boolean isHtmlOrXhtml = HtmlSerializationSupport.isHtmlOrXhtml(properties);
-        boolean escapeUris = properties.escapeUriAttributes();
-        String elemUri = nsTracker.currentUri();
-        boolean elemIsHtml = elemUri == null || elemUri.isEmpty()
-                || (HtmlSerializationSupport.isHtml5(properties) && HtmlSerializationSupport.XHTML_NS.equals(elemUri));
-        for (var entry : pendingAttributes.entrySet()) {
-            String attrName = entry.getKey();
-            String attrVal = entry.getValue();
-            if (isHtmlMethod && elemIsHtml && !attrName.contains(":")
-                    && HtmlSerializationSupport.isBooleanHtmlAttribute(attrName)
-                    && attrName.equalsIgnoreCase(attrVal)) {
-                out.append(' ').append(attrName);
-                continue;
+        int attrCount = pendingAttributes.size();
+        if (attrCount > 0) {
+            boolean escapeUris = isHtmlOrXhtml && properties.escapeUriAttributes();
+            boolean elemIsHtml = false;
+            if (isHtmlMethod) {
+                String elemUri = nsTracker.currentUri();
+                elemIsHtml = elemUri == null || elemUri.isEmpty()
+                        || (isHtml5 && HtmlSerializationSupport.XHTML_NS.equals(elemUri));
             }
-            out.append(' ').append(attrName).append("=\"");
-            if (isHtmlOrXhtml && escapeUris && HtmlSerializationSupport.isUriAttribute(attrName)) {
-                HtmlSerializationSupport.writeEscapedUriAttribute(out, properties, textEscaper.getCharMapTable(properties), attrVal);
-            } else {
-                textEscaper.writeEscapedAttribute(out, properties, attrVal);
+            for (int i = 0; i < attrCount; i++) {
+                String attrName = pendingAttributes.name(i);
+                CharSequence attrVal = pendingAttributes.value(i);
+                if (isHtmlMethod && elemIsHtml && !attrName.contains(":")
+                        && HtmlSerializationSupport.isBooleanHtmlAttribute(attrName)
+                        && attrName.equalsIgnoreCase(attrVal.toString())) {
+                    out.append(' ').append(attrName);
+                    continue;
+                }
+                out.append(' ').append(attrName).append("=\"");
+                if (escapeUris && HtmlSerializationSupport.isUriAttribute(attrName)) {
+                    HtmlSerializationSupport.writeEscapedUriAttribute(out, properties, textEscaper.getCharMapTable(properties), attrVal);
+                } else {
+                    textEscaper.writeEscapedAttribute(out, properties, attrVal);
+                }
+                out.append('"');
             }
-            out.append('"');
+            pendingAttributes.clear();
         }
-        pendingAttributes.clear();
-        if (!emptyElement || "html".equalsIgnoreCase(properties.method())) {
+        if (!emptyElement || isHtmlMethod) {
             out.append('>');
-        } else if ("xhtml".equalsIgnoreCase(properties.method())) {
+        } else if (isXhtmlMethod) {
             out.append(" />");
         } else {
             out.append("/>");
@@ -759,11 +794,6 @@ public class XmlSerializer {
             out = headBuffer;
             headHasMetaContentType = false;
         }
-    }
-
-    private boolean isXmlOrXhtmlMethod() {
-        String m = properties.method();
-        return m == null || m.isEmpty() || "xml".equalsIgnoreCase(m) || "xhtml".equalsIgnoreCase(m);
     }
 
     @Override

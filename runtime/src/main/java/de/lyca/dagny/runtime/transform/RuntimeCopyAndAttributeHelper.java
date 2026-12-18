@@ -221,6 +221,37 @@ public final class RuntimeCopyAndAttributeHelper {
     }
 
     private static void valueOfInternal(NodeStore store, int contextNode, Sequence seq, boolean doe, String separator, boolean evaluateSeparatorAvt, XmlSerializer serializer) {
+        if (seq == null || seq.isEmpty()) {
+            return;
+        }
+        if (seq instanceof AtomicItem ai) {
+            emitText(serializer, ai.stringValue(), doe);
+            return;
+        }
+        if (seq instanceof de.lyca.dagny.runtime.xdm.NodeSequence ns && ns.size() == 1) {
+            int nid = ns.firstNodeId();
+            NodeStore nsStore = ns.nodeStore();
+            if (nsStore.getNodeKind(nid) == NodeKind.TEXT) {
+                CharSequence raw = nsStore.getRawValue(nid);
+                if (raw.length() > 0) {
+                    emitText(serializer, raw, doe);
+                }
+                return;
+            }
+            emitText(serializer, TransformFastPathHelper.nodeRawCharSequence(nsStore, nid), doe);
+            return;
+        }
+        if (seq instanceof de.lyca.dagny.runtime.xdm.NodeItem ni) {
+            if (ni.nodeKind() == NodeKind.TEXT) {
+                CharSequence raw = ni.nodeStore().getRawValue(ni.nodeId());
+                if (raw.length() > 0) {
+                    emitText(serializer, raw, doe);
+                }
+                return;
+            }
+            emitText(serializer, TransformFastPathHelper.nodeRawCharSequence(ni.nodeStore(), ni.nodeId()), doe);
+            return;
+        }
         Sequence result = mergeTextAndAtomize(seq);
         if (result.isEmpty()) return;
         if (result.size() == 1) {

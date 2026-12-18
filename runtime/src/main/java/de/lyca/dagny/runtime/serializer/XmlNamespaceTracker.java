@@ -91,7 +91,7 @@ final class XmlNamespaceTracker {
         return false;
     }
 
-    String generateInventedPrefix(String basePrefix, Map<String, String> pendingAttributes) {
+    String generateInventedPrefix(String basePrefix, PendingAttributeList pendingAttributes) {
         String base = (basePrefix == null || basePrefix.isEmpty()) ? "ns" : basePrefix;
         int idx = 0;
         while (true) {
@@ -136,7 +136,7 @@ final class XmlNamespaceTracker {
         return null;
     }
 
-    void promoteSuppressedPrefixForAttribute(String attrName, Map<String, String> pendingAttributes) {
+    void promoteSuppressedPrefixForAttribute(String attrName, PendingAttributeList pendingAttributes) {
         if (suppressedCount == 0 || attrName == null) return;
         int colon = attrName.indexOf(':');
         if (colon <= 0) return;
@@ -212,7 +212,7 @@ final class XmlNamespaceTracker {
     }
 
     void declareNamespace(String p, String u, boolean undeclarePrefixes,
-                          boolean normalizeHtml5, Map<String, String> pendingAttributes) {
+                          boolean normalizeHtml5, PendingAttributeList pendingAttributes) {
         if (!p.isEmpty() && u.isEmpty() && !undeclarePrefixes) {
             return;
         }
@@ -290,7 +290,7 @@ final class XmlNamespaceTracker {
         pendingAttributes.put(attrName, u);
     }
 
-    void ensureElementNamespaceDeclared(Map<String, String> pendingAttributes) {
+    void ensureElementNamespaceDeclared(PendingAttributeList pendingAttributes) {
         if (depth == 0) return;
         int top = depth - 1;
         String p = elemPrefixes[top];
@@ -305,7 +305,7 @@ final class XmlNamespaceTracker {
         }
     }
 
-    void undeclareMissingNamespaces(Map<String, String> inScope, boolean undeclarePrefixes, Map<String, String> pendingAttributes) {
+    void undeclareMissingNamespaces(Map<String, String> inScope, boolean undeclarePrefixes, PendingAttributeList pendingAttributes) {
         if (depth <= 1) return;
         int parentEnd = nsMarks[depth - 1];
         if (parentEnd == 0) return;

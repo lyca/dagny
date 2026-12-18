@@ -573,6 +573,11 @@ public final class CaptureSerializer extends XmlSerializer {
     }
 
     @Override
+    public void attribute(String name, CharSequence value) {
+        attribute(name, value != null ? value.toString() : null);
+    }
+
+    @Override
     public void attribute(String name, String value) {
         validateCanWriteAttributeOrNamespace("attribute");
         recordContentMutation();

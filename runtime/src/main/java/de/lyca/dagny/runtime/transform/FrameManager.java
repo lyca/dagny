@@ -11,6 +11,7 @@ import de.lyca.dagny.runtime.xdm.ErrorSequence;
 import de.lyca.dagny.runtime.xdm.Sequence;
 
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
@@ -30,6 +31,8 @@ public final class FrameManager {
     private final Deque<Frame> frames = new ArrayDeque<>();
     private final Frame[] scopePool = new Frame[SCOPE_POOL_LIMIT];
     private int scopePoolTop;
+    private final Frame[] templatePool = new Frame[SCOPE_POOL_LIMIT];
+    private int templatePoolTop;
     private final Deque<Map<String, Sequence>> pendingParamsStack = new ArrayDeque<>();
     private final Deque<Map<String, Sequence>> pendingTunnelParamsStack = new ArrayDeque<>();
     private final Map<String, Sequence> nextFrameParams = new HashMap<>();
@@ -37,7 +40,9 @@ public final class FrameManager {
     private final Deque<Map<String, Sequence>> tunnelStack = new ArrayDeque<>();
     private final LinkedHashSet<String> currentlyEvaluatingVariables = new LinkedHashSet<>();
     private final Deque<TemplateFrame> templateFrameStack = new ArrayDeque<>();
-    private final Deque<Integer> templateContextNodeStack = new ArrayDeque<>();
+    private int capturingTemplateDepth;
+    private int[] templateContextNodeStack = new int[16];
+    private int templateContextNodeDepth;
 
     private Runnable onPushScope;
     private Runnable onPopScope;
@@ -66,7 +71,43 @@ public final class FrameManager {
     public Deque<Map<String, Sequence>> pendingTunnelParamsStack() { return pendingTunnelParamsStack; }
     public LinkedHashSet<String> currentlyEvaluatingVariables() { return currentlyEvaluatingVariables; }
     public Deque<TemplateFrame> templateFrameStack() { return templateFrameStack; }
-    public Deque<Integer> templateContextNodeStack() { return templateContextNodeStack; }
+
+    public void pushTemplateFrameEntry(TemplateFrame frame) {
+        templateFrameStack.push(frame);
+        if (frame != null && frame.outputItems() != null) {
+            capturingTemplateDepth++;
+        }
+    }
+
+    public TemplateFrame popTemplateFrameEntry() {
+        if (templateFrameStack.isEmpty()) return null;
+        TemplateFrame frame = templateFrameStack.pop();
+        if (frame != null && frame.outputItems() != null && capturingTemplateDepth > 0) {
+            capturingTemplateDepth--;
+        }
+        return frame;
+    }
+
+    public boolean hasCapturingTemplateFrame() {
+        return capturingTemplateDepth > 0;
+    }
+
+    public void pushTemplateContextNode(int nodeId) {
+        if (templateContextNodeDepth == templateContextNodeStack.length) {
+            templateContextNodeStack = Arrays.copyOf(templateContextNodeStack, templateContextNodeDepth << 1);
+        }
+        templateContextNodeStack[templateContextNodeDepth++] = nodeId;
+    }
+
+    public void popTemplateContextNode() {
+        if (templateContextNodeDepth > 0) templateContextNodeDepth--;
+    }
+
+    public int peekTemplateContextNode(int defaultVal) {
+        return templateContextNodeDepth > 0 ? templateContextNodeStack[templateContextNodeDepth - 1] : defaultVal;
+    }
+
+    public int templateContextNodeDepth() { return templateContextNodeDepth; }
 
     public Map<String, Sequence> currentVariables() {
         Frame f = currentFrame();
@@ -112,13 +153,33 @@ public final class FrameManager {
     }
 
     public Frame pushTemplateFrame(int slotCapacity) {
-        Map<String, Sequence> initialParams = !nextFrameParams.isEmpty() ? new HashMap<>(nextFrameParams) : null;
-        nextFrameParams.clear();
-        Map<String, Sequence> tunnelParams = !nextFrameTunnelParams.isEmpty() ? new HashMap<>(nextFrameTunnelParams) : null;
-        nextFrameTunnelParams.clear();
+        boolean hasNextParams = !nextFrameParams.isEmpty();
+        boolean hasNextTunnels = !nextFrameTunnelParams.isEmpty();
+        if (slotCapacity == 0 && !hasNextParams && !hasNextTunnels && templatePoolTop > 0) {
+            Frame frame = templatePool[--templatePoolTop];
+            templatePool[templatePoolTop] = null;
+            frame.resetScope(globalFrame);
+            frames.push(frame);
+            return frame;
+        }
+        Map<String, Sequence> initialParams = hasNextParams ? new HashMap<>(nextFrameParams) : null;
+        if (hasNextParams) nextFrameParams.clear();
+        Map<String, Sequence> tunnelParams = hasNextTunnels ? new HashMap<>(nextFrameTunnelParams) : null;
+        if (hasNextTunnels) nextFrameTunnelParams.clear();
         Frame frame = new Frame(globalFrame, slotCapacity, initialParams, tunnelParams);
         frames.push(frame);
         return frame;
+    }
+
+    public void popTemplateFrame() {
+        if (frames.size() > 1) {
+            Frame popped = frames.pop();
+            if (!popped.isScopeFrame() && popped != globalFrame && templatePoolTop < SCOPE_POOL_LIMIT) {
+                popped.clear();
+                popped.detachParent();
+                templatePool[templatePoolTop++] = popped;
+            }
+        }
     }
 
     public Frame pushFrame(int slotCapacity) {
@@ -201,8 +262,10 @@ public final class FrameManager {
     public void rollbackTo(int frameDepth, int templateFrameDepth, int templateContextNodeDepth,
                            int tunnelDepth, int pendingParamsDepth, int pendingTunnelParamsDepth) {
         while (frames.size() > frameDepth && frames.size() > 1) popFrame();
-        while (templateFrameStack.size() > templateFrameDepth) templateFrameStack.pop();
-        while (templateContextNodeStack.size() > templateContextNodeDepth) templateContextNodeStack.pop();
+        while (templateFrameStack.size() > templateFrameDepth) popTemplateFrameEntry();
+        if (this.templateContextNodeDepth > templateContextNodeDepth) {
+            this.templateContextNodeDepth = templateContextNodeDepth;
+        }
         while (tunnelStack.size() > tunnelDepth) tunnelStack.pop();
         while (pendingParamsStack.size() > pendingParamsDepth) pendingParamsStack.pop();
         while (pendingTunnelParamsStack.size() > pendingTunnelParamsDepth) pendingTunnelParamsStack.pop();
@@ -212,6 +275,9 @@ public final class FrameManager {
         while (frames.size() > 1) frames.pop();
         while (scopePoolTop > 0) {
             scopePool[--scopePoolTop] = null;
+        }
+        while (templatePoolTop > 0) {
+            templatePool[--templatePoolTop] = null;
         }
         globalFrame.clear();
         pendingParamsStack.clear();
@@ -223,6 +289,7 @@ public final class FrameManager {
         pendingParamsStack.push(new HashMap<>());
         currentlyEvaluatingVariables.clear();
         templateFrameStack.clear();
-        templateContextNodeStack.clear();
+        capturingTemplateDepth = 0;
+        templateContextNodeDepth = 0;
     }
 }

@@ -123,8 +123,8 @@ final class TransformDispatchSupport {
         return "use-last";
     }
 
-    static String getModeOnNoMatch(String mode) {
-        Controller ctrl = getController();
+    static String getModeOnNoMatch(Controller ctrl, String mode) {
+        if (ctrl == null) ctrl = getController();
         TransformRuntime.ModeConfig cfg = (ctrl != null && ctrl.getExecutable() != null) ? ctrl.getExecutable().modeConfig() : null;
         if (cfg == null || cfg.modeNames() == null) return "text-only-copy";
         String norm = TransformRuntime.normalizeMode(mode);
@@ -137,11 +137,17 @@ final class TransformDispatchSupport {
         return "text-only-copy";
     }
 
-    static int[] selectNodes(NodeStore store, int contextNode, Object ast) {
-        Controller ctrl = getController();
+    static String getModeOnNoMatch(String mode) {
+        return getModeOnNoMatch(null, mode);
+    }
+
+    static int[] selectNodes(Controller ctrl, NodeStore store, int contextNode, Object ast) {
+        if (ctrl == null) ctrl = getController();
         NodeStore origStore = store;
-        store = ctrl.resolveStore(store, contextNode);
-        contextNode = ctrl.resolveNodeId(contextNode);
+        if (TransientNodeRegistry.isSyntheticId(contextNode) || contextNode < 0) {
+            store = ctrl.resolveStore(store, contextNode);
+            contextNode = ctrl.resolveNodeId(contextNode);
+        }
         if (ast == null) {
             if (ctrl != null && TransientNodeRegistry.isSyntheticId(contextNode)) {
                 Item synth = ctrl.getSyntheticItem(contextNode);
@@ -156,21 +162,35 @@ final class TransformDispatchSupport {
             }
             if (contextNode < 0) throw new DynamicError("XPDY0002", "Context item is absent");
             if (store == null) return EMPTY_INT_ARRAY;
-            int[] buf = new int[16];
-            int count = 0;
-            for (int c = store.getFirstChild(contextNode); c != -1; c = store.getNextSibling(c)) {
-                if (count == buf.length) buf = Arrays.copyOf(buf, buf.length << 1);
-                buf[count++] = (store != origStore) ? ctrl.registerSyntheticItem(NodeItem.of(store, c)) : c;
+            int first = store.getFirstChild(contextNode);
+            if (first == NodeStore.NULL_NODE) {
+                return EMPTY_INT_ARRAY;
             }
-            return count == 0 ? EMPTY_INT_ARRAY : (count == buf.length ? buf : Arrays.copyOf(buf, count));
+            boolean crossStore = store != origStore;
+            int second = store.getNextSibling(first);
+            if (second == NodeStore.NULL_NODE) {
+                return new int[] { crossStore ? ctrl.registerSyntheticItem(NodeItem.of(store, first)) : first };
+            }
+            int[] buf = new int[8];
+            buf[0] = crossStore ? ctrl.registerSyntheticItem(NodeItem.of(store, first)) : first;
+            int count = 1;
+            for (int c = second; c != NodeStore.NULL_NODE; c = store.getNextSibling(c)) {
+                if (count == buf.length) buf = Arrays.copyOf(buf, buf.length << 1);
+                buf[count++] = crossStore ? ctrl.registerSyntheticItem(NodeItem.of(store, c)) : c;
+            }
+            return count == buf.length ? buf : Arrays.copyOf(buf, count);
         }
-        Sequence seq = ctrl.evalSequence(store, contextNode, ast);
+        Sequence seq = (ast instanceof Sequence s) ? s : ctrl.evalSequence(store, contextNode, ast);
         int size = seq.size();
         if (size == 0) return EMPTY_INT_ARRAY;
         int[] result = new int[size];
         if (seq instanceof NodeSequence ns) {
             if (ns.nodeStore() == origStore) {
-                System.arraycopy(ns.nodeIds(), 0, result, 0, size);
+                if (size == 1) {
+                    result[0] = ns.firstNodeId();
+                } else {
+                    System.arraycopy(ns.nodeIds(), 0, result, 0, size);
+                }
             } else {
                 int[] ids = ns.nodeIds();
                 NodeStore s = ns.nodeStore();
@@ -190,6 +210,32 @@ final class TransformDispatchSupport {
             }
         }
         return idx == result.length ? result : Arrays.copyOf(result, idx);
+    }
+
+    static int[] selectNodes(NodeStore store, int contextNode, Object ast) {
+        return selectNodes(null, store, contextNode, ast);
+    }
+
+    static int[] selectAttributesDirect(NodeStore store, int contextNode) {
+        if (store == null || contextNode < 0) {
+            return EMPTY_INT_ARRAY;
+        }
+        int first = store.getFirstAttribute(contextNode);
+        if (first == NodeStore.NULL_NODE) {
+            return EMPTY_INT_ARRAY;
+        }
+        int second = store.getNextAttribute(first);
+        if (second == NodeStore.NULL_NODE) {
+            return new int[] { first };
+        }
+        int[] buf = new int[8];
+        buf[0] = first;
+        int count = 1;
+        for (int a = second; a != NodeStore.NULL_NODE; a = store.getNextAttribute(a)) {
+            if (count == buf.length) buf = Arrays.copyOf(buf, buf.length << 1);
+            buf[count++] = a;
+        }
+        return count == buf.length ? buf : Arrays.copyOf(buf, count);
     }
 
     static XmlSerializer createCaptureSerializer(boolean hasAsType) {
@@ -223,7 +269,7 @@ final class TransformDispatchSupport {
     }
 
     static String popValueOfCapture(String separator, String recordedText) {
-        TemplateFrame frame = !getController().templateFrameStack().isEmpty() ? getController().templateFrameStack().pop() : null;
+        TemplateFrame frame = getController().popTemplateFrameEntry();
         if (frame != null && frame.outputItems() != null && !frame.outputItems().isEmpty()) {
             StringBuilder sb = new StringBuilder();
             String sep = separator != null ? separator : " ";
@@ -238,15 +284,24 @@ final class TransformDispatchSupport {
         return recordedText != null ? recordedText : "";
     }
 
-    static void emitText(XmlSerializer serializer, CharSequence text, boolean disableOutputEscaping) {
+    static void emitText(Controller ctrl, XmlSerializer serializer, CharSequence text, boolean disableOutputEscaping) {
         if (text == null) return;
         if (serializer instanceof RecordingXmlSerializer rec && !rec.isValueOfCapture()) {
             rec.characters(text, disableOutputEscaping);
             return;
         }
-        getController().recordTemplateText(text, disableOutputEscaping);
-        if (getController().isTemplateReturningSequence() && !(serializer instanceof CaptureSerializer || serializer instanceof RecordingXmlSerializer)) return;
+        Controller effCtrl = ctrl != null ? ctrl : getController();
+        if (effCtrl.frameManager().hasCapturingTemplateFrame()) {
+            effCtrl.recordTemplateText(text, disableOutputEscaping);
+            if (effCtrl.isTemplateReturningSequence() && !(serializer instanceof CaptureSerializer || serializer instanceof RecordingXmlSerializer)) {
+                return;
+            }
+        }
         if (serializer != null) serializer.characters(text, disableOutputEscaping);
+    }
+
+    static void emitText(XmlSerializer serializer, CharSequence text, boolean disableOutputEscaping) {
+        emitText(null, serializer, text, disableOutputEscaping);
     }
 
     static void comment(XmlSerializer serializer, String text) {

@@ -152,13 +152,15 @@ final class TemplateDispatchCompiler {
                 cob.aload(4); // mode
                 cob.invokestatic(cdHelper, "checkModeTyped", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
 
+                cob.aload(1); // controller
                 cob.aload(2); // store
                 cob.iload(3); // contextNode
-                cob.invokestatic(cdHelper, "resolveStore", MethodTypeDesc.of(cdNodeStore, cdNodeStore, ConstantDescs.CD_int));
+                cob.invokestatic(cdHelper, "resolveStore", MethodTypeDesc.of(cdNodeStore, cdController, cdNodeStore, ConstantDescs.CD_int));
                 cob.astore(2);
 
+                cob.aload(1); // controller
                 cob.iload(3); // contextNode
-                cob.invokestatic(cdHelper, "resolveNodeId", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_int));
+                cob.invokestatic(cdHelper, "resolveNodeId", MethodTypeDesc.of(ConstantDescs.CD_int, cdController, ConstantDescs.CD_int));
                 cob.istore(3);
 
                 // byte kind = store.getNodeKind(contextNode);
@@ -397,10 +399,11 @@ final class TemplateDispatchCompiler {
                         int i = pr.originalIndex();
                         Label nextRule = cob.newLabel();
 
+                        cob.aload(1); // controller
                         cob.loadConstant(rank);
                         cob.loadConstant(r.declarationId());
                         cob.loadConstant(r.priority());
-                        cob.invokestatic(cdHelper, "isNextMatchCandidate", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_double));
+                        cob.invokestatic(cdHelper, "isNextMatchCandidate", MethodTypeDesc.of(ConstantDescs.CD_boolean, cdController, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_double));
                         cob.ifeq(nextRule);
 
                         if (!"#all".equals(r.mode())) {
@@ -418,15 +421,17 @@ final class TemplateDispatchCompiler {
                                 nextRule, cdNodeStore, cdHelper, cdXPathNode, constantPool);
 
                         // Matched!
+                        cob.aload(1); // controller
                         cob.aload(4); // mode
-                        cob.invokestatic(cdHelper, "pushMode", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                        cob.invokestatic(cdHelper, "pushMode", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_String));
                         cob.aload(0); // this
                         cob.aload(1); // controller
                         cob.aload(2); // store
                         cob.iload(3); // contextNode
                         cob.aload(5); // serializer
                         cob.invokevirtual(thisClass, "template_" + i, templateType);
-                        cob.invokestatic(cdHelper, "popMode", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        cob.aload(1); // controller
+                        cob.invokestatic(cdHelper, "popMode", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
                         cob.iconst_1();
                         cob.ireturn();
 
@@ -452,7 +457,8 @@ final class TemplateDispatchCompiler {
                 cob.invokestatic(cdHelper, "normalizeMode", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String));
                 cob.astore(4);
 
-                cob.invokestatic(cdHelper, "getCurrentRuleRank", MethodTypeDesc.of(ConstantDescs.CD_int));
+                cob.aload(1); // controller
+                cob.invokestatic(cdHelper, "getCurrentRuleRank", MethodTypeDesc.of(ConstantDescs.CD_int, cdController));
                 cob.istore(6); // currentRank in slot 6
 
                 Label hasRank = cob.newLabel();
@@ -517,9 +523,10 @@ final class TemplateDispatchCompiler {
                 cob.return_();
                 cob.labelBinding(nonMap);
 
+                cob.aload(1); // controller
                 cob.loadConstant(className);
                 cob.aload(4); // mode
-                cob.invokestatic(cdHelper, "getModeOnNoMatch", MethodTypeDesc.of(ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                cob.invokestatic(cdHelper, "getModeOnNoMatch", MethodTypeDesc.of(ConstantDescs.CD_String, cdController, ConstantDescs.CD_String, ConstantDescs.CD_String));
                 cob.astore(6); // strategy in slot 6
 
                 Label nonAtomic = cob.newLabel();
@@ -596,10 +603,12 @@ final class TemplateDispatchCompiler {
                 cob.iload(7);
                 cob.iconst_1(); // ELEMENT
                 cob.if_icmpne(shallowSkipNonContainer);
-                cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3);
-                InstructionBytecodeCompiler.emitSelectWithStreamingCheck(cob, attributeAst, constantPool, cdController, cdNodeStore, cdXPathNode, true);
-                cob.aload(4); cob.aload(5);
-                cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
+                if (hasAnyAttributeRule(ruleBook) || isModePotentiallyStreamable(stylesheet, "#all")) {
+                    cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3);
+                    InstructionBytecodeCompiler.emitSelectWithStreamingCheck(cob, attributeAst, constantPool, cdController, cdNodeStore, cdXPathNode, true);
+                    cob.aload(4); cob.aload(5);
+                    cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
+                }
                 cob.labelBinding(shallowSkipContainer);
                 cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3); cob.aconst_null(); cob.aload(4); cob.aload(5);
                 cob.invokevirtual(thisClass, "applyTemplatesWithSelect", applyTemplatesSelectType);
@@ -774,6 +783,24 @@ final class TemplateDispatchCompiler {
                 cob.invokevirtual(thisClass, "executeBuiltinRule", applyTemplatesType);
                 cob.return_();
             });
+    }
+
+    private static boolean hasAnyAttributeRule(RuleBook ruleBook) {
+        if (ruleBook == null) {
+            return true;
+        }
+        for (var modeSet : ruleBook.modeRuleSets().values()) {
+            if (!modeSet.attributeRules().isEmpty() || !modeSet.effectiveAttributeWildcards().isEmpty()) {
+                return true;
+            }
+        }
+        if (ruleBook.hasAllModeRules()) {
+            var allSet = ruleBook.getModeRuleSet("#fallback_all#");
+            if (allSet != null && (!allSet.attributeRules().isEmpty() || !allSet.effectiveAttributeWildcards().isEmpty())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean isModePotentiallyStreamable(Stylesheet stylesheet, String modeName) {

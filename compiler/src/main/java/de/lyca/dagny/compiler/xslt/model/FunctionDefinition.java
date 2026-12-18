@@ -185,7 +185,7 @@ public record FunctionDefinition(
 
             TransformRuntime.enterTemporaryOutputState();
             if (ctrl != null) {
-                ctrl.templateFrameStack().push(new TemplateFrame(null, null, true));
+                ctrl.pushTemplateFrameEntry(TemplateFrame.BARRIER);
             }
             try {
                 Sequence[] argArray = (args != null && !args.isEmpty())
@@ -194,7 +194,7 @@ public record FunctionDefinition(
                 return compiled.invokeFunction(fnIdx, ctrl, argArray);
             } finally {
                 if (ctrl != null) {
-                    ctrl.templateFrameStack().pop();
+                    ctrl.popTemplateFrameEntry();
                 }
                 TransformRuntime.exitTemporaryOutputState();
             }

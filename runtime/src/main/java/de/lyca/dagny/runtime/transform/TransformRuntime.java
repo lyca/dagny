@@ -107,20 +107,26 @@ public final class TransformRuntime {
     public static void emitSequence(Sequence seq, XmlSerializer serializer) { CopyRuntime.emitSequence(seq, serializer); }
 
     // --- Mode Management ---
+    public static void pushMode(Controller ctrl, String mode) { (ctrl != null ? ctrl : getController()).pushMode(mode); }
     public static void pushMode(String mode) { getController().pushMode(mode); }
+    public static void popMode(Controller ctrl) { (ctrl != null ? ctrl : getController()).popMode(); }
     public static void popMode() { getController().popMode(); }
+    public static String getCurrentMode(Controller ctrl) { return (ctrl != null ? ctrl : getController()).getCurrentMode(); }
     public static String getCurrentMode() { return getController().getCurrentMode(); }
     public static String normalizeMode(String mode) { return (mode == null || mode.isEmpty() || "#unnamed".equals(mode)) ? "#default" : mode; }
     public static String getModeOnMultipleMatch(String className, String mode) { return TransformDispatchSupport.getModeOnMultipleMatch(mode); }
+    public static String getModeOnNoMatch(Controller ctrl, String className, String mode) { return TransformDispatchSupport.getModeOnNoMatch(ctrl, mode); }
     public static String getModeOnNoMatch(String className, String mode) { return TransformDispatchSupport.getModeOnNoMatch(mode); }
     public static void raiseMultipleMatchError(String mode, int contextNode) { RuntimeTemplateHelper.raiseMultipleMatchError(mode, contextNode); }
     public static void raiseNoMatchError(String mode, int contextNode) { RuntimeTemplateHelper.raiseNoMatchError(mode, contextNode); }
     public static void raiseNoCurrentTemplateRuleError() { RuntimeTemplateHelper.raiseNoCurrentTemplateRuleError(); }
+    public static boolean isNextMatchCandidate(Controller ctrl, int ruleRank, int ruleDeclId, double rulePriority) { return RuntimeTemplateHelper.isNextMatchCandidate(ctrl, ruleRank, ruleDeclId, rulePriority); }
     public static boolean isNextMatchCandidate(int ruleRank, int ruleDeclId, double rulePriority) { return RuntimeTemplateHelper.isNextMatchCandidate(ruleRank, ruleDeclId, rulePriority); }
     public static int getCurrentPrecedence() { return RuntimeTemplateHelper.getCurrentPrecedence(); }
     public static void enterTemplateRuleAbsent() { RuntimeTemplateHelper.enterTemplateRuleAbsent(); }
     public static void exitTemplateRuleAbsent() { RuntimeTemplateHelper.exitTemplateRuleAbsent(); }
     public static int getCurrentMinPrecedence() { return RuntimeTemplateHelper.getCurrentMinPrecedence(); }
+    public static int getCurrentRuleRank(Controller ctrl) { return RuntimeTemplateHelper.getCurrentRuleRank(ctrl); }
     public static int getCurrentRuleRank() { return RuntimeTemplateHelper.getCurrentRuleRank(); }
     public static int getCurrentDeclarationId() { return RuntimeTemplateHelper.getCurrentDeclarationId(); }
     public static double getCurrentPriority() { return RuntimeTemplateHelper.getCurrentPriority(); }
@@ -184,15 +190,19 @@ public final class TransformRuntime {
     public static void enterFocusReset() { getController().enterFocusReset(); }
     public static void enterFocusEstablished() { getController().enterFocusEstablished(); }
     public static void exitFocusReset() { getController().exitFocusReset(); }
+    public static void pushIteration(Controller ctrl, int position, int size) { (ctrl != null ? ctrl : getController()).pushIteration(position, size); }
     public static void pushIteration(int position, int size) { getController().pushIteration(position, size); }
     public static void pushIteration(int position, int size, Item item) { getController().pushIteration(position, size, item); }
+    public static void popIteration(Controller ctrl) { (ctrl != null ? ctrl : getController()).popIteration(); }
     public static void popIteration() { getController().popIteration(); }
     public static int currentPosition() { Controller ctrl = Controller.current(); return ctrl != null ? ctrl.currentPosition() : 0; }
     public static int currentSize() { Controller ctrl = Controller.current(); return ctrl != null ? ctrl.currentSize() : 0; }
     public static Item currentIterationItem() { Controller ctrl = Controller.current(); return ctrl != null ? ctrl.currentIterationItem() : null; }
     public static ForEachExecutionState prepareForEach(Controller ctrl, NodeStore store, int contextNode, Object selectAst) { return ForEachExecutionState.prepare(ctrl, store, contextNode, selectAst); }
     public static ForEachExecutionState prepareForEach(NodeStore store, int contextNode, Object selectAst) { return ForEachExecutionState.prepare(getController(), store, contextNode, selectAst); }
+    public static int[] selectNodes(Controller ctrl, NodeStore store, int contextNode, Object ast) { return TransformDispatchSupport.selectNodes(ctrl, store, contextNode, ast); }
     public static int[] selectNodes(NodeStore store, int contextNode, Object ast) { return TransformDispatchSupport.selectNodes(store, contextNode, ast); }
+    public static int[] selectAttributesDirect(NodeStore store, int contextNode) { return TransformDispatchSupport.selectAttributesDirect(store, contextNode); }
     public static int[] sortNodes(NodeStore store, int contextNode, int[] nodes, Object[] sortAsts, String[] orders, String[] dataTypes, String[] collations, String[] emptyOrders) { return NodeSorter.sortNodes(store, contextNode, nodes, sortAsts, orders, dataTypes, null, null, collations, null); }
     public static int[] sortNodes(NodeStore store, int contextNode, int[] nodes, Object[] selectAsts, String[] orders, String[] dataTypes, String[] langs, String[] caseOrders, String[] collations, String defaultCollation) { return NodeSorter.sortNodes(store, contextNode, nodes, selectAsts, orders, dataTypes, langs, caseOrders, collations, defaultCollation); }
     public static int[] sortNodesResolved(NodeStore store, int contextNode, int[] nodes, Object[] selectAsts, String[] orders, String[] dataTypes, String[] langs, String[] caseOrders, String[] collations, String defaultCollation) { return NodeSorter.sortNodesResolved(store, contextNode, nodes, selectAsts, orders, dataTypes, langs, caseOrders, collations, defaultCollation); }
@@ -250,8 +260,9 @@ public final class TransformRuntime {
     public static void enterTemporaryOutputState() { TransformDispatchSupport.enterTemporaryOutputState(); }
     public static void exitTemporaryOutputState() { TransformDispatchSupport.exitTemporaryOutputState(); }
     public static boolean isTemporaryOutputState() { return getController().temporaryOutputDepth() > 0; }
-    public static void pushValueOfCaptureFrame() { getController().templateFrameStack().push(new TemplateFrame(null, new ArrayList<>())); }
+    public static void pushValueOfCaptureFrame() { getController().pushTemplateFrameEntry(new TemplateFrame(null, new ArrayList<>())); }
     public static String popValueOfCapture(String separator, String recordedText) { return TransformDispatchSupport.popValueOfCapture(separator, recordedText); }
+    public static void emitText(Controller ctrl, XmlSerializer serializer, CharSequence text, boolean disableOutputEscaping) { TransformDispatchSupport.emitText(ctrl, serializer, text, disableOutputEscaping); }
     public static void emitText(XmlSerializer serializer, CharSequence text, boolean disableOutputEscaping) { TransformDispatchSupport.emitText(serializer, text, disableOutputEscaping); }
     public static void recordTemplateText(CharSequence text, boolean disableOutputEscaping) { getController().recordTemplateText(text, disableOutputEscaping); }
     public static void recordTemplateText(CharSequence text) { recordTemplateText(text, false); }
@@ -318,8 +329,22 @@ public final class TransformRuntime {
     public static int registerSyntheticItem(Item item) { return getController().registerSyntheticItem(item); }
     public static Item getSyntheticItem(int id) { Controller ctrl = Controller.current(); return ctrl != null ? ctrl.getSyntheticItem(id) : null; }
     public static Item removeSyntheticItem(int id) { Controller c = getController(); return c != null ? c.removeSyntheticItem(id) : null; }
-    public static NodeStore resolveStore(NodeStore store, int contextNode) { return getController().resolveStore(store, contextNode); }
-    public static int resolveNodeId(int contextNode) { return getController().resolveNodeId(contextNode); }
+    public static NodeStore resolveStore(Controller ctrl, NodeStore store, int contextNode) {
+        if (contextNode >= 0 && !TransientNodeRegistry.isSyntheticId(contextNode)) return store;
+        return (ctrl != null ? ctrl : getController()).resolveStore(store, contextNode);
+    }
+    public static NodeStore resolveStore(NodeStore store, int contextNode) {
+        if (contextNode >= 0 && !TransientNodeRegistry.isSyntheticId(contextNode)) return store;
+        return getController().resolveStore(store, contextNode);
+    }
+    public static int resolveNodeId(Controller ctrl, int contextNode) {
+        if (contextNode >= 0 && !TransientNodeRegistry.isSyntheticId(contextNode)) return contextNode;
+        return (ctrl != null ? ctrl : getController()).resolveNodeId(contextNode);
+    }
+    public static int resolveNodeId(int contextNode) {
+        if (contextNode >= 0 && !TransientNodeRegistry.isSyntheticId(contextNode)) return contextNode;
+        return getController().resolveNodeId(contextNode);
+    }
     public static int toContextNode(NodeStore store, Item item) { return getController().toContextNode(store, item); }
 
     // --- Merge & AttributeSets ---

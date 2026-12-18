@@ -364,7 +364,11 @@ final class LiteralAndTvtParser {
         String elemVer = LoaderUtils.extractVersion(store, elemId, context.attributeOverrides());
         if (elemVer != null && !elemVer.isEmpty()) {
             try {
-                backwardsCompatible = Double.parseDouble(elemVer) < 2.0;
+                boolean bc = Double.parseDouble(elemVer) < 2.0;
+                if (bc || LoaderUtils.getAttribute(store, elemId, LoaderUtils.XSLT_NS, "version") != null
+                        || LoaderUtils.getAttribute(store, elemId, "xsl:version") != null) {
+                    backwardsCompatible = bc;
+                }
             } catch (Exception ignored) {}
         }
         return new LiteralResultElement(prefix, localName, uri, useAttributeSets, attributes, inScopeNs, children,

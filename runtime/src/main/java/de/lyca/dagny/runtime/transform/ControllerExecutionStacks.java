@@ -50,7 +50,8 @@ public final class ControllerExecutionStacks {
     private Item[] iterItemStack = new Item[INITIAL_ITER_CAPACITY];
     private int iterDepth;
     private final Deque<Item> xsltCurrentItemStack = new ArrayDeque<>();
-    private final Deque<Boolean> focusResetStack = new ArrayDeque<>();
+    private boolean[] focusResetStack = new boolean[INITIAL_ITER_CAPACITY];
+    private int focusResetDepth;
     private final Deque<Object> iterateStack = new ArrayDeque<>();
     private boolean iterateBreak;
 
@@ -64,11 +65,16 @@ public final class ControllerExecutionStacks {
     private Function<String, Sequence> currentMergeGroupResolver;
     private Supplier<Sequence> currentMergeKeySupplier;
 
-    private final Deque<Integer> precedenceStack = new ArrayDeque<>();
-    private final Deque<Integer> minPrecedenceStack = new ArrayDeque<>();
-    private final Deque<Integer> ruleRankStack = new ArrayDeque<>();
-    private final Deque<Integer> declarationIdStack = new ArrayDeque<>();
-    private final Deque<Double> priorityStack = new ArrayDeque<>();
+    private int[] precedenceStack = new int[INITIAL_ITER_CAPACITY];
+    private int precedenceDepth;
+    private int[] minPrecedenceStack = new int[INITIAL_ITER_CAPACITY];
+    private int minPrecedenceDepth;
+    private int[] ruleRankStack = new int[INITIAL_ITER_CAPACITY];
+    private int ruleRankDepth;
+    private int[] declarationIdStack = new int[INITIAL_ITER_CAPACITY];
+    private int declarationIdDepth;
+    private double[] priorityStack = new double[INITIAL_ITER_CAPACITY];
+    private int priorityDepth;
 
     private final Deque<String> defaultCollationStack = new ArrayDeque<>();
     private final Deque<Boolean> backwardsCompatibleStack = new ArrayDeque<>();
@@ -90,18 +96,54 @@ public final class ControllerExecutionStacks {
         }
         return snapshot;
     }
-    public Deque<Boolean> focusResetStack() { return focusResetStack; }
+    public int focusResetDepth() { return focusResetDepth; }
     public Deque<Object> iterateStack() { return iterateStack; }
     public boolean isIterateBreak() { return iterateBreak; }
     public void setIterateBreak(boolean broken) { this.iterateBreak = broken; }
     public Deque<String> baseUriStack() { return baseUriStack; }
     public Deque<Controller.GroupingContext> groupingStack() { return groupingStack; }
     public Deque<Controller.MergeGroup> mergeStack() { return mergeStack; }
-    public Deque<Integer> precedenceStack() { return precedenceStack; }
-    public Deque<Integer> minPrecedenceStack() { return minPrecedenceStack; }
-    public Deque<Integer> ruleRankStack() { return ruleRankStack; }
-    public Deque<Integer> declarationIdStack() { return declarationIdStack; }
-    public Deque<Double> priorityStack() { return priorityStack; }
+
+    public void pushPrecedence(int v) {
+        if (precedenceDepth == precedenceStack.length) precedenceStack = Arrays.copyOf(precedenceStack, precedenceDepth << 1);
+        precedenceStack[precedenceDepth++] = v;
+    }
+    public void popPrecedence() { if (precedenceDepth > 0) precedenceDepth--; }
+    public int peekPrecedence(int defaultVal) { return precedenceDepth > 0 ? precedenceStack[precedenceDepth - 1] : defaultVal; }
+    public int precedenceDepth() { return precedenceDepth; }
+
+    public void pushMinPrecedence(int v) {
+        if (minPrecedenceDepth == minPrecedenceStack.length) minPrecedenceStack = Arrays.copyOf(minPrecedenceStack, minPrecedenceDepth << 1);
+        minPrecedenceStack[minPrecedenceDepth++] = v;
+    }
+    public void popMinPrecedence() { if (minPrecedenceDepth > 0) minPrecedenceDepth--; }
+    public int peekMinPrecedence(int defaultVal) { return minPrecedenceDepth > 0 ? minPrecedenceStack[minPrecedenceDepth - 1] : defaultVal; }
+    public int minPrecedenceDepth() { return minPrecedenceDepth; }
+
+    public void pushRuleRank(int v) {
+        if (ruleRankDepth == ruleRankStack.length) ruleRankStack = Arrays.copyOf(ruleRankStack, ruleRankDepth << 1);
+        ruleRankStack[ruleRankDepth++] = v;
+    }
+    public void popRuleRank() { if (ruleRankDepth > 0) ruleRankDepth--; }
+    public int peekRuleRank(int defaultVal) { return ruleRankDepth > 0 ? ruleRankStack[ruleRankDepth - 1] : defaultVal; }
+    public int ruleRankDepth() { return ruleRankDepth; }
+
+    public void pushDeclarationId(int v) {
+        if (declarationIdDepth == declarationIdStack.length) declarationIdStack = Arrays.copyOf(declarationIdStack, declarationIdDepth << 1);
+        declarationIdStack[declarationIdDepth++] = v;
+    }
+    public void popDeclarationId() { if (declarationIdDepth > 0) declarationIdDepth--; }
+    public int peekDeclarationId(int defaultVal) { return declarationIdDepth > 0 ? declarationIdStack[declarationIdDepth - 1] : defaultVal; }
+    public int declarationIdDepth() { return declarationIdDepth; }
+
+    public void pushPriority(double v) {
+        if (priorityDepth == priorityStack.length) priorityStack = Arrays.copyOf(priorityStack, priorityDepth << 1);
+        priorityStack[priorityDepth++] = v;
+    }
+    public void popPriority() { if (priorityDepth > 0) priorityDepth--; }
+    public double peekPriority(double defaultVal) { return priorityDepth > 0 ? priorityStack[priorityDepth - 1] : defaultVal; }
+    public int priorityDepth() { return priorityDepth; }
+
     public Deque<String> defaultCollationStack() { return defaultCollationStack; }
     public Deque<Boolean> backwardsCompatibleStack() { return backwardsCompatibleStack; }
     public Deque<String> resultDocUriStack() { return resultDocUriStack; }
@@ -143,10 +185,16 @@ public final class ControllerExecutionStacks {
     public Boolean popStreamCopyKind() { return !streamCopyElementStack.isEmpty() ? streamCopyElementStack.pop() : null; }
 
     // --- Focus & Pinned fn:current() ---
-    public void enterFocusReset() { focusResetStack.push(true); }
-    public void enterFocusEstablished() { focusResetStack.push(false); }
-    public void exitFocusReset() { if (!focusResetStack.isEmpty()) focusResetStack.pop(); }
-    public boolean isFocusReset() { return !focusResetStack.isEmpty() && focusResetStack.peek(); }
+    public void pushFocusReset(boolean reset) {
+        if (focusResetDepth == focusResetStack.length) {
+            focusResetStack = Arrays.copyOf(focusResetStack, focusResetDepth << 1);
+        }
+        focusResetStack[focusResetDepth++] = reset;
+    }
+    public void enterFocusReset() { pushFocusReset(true); }
+    public void enterFocusEstablished() { pushFocusReset(false); }
+    public void exitFocusReset() { if (focusResetDepth > 0) focusResetDepth--; }
+    public boolean isFocusReset() { return focusResetDepth > 0 && focusResetStack[focusResetDepth - 1]; }
 
     public void pushIteration(int position, int size, Item item) {
         if (iterDepth == iterPosStack.length) {
@@ -294,13 +342,13 @@ public final class ControllerExecutionStacks {
     // --- Transactional Snapshots ---
     public Controller.StackSnapshot captureStackSnapshot(FrameManager fm, int temporaryOutputDepth, int messageDepth, boolean primaryWrittenByResultDoc) {
         return new Controller.StackSnapshot(
-                fm.frameCount(), fm.templateFrameStack().size(), fm.templateContextNodeStack().size(),
+                fm.frameCount(), fm.templateFrameStack().size(), fm.templateContextNodeDepth(),
                 backwardsCompatibleStack.size(), packageStylesheetStack.size(), modeStack.size(), currentMode,
                 ruleStack.size(), currentRule, fm.tunnelStack().size(), fm.pendingParamsStack().size(),
                 fm.pendingTunnelParamsStack().size(), regexGroupStack.size(), groupingStack.size(), mergeStack.size(),
-                iterDepth, xsltCurrentItemStack.size(), iterateStack.size(), focusResetStack.size(),
-                precedenceStack.size(), minPrecedenceStack.size(), ruleRankStack.size(), declarationIdStack.size(),
-                priorityStack.size(), defaultCollationStack.size(), baseUriStack.size(), serializerStack.size(),
+                iterDepth, xsltCurrentItemStack.size(), iterateStack.size(), focusResetDepth,
+                precedenceDepth, minPrecedenceDepth, ruleRankDepth, declarationIdDepth,
+                priorityDepth, defaultCollationStack.size(), baseUriStack.size(), serializerStack.size(),
                 resultDocUriStack.size(), streamContextStack.size(), streamCopyElementStack.size(),
                 temporaryOutputDepth, messageDepth, primaryWrittenByResultDoc);
     }
@@ -320,12 +368,12 @@ public final class ControllerExecutionStacks {
         while (iterDepth > s.iterationDepth()) popIteration();
         while (xsltCurrentItemStack.size() > s.xsltCurrentItemDepth()) popPinnedCurrent();
         while (iterateStack.size() > s.iterateDepth()) iterateStack.pop();
-        while (focusResetStack.size() > s.focusResetDepth()) exitFocusReset();
-        while (precedenceStack.size() > s.precedenceDepth()) precedenceStack.pop();
-        while (minPrecedenceStack.size() > s.minPrecedenceDepth()) minPrecedenceStack.pop();
-        while (ruleRankStack.size() > s.ruleRankDepth()) ruleRankStack.pop();
-        while (declarationIdStack.size() > s.declarationIdDepth()) declarationIdStack.pop();
-        while (priorityStack.size() > s.priorityDepth()) priorityStack.pop();
+        if (focusResetDepth > s.focusResetDepth()) focusResetDepth = s.focusResetDepth();
+        if (precedenceDepth > s.precedenceDepth()) precedenceDepth = s.precedenceDepth();
+        if (minPrecedenceDepth > s.minPrecedenceDepth()) minPrecedenceDepth = s.minPrecedenceDepth();
+        if (ruleRankDepth > s.ruleRankDepth()) ruleRankDepth = s.ruleRankDepth();
+        if (declarationIdDepth > s.declarationIdDepth()) declarationIdDepth = s.declarationIdDepth();
+        if (priorityDepth > s.priorityDepth()) priorityDepth = s.priorityDepth();
         while (defaultCollationStack.size() > s.defaultCollationDepth()) popDefaultCollation();
         while (baseUriStack.size() > s.baseUriDepth()) baseUriStack.pop();
         while (serializerStack.size() > s.serializerDepth()) serializerStack.pop();
@@ -342,7 +390,7 @@ public final class ControllerExecutionStacks {
             iterDepth = 0;
         }
         xsltCurrentItemStack.clear();
-        focusResetStack.clear();
+        focusResetDepth = 0;
         iterateStack.clear();
         iterateBreak = false;
         baseUriStack.clear();
@@ -351,11 +399,11 @@ public final class ControllerExecutionStacks {
         mergeStack.clear();
         currentMode = null;
         currentRule = null;
-        precedenceStack.clear();
-        minPrecedenceStack.clear();
-        ruleRankStack.clear();
-        declarationIdStack.clear();
-        priorityStack.clear();
+        precedenceDepth = 0;
+        minPrecedenceDepth = 0;
+        ruleRankDepth = 0;
+        declarationIdDepth = 0;
+        priorityDepth = 0;
         defaultCollationStack.clear();
         defaultCollation = null;
         backwardsCompatibleStack.clear();

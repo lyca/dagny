@@ -72,7 +72,8 @@ final class TemplateCallBytecodeCompiler {
         cob.aload(1); // controller
         cob.aload(2); // store
         cob.iload(3); // contextNode
-        cob.invokestatic(ctx.cdHelper(), "getCurrentMode", MethodTypeDesc.of(ConstantDescs.CD_String));
+        cob.aload(1); // controller
+        cob.invokestatic(ctx.cdHelper(), "getCurrentMode", MethodTypeDesc.of(ConstantDescs.CD_String, ctx.cdController()));
         cob.aload(4); // serializer
         cob.invokevirtual(ctx.thisClass(), targetMethod, ctx.applyTemplatesType());
 
@@ -145,7 +146,8 @@ final class TemplateCallBytecodeCompiler {
 
     private static void emitModeResolution(CodeBuilder cob, String mode, InstructionBytecodeCompiler.InstructionContext ctx) {
         if ("#current".equals(mode)) {
-            cob.invokestatic(ctx.cdHelper(), "getCurrentMode", MethodTypeDesc.of(ConstantDescs.CD_String));
+            cob.aload(1); // controller
+        cob.invokestatic(ctx.cdHelper(), "getCurrentMode", MethodTypeDesc.of(ConstantDescs.CD_String, ctx.cdController()));
         } else if ("#unnamed".equals(mode)) {
             cob.loadConstant("#default");
         } else if (mode != null) {

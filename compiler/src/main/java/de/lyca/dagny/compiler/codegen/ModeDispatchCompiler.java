@@ -564,15 +564,17 @@ final class ModeDispatchCompiler {
                         cdHelper, cdNodeStore, constantPool, stylesheet, cdXPathNode, chainCounter);
             }
 
+            cob.aload(1); // controller
             cob.aload(4); // mode
-            cob.invokestatic(cdHelper, "pushMode", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+            cob.invokestatic(cdHelper, "pushMode", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_String));
             cob.aload(0); // this
             cob.aload(1); // controller
             cob.aload(2); // store
             cob.iload(3); // contextNode
             cob.aload(5); // serializer
             cob.invokevirtual(thisClass, "template_" + entry.templateIndex(), templateType);
-            cob.invokestatic(cdHelper, "popMode", MethodTypeDesc.of(ConstantDescs.CD_void));
+            cob.aload(1); // controller
+            cob.invokestatic(cdHelper, "popMode", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
             emitCallerMatchedReturn(cob, returnMode);
 
             if (guaranteed) {

@@ -352,15 +352,58 @@ public final class PatternRuntimeHelper {
         }
     }
 
+    public static boolean isFirstChildSameName(NodeStore store, int nodeId) {
+        if (!isValidNode(store, nodeId)) {
+            return false;
+        }
+        int targetFp = store.getFingerprint(nodeId);
+        int prev = store.getPrevSibling(nodeId);
+        while (prev != NodeStore.NULL_NODE) {
+            if (store.getNodeKind(prev) == NodeKind.ELEMENT && store.getFingerprint(prev) == targetFp) {
+                return false;
+            }
+            prev = store.getPrevSibling(prev);
+        }
+        return true;
+    }
+
+    public static boolean isLastChildSameName(NodeStore store, int nodeId) {
+        if (!isValidNode(store, nodeId)) {
+            return false;
+        }
+        int targetFp = store.getFingerprint(nodeId);
+        int next = store.getNextSibling(nodeId);
+        while (next != NodeStore.NULL_NODE) {
+            if (store.getNodeKind(next) == NodeKind.ELEMENT && store.getFingerprint(next) == targetFp) {
+                return false;
+            }
+            next = store.getNextSibling(next);
+        }
+        return true;
+    }
+
     public static boolean isChildPositionMatchingName(
             NodeStore store, int nodeId, String uri, String localName, long targetPos) {
         if (targetPos <= 0 || !isValidNode(store, nodeId)) {
             return false;
         }
+        int targetFp = store.getNamePool().findFingerprint(uri != null ? uri : "", localName);
+        if (targetFp < 0) {
+            return false;
+        }
         long pos = 1;
         int prev = store.getPrevSibling(nodeId);
+        if (targetPos == 1L) {
+            while (prev != NodeStore.NULL_NODE) {
+                if (store.getNodeKind(prev) == NodeKind.ELEMENT && store.getFingerprint(prev) == targetFp) {
+                    return false;
+                }
+                prev = store.getPrevSibling(prev);
+            }
+            return true;
+        }
         while (prev != NodeStore.NULL_NODE) {
-            if (matchesValidName(store, prev, uri, localName, NodeKind.ELEMENT)) {
+            if (store.getNodeKind(prev) == NodeKind.ELEMENT && store.getFingerprint(prev) == targetFp) {
                 if (++pos > targetPos) {
                     return false;
                 }
@@ -374,9 +417,13 @@ public final class PatternRuntimeHelper {
         if (!isValidNode(store, nodeId)) {
             return false;
         }
+        int targetFp = store.getNamePool().findFingerprint(uri != null ? uri : "", localName);
+        if (targetFp < 0) {
+            return true;
+        }
         int next = store.getNextSibling(nodeId);
         while (next != NodeStore.NULL_NODE) {
-            if (matchesValidName(store, next, uri, localName, NodeKind.ELEMENT)) {
+            if (store.getNodeKind(next) == NodeKind.ELEMENT && store.getFingerprint(next) == targetFp) {
                 return false;
             }
             next = store.getNextSibling(next);

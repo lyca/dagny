@@ -8,7 +8,6 @@ import de.lyca.dagny.runtime.error.DynamicError;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.text.Normalizer;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -101,13 +100,13 @@ final class HtmlSerializationSupport {
     }
 
     static OutputProperties detectImpliedMethodIfNeeded(OutputProperties properties, String rootQName,
-                                                        Map<String, String> pendingAttributes,
+                                                        PendingAttributeList pendingAttributes,
                                                         boolean allowXhtmlDefault) {
         String rootLocal = rootQName.contains(":") ? rootQName.substring(rootQName.indexOf(':') + 1) : rootQName;
         if (!"html".equalsIgnoreCase(rootLocal)) {
             return properties;
         }
-        String defaultNs = pendingAttributes.get("xmlns");
+        String defaultNs = pendingAttributes.getString("xmlns");
         String newMethod;
         if (XHTML_NS.equals(defaultNs)) {
             newMethod = (allowXhtmlDefault && "html".equals(rootLocal)) ? "xhtml" : "xml";
@@ -119,18 +118,20 @@ final class HtmlSerializationSupport {
         return !newMethod.equalsIgnoreCase(properties.method()) ? properties.withMethod(newMethod) : properties;
     }
 
-    static boolean isMetaContentTypeElement(String currentElem, Map<String, String> pendingAttributes) {
+    static boolean isMetaContentTypeElement(String currentElem, PendingAttributeList pendingAttributes) {
         String local = currentElem != null && currentElem.contains(":")
                 ? currentElem.substring(currentElem.indexOf(':') + 1) : currentElem;
         if (!"meta".equalsIgnoreCase(local)) {
             return false;
         }
-        for (var entry : pendingAttributes.entrySet()) {
-            if ("http-equiv".equalsIgnoreCase(entry.getKey())
-                    && "content-type".equalsIgnoreCase(entry.getValue().trim())) {
+        int attrCount = pendingAttributes.size();
+        for (int i = 0; i < attrCount; i++) {
+            String key = pendingAttributes.name(i);
+            if ("http-equiv".equalsIgnoreCase(key)
+                    && "content-type".equalsIgnoreCase(pendingAttributes.value(i).toString().trim())) {
                 return true;
             }
-            if ("charset".equalsIgnoreCase(entry.getKey())) {
+            if ("charset".equalsIgnoreCase(key)) {
                 return true;
             }
         }

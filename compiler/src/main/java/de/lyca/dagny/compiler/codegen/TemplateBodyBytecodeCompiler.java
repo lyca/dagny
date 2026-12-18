@@ -253,18 +253,21 @@ final class TemplateBodyBytecodeCompiler {
             cob.return_();
 
             cob.labelBinding(lNonStreamingAts);
+            cob.aload(1); // controller
             cob.aload(2); // store
             cob.iload(3); // contextNode
-            cob.invokestatic(cdHelper, "resolveStore", MethodTypeDesc.of(cdNodeStore, cdNodeStore, ConstantDescs.CD_int));
+            cob.invokestatic(cdHelper, "resolveStore", MethodTypeDesc.of(cdNodeStore, cdController, cdNodeStore, ConstantDescs.CD_int));
             cob.astore(2); // resolved store
+            cob.aload(1); // controller
             cob.iload(3); // contextNode
-            cob.invokestatic(cdHelper, "resolveNodeId", MethodTypeDesc.of(ConstantDescs.CD_int, ConstantDescs.CD_int));
+            cob.invokestatic(cdHelper, "resolveNodeId", MethodTypeDesc.of(ConstantDescs.CD_int, cdController, ConstantDescs.CD_int));
             cob.istore(3); // resolved contextNode
 
+            cob.aload(1); // controller
             cob.aload(2); // store
             cob.iload(3); // contextNode
             cob.aload(4); // select
-            cob.invokestatic(cdHelper, "selectNodes", MethodTypeDesc.of(ConstantDescs.CD_int.arrayType(), cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
+            cob.invokestatic(cdHelper, "selectNodes", MethodTypeDesc.of(ConstantDescs.CD_int.arrayType(), cdController, cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
             cob.astore(7); // nodes array in slot 7
 
             cob.iconst_0();
@@ -276,12 +279,13 @@ final class TemplateBodyBytecodeCompiler {
             cob.goto_(loopCheck);
 
             cob.labelBinding(loopBody);
+            cob.aload(1); // controller
             cob.iload(8);
             cob.iconst_1();
             cob.iadd();
             cob.aload(7);
             cob.arraylength();
-            cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int));
+            cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_int, ConstantDescs.CD_int));
 
             cob.aload(0); // this
             cob.aload(1); // controller
@@ -293,7 +297,8 @@ final class TemplateBodyBytecodeCompiler {
             cob.aload(6); // serializer
             cob.invokevirtual(thisClass, "applyTemplates", applyTemplatesType);
 
-            cob.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
+            cob.aload(1); // controller
+            cob.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
 
             cob.iinc(8, 1);
 
