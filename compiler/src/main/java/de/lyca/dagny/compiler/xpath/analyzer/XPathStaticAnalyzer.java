@@ -22,11 +22,11 @@ public final class XPathStaticAnalyzer {
     private final ConstantFolder constantFolder;
 
     public XPathStaticAnalyzer() {
-        this(StaticContext.empty(), FunctionRegistry.standard(), null);
+        this(StaticContext.empty(), FunctionRegistry.standardShared(), null);
     }
 
     public XPathStaticAnalyzer(StaticContext staticContext) {
-        this(staticContext, FunctionRegistry.standard(), null);
+        this(staticContext, FunctionRegistry.standardShared(), null);
     }
 
     public XPathStaticAnalyzer(StaticContext staticContext, FunctionRegistry registry, StaticNameResolver.FunctionChecker fnChecker) {

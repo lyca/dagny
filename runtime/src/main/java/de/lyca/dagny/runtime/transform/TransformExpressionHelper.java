@@ -51,7 +51,7 @@ import java.util.Objects;
  */
 public final class TransformExpressionHelper {
 
-    private static final FunctionRegistry STANDARD_FUNCTIONS = FunctionRegistry.standard();
+    private static final FunctionRegistry STANDARD_FUNCTIONS = FunctionRegistry.standardShared();
     private TransformExpressionHelper() {}
 
     // --- Context Resolution & Path Navigation ---

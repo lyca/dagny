@@ -29,7 +29,7 @@ import java.util.Map;
  * Pure, stateless implementations of XPath 3.1 / F&amp;O functions.
  */
 public final class BuiltInFunctions {
-    private static final FunctionRegistry STANDARD_REGISTRY = FunctionRegistry.standard();
+    private static final FunctionRegistry STANDARD_REGISTRY = FunctionRegistry.standardShared();
 
     public static ZoneOffset currentImplicitZoneOffset() {
         Controller c = Controller.current();

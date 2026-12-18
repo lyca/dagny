@@ -44,7 +44,7 @@ import java.util.Set;
 public final class FunctionLookupRuntimeHelper {
 
     public static final String XSL_URI = "http://www.w3.org/1999/XSL/Transform";
-    private static final FunctionRegistry STANDARD_FUNCTIONS = FunctionRegistry.standard();
+    private static final FunctionRegistry STANDARD_FUNCTIONS = FunctionRegistry.standardShared();
 
     public interface FocusContextAdapter extends DynamicCallContext {
         FocusSnapshot toFocusSnapshot();

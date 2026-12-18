@@ -67,7 +67,7 @@ import java.util.Map;
  * Primitive AST evaluator for XPath 3.1 expressions over {@link NodeStore}.
  */
 public final class XPathEvaluator {
-    static final FunctionRegistry FUNCTIONS = FunctionRegistry.standard();
+    static final FunctionRegistry FUNCTIONS = FunctionRegistry.standardShared();
 
     public record DynamicContext(
             Controller controller, NodeStore store, int contextNode, int position, int size,

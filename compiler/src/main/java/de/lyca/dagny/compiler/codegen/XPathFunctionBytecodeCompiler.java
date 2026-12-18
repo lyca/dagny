@@ -25,7 +25,7 @@ import java.util.Set;
 final class XPathFunctionBytecodeCompiler {
 
     private static final ClassDesc CD_BUILT_IN_FUNCTIONS = ClassDesc.of("de.lyca.dagny.runtime.fn.BuiltInFunctions");
-    private static final FunctionRegistry STANDARD_FUNCTIONS = FunctionRegistry.standard();
+    private static final FunctionRegistry STANDARD_FUNCTIONS = FunctionRegistry.standardShared();
 
     private static final Set<String> KNOWN_XS_CONSTRUCTORS = Set.of(
             "long", "short", "byte", "integer", "int", "nonNegativeInteger", "positiveInteger",

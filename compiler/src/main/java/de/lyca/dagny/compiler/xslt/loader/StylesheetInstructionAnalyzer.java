@@ -572,7 +572,7 @@ final class StylesheetInstructionAnalyzer {
 
     XPathNode analyzeExpr(XPathNode expr, StaticVariableScope scope, StaticContext ctx, AnalysisState state) {
         if (expr == null) return null;
-        return new XPathStaticAnalyzer(ctx, FunctionRegistry.standard(), state.fnChecker(), SequenceType.ITEM)
+        return new XPathStaticAnalyzer(ctx, FunctionRegistry.standardShared(), state.fnChecker(), SequenceType.ITEM)
                 .analyze(expr, scope, new StaticTypeScope(), state.inTryBlock());
     }
 

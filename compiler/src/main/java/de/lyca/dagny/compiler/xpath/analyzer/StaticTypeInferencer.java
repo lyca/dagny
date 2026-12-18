@@ -69,7 +69,7 @@ public final class StaticTypeInferencer {
     private final boolean backwardsCompatible;
 
     public StaticTypeInferencer() {
-        this(FunctionRegistry.standard(), SequenceType.NODE_STAR, false);
+        this(FunctionRegistry.standardShared(), SequenceType.NODE_STAR, false);
     }
 
     public StaticTypeInferencer(FunctionRegistry functionRegistry) {
@@ -81,7 +81,7 @@ public final class StaticTypeInferencer {
     }
 
     public StaticTypeInferencer(FunctionRegistry functionRegistry, SequenceType contextItemType, boolean backwardsCompatible) {
-        this.functionRegistry = functionRegistry != null ? functionRegistry : FunctionRegistry.standard();
+        this.functionRegistry = functionRegistry != null ? functionRegistry : FunctionRegistry.standardShared();
         this.contextItemType = contextItemType != null ? contextItemType : SequenceType.NODE_STAR;
         this.backwardsCompatible = backwardsCompatible;
     }

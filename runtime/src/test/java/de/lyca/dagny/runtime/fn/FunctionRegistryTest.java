@@ -138,4 +138,29 @@ class FunctionRegistryTest {
         assertThat(registry.lookup(FunctionRegistry.FN_URI, "element-with-id", 2)).isNotNull();
         assertThat(registry.lookup(FunctionRegistry.FN_URI, "idref", 2)).isNotNull();
     }
+
+    @Test
+    void testStandardSharedIsImmutableSingletonAndStandardIsIsolatedMutableCopy() {
+        FunctionRegistry shared1 = FunctionRegistry.standardShared();
+        FunctionRegistry shared2 = FunctionRegistry.standardShared();
+        assertThat(shared1).isSameAs(shared2);
+        assertThat(shared1.lookup(FunctionRegistry.FN_URI, "concat", 2)).isNotNull();
+        assertThat(shared1.lookup(FunctionRegistry.MAP_URI, "merge", 1)).isNotNull();
+        assertThat(shared1.lookup(FunctionRegistry.ARRAY_URI, "size", 1)).isNotNull();
+
+        assertThatThrownBy(() -> shared1.register("http://example.com/custom", "nope", 0, args -> Sequence.empty()))
+                .isInstanceOf(UnsupportedOperationException.class);
+        assertThatThrownBy(() -> shared1.register(
+                "http://example.com/custom", "nope", 0, args -> Sequence.empty(), SequenceType.EMPTY))
+                .isInstanceOf(UnsupportedOperationException.class);
+
+        FunctionRegistry mutable1 = FunctionRegistry.standard();
+        FunctionRegistry mutable2 = FunctionRegistry.standard();
+        assertThat(mutable1).isNotSameAs(shared1).isNotSameAs(mutable2);
+
+        mutable1.register("http://example.com/custom", "onlyInMutable1", 0, args -> StringValue.of("ok"));
+        assertThat(mutable1.lookup("http://example.com/custom", "onlyInMutable1", 0)).isNotNull();
+        assertThat(mutable2.lookup("http://example.com/custom", "onlyInMutable1", 0)).isNull();
+        assertThat(shared1.lookup("http://example.com/custom", "onlyInMutable1", 0)).isNull();
+    }
 }

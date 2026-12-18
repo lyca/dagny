@@ -124,7 +124,7 @@ public final class DagnyXPathCompiler {
 
             StaticContext staticContext = new StaticContext(null, null, null, null, namespaces, false);
             XPathStaticAnalyzer analyzer = new XPathStaticAnalyzer(
-                    staticContext, FunctionRegistry.standard(), fnChecker, SequenceType.ITEM);
+                    staticContext, FunctionRegistry.standardShared(), fnChecker, SequenceType.ITEM);
             XPathNode analyzed = analyzer.analyze(parsed, varScope);
             CompiledStylesheet compiled = XPathExpressionCompiler.compile(analyzed);
             return new CompiledPlan(compiled, namespaces, List.copyOf(freeVariables), Collections.unmodifiableMap(externalFunctions), CompilerRuntimeBridge.SERVICES);

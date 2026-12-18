@@ -265,9 +265,9 @@ final class TemplateAndFunctionStaticChecker {
                 if (tr.patternAst() != null) {
                     PatternStaticChecker.checkPatternVariables(tr.patternAst(), declaredGlobalNames, Set.of());
                     StaticContext staticCtx = new StaticContext(tr.baseUri(), tr.defaultCollation(), tr.xpathDefaultNamespace(), null, tr.inScopeNamespaces(), tr.backwardsCompatible());
-                    StaticNameResolver resolver = new StaticNameResolver(staticCtx, FunctionRegistry.standard(), fnChecker);
+                    StaticNameResolver resolver = new StaticNameResolver(staticCtx, FunctionRegistry.standardShared(), fnChecker);
                     XPathNode resolved = resolver.resolve(tr.patternAst(), globalScope);
-                    new StaticTypeInferencer(FunctionRegistry.standard(), SequenceType.ITEM, tr.backwardsCompatible()).infer(resolved);
+                    new StaticTypeInferencer(FunctionRegistry.standardShared(), SequenceType.ITEM, tr.backwardsCompatible()).infer(resolved);
                 }
             }
         }
@@ -275,7 +275,7 @@ final class TemplateAndFunctionStaticChecker {
             for (KeyDefinition key : keys) {
                 if (key.matchAst() != null) {
                     PatternStaticChecker.checkPatternVariables(key.matchAst(), declaredGlobalNames, Set.of());
-                    StaticNameResolver resolver = new StaticNameResolver(StaticContext.empty(), FunctionRegistry.standard(), fnChecker);
+                    StaticNameResolver resolver = new StaticNameResolver(StaticContext.empty(), FunctionRegistry.standardShared(), fnChecker);
                     XPathNode resolved = resolver.resolve(key.matchAst(), globalScope);
                     StaticTypeInferencer.inferTypes(resolved);
                 }
@@ -286,7 +286,7 @@ final class TemplateAndFunctionStaticChecker {
                 for (AccumulatorRule rule : acc.rules()) {
                     if (rule.matchAst() != null) {
                         PatternStaticChecker.checkPatternVariables(rule.matchAst(), declaredGlobalNames, Set.of());
-                        StaticNameResolver resolver = new StaticNameResolver(StaticContext.empty(), FunctionRegistry.standard(), fnChecker);
+                        StaticNameResolver resolver = new StaticNameResolver(StaticContext.empty(), FunctionRegistry.standardShared(), fnChecker);
                         XPathNode resolved = resolver.resolve(rule.matchAst(), globalScope);
                         StaticTypeInferencer.inferTypes(resolved);
                     }

@@ -26,6 +26,7 @@ import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.type.AtomicItemType;
 import de.lyca.dagny.runtime.type.Occurrence;
 import de.lyca.dagny.runtime.type.SequenceType;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -42,15 +43,41 @@ public final class FunctionRegistry {
     public static final String XS_URI = "http://www.w3.org/2001/XMLSchema";
     public static final String EXSL_COMMON_URI = "http://exslt.org/common";
 
-    private final Map<FunctionKey, XPathFunction> functions = new ConcurrentHashMap<>();
-    private final Map<FunctionKey, SequenceType> returnTypes = new ConcurrentHashMap<>();
+    private static final FunctionRegistry STANDARD_SHARED = createStandardShared();
 
-    public FunctionRegistry() {}
+    private final Map<FunctionKey, XPathFunction> functions;
+    private final Map<FunctionKey, SequenceType> returnTypes;
 
+    public FunctionRegistry() {
+        this(new ConcurrentHashMap<>(), new ConcurrentHashMap<>());
+    }
+
+    private FunctionRegistry(Map<FunctionKey, XPathFunction> functions, Map<FunctionKey, SequenceType> returnTypes) {
+        this.functions = functions;
+        this.returnTypes = returnTypes;
+    }
+
+    private static FunctionRegistry createStandardShared() {
+        FunctionRegistry builder = new FunctionRegistry(new HashMap<>(512), new HashMap<>());
+        builder.registerStandardFunctions();
+        return new FunctionRegistry(Map.copyOf(builder.functions), Map.copyOf(builder.returnTypes));
+    }
+
+    /**
+     * Returns an immutable, thread-safe shared registry containing all standard XPath/XSLT functions.
+     * Any attempt to call {@link #register} on the returned instance throws {@link UnsupportedOperationException}.
+     */
+    public static FunctionRegistry standardShared() {
+        return STANDARD_SHARED;
+    }
+
+    /**
+     * Returns a fresh mutable registry pre-populated with all standard XPath/XSLT functions.
+     */
     public static FunctionRegistry standard() {
-        FunctionRegistry registry = new FunctionRegistry();
-        registry.registerStandardFunctions();
-        return registry;
+        return new FunctionRegistry(
+                new ConcurrentHashMap<>(STANDARD_SHARED.functions),
+                new ConcurrentHashMap<>(STANDARD_SHARED.returnTypes));
     }
 
     public void register(String uri, String localName, int arity, XPathFunction fn) {
@@ -60,9 +87,10 @@ public final class FunctionRegistry {
     public void register(String uri, String localName, int arity, XPathFunction fn, SequenceType returnType) {
         Objects.requireNonNull(localName, "localName must not be null");
         Objects.requireNonNull(fn, "fn must not be null");
-        functions.put(new FunctionKey(normalizeUri(uri), localName, arity), fn);
+        FunctionKey key = new FunctionKey(normalizeUri(uri), localName, arity);
+        functions.put(key, fn);
         if (returnType != null) {
-            returnTypes.put(new FunctionKey(normalizeUri(uri), localName, arity), returnType);
+            returnTypes.put(key, returnType);
         }
     }
 

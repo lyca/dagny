@@ -88,20 +88,20 @@ public final class StaticNameResolver {
     private final FunctionChecker userFunctionChecker;
 
     public StaticNameResolver() {
-        this(StaticContext.empty(), FunctionRegistry.standard(), null);
+        this(StaticContext.empty(), FunctionRegistry.standardShared(), null);
     }
 
     public StaticNameResolver(StaticContext staticContext) {
-        this(staticContext, FunctionRegistry.standard(), null);
+        this(staticContext, FunctionRegistry.standardShared(), null);
     }
 
     public StaticNameResolver(StaticContext staticContext, FunctionChecker userFunctionChecker) {
-        this(staticContext, FunctionRegistry.standard(), userFunctionChecker);
+        this(staticContext, FunctionRegistry.standardShared(), userFunctionChecker);
     }
 
     public StaticNameResolver(StaticContext staticContext, FunctionRegistry functionRegistry, FunctionChecker userFunctionChecker) {
         this.staticContext = staticContext != null ? staticContext : StaticContext.empty();
-        this.functionRegistry = functionRegistry != null ? functionRegistry : FunctionRegistry.standard();
+        this.functionRegistry = functionRegistry != null ? functionRegistry : FunctionRegistry.standardShared();
         this.userFunctionChecker = userFunctionChecker;
     }
 
