@@ -87,7 +87,7 @@ final class ResultDocumentOptionParser {
         String buildTree = trimBoolAttr(context, store, elemId, "build-tree");
         String jsonNodeOutputMethod = trimAttr(context, store, elemId, "json-node-output-method");
 
-        Map<String, String> inScopeNamespaces = store.getInScopeNamespaces(elemId);
+        Map<String, String> inScopeNamespaces = context.resolveInScopeNamespaces(store, elemId);
         List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, context);
         AttributeValueTemplate hrefTemplate = LoaderUtils.parseAvt(href, context.xpathDefaultNamespace(), inScopeNamespaces);
         Map<String, AttributeValueTemplate> optionTemplates = new LinkedHashMap<>();

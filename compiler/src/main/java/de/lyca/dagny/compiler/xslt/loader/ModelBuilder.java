@@ -34,8 +34,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 public class ModelBuilder {
+    private static final Pattern MODE_SPLIT_PATTERN = Pattern.compile("[ \\t\\r\\n\\u00A0\\u2007\\u202F]+");
     private final InstructionBuilder instructionBuilder;
 
     public ModelBuilder(InstructionBuilder instructionBuilder) {
@@ -51,7 +53,7 @@ public class ModelBuilder {
         String prevNs = context.xpathDefaultNamespace();
         String activeNs = tmplNs != null ? (tmplNs.isEmpty() ? null : tmplNs) : prevNs;
 
-        String tmplVer = LoaderUtils.extractVersion(store, elemId, context.attributeOverrides());
+        String tmplVer = LoaderUtils.extractOwnVersion(store, elemId, context.attributeOverrides());
         String activeVer = tmplVer != null ? tmplVer : context.version();
 
         Set<String> activeExtPrefixes = ModuleIncludeHelper.collectExtensionPrefixes(store, elemId, context.extensionNamespaces(), context.attributeOverrides(), null);
@@ -65,28 +67,26 @@ public class ModelBuilder {
             activeBaseUri = FlatNodeStore.resolveUriString(activeBaseUri, instXmlBase);
         }
 
-        Boolean currentExpand = context.expandText();
+        boolean currentExpand = context.expandText();
         String expVal = LoaderUtils.extractExpandText(store, elemId, context.attributeOverrides());
         if (expVal != null) {
             currentExpand = LoaderUtils.parseExpandTextValue(expVal);
         }
 
-        ParseContext childContext = context
-                .withXpathDefaultNamespace(activeNs)
-                .withVersion(activeVer)
-                .withExtensionNamespaces(activeExtPrefixes)
-                .withExpandText(currentExpand)
-                .withBaseUri(activeBaseUri);
+        ParseContext childContext = context.withInstructionScope(
+                store, elemId, activeBaseUri, activeNs, context.defaultMode(), currentExpand, activeVer, activeExtPrefixes);
 
         return parseTemplateInternal(store, elemId, defaultMode, importPrecedence, minImportPrecedence, childContext);
     }
 
     public List<TemplateRule> parseTemplateInternal(FlatNodeStore store, int elemId, String defaultMode, int importPrecedence, int minImportPrecedence, ParseContext context) {
-        Map<String, String> inScopeNs = store.getInScopeNamespaces(elemId);
-        if (inScopeNs != null && !inScopeNs.isEmpty()) {
-            Map<String, String> activeNamespaces = new HashMap<>(context.namespaces() != null ? context.namespaces() : Map.of());
-            activeNamespaces.putAll(inScopeNs);
-            context = context.withNamespaces(activeNamespaces);
+        if (!context.inheritsNamespacesAt(store, elemId)) {
+            Map<String, String> inScopeNs = store.getInScopeNamespaces(elemId);
+            if (inScopeNs != null && !inScopeNs.isEmpty()) {
+                Map<String, String> activeNamespaces = new HashMap<>(context.namespaces() != null ? context.namespaces() : Map.of());
+                activeNamespaces.putAll(inScopeNs);
+                context = context.withNamespaces(activeNamespaces);
+            }
         }
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("match", "name", "priority", "mode", "as", "visibility", "default-mode", "default-validation", "default-collation"), context.version(), context.attributeOverrides());
         if (context.hasAttribute(store, elemId, "default-validation")) {
@@ -135,7 +135,7 @@ public class ModelBuilder {
             throw new StaticError("XTSE0550", "mode attribute on xsl:template cannot be empty");
         }
         String trimmedMode = modeAttr.trim();
-        String[] rawModes = trimmedMode.isEmpty() ? new String[0] : trimmedMode.split("[ \\t\\r\\n\\u00A0\\u2007\\u202F]+");
+        String[] rawModes = trimmedMode.isEmpty() ? new String[0] : MODE_SPLIT_PATTERN.split(trimmedMode);
         Set<String> seen = new HashSet<>();
         List<String> modes = new ArrayList<>();
         boolean hasAll = false;
@@ -248,7 +248,7 @@ public class ModelBuilder {
         ParseContext childCtx = context.withTemplateDepth(context.templateDepth() + 1).withDefaultMode(effectiveDefaultMode);
         body = instructionBuilder.parseInstructionList(store, elemId, childCtx);
 
-        String defaultCollation = LoaderUtils.getInScopeDefaultCollation(store, elemId);
+        String defaultCollation = context.resolveDefaultCollation(store, elemId);
         boolean backwardsCompatible = false;
         try {
             backwardsCompatible = Double.parseDouble(context.version()) < 2.0;
@@ -284,7 +284,7 @@ public class ModelBuilder {
                 double priority;
                 if (hasExplicitPriority) {
                     String pStr = context.getAttribute(store, elemId, "priority").trim();
-                    if (pStr.indexOf('e') >= 0 || pStr.indexOf('E') >= 0 || !pStr.matches("^[+-]?(\\d+(\\.\\d*)?|\\.\\d+)$")) {
+                    if (!LoaderUtils.isValidDecimalLiteral(pStr)) {
                         throw new StaticError("XTSE0530", LoaderUtils.getSourceLocation(store, elemId), "Invalid decimal value for priority attribute: " + pStr);
                     }
                     priority = Double.parseDouble(pStr);
@@ -303,19 +303,15 @@ public class ModelBuilder {
     }
 
     public FunctionDefinition parseFunction(FlatNodeStore store, int elemId, ParseContext context) {
-        Boolean prevExpand = context.expandText();
-        Boolean currentExpand = prevExpand;
+        boolean currentExpand = context.expandText();
         String expVal = LoaderUtils.extractExpandText(store, elemId, context.attributeOverrides());
         if (expVal != null) {
             currentExpand = LoaderUtils.parseExpandTextValue(expVal);
         }
-        Map<String, String> inScopeNs = store.getInScopeNamespaces(elemId);
-        Map<String, String> activeNamespaces = context.namespaces();
-        if (inScopeNs != null && !inScopeNs.isEmpty()) {
-            activeNamespaces = new HashMap<>(context.namespaces() != null ? context.namespaces() : Map.of());
-            activeNamespaces.putAll(inScopeNs);
-        }
-        ParseContext childContext = context.withExpandText(currentExpand).withNamespaces(activeNamespaces).withInFunction(true);
+        ParseContext childContext = context
+                .withInstructionScope(store, elemId, context.baseUri(), context.xpathDefaultNamespace(),
+                        context.defaultMode(), currentExpand, context.version(), context.extensionNamespaces())
+                .withInFunction(true);
         return parseFunctionInternal(store, elemId, childContext);
     }
 
@@ -536,7 +532,7 @@ public class ModelBuilder {
             if (name.contains(":") && !name.startsWith("Q{")) {
                 String pfx = name.substring(0, name.indexOf(":"));
                 String loc = name.substring(name.indexOf(":") + 1);
-                String uri = store.getInScopeNamespaces(elemId).get(pfx);
+                String uri = context.resolveInScopeNamespaces(store, elemId).get(pfx);
                 if (uri != null) {
                     name = "Q{" + uri + "}" + loc;
                 }
@@ -549,7 +545,7 @@ public class ModelBuilder {
             }
             if (method.contains(":") && !method.startsWith("Q{")) {
                 String pfx = method.substring(0, method.indexOf(':'));
-                Map<String, String> inScope = store.getInScopeNamespaces(elemId);
+                Map<String, String> inScope = context.resolveInScopeNamespaces(store, elemId);
                 if (inScope == null || !inScope.containsKey(pfx) || inScope.get(pfx) == null) {
                     throw new StaticError("XTSE1570", LoaderUtils.getSourceLocation(store, elemId), "Prefix '" + pfx + "' in method attribute is not declared: " + method);
                 }
@@ -647,7 +643,7 @@ public class ModelBuilder {
             }
             if (jsonNodeMethod.contains(":") && !jsonNodeMethod.startsWith("Q{")) {
                 String pfx = jsonNodeMethod.substring(0, jsonNodeMethod.indexOf(':'));
-                Map<String, String> inScope = store.getInScopeNamespaces(elemId);
+                Map<String, String> inScope = context.resolveInScopeNamespaces(store, elemId);
                 if (inScope == null || !inScope.containsKey(pfx) || inScope.get(pfx) == null) {
                     throw new StaticError("XTSE1570", LoaderUtils.getSourceLocation(store, elemId),
                             "Prefix '" + pfx + "' in json-node-output-method is not declared: " + jsonNodeMethod);

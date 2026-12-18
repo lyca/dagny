@@ -241,7 +241,7 @@ final class ControlFlowInstructionBuilder {
         }
         String errorCode = context.hasAttribute(store, elemId, "error-code") ? context.getAttribute(store, elemId, "error-code").trim() : null;
         List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, context);
-        Map<String, String> inScopeNs = store.getInScopeNamespaces(elemId);
+        Map<String, String> inScopeNs = context.resolveInScopeNamespaces(store, elemId);
         String defaultNs = context.xpathDefaultNamespace();
         AttributeValueTemplate terminateTemplate = LoaderUtils.parseAvt(terminate, defaultNs, inScopeNs);
         AttributeValueTemplate errorCodeTemplate = LoaderUtils.parseAvt(errorCode, defaultNs, inScopeNs);
@@ -533,10 +533,10 @@ final class ControlFlowInstructionBuilder {
                 }
             }
         }
-        Map<String, String> staticNamespaces = store.getInScopeNamespaces(elemId);
+        Map<String, String> staticNamespaces = context.resolveInScopeNamespaces(store, elemId);
         int evalId = LoaderUtils.INSTRUCTION_ID_COUNTER.getAndIncrement();
         String xpathDefaultNs = context.xpathDefaultNamespace();
-        String defaultCollation = LoaderUtils.getInScopeDefaultCollation(store, elemId);
+        String defaultCollation = context.resolveDefaultCollation(store, elemId);
         AttributeValueTemplate baseUriTemplate = LoaderUtils.parseAvt(baseUri, xpathDefaultNs, staticNamespaces);
         AttributeValueTemplate schemaAwareTemplate = LoaderUtils.parseAvt(schemaAware, xpathDefaultNs, staticNamespaces);
         return new EvaluateInstruction(

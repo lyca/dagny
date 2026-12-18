@@ -21,8 +21,11 @@ import de.lyca.dagny.runtime.xdm.XdmCoercion;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 final class LoaderPatternAvtHelper {
+
+    static final Pattern WHITESPACE_PATTERN = Pattern.compile("\\s+");
 
     private LoaderPatternAvtHelper() {}
 
@@ -161,7 +164,7 @@ final class LoaderPatternAvtHelper {
     }
 
     static String validateCollationList(String collationList) {
-        String[] tokens = collationList.split("\\s+");
+        String[] tokens = WHITESPACE_PATTERN.split(collationList);
         for (String tok : tokens) {
             if (!LoaderNamespaceQNameHelper.isValidURI(tok)) {
                 throw new StaticError("XTSE0020", "Invalid URI in default-collation: " + tok);
@@ -228,8 +231,12 @@ final class LoaderPatternAvtHelper {
 
     static void validateExcludeResultPrefixes(FlatNodeStore store, int elemId, String exclVal) {
         if (exclVal == null || exclVal.isBlank()) return;
-        Map<String, String> inScope = store.getInScopeNamespaces(elemId);
-        for (String token : exclVal.trim().split("\\s+")) {
+        validateExcludeResultPrefixes(store, elemId, exclVal, store.getInScopeNamespaces(elemId));
+    }
+
+    static void validateExcludeResultPrefixes(FlatNodeStore store, int elemId, String exclVal, Map<String, String> inScope) {
+        if (exclVal == null || exclVal.isBlank()) return;
+        for (String token : WHITESPACE_PATTERN.split(exclVal.trim())) {
             if (token.isEmpty()) continue;
             if ("#all".equals(token) || "#unnamed".equals(token)) continue;
             if ("#default".equals(token)) {

@@ -92,7 +92,7 @@ final class TopLevelDeclarationBuilder {
             String compVal = context.getAttribute(store, elemId, "composite").trim();
             composite = LoaderUtils.parseBooleanAttribute(compVal, "composite");
         }
-        String collation = context.hasAttribute(store, elemId, "collation") ? context.getAttribute(store, elemId, "collation").trim() : LoaderUtils.getInScopeDefaultCollation(store, elemId);
+        String collation = context.hasAttribute(store, elemId, "collation") ? context.getAttribute(store, elemId, "collation").trim() : context.resolveDefaultCollation(store, elemId);
         if (collation != null && !CollationRegistry.isRecognized(collation)) {
             throw new StaticError("XTSE1210", "Unrecognized collation on xsl:key: " + collation);
         }
@@ -144,7 +144,7 @@ final class TopLevelDeclarationBuilder {
         } else if (aName.contains(":")) {
             String prefix = aName.substring(0, aName.indexOf(":"));
             String local = aName.substring(aName.indexOf(":") + 1);
-            String uri = store.getInScopeNamespaces(elemId).get(prefix);
+            String uri = context.resolveInScopeNamespaces(store, elemId).get(prefix);
             if (uri == null) {
                 throw new StaticError("XTSE0280", "Undeclared prefix in xsl:accumulator name: " + prefix);
             }
@@ -304,7 +304,7 @@ final class TopLevelDeclarationBuilder {
         String resultPrefix = context.getAttribute(store, elemId, "result-prefix");
         resultPrefix = resultPrefix != null ? resultPrefix.trim() : "";
 
-        Map<String, String> inScope = store.getInScopeNamespaces(elemId);
+        Map<String, String> inScope = context.resolveInScopeNamespaces(store, elemId);
         validateNamespaceAliasPrefix(store, elemId, stylesheetPrefix, inScope, "stylesheet-prefix");
         validateNamespaceAliasPrefix(store, elemId, resultPrefix, inScope, "result-prefix");
 

@@ -87,21 +87,40 @@ final class StylesheetInstructionAnalyzer {
             Map<List<XsltInstruction>, List<XsltInstruction>> bodyCache,
             boolean inTryBlock,
             Map<StructuredQName, Integer> iterateParamSlots,
-            SourceLocationIndex sourceLocations
+            SourceLocationIndex sourceLocations,
+            Map<StaticContext, XPathStaticAnalyzer> analyzerCache
     ) {
         AnalysisState(
                 StaticNameResolver.FunctionChecker fnChecker,
                 Map<List<XsltInstruction>, List<XsltInstruction>> bodyCache,
+                boolean inTryBlock,
+                Map<StructuredQName, Integer> iterateParamSlots,
+                SourceLocationIndex sourceLocations) {
+            this(fnChecker, bodyCache, inTryBlock, iterateParamSlots, sourceLocations, new HashMap<>());
+        }
+
+        AnalysisState(
+                StaticNameResolver.FunctionChecker fnChecker,
+                Map<List<XsltInstruction>, List<XsltInstruction>> bodyCache,
                 boolean inTryBlock) {
-            this(fnChecker, bodyCache, inTryBlock, null, new SourceLocationIndex());
+            this(fnChecker, bodyCache, inTryBlock, null, new SourceLocationIndex(), new HashMap<>());
         }
 
         AnalysisState withTryBlock() {
-            return inTryBlock ? this : new AnalysisState(fnChecker, bodyCache, true, iterateParamSlots, sourceLocations);
+            return inTryBlock ? this : new AnalysisState(fnChecker, bodyCache, true, iterateParamSlots, sourceLocations, analyzerCache);
         }
 
         AnalysisState withIterateParamSlots(Map<StructuredQName, Integer> slots) {
-            return new AnalysisState(fnChecker, bodyCache, inTryBlock, slots, sourceLocations);
+            return new AnalysisState(fnChecker, bodyCache, inTryBlock, slots, sourceLocations, analyzerCache);
+        }
+
+        XPathStaticAnalyzer analyzerFor(StaticContext ctx) {
+            XPathStaticAnalyzer cached = analyzerCache.get(ctx);
+            if (cached == null) {
+                cached = new XPathStaticAnalyzer(ctx, FunctionRegistry.standardShared(), fnChecker, SequenceType.ITEM);
+                analyzerCache.put(ctx, cached);
+            }
+            return cached;
         }
     }
 
@@ -558,7 +577,7 @@ final class StylesheetInstructionAnalyzer {
     }
 
     private AttributeValueTemplate analyzeAvt(AttributeValueTemplate avt, StaticVariableScope scope, StaticContext ctx, AnalysisState state) {
-        if (avt == null || avt.parts() == null || avt.parts().isEmpty()) return avt;
+        if (avt == null || avt.parts() == null || avt.parts().isEmpty() || !avt.hasExpressions()) return avt;
         List<AttributeValueTemplate.AvtPart> parts = new ArrayList<>(avt.parts().size());
         for (AttributeValueTemplate.AvtPart part : avt.parts()) {
             if (part instanceof AttributeValueTemplate.ExpressionPart ep) {
@@ -572,8 +591,7 @@ final class StylesheetInstructionAnalyzer {
 
     XPathNode analyzeExpr(XPathNode expr, StaticVariableScope scope, StaticContext ctx, AnalysisState state) {
         if (expr == null) return null;
-        return new XPathStaticAnalyzer(ctx, FunctionRegistry.standardShared(), state.fnChecker(), SequenceType.ITEM)
-                .analyze(expr, scope, new StaticTypeScope(), state.inTryBlock());
+        return state.analyzerFor(ctx).analyze(expr, scope, StaticTypeScope.EMPTY, state.inTryBlock());
     }
 
     static void declareQName(StaticVariableScope scope, String rawName, Map<String, String> ns) {
@@ -615,6 +633,7 @@ final class StylesheetInstructionAnalyzer {
     static Map<String, String> mergeNs(Map<String, String> base, Map<String, String> local) {
         if (local == null || local.isEmpty()) return base != null ? base : Map.of();
         if (base == null || base.isEmpty()) return local;
+        if (base == local || base.equals(local)) return base;
         Map<String, String> merged = new HashMap<>(base);
         merged.putAll(local);
         return Collections.unmodifiableMap(merged);

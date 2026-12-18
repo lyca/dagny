@@ -57,11 +57,11 @@ public final class XPathStaticAnalyzer {
     }
 
     public XPathNode analyze(XPathNode node) {
-        return analyze(node, new StaticVariableScope(), new StaticTypeScope());
+        return analyze(node, new StaticVariableScope(), StaticTypeScope.EMPTY);
     }
 
     public XPathNode analyze(XPathNode node, StaticVariableScope varScope) {
-        return analyze(node, varScope, new StaticTypeScope());
+        return analyze(node, varScope, StaticTypeScope.EMPTY);
     }
 
     public XPathNode analyze(XPathNode node, StaticVariableScope varScope, StaticTypeScope typeScope) {

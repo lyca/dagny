@@ -84,7 +84,7 @@ public class OutputInstructionBuilder {
 
         String content = sb.toString();
         if (expandText) {
-            AttributeValueTemplate avt = AttributeValueTemplate.parse(content, context.xpathDefaultNamespace(), store.getInScopeNamespaces(elemId));
+            AttributeValueTemplate avt = AttributeValueTemplate.parse(content, context.xpathDefaultNamespace(), context.resolveInScopeNamespaces(store, elemId));
             instructions.add(new TextInstruction(content, doe, avt));
         } else {
             instructions.add(new TextInstruction(content, doe));
@@ -99,7 +99,7 @@ public class OutputInstructionBuilder {
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("select"), context.version(), context.attributeOverrides());
         String select = context.getAttribute(store, elemId, "select");
         if (select != null) select = select.trim();
-        XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), store.getInScopeNamespaces(elemId)) : null;
+        XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.resolveInScopeNamespaces(store, elemId)) : null;
         List<XsltInstruction> children = instructionBuilder.parseInstructionList(store, elemId, context);
         if (select != null && !children.isEmpty()) {
             throw new StaticError("XTSE3185", "xsl:sequence cannot have both a select attribute and non-empty content");
@@ -311,7 +311,7 @@ public class OutputInstructionBuilder {
         if (select != null && !children.isEmpty()) {
             throw new StaticError("XTSE0880", "xsl:processing-instruction cannot have both a select attribute and non-empty content");
         }
-        Map<String, String> inScopeNs = store.getInScopeNamespaces(elemId);
+        Map<String, String> inScopeNs = context.resolveInScopeNamespaces(store, elemId);
         AttributeValueTemplate nameTemplate = LoaderUtils.parseAvt(name, context.xpathDefaultNamespace(), inScopeNs);
         return new ProcessingInstructionInstruction(name, select, selectAst, children, nameTemplate);
     }
@@ -338,7 +338,7 @@ public class OutputInstructionBuilder {
         String name = context.getAttribute(store, elemId, "name").trim();
         String ns = context.hasAttribute(store, elemId, "namespace") ? context.getAttribute(store, elemId, "namespace").trim() : null;
 
-        Map<String, String> inScopeNs = store.getInScopeNamespaces(elemId);
+        Map<String, String> inScopeNs = context.resolveInScopeNamespaces(store, elemId);
         String defaultNs = context.xpathDefaultNamespace();
 
         if (!name.contains("{")) {
@@ -379,7 +379,7 @@ public class OutputInstructionBuilder {
         String ns = context.hasAttribute(store, elemId, "namespace") ? context.getAttribute(store, elemId, "namespace").trim() : null;
         String select = context.hasAttribute(store, elemId, "select") ? context.getAttribute(store, elemId, "select").trim() : null;
 
-        Map<String, String> inScopeNs = store.getInScopeNamespaces(elemId);
+        Map<String, String> inScopeNs = context.resolveInScopeNamespaces(store, elemId);
 
         if (!name.contains("{")) {
             if (!LoaderUtils.isValidQName(name)) {
@@ -461,7 +461,7 @@ public class OutputInstructionBuilder {
             } catch (Exception ignored) {}
         }
         AttributeValueTemplate separatorTemplate = LoaderUtils.parseAvt(separator, context.xpathDefaultNamespace(), context.namespaces());
-        return new ValueOfInstruction(select, selectAst, doe, separator, body, LoaderUtils.getInScopeDefaultCollation(store, elemId), context.baseUri(), backwardsCompatible, separatorTemplate);
+        return new ValueOfInstruction(select, selectAst, doe, separator, body, context.resolveDefaultCollation(store, elemId), context.baseUri(), backwardsCompatible, separatorTemplate);
     }
 
     public LiteralResultElement parseLiteralResultElement(FlatNodeStore store, int elemId, ParseContext context) {
@@ -484,7 +484,7 @@ public class OutputInstructionBuilder {
                 throw new DynamicError("XTDE0920", "Invalid namespace name: " + name);
             }
         }
-        Map<String, String> inScopeNs = store.getInScopeNamespaces(elemId);
+        Map<String, String> inScopeNs = context.resolveInScopeNamespaces(store, elemId);
         XPathNode selectAst = (select != null && !select.isEmpty()) ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), inScopeNs) : null;
         AttributeValueTemplate nameTemplate = LoaderUtils.parseAvt(name, context.xpathDefaultNamespace(), inScopeNs);
         return new NamespaceInstruction(name, select, selectAst, children, nameTemplate);

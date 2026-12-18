@@ -44,7 +44,6 @@ import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.type.SequenceType;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -72,46 +71,37 @@ public final class InstructionBuilder {
     }
 
     public List<XsltInstruction> parseInstructionList(FlatNodeStore store, int parent, ParseContext context) {
-        Boolean previousExpand = context.expandText();
-        Boolean currentExpand = previousExpand;
-        String pExpVal = LoaderUtils.extractExpandText(store, parent, context.attributeOverrides());
-        if (pExpVal != null) {
-            currentExpand = LoaderUtils.parseExpandTextValue(pExpVal);
-        }
-
-        String parentNs = LoaderUtils.extractXpathDefaultNamespace(store, parent, context.attributeOverrides());
-        String previousNs = context.xpathDefaultNamespace();
-        String activeNs = parentNs != null ? (parentNs.isEmpty() ? null : parentNs) : previousNs;
-
-        String instDefMode = null;
-        if (LoaderUtils.XSLT_NS.equals(store.getUri(parent))) {
-            instDefMode = context.getAttribute(store, parent, "default-mode");
-        } else {
-            instDefMode = context.getAttribute(store, parent, LoaderUtils.XSLT_NS, "default-mode");
-            if (instDefMode == null) {
-                instDefMode = context.getAttribute(store, parent, "xsl:default-mode");
+        boolean currentExpand = context.expandText();
+        String activeNs = context.xpathDefaultNamespace();
+        String activeMode = context.defaultMode();
+        if (hasScopeAttr(store, parent, context.attributeOverrides())) {
+            String pExpVal = LoaderUtils.extractExpandText(store, parent, context.attributeOverrides());
+            if (pExpVal != null) {
+                currentExpand = LoaderUtils.parseExpandTextValue(pExpVal);
             }
-        }
-        if (instDefMode != null) instDefMode = instDefMode.trim();
-        String activeMode = instDefMode != null ? LoaderUtils.resolveModeQName(store, parent, instDefMode, context.defaultMode()) : context.defaultMode();
-
-        Map<String, String> listInScopeNs = store.getInScopeNamespaces(parent);
-        Map<String, String> listActiveNamespaces = context.namespaces();
-        if (listInScopeNs != null && !listInScopeNs.isEmpty()) {
-            listActiveNamespaces = new HashMap<>(context.namespaces() != null ? context.namespaces() : Map.of());
-            listActiveNamespaces.putAll(listInScopeNs);
+            String parentNs = LoaderUtils.extractXpathDefaultNamespace(store, parent, context.attributeOverrides());
+            if (parentNs != null) {
+                activeNs = parentNs.isEmpty() ? null : parentNs;
+            }
+            String instDefMode;
+            if (LoaderUtils.XSLT_NS.equals(store.getUri(parent))) {
+                instDefMode = context.getAttribute(store, parent, "default-mode");
+            } else {
+                instDefMode = context.getAttribute(store, parent, LoaderUtils.XSLT_NS, "default-mode");
+                if (instDefMode == null) {
+                    instDefMode = context.getAttribute(store, parent, "xsl:default-mode");
+                }
+            }
+            if (instDefMode != null) {
+                activeMode = LoaderUtils.resolveModeQName(store, parent, instDefMode.trim(), context.defaultMode());
+            }
         }
 
         boolean preserveIterate = context.inIterate() && parent >= 0
                 && LoaderUtils.XSLT_NS.equals(store.getUri(parent))
                 && Set.of("if", "when", "otherwise", "try", "catch", "where-populated",
                         "on-empty", "on-non-empty", "sequence", "fallback").contains(store.getLocalName(parent));
-        ParseContext childContext = context
-                .withNamespaces(listActiveNamespaces)
-                .withExpandText(currentExpand)
-                .withXpathDefaultNamespace(activeNs)
-                .withDefaultMode(activeMode)
-                .withInIterate(preserveIterate);
+        ParseContext childContext = context.withChildListScope(store, parent, currentExpand, activeNs, activeMode, preserveIterate);
 
         List<XsltInstruction> instructions = new ArrayList<>();
 
@@ -237,49 +227,62 @@ public final class InstructionBuilder {
         return instructions;
     }
 
+    private static boolean hasScopeAttr(FlatNodeStore store, int elemId, Map<Integer, Map<String, String>> overrides) {
+        if (store == null || elemId < 0) return false;
+        if (overrides != null && !overrides.isEmpty() && overrides.containsKey(elemId)) return true;
+        for (int a = store.getFirstAttribute(elemId); a != NodeStore.NULL_NODE; a = store.getNextAttribute(a)) {
+            String local = store.getLocalName(a);
+            if (local == null) continue;
+            switch (local) {
+                case "xpath-default-namespace", "version", "extension-element-prefixes",
+                     "expand-text", "base", "default-mode" -> {
+                    return true;
+                }
+                default -> {
+                    if (local.indexOf(':') >= 0) return true;
+                }
+            }
+        }
+        return false;
+    }
+
     public XsltInstruction parseInstruction(FlatNodeStore store, int elemId, ParseContext context) {
-        String elemNs = LoaderUtils.extractXpathDefaultNamespace(store, elemId, context.attributeOverrides());
-        String prevNs = context.xpathDefaultNamespace();
-        String activeNs = elemNs != null ? (elemNs.isEmpty() ? null : elemNs) : prevNs;
-
-        String elemVer = LoaderUtils.extractVersion(store, elemId, context.attributeOverrides());
-        String activeVer = elemVer != null ? elemVer : context.version();
-
-        Set<String> activeExtPrefixes = ModuleIncludeHelper.collectExtensionPrefixes(store, elemId, context.extensionNamespaces(), context.attributeOverrides(), null);
-
-        Boolean currentExpand = context.expandText();
-        String expVal = LoaderUtils.extractExpandText(store, elemId, context.attributeOverrides());
-        if (expVal != null) {
-            currentExpand = LoaderUtils.parseExpandTextValue(expVal);
-        }
-
-        String instXmlBase = context.getAttribute(store, elemId, "http://www.w3.org/XML/1998/namespace", "base");
-        if (instXmlBase == null || instXmlBase.isEmpty()) {
-            instXmlBase = context.getAttribute(store, elemId, "xml:base");
-        }
+        String activeNs = context.xpathDefaultNamespace();
+        String activeVer = context.version();
+        Set<String> activeExtPrefixes = context.extensionNamespaces();
+        boolean currentExpand = context.expandText();
         String activeBaseUri = context.baseUri();
-        if (instXmlBase != null && !instXmlBase.isEmpty()) {
-            activeBaseUri = FlatNodeStore.resolveUriString(activeBaseUri, instXmlBase);
+        String activeDefMode = context.defaultMode();
+
+        if (hasScopeAttr(store, elemId, context.attributeOverrides())) {
+            String elemNs = LoaderUtils.extractXpathDefaultNamespace(store, elemId, context.attributeOverrides());
+            if (elemNs != null) {
+                activeNs = elemNs.isEmpty() ? null : elemNs;
+            }
+            String elemVer = LoaderUtils.extractOwnVersion(store, elemId, context.attributeOverrides());
+            if (elemVer != null) {
+                activeVer = elemVer;
+            }
+            activeExtPrefixes = ModuleIncludeHelper.collectExtensionPrefixes(store, elemId, activeExtPrefixes, context.attributeOverrides(), null);
+            String expVal = LoaderUtils.extractExpandText(store, elemId, context.attributeOverrides());
+            if (expVal != null) {
+                currentExpand = LoaderUtils.parseExpandTextValue(expVal);
+            }
+            String instXmlBase = context.getAttribute(store, elemId, "http://www.w3.org/XML/1998/namespace", "base");
+            if (instXmlBase == null || instXmlBase.isEmpty()) {
+                instXmlBase = context.getAttribute(store, elemId, "xml:base");
+            }
+            if (instXmlBase != null && !instXmlBase.isEmpty()) {
+                activeBaseUri = FlatNodeStore.resolveUriString(activeBaseUri, instXmlBase);
+            }
+            String elemDefMode = LoaderUtils.extractDefaultMode(store, elemId, context.attributeOverrides());
+            if (elemDefMode != null) {
+                activeDefMode = LoaderUtils.resolveModeQName(store, elemId, elemDefMode, activeDefMode);
+            }
         }
 
-        String elemDefMode = LoaderUtils.extractDefaultMode(store, elemId, context.attributeOverrides());
-        String activeDefMode = elemDefMode != null ? LoaderUtils.resolveModeQName(store, elemId, elemDefMode, context.defaultMode()) : context.defaultMode();
-
-        Map<String, String> inScopeNs = store.getInScopeNamespaces(elemId);
-        Map<String, String> activeNamespaces = context.namespaces();
-        if (inScopeNs != null && !inScopeNs.isEmpty()) {
-            activeNamespaces = new HashMap<>(context.namespaces() != null ? context.namespaces() : Map.of());
-            activeNamespaces.putAll(inScopeNs);
-        }
-
-        ParseContext elemContext = context
-                .withNamespaces(activeNamespaces)
-                .withXpathDefaultNamespace(activeNs)
-                .withVersion(activeVer)
-                .withExtensionNamespaces(activeExtPrefixes)
-                .withExpandText(currentExpand)
-                .withBaseUri(activeBaseUri)
-                .withDefaultMode(activeDefMode);
+        ParseContext elemContext = context.withInstructionScope(
+                store, elemId, activeBaseUri, activeNs, activeDefMode, currentExpand, activeVer, activeExtPrefixes);
 
         XsltInstruction inst = parseInstructionInternal(store, elemId, elemContext);
         SourceLocation loc = LoaderUtils.getSourceLocation(store, elemId);
@@ -494,7 +497,7 @@ public final class InstructionBuilder {
             }
         }
         boolean backwards = "1.0".equals(context.version());
-        return new ApplyTemplatesInstruction(select, selectAst, mode, withParams, sorts, LoaderUtils.getInScopeDefaultCollation(store, elemId), backwards);
+        return new ApplyTemplatesInstruction(select, selectAst, mode, withParams, sorts, context.resolveDefaultCollation(store, elemId), backwards);
     }
 
     public ParamInstruction parseParam(FlatNodeStore store, int elemId, ParseContext context) {
@@ -505,25 +508,19 @@ public final class InstructionBuilder {
             }
         }
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("name", "select", "as", "required", "tunnel", "static"), context.version(), context.attributeOverrides());
-        String paramNs = LoaderUtils.extractXpathDefaultNamespace(store, elemId, context.attributeOverrides());
-        String activeNs = paramNs != null ? (paramNs.isEmpty() ? null : paramNs) : context.xpathDefaultNamespace();
-
-        Boolean currentExpand = context.expandText();
-        String expVal = LoaderUtils.extractExpandText(store, elemId, context.attributeOverrides());
-        if (expVal != null) {
-            currentExpand = LoaderUtils.parseExpandTextValue(expVal);
+        String activeNs = context.xpathDefaultNamespace();
+        boolean currentExpand = context.expandText();
+        if (hasScopeAttr(store, elemId, context.attributeOverrides())) {
+            String paramNs = LoaderUtils.extractXpathDefaultNamespace(store, elemId, context.attributeOverrides());
+            if (paramNs != null) {
+                activeNs = paramNs.isEmpty() ? null : paramNs;
+            }
+            String expVal = LoaderUtils.extractExpandText(store, elemId, context.attributeOverrides());
+            if (expVal != null) {
+                currentExpand = LoaderUtils.parseExpandTextValue(expVal);
+            }
         }
-        Map<String, String> paramInScopeNs = store.getInScopeNamespaces(elemId);
-        Map<String, String> paramNamespaces = context.namespaces();
-        if (paramInScopeNs != null && !paramInScopeNs.isEmpty()) {
-            paramNamespaces = new HashMap<>(context.namespaces() != null ? context.namespaces() : Map.of());
-            paramNamespaces.putAll(paramInScopeNs);
-        }
-        ParseContext paramContext = context
-                .withNamespaces(paramNamespaces)
-                .withXpathDefaultNamespace(activeNs)
-                .withExpandText(currentExpand)
-                .withInIterate(false);
+        ParseContext paramContext = context.withVarOrParamScope(store, elemId, context.baseUri(), activeNs, currentExpand);
 
         if (!paramContext.hasAttribute(store, elemId, "name") || paramContext.getAttribute(store, elemId, "name").trim().isEmpty()) {
             throw new StaticError("XTSE0010", "xsl:param must have a name attribute");
@@ -571,25 +568,19 @@ public final class InstructionBuilder {
 
     public WithParamInstruction parseWithParam(FlatNodeStore store, int elemId, ParseContext context) {
         LoaderUtils.validateAllowedAttributes(store, elemId, Set.of("name", "select", "as", "tunnel"), context.version(), context.attributeOverrides());
-        String withParamNs = LoaderUtils.extractXpathDefaultNamespace(store, elemId, context.attributeOverrides());
-        String activeNs = withParamNs != null ? (withParamNs.isEmpty() ? null : withParamNs) : context.xpathDefaultNamespace();
-
-        Boolean currentExpand = context.expandText();
-        String expVal = LoaderUtils.extractExpandText(store, elemId, context.attributeOverrides());
-        if (expVal != null) {
-            currentExpand = LoaderUtils.parseExpandTextValue(expVal);
+        String activeNs = context.xpathDefaultNamespace();
+        boolean currentExpand = context.expandText();
+        if (hasScopeAttr(store, elemId, context.attributeOverrides())) {
+            String withParamNs = LoaderUtils.extractXpathDefaultNamespace(store, elemId, context.attributeOverrides());
+            if (withParamNs != null) {
+                activeNs = withParamNs.isEmpty() ? null : withParamNs;
+            }
+            String expVal = LoaderUtils.extractExpandText(store, elemId, context.attributeOverrides());
+            if (expVal != null) {
+                currentExpand = LoaderUtils.parseExpandTextValue(expVal);
+            }
         }
-        Map<String, String> wpInScopeNs = store.getInScopeNamespaces(elemId);
-        Map<String, String> wpNamespaces = context.namespaces();
-        if (wpInScopeNs != null && !wpInScopeNs.isEmpty()) {
-            wpNamespaces = new HashMap<>(context.namespaces() != null ? context.namespaces() : Map.of());
-            wpNamespaces.putAll(wpInScopeNs);
-        }
-        ParseContext withParamContext = context
-                .withNamespaces(wpNamespaces)
-                .withXpathDefaultNamespace(activeNs)
-                .withExpandText(currentExpand)
-                .withInIterate(false);
+        ParseContext withParamContext = context.withVarOrParamScope(store, elemId, context.baseUri(), activeNs, currentExpand);
 
         if (!withParamContext.hasAttribute(store, elemId, "name") || withParamContext.getAttribute(store, elemId, "name").trim().isEmpty()) {
             throw new StaticError("XTSE0010", "xsl:with-param must have a name attribute");
@@ -657,34 +648,27 @@ public final class InstructionBuilder {
     }
 
     public VariableInstruction parseVariable(FlatNodeStore store, int elemId, ParseContext context) {
-        String varXmlBase = context.getAttribute(store, elemId, "http://www.w3.org/XML/1998/namespace", "base");
-        if (varXmlBase == null || varXmlBase.isEmpty()) {
-            varXmlBase = context.getAttribute(store, elemId, "xml:base");
-        }
         String activeBase = context.baseUri();
-        if (varXmlBase != null && !varXmlBase.isEmpty()) {
-            activeBase = FlatNodeStore.resolveUriString(activeBase, varXmlBase);
+        String activeNs = context.xpathDefaultNamespace();
+        boolean currentExpand = context.expandText();
+        if (hasScopeAttr(store, elemId, context.attributeOverrides())) {
+            String varXmlBase = context.getAttribute(store, elemId, "http://www.w3.org/XML/1998/namespace", "base");
+            if (varXmlBase == null || varXmlBase.isEmpty()) {
+                varXmlBase = context.getAttribute(store, elemId, "xml:base");
+            }
+            if (varXmlBase != null && !varXmlBase.isEmpty()) {
+                activeBase = FlatNodeStore.resolveUriString(activeBase, varXmlBase);
+            }
+            String varNs = LoaderUtils.extractXpathDefaultNamespace(store, elemId, context.attributeOverrides());
+            if (varNs != null) {
+                activeNs = varNs.isEmpty() ? null : varNs;
+            }
+            String expVal = LoaderUtils.extractExpandText(store, elemId, context.attributeOverrides());
+            if (expVal != null) {
+                currentExpand = LoaderUtils.parseExpandTextValue(expVal);
+            }
         }
-        String varNs = LoaderUtils.extractXpathDefaultNamespace(store, elemId, context.attributeOverrides());
-        String activeNs = varNs != null ? (varNs.isEmpty() ? null : varNs) : context.xpathDefaultNamespace();
-
-        Boolean currentExpand = context.expandText();
-        String expVal = LoaderUtils.extractExpandText(store, elemId, context.attributeOverrides());
-        if (expVal != null) {
-            currentExpand = LoaderUtils.parseExpandTextValue(expVal);
-        }
-        Map<String, String> varInScopeNs = store.getInScopeNamespaces(elemId);
-        Map<String, String> varNamespaces = context.namespaces();
-        if (varInScopeNs != null && !varInScopeNs.isEmpty()) {
-            varNamespaces = new HashMap<>(context.namespaces() != null ? context.namespaces() : Map.of());
-            varNamespaces.putAll(varInScopeNs);
-        }
-        ParseContext varContext = context
-                .withNamespaces(varNamespaces)
-                .withBaseUri(activeBase)
-                .withXpathDefaultNamespace(activeNs)
-                .withExpandText(currentExpand)
-                .withInIterate(false);
+        ParseContext varContext = context.withVarOrParamScope(store, elemId, activeBase, activeNs, currentExpand);
         Set<String> allowed = "param".equals(store.getLocalName(elemId))
                 ? Set.of("name", "select", "as", "static", "required", "tunnel")
                 : Set.of("name", "select", "as", "visibility", "static");

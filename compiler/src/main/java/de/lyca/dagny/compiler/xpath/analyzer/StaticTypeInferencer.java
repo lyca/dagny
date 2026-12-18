@@ -87,7 +87,7 @@ public final class StaticTypeInferencer {
     }
 
     public static XPathNode inferTypes(XPathNode node) {
-        return new StaticTypeInferencer().infer(node, new StaticTypeScope());
+        return new StaticTypeInferencer().infer(node, StaticTypeScope.EMPTY);
     }
 
     public static XPathNode inferTypes(XPathNode node, StaticTypeScope scope) {
@@ -99,7 +99,7 @@ public final class StaticTypeInferencer {
     }
 
     public XPathNode infer(XPathNode node) {
-        return infer(node, new StaticTypeScope());
+        return infer(node, StaticTypeScope.EMPTY);
     }
 
     public XPathNode infer(XPathNode node, StaticTypeScope scope) {

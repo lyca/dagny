@@ -35,12 +35,21 @@ import de.lyca.dagny.runtime.error.StaticError;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Static validation rules for XSLT match patterns (syntax constraints, permitted axes/operators,
  * disallowed functions, and pattern variable scoping).
  */
 final class PatternStaticChecker {
+
+    private static final Pattern SLASH_PREDICATE = Pattern.compile("^/\\s*\\[.*");
+    private static final Pattern SLASH_KEY = Pattern.compile("^/\\s*key\\s*\\(.*");
+    private static final Pattern SLASH_ID = Pattern.compile("^/\\s*id\\s*\\(.*");
+    private static final Pattern SLASH_DOC = Pattern.compile("^/\\s*doc\\s*\\(.*");
+    private static final Pattern SLASH_ELEMENT_WITH_ID = Pattern.compile("^/\\s*element-with-id\\s*\\(.*");
+    private static final Pattern PAREN_DOT_PREDICATE = Pattern.compile("^\\(\\s*\\.\\[.*\\)\\s*$");
+    private static final Pattern DOT_PREDICATE = Pattern.compile("^\\.\\s*\\[.*");
 
     private PatternStaticChecker() {}
 
@@ -80,20 +89,22 @@ final class PatternStaticChecker {
             throw new StaticError("XTSE0340", "Unquoted curly brace in match pattern: " + match);
         }
         String trimmed = uncommented.trim();
-        if (trimmed.startsWith("/[") || trimmed.matches("^/\\s*\\[.*")) {
-            throw new StaticError("XTSE0340", "/ followed by predicate is not allowed in match patterns: " + match);
-        }
-        if (trimmed.startsWith("/key(") || trimmed.matches("^/\\s*key\\s*\\(.*")
-                || trimmed.startsWith("/id(") || trimmed.matches("^/\\s*id\\s*\\(.*")
-                || trimmed.startsWith("/doc(") || trimmed.matches("^/\\s*doc\\s*\\(.*")
-                || trimmed.startsWith("/element-with-id(") || trimmed.matches("^/\\s*element-with-id\\s*\\(.*")) {
-            throw new StaticError("XTSE0340", "/ followed by function is not allowed in match patterns: " + match);
+        if (trimmed.startsWith("/")) {
+            if (trimmed.startsWith("/[") || SLASH_PREDICATE.matcher(trimmed).matches()) {
+                throw new StaticError("XTSE0340", "/ followed by predicate is not allowed in match patterns: " + match);
+            }
+            if (trimmed.startsWith("/key(") || SLASH_KEY.matcher(trimmed).matches()
+                    || trimmed.startsWith("/id(") || SLASH_ID.matcher(trimmed).matches()
+                    || trimmed.startsWith("/doc(") || SLASH_DOC.matcher(trimmed).matches()
+                    || trimmed.startsWith("/element-with-id(") || SLASH_ELEMENT_WITH_ID.matcher(trimmed).matches()) {
+                throw new StaticError("XTSE0340", "/ followed by function is not allowed in match patterns: " + match);
+            }
         }
         String outsidePreds = stripPredicates(trimmed);
         if (outsidePreds.equals("/..") || outsidePreds.startsWith("/../") || outsidePreds.contains("/..") || outsidePreds.contains("..") || outsidePreds.contains("parent::")) {
             throw new StaticError("XTSE0340", "Parent axis '..' is not allowed in match patterns: " + match);
         }
-        if (trimmed.matches("^\\(\\s*\\.\\[.*\\)\\s*$")) {
+        if (trimmed.startsWith("(") && PAREN_DOT_PREDICATE.matcher(trimmed).matches()) {
             throw new StaticError("XTSE0340", "Predicate pattern cannot be parenthesized: " + match);
         }
         if (trimmed.contains("|") || trimmed.contains("union")) {
@@ -101,7 +112,7 @@ final class PatternStaticChecker {
             if (branches.size() > 1) {
                 for (String b : branches) {
                     String bt = b.trim();
-                    if (bt.startsWith(".[") || bt.matches("^\\.\\s*\\[.*")) {
+                    if (bt.startsWith(".") && (bt.startsWith(".[") || DOT_PREDICATE.matcher(bt).matches())) {
                         throw new StaticError("XTSE0340", "Predicate pattern cannot be combined with union operator: " + match);
                     }
                 }

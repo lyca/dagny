@@ -840,6 +840,6 @@ public final class ModuleReader {
 
     private static boolean isValidVersionDecimal(String version) {
         if (version == null) return false;
-        return version.trim().matches("^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)$");
+        return LoaderUtils.isValidDecimalLiteral(version.trim());
     }
 }

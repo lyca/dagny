@@ -131,7 +131,7 @@ final class ModeDeclarationBuilder {
 
         String useAccumulators = context.hasAttribute(store, elemId, "use-accumulators") ? context.getAttribute(store, elemId, "use-accumulators").trim() : null;
         return new RawModeDeclaration(name, importPrecedence, onNoMatch, onMultipleMatch,
-                warningOnNoMatch, warningOnMultipleMatch, streamable, visibility, useAccumulators, typed, store.getInScopeNamespaces(elemId));
+                warningOnNoMatch, warningOnMultipleMatch, streamable, visibility, useAccumulators, typed, context.resolveInScopeNamespaces(store, elemId));
     }
 
     static Set<String> resolveUseAccumulators(RawModeDeclaration r) {

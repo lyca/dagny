@@ -98,7 +98,7 @@ final class SimpleOutputInstructionParser {
         if (count != null) {
             StaticChecker.validatePatternStaticWhole(count, isXslt30);
             try {
-                countAst = XPathParser.parse(count, context.xpathDefaultNamespace(), store.getInScopeNamespaces(elemId));
+                countAst = XPathParser.parse(count, context.xpathDefaultNamespace(), context.resolveInScopeNamespaces(store, elemId));
             } catch (StaticError e) {
                 if ("XPST0003".equals(e.getErrorCode())) {
                     throw new StaticError("XTSE0340", "Invalid match pattern syntax in count attribute: " + count, e);
@@ -114,7 +114,7 @@ final class SimpleOutputInstructionParser {
         if (from != null) {
             StaticChecker.validatePatternStaticWhole(from, isXslt30);
             try {
-                fromAst = XPathParser.parse(from, context.xpathDefaultNamespace(), store.getInScopeNamespaces(elemId));
+                fromAst = XPathParser.parse(from, context.xpathDefaultNamespace(), context.resolveInScopeNamespaces(store, elemId));
             } catch (StaticError e) {
                 if ("XPST0003".equals(e.getErrorCode())) {
                     throw new StaticError("XTSE0340", "Invalid match pattern syntax in from attribute: " + from, e);
@@ -128,7 +128,7 @@ final class SimpleOutputInstructionParser {
         }
         XPathNode valueAst = value != null ? LoaderUtils.parseXPath(value, context.xpathDefaultNamespace(), context.namespaces()) : null;
         XPathNode selectAst = select != null ? LoaderUtils.parseXPath(select, context.xpathDefaultNamespace(), context.namespaces()) : null;
-        Map<String, String> inScopeNs = store.getInScopeNamespaces(elemId);
+        Map<String, String> inScopeNs = context.resolveInScopeNamespaces(store, elemId);
         String defaultNs = context.xpathDefaultNamespace();
         AttributeValueTemplate formatTemplate = LoaderUtils.parseAvt(format, defaultNs, inScopeNs);
         AttributeValueTemplate langTemplate = LoaderUtils.parseAvt(lang, defaultNs, inScopeNs);
@@ -171,8 +171,8 @@ final class SimpleOutputInstructionParser {
         String useAccumulators = context.hasAttribute(store, elemId, "use-accumulators") ? context.getAttribute(store, elemId, "use-accumulators").trim() : null;
         if (useAccumulators != null && !useAccumulators.isEmpty()) {
             Set<String> decAccs = context.declaredAccumulators() != null ? context.declaredAccumulators() : Set.of();
-            Map<String, String> inScopeNs = store.getInScopeNamespaces(elemId);
-            for (String token : useAccumulators.split("\\s+")) {
+            Map<String, String> inScopeNs = context.resolveInScopeNamespaces(store, elemId);
+            for (String token : LoaderPatternAvtHelper.WHITESPACE_PATTERN.split(useAccumulators)) {
                 if (token.isEmpty() || "#all".equals(token) || "#none".equals(token)) continue;
                 String qnameKey;
                 if (token.startsWith("Q{")) {

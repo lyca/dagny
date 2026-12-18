@@ -475,7 +475,8 @@ public final class PrecedenceResolver {
         .withDefaultCollation(loaded.defaultCollation())
         .withAttributeOverrides(loaded.attributeOverrides())
         .withExcludedElements(loaded.excludedElements())
-        .withSourceLocations(st.sourceLocations);
+        .withSourceLocations(st.sourceLocations)
+        .withInheritedRoot(loaded.store(), loaded.rootId());
     }
 
     private ParseContext processTopLevelXsltElement(

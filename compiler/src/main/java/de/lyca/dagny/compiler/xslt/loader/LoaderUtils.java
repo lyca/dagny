@@ -44,7 +44,7 @@ public final class LoaderUtils {
     }
 
     public static String getAttribute(FlatNodeStore store, int elemId, String name, Map<Integer, Map<String, String>> overrides) {
-        if (overrides != null) {
+        if (overrides != null && !overrides.isEmpty()) {
             Map<String, String> ov = overrides.get(elemId);
             if (ov != null && ov.containsKey(name)) {
                 return ov.get(name);
@@ -54,7 +54,7 @@ public final class LoaderUtils {
     }
 
     public static String getAttribute(FlatNodeStore store, int elemId, String nsUri, String localName, Map<Integer, Map<String, String>> overrides) {
-        if (overrides != null) {
+        if (overrides != null && !overrides.isEmpty()) {
             Map<String, String> ov = overrides.get(elemId);
             if (ov != null && ov.containsKey(localName)) {
                 return ov.get(localName);
@@ -64,7 +64,7 @@ public final class LoaderUtils {
     }
 
     public static boolean hasAttribute(FlatNodeStore store, int elemId, String name, Map<Integer, Map<String, String>> overrides) {
-        if (overrides != null) {
+        if (overrides != null && !overrides.isEmpty()) {
             Map<String, String> ov = overrides.get(elemId);
             if (ov != null && ov.containsKey(name)) {
                 return ov.get(name) != null;
@@ -74,7 +74,7 @@ public final class LoaderUtils {
     }
 
     public static boolean hasAttribute(FlatNodeStore store, int elemId, String nsUri, String localName, Map<Integer, Map<String, String>> overrides) {
-        if (overrides != null) {
+        if (overrides != null && !overrides.isEmpty()) {
             Map<String, String> ov = overrides.get(elemId);
             if (ov != null && ov.containsKey(localName)) {
                 return ov.get(localName) != null;
@@ -85,37 +85,48 @@ public final class LoaderUtils {
 
     public static List<NodeAttribute> getEffectiveAttributes(FlatNodeStore store, int elemId, Map<Integer, Map<String, String>> overrides) {
         if (store == null || elemId < 0) return List.of();
-        Map<String, String> ov = overrides != null ? overrides.get(elemId) : null;
+        Map<String, String> ov = (overrides != null && !overrides.isEmpty()) ? overrides.get(elemId) : null;
+        int firstAttr = store.getFirstAttribute(elemId);
+        if (ov == null) {
+            if (firstAttr == NodeStore.NULL_NODE) return List.of();
+            List<NodeAttribute> result = new ArrayList<>(4);
+            for (int a = firstAttr; a != NodeStore.NULL_NODE; a = store.getNextAttribute(a)) {
+                String qName = store.getQName(a);
+                String local = store.getLocalName(a);
+                String val = store.getStringValue(a);
+                if (val != null) {
+                    String key = qName != null ? qName : local;
+                    result.add(new NodeAttribute(key, store.getPrefix(a), store.getUri(a), local, val));
+                }
+            }
+            return result;
+        }
         Map<String, NodeAttribute> result = new LinkedHashMap<>();
-        for (int a = store.getFirstAttribute(elemId); a != NodeStore.NULL_NODE; a = store.getNextAttribute(a)) {
+        for (int a = firstAttr; a != NodeStore.NULL_NODE; a = store.getNextAttribute(a)) {
             String qName = store.getQName(a);
             String prefix = store.getPrefix(a);
             String uri = store.getUri(a);
             String local = store.getLocalName(a);
             String val = store.getStringValue(a);
             String key = qName != null ? qName : local;
-            if (ov != null) {
-                if (ov.containsKey(key)) {
-                    val = ov.get(key);
-                } else if (ov.containsKey(local)) {
-                    val = ov.get(local);
-                }
+            if (ov.containsKey(key)) {
+                val = ov.get(key);
+            } else if (ov.containsKey(local)) {
+                val = ov.get(local);
             }
             if (val != null) {
                 result.put(key, new NodeAttribute(key, prefix, uri, local, val));
             }
         }
-        if (ov != null) {
-            for (var entry : ov.entrySet()) {
-                String k = entry.getKey();
-                String v = entry.getValue();
-                if (v != null && !result.containsKey(k)) {
-                    int colon = k.indexOf(":");
-                    String p = colon > 0 ? k.substring(0, colon) : null;
-                    String l = colon > 0 ? k.substring(colon + 1) : k;
-                    String u = p != null ? lookupNamespaceUri(store, elemId, p) : null;
-                    result.put(k, new NodeAttribute(k, p, u, l, v));
-                }
+        for (var entry : ov.entrySet()) {
+            String k = entry.getKey();
+            String v = entry.getValue();
+            if (v != null && !result.containsKey(k)) {
+                int colon = k.indexOf(':');
+                String p = colon > 0 ? k.substring(0, colon) : null;
+                String l = colon > 0 ? k.substring(colon + 1) : k;
+                String u = p != null ? lookupNamespaceUri(store, elemId, p) : null;
+                result.put(k, new NodeAttribute(k, p, u, l, v));
             }
         }
         return new ArrayList<>(result.values());
@@ -123,8 +134,8 @@ public final class LoaderUtils {
 
     public static void validateAllowedAttributes(FlatNodeStore store, int elemId, Set<String> allowedAttrs, String currentVersion, Map<Integer, Map<String, String>> overrides) {
         if (store == null || elemId < 0) return;
-        String elemName = store.getQName(elemId);
-        if (overrides != null && overrides.containsKey(elemId)) {
+        if (overrides != null && !overrides.isEmpty() && overrides.containsKey(elemId)) {
+            String elemName = store.getQName(elemId);
             for (NodeAttribute attr : getEffectiveAttributes(store, elemId, overrides)) {
                 String name = attr.qName();
                 if (name == null) continue;
@@ -153,22 +164,51 @@ public final class LoaderUtils {
         validateAllowedAttributes(store, elemId, allowedAttrs, currentVersion);
     }
 
+    public static String extractOwnVersion(FlatNodeStore store, int elemId, Map<Integer, Map<String, String>> overrides) {
+        if (store == null || elemId < 0 || store.getNodeKind(elemId) != NodeKind.ELEMENT) return null;
+        if (overrides == null || overrides.isEmpty()) {
+            String xsltVer = null;
+            String xslPrefixedVer = null;
+            String plainVer = null;
+            for (int a = store.getFirstAttribute(elemId); a != NodeStore.NULL_NODE; a = store.getNextAttribute(a)) {
+                String local = store.getLocalName(a);
+                if ("version".equals(local)) {
+                    String u = store.getUri(a);
+                    if (XSLT_NS.equals(u)) {
+                        xsltVer = store.getStringValue(a);
+                    } else if (u == null || u.isEmpty()) {
+                        plainVer = store.getStringValue(a);
+                    }
+                } else if ("xsl:version".equals(store.getQName(a))) {
+                    xslPrefixedVer = store.getStringValue(a);
+                }
+            }
+            if (plainVer != null && XSLT_NS.equals(store.getUri(elemId))) return plainVer.trim();
+            if (xsltVer != null) return xsltVer.trim();
+            if (xslPrefixedVer != null) return xslPrefixedVer.trim();
+            if (plainVer != null) return plainVer.trim();
+            return null;
+        }
+        String elemUri = store.getUri(elemId);
+        if (XSLT_NS.equals(elemUri)) {
+            String v = getAttribute(store, elemId, "version", overrides);
+            if (v != null) return v.trim();
+        }
+        String v = getAttribute(store, elemId, XSLT_NS, "version", overrides);
+        if (v != null) return v.trim();
+        v = getAttribute(store, elemId, "xsl:version", overrides);
+        if (v != null) return v.trim();
+        v = getAttribute(store, elemId, "version", overrides);
+        if (v != null) return v.trim();
+        return null;
+    }
+
     public static String extractVersion(FlatNodeStore store, int elemId, Map<Integer, Map<String, String>> overrides) {
         if (store == null || elemId < 0) return null;
         int curr = elemId;
         while (curr != NodeStore.NULL_NODE && store.getNodeKind(curr) == NodeKind.ELEMENT) {
-            String elemUri = store.getUri(curr);
-            if (XSLT_NS.equals(elemUri)) {
-                String v = getAttribute(store, curr, "version", overrides);
-                if (v != null) return v.trim();
-            }
-            String v = getAttribute(store, curr, XSLT_NS, "version", overrides);
-            if (v != null) return v.trim();
-            v = getAttribute(store, curr, "xsl:version", overrides);
-            if (v != null) return v.trim();
-            v = getAttribute(store, curr, "version", overrides);
-            if (v != null) return v.trim();
-
+            String v = extractOwnVersion(store, curr, overrides);
+            if (v != null) return v;
             curr = store.getParent(curr);
         }
         return null;
@@ -235,11 +275,13 @@ public final class LoaderUtils {
 
     public static String getAttribute(FlatNodeStore store, int elemId, String nsUri, String localName) {
         if (store == null || elemId < 0) return null;
+        String targetNs = nsUri != null ? nsUri : "";
         for (int a = store.getFirstAttribute(elemId); a != NodeStore.NULL_NODE; a = store.getNextAttribute(a)) {
-            String u = store.getUri(a);
-            String l = store.getLocalName(a);
-            if (Objects.equals(nsUri, u != null ? u : "") && Objects.equals(localName, l)) {
-                return store.getStringValue(a);
+            if (Objects.equals(localName, store.getLocalName(a))) {
+                String u = store.getUri(a);
+                if (targetNs.equals(u != null ? u : "")) {
+                    return store.getStringValue(a);
+                }
             }
         }
         return null;
@@ -258,11 +300,13 @@ public final class LoaderUtils {
 
     public static boolean hasAttribute(FlatNodeStore store, int elemId, String nsUri, String localName) {
         if (store == null || elemId < 0) return false;
+        String targetNs = nsUri != null ? nsUri : "";
         for (int a = store.getFirstAttribute(elemId); a != NodeStore.NULL_NODE; a = store.getNextAttribute(a)) {
-            String u = store.getUri(a);
-            String l = store.getLocalName(a);
-            if (Objects.equals(nsUri, u != null ? u : "") && Objects.equals(localName, l)) {
-                return true;
+            if (Objects.equals(localName, store.getLocalName(a))) {
+                String u = store.getUri(a);
+                if (targetNs.equals(u != null ? u : "")) {
+                    return true;
+                }
             }
         }
         return false;
@@ -408,30 +452,41 @@ public final class LoaderUtils {
         return LoaderNamespaceQNameHelper.getLocalDeclaredNamespaces(store, elemId);
     }
 
+    public static String extractOwnDefaultCollation(FlatNodeStore store, int elemId) {
+        if (store == null || elemId < 0 || store.getNodeKind(elemId) != NodeKind.ELEMENT) return null;
+        String xsltVal = null;
+        String xslPrefixedVal = null;
+        String plainVal = null;
+        for (int a = store.getFirstAttribute(elemId); a != NodeStore.NULL_NODE; a = store.getNextAttribute(a)) {
+            String local = store.getLocalName(a);
+            if ("default-collation".equals(local)) {
+                String u = store.getUri(a);
+                if (XSLT_NS.equals(u)) {
+                    xsltVal = store.getStringValue(a);
+                } else if (u == null || u.isEmpty()) {
+                    plainVal = store.getStringValue(a);
+                }
+            } else if ("xsl:default-collation".equals(store.getQName(a))) {
+                xslPrefixedVal = store.getStringValue(a);
+            }
+        }
+        if (plainVal != null && XSLT_NS.equals(store.getUri(elemId))) {
+            String trimmed = plainVal.trim();
+            if (!trimmed.isEmpty()) return LoaderPatternAvtHelper.validateCollationList(trimmed);
+        }
+        String candidate = xsltVal != null ? xsltVal : (xslPrefixedVal != null ? xslPrefixedVal : plainVal);
+        if (candidate != null) {
+            String trimmed = candidate.trim();
+            if (!trimmed.isEmpty()) return LoaderPatternAvtHelper.validateCollationList(trimmed);
+        }
+        return null;
+    }
+
     public static String getInScopeDefaultCollation(FlatNodeStore store, int elemId) {
         int curr = elemId;
         while (curr != NodeStore.NULL_NODE && curr >= 0) {
-            if (store.getNodeKind(curr) == NodeKind.ELEMENT) {
-                boolean isXslt = XSLT_NS.equals(store.getUri(curr));
-                if (isXslt) {
-                    String val = getAttribute(store, curr, "default-collation");
-                    if (val != null) {
-                        val = val.trim();
-                        if (!val.isEmpty()) return LoaderPatternAvtHelper.validateCollationList(val);
-                    }
-                }
-                String val = getAttribute(store, curr, XSLT_NS, "default-collation");
-                if (val == null) {
-                    val = getAttribute(store, curr, "xsl:default-collation");
-                }
-                if (val == null) {
-                    val = getAttribute(store, curr, "default-collation");
-                }
-                if (val != null) {
-                    val = val.trim();
-                    if (!val.isEmpty()) return LoaderPatternAvtHelper.validateCollationList(val);
-                }
-            }
+            String val = extractOwnDefaultCollation(store, curr);
+            if (val != null) return val;
             curr = store.getParent(curr);
         }
         return CollationRegistry.CODEPOINT_URI;
@@ -607,10 +662,34 @@ public final class LoaderUtils {
     }
 
     public static List<String> parseUseAttributeSets(String raw) {
-        if (raw == null || raw.trim().isEmpty()) {
-            return List.of();
+        if (raw == null) return List.of();
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty()) return List.of();
+        return Arrays.stream(LoaderPatternAvtHelper.WHITESPACE_PATTERN.split(trimmed)).filter(str -> !str.isEmpty()).toList();
+    }
+
+    public static boolean isValidDecimalLiteral(String s) {
+        if (s == null || s.isEmpty()) return false;
+        int i = 0;
+        int len = s.length();
+        char first = s.charAt(0);
+        if (first == '+' || first == '-') {
+            i = 1;
+            if (i == len) return false;
         }
-        return Arrays.stream(raw.trim().split("\\s+")).filter(str -> !str.isEmpty()).toList();
+        boolean hasDigits = false;
+        boolean seenDot = false;
+        for (; i < len; i++) {
+            char c = s.charAt(i);
+            if (c >= '0' && c <= '9') {
+                hasDigits = true;
+            } else if (c == '.' && !seenDot) {
+                seenDot = true;
+            } else {
+                return false;
+            }
+        }
+        return hasDigits;
     }
 
     public static String normalizeOutputBoolean(String val, String attrName) {
@@ -716,6 +795,10 @@ public final class LoaderUtils {
 
     public static void validateExcludeResultPrefixes(FlatNodeStore store, int elemId, String exclVal) {
         LoaderPatternAvtHelper.validateExcludeResultPrefixes(store, elemId, exclVal);
+    }
+
+    public static void validateExcludeResultPrefixes(FlatNodeStore store, int elemId, String exclVal, Map<String, String> inScope) {
+        LoaderPatternAvtHelper.validateExcludeResultPrefixes(store, elemId, exclVal, inScope);
     }
 
     public static void validateEmptyElement(FlatNodeStore store, int elemId, String elementName) {

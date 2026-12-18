@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Runs {@link XPathStaticAnalyzer} across all compiled XSLT stylesheet declarations,
@@ -115,8 +116,16 @@ public final class StylesheetStaticAnalyzer {
         Map<String, String> ns = StylesheetInstructionAnalyzer.mergeNs(rootNs, tr.inScopeNamespaces());
         String base = tr.baseUri() != null ? tr.baseUri() : rootCtx.baseUri();
         String collation = tr.defaultCollation() != null ? tr.defaultCollation() : rootCtx.defaultCollation();
-        StaticContext patternCtx = new StaticContext(base, collation, tr.xpathDefaultNamespace(), null, ns, tr.backwardsCompatible());
-        StaticContext bodyCtx = new StaticContext(base, collation, null, null, ns, tr.backwardsCompatible());
+        boolean sameAsRoot = Objects.equals(base, rootCtx.baseUri())
+                && Objects.equals(collation, rootCtx.defaultCollation())
+                && ns == rootNs
+                && tr.backwardsCompatible() == rootCtx.backwardsCompatible();
+        StaticContext bodyCtx = sameAsRoot
+                ? rootCtx
+                : new StaticContext(base, collation, null, null, ns, tr.backwardsCompatible());
+        StaticContext patternCtx = tr.xpathDefaultNamespace() == null
+                ? bodyCtx
+                : new StaticContext(base, collation, tr.xpathDefaultNamespace(), null, ns, tr.backwardsCompatible());
 
         XPathNode patternAst = instrAnalyzer.analyzeExpr(tr.patternAst(), globalScope.createIsolatedChildScope(), patternCtx, state);
         List<XsltInstruction> body = null;

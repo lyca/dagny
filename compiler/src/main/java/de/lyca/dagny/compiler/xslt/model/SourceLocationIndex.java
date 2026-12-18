@@ -13,7 +13,15 @@ import java.util.IdentityHashMap;
  */
 public final class SourceLocationIndex {
 
-    private final IdentityHashMap<Object, SourceLocation> locations = new IdentityHashMap<>();
+    private final IdentityHashMap<Object, SourceLocation> locations;
+
+    public SourceLocationIndex() {
+        this.locations = new IdentityHashMap<>(64);
+    }
+
+    private SourceLocationIndex(IdentityHashMap<Object, SourceLocation> locations) {
+        this.locations = locations;
+    }
 
     public void record(Object node, SourceLocation location) {
         if (node != null && location != null && location.isKnown()) {
@@ -51,9 +59,7 @@ public final class SourceLocationIndex {
     }
 
     public SourceLocationIndex snapshot() {
-        SourceLocationIndex copy = new SourceLocationIndex();
-        copy.locations.putAll(this.locations);
-        return copy;
+        return new SourceLocationIndex(new IdentityHashMap<>(this.locations));
     }
 
     public boolean isEmpty() {
