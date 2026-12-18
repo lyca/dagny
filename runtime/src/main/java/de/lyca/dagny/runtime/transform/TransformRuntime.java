@@ -123,7 +123,9 @@ public final class TransformRuntime {
     public static boolean isNextMatchCandidate(Controller ctrl, int ruleRank, int ruleDeclId, double rulePriority) { return RuntimeTemplateHelper.isNextMatchCandidate(ctrl, ruleRank, ruleDeclId, rulePriority); }
     public static boolean isNextMatchCandidate(int ruleRank, int ruleDeclId, double rulePriority) { return RuntimeTemplateHelper.isNextMatchCandidate(ruleRank, ruleDeclId, rulePriority); }
     public static int getCurrentPrecedence() { return RuntimeTemplateHelper.getCurrentPrecedence(); }
+    public static void enterTemplateRuleAbsent(Controller ctrl) { RuntimeTemplateHelper.enterTemplateRuleAbsent(ctrl); }
     public static void enterTemplateRuleAbsent() { RuntimeTemplateHelper.enterTemplateRuleAbsent(); }
+    public static void exitTemplateRuleAbsent(Controller ctrl) { RuntimeTemplateHelper.exitTemplateRuleAbsent(ctrl); }
     public static void exitTemplateRuleAbsent() { RuntimeTemplateHelper.exitTemplateRuleAbsent(); }
     public static int getCurrentMinPrecedence() { return RuntimeTemplateHelper.getCurrentMinPrecedence(); }
     public static int getCurrentRuleRank(Controller ctrl) { return RuntimeTemplateHelper.getCurrentRuleRank(ctrl); }
@@ -132,7 +134,9 @@ public final class TransformRuntime {
     public static double getCurrentPriority() { return RuntimeTemplateHelper.getCurrentPriority(); }
 
     // --- Scopes, Params & Variables ---
+    public static void pushScope(Controller ctrl) { (ctrl != null ? ctrl : getController()).pushScope(); }
     public static void pushScope() { getController().pushScope(); }
+    public static void popScope(Controller ctrl) { (ctrl != null ? ctrl : getController()).popScope(); }
     public static void popScope() { getController().popScope(); }
     public static void pushPendingParams() { getController().pushPendingParams(); }
     public static void popPendingParams() { getController().popPendingParams(); }
@@ -187,10 +191,14 @@ public final class TransformRuntime {
     public static void finishVariableEvaluation(Controller ctrl, String name) { ParamAndVariableHelper.finishVariableEvaluation(ctrl, name); }
 
     // --- Iteration, Focus & Loops ---
+    public static void enterFocusReset(Controller ctrl) { (ctrl != null ? ctrl : getController()).enterFocusReset(); }
     public static void enterFocusReset() { getController().enterFocusReset(); }
+    public static void enterFocusEstablished(Controller ctrl) { (ctrl != null ? ctrl : getController()).enterFocusEstablished(); }
     public static void enterFocusEstablished() { getController().enterFocusEstablished(); }
+    public static void exitFocusReset(Controller ctrl) { (ctrl != null ? ctrl : getController()).exitFocusReset(); }
     public static void exitFocusReset() { getController().exitFocusReset(); }
     public static void pushIteration(Controller ctrl, int position, int size) { (ctrl != null ? ctrl : getController()).pushIteration(position, size); }
+    public static void pushIteration(Controller ctrl, int position, int size, Item item) { (ctrl != null ? ctrl : getController()).pushIteration(position, size, item); }
     public static void pushIteration(int position, int size) { getController().pushIteration(position, size); }
     public static void pushIteration(int position, int size, Item item) { getController().pushIteration(position, size, item); }
     public static void popIteration(Controller ctrl) { (ctrl != null ? ctrl : getController()).popIteration(); }
@@ -209,22 +217,40 @@ public final class TransformRuntime {
     public static XmlSerializer beginPerformSortCapture() { return PerformSortRuntime.beginPerformSortCapture(); }
     public static int[] finishPerformSortCapture(XmlSerializer capSer, NodeStore store) { return PerformSortRuntime.finishPerformSortCapture(capSer, store); }
     public static void emitSortedItems(int[] nodes, NodeStore store, XmlSerializer serializer) { PerformSortRuntime.emitSortedItems(nodes, store, serializer); }
+    public static void pushIterateScope(Controller ctrl) { IterateRuntime.pushIterateScope(ctrl != null ? ctrl : getController()); }
     public static void pushIterateScope() { IterateRuntime.pushIterateScope(getController()); }
+    public static void popIterateScope(Controller ctrl) { IterateRuntime.popIterateScope(ctrl != null ? ctrl : getController()); }
     public static void popIterateScope() { IterateRuntime.popIterateScope(getController()); }
     public static IterateRuntime.IterateExecutionState prepareIterate(NodeStore store, int contextNode, Object ast) { return IterateRuntime.prepareIterate(getController(), store, contextNode, ast); }
     public static IterateRuntime.IterateExecutionState prepareIterate(Controller ctrl, NodeStore store, int contextNode, Object ast) { return IterateRuntime.prepareIterate(ctrl, store, contextNode, ast); }
+    public static void bindIterateParam(Controller ctrl, NodeStore store, int contextNode, String name, Object ast) { IterateRuntime.bindIterateParam(ctrl != null ? ctrl : getController(), store, contextNode, name, ast, null); }
+    public static void bindIterateParam(Controller ctrl, NodeStore store, int contextNode, String name, Object ast, SequenceType asType) { IterateRuntime.bindIterateParam(ctrl != null ? ctrl : getController(), store, contextNode, name, ast, asType); }
+    public static void bindIterateParam(Controller ctrl, NodeStore store, int contextNode, int slotIndex, String name, Object ast) { IterateRuntime.bindIterateParam(ctrl != null ? ctrl : getController(), store, contextNode, slotIndex, name, ast, null); }
+    public static void bindIterateParam(Controller ctrl, NodeStore store, int contextNode, int slotIndex, String name, Object ast, SequenceType asType) { IterateRuntime.bindIterateParam(ctrl != null ? ctrl : getController(), store, contextNode, slotIndex, name, ast, asType); }
     public static void bindIterateParam(NodeStore store, int contextNode, String name, Object ast) { IterateRuntime.bindIterateParam(getController(), store, contextNode, name, ast, null); }
     public static void bindIterateParam(NodeStore store, int contextNode, String name, Object ast, SequenceType asType) { IterateRuntime.bindIterateParam(getController(), store, contextNode, name, ast, asType); }
     public static void bindIterateParam(NodeStore store, int contextNode, int slotIndex, String name, Object ast) { IterateRuntime.bindIterateParam(getController(), store, contextNode, slotIndex, name, ast, null); }
     public static void bindIterateParam(NodeStore store, int contextNode, int slotIndex, String name, Object ast, SequenceType asType) { IterateRuntime.bindIterateParam(getController(), store, contextNode, slotIndex, name, ast, asType); }
+    public static void bindIterateParamLiteral(Controller ctrl, String name, String value) { IterateRuntime.bindIterateParamLiteral(ctrl != null ? ctrl : getController(), name, value, null); }
+    public static void bindIterateParamLiteral(Controller ctrl, String name, String value, SequenceType asType) { IterateRuntime.bindIterateParamLiteral(ctrl != null ? ctrl : getController(), name, value, asType); }
+    public static void bindIterateParamLiteral(Controller ctrl, int slotIndex, String name, String value) { IterateRuntime.bindIterateParamLiteral(ctrl != null ? ctrl : getController(), slotIndex, name, value, null); }
+    public static void bindIterateParamLiteral(Controller ctrl, int slotIndex, String name, String value, SequenceType asType) { IterateRuntime.bindIterateParamLiteral(ctrl != null ? ctrl : getController(), slotIndex, name, value, asType); }
     public static void bindIterateParamLiteral(String name, String value) { IterateRuntime.bindIterateParamLiteral(getController(), name, value, null); }
     public static void bindIterateParamLiteral(String name, String value, SequenceType asType) { IterateRuntime.bindIterateParamLiteral(getController(), name, value, asType); }
     public static void bindIterateParamLiteral(int slotIndex, String name, String value) { IterateRuntime.bindIterateParamLiteral(getController(), slotIndex, name, value, null); }
     public static void bindIterateParamLiteral(int slotIndex, String name, String value, SequenceType asType) { IterateRuntime.bindIterateParamLiteral(getController(), slotIndex, name, value, asType); }
+    public static void setNextIterateParam(Controller ctrl, NodeStore store, int contextNode, String name, Object ast) { IterateRuntime.setNextIterateParam(ctrl != null ? ctrl : getController(), store, contextNode, name, ast, null); }
+    public static void setNextIterateParam(Controller ctrl, NodeStore store, int contextNode, String name, Object ast, SequenceType asType) { IterateRuntime.setNextIterateParam(ctrl != null ? ctrl : getController(), store, contextNode, name, ast, asType); }
+    public static void setNextIterateParam(Controller ctrl, NodeStore store, int contextNode, int slotIndex, String name, Object ast) { IterateRuntime.setNextIterateParam(ctrl != null ? ctrl : getController(), store, contextNode, slotIndex, name, ast, null); }
+    public static void setNextIterateParam(Controller ctrl, NodeStore store, int contextNode, int slotIndex, String name, Object ast, SequenceType asType) { IterateRuntime.setNextIterateParam(ctrl != null ? ctrl : getController(), store, contextNode, slotIndex, name, ast, asType); }
     public static void setNextIterateParam(NodeStore store, int contextNode, String name, Object ast) { IterateRuntime.setNextIterateParam(getController(), store, contextNode, name, ast, null); }
     public static void setNextIterateParam(NodeStore store, int contextNode, String name, Object ast, SequenceType asType) { IterateRuntime.setNextIterateParam(getController(), store, contextNode, name, ast, asType); }
     public static void setNextIterateParam(NodeStore store, int contextNode, int slotIndex, String name, Object ast) { IterateRuntime.setNextIterateParam(getController(), store, contextNode, slotIndex, name, ast, null); }
     public static void setNextIterateParam(NodeStore store, int contextNode, int slotIndex, String name, Object ast, SequenceType asType) { IterateRuntime.setNextIterateParam(getController(), store, contextNode, slotIndex, name, ast, asType); }
+    public static void setNextIterateParamLiteral(Controller ctrl, String name, String value) { IterateRuntime.setNextIterateParamLiteral(ctrl != null ? ctrl : getController(), name, value, null); }
+    public static void setNextIterateParamLiteral(Controller ctrl, String name, String value, SequenceType asType) { IterateRuntime.setNextIterateParamLiteral(ctrl != null ? ctrl : getController(), name, value, asType); }
+    public static void setNextIterateParamLiteral(Controller ctrl, int slotIndex, String name, String value) { IterateRuntime.setNextIterateParamLiteral(ctrl != null ? ctrl : getController(), slotIndex, name, value, null); }
+    public static void setNextIterateParamLiteral(Controller ctrl, int slotIndex, String name, String value, SequenceType asType) { IterateRuntime.setNextIterateParamLiteral(ctrl != null ? ctrl : getController(), slotIndex, name, value, asType); }
     public static void setNextIterateParamLiteral(String name, String value) { IterateRuntime.setNextIterateParamLiteral(getController(), name, value, null); }
     public static void setNextIterateParamLiteral(String name, String value, SequenceType asType) { IterateRuntime.setNextIterateParamLiteral(getController(), name, value, asType); }
     public static void setNextIterateParamLiteral(int slotIndex, String name, String value) { IterateRuntime.setNextIterateParamLiteral(getController(), slotIndex, name, value, null); }
@@ -233,11 +259,17 @@ public final class TransformRuntime {
     public static void setNextIterateParamCaptured(int slotIndex, String name, XmlSerializer capturedSerializer, SequenceType asType) { IterateRuntime.setNextIterateParamCaptured(getController(), slotIndex, name, capturedSerializer, asType); }
     public static void setNextIterateParamCaptured(Controller ctrl, String name, XmlSerializer capturedSerializer, SequenceType asType) { IterateRuntime.setNextIterateParamCaptured(ctrl != null ? ctrl : getController(), name, capturedSerializer, asType); }
     public static void setNextIterateParamCaptured(Controller ctrl, int slotIndex, String name, XmlSerializer capturedSerializer, SequenceType asType) { IterateRuntime.setNextIterateParamCaptured(ctrl != null ? ctrl : getController(), slotIndex, name, capturedSerializer, asType); }
+    public static void advanceIterateParams(Controller ctrl) { IterateRuntime.advanceIterateParams(ctrl != null ? ctrl : getController()); }
     public static void advanceIterateParams() { IterateRuntime.advanceIterateParams(getController()); }
-    public static void enterIterateBody() { enterTemplateRuleAbsent(); pushScope(); }
-    public static void exitIterateBody() { popScope(); exitTemplateRuleAbsent(); }
+    public static void enterIterateBody(Controller ctrl) { Controller c = ctrl != null ? ctrl : getController(); RuntimeTemplateHelper.enterTemplateRuleAbsent(c); c.pushScope(); }
+    public static void enterIterateBody() { enterIterateBody(getController()); }
+    public static void exitIterateBody(Controller ctrl) { Controller c = ctrl != null ? ctrl : getController(); c.popScope(); RuntimeTemplateHelper.exitTemplateRuleAbsent(c); }
+    public static void exitIterateBody() { exitIterateBody(getController()); }
+    public static void triggerIterateBreak(Controller ctrl) { IterateRuntime.triggerIterateBreak(ctrl != null ? ctrl : getController()); }
     public static void triggerIterateBreak() { IterateRuntime.triggerIterateBreak(getController()); }
+    public static boolean isIterateBreak(Controller ctrl) { return IterateRuntime.isIterateBreak(ctrl != null ? ctrl : getController()); }
     public static boolean isIterateBreak() { return IterateRuntime.isIterateBreak(getController()); }
+    public static void clearIterateBreak(Controller ctrl) { IterateRuntime.clearIterateBreak(ctrl != null ? ctrl : getController()); }
     public static void clearIterateBreak() { IterateRuntime.clearIterateBreak(getController()); }
 
     // --- Error Variables & Location ---

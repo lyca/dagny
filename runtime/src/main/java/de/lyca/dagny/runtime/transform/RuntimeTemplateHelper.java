@@ -220,13 +220,21 @@ public final class RuntimeTemplateHelper {
     }
 
     public static void enterTemplateRuleAbsent() {
-        ControllerExecutionStacks stacks = getController().stacks();
+        enterTemplateRuleAbsent(getController());
+    }
+
+    public static void enterTemplateRuleAbsent(Controller controller) {
+        ControllerExecutionStacks stacks = (controller != null ? controller : getController()).stacks();
         stacks.pushPrecedence(-1);
         stacks.pushRuleRank(-1);
     }
 
     public static void exitTemplateRuleAbsent() {
-        ControllerExecutionStacks stacks = getController().stacks();
+        exitTemplateRuleAbsent(getController());
+    }
+
+    public static void exitTemplateRuleAbsent(Controller controller) {
+        ControllerExecutionStacks stacks = (controller != null ? controller : getController()).stacks();
         stacks.popPrecedence();
         stacks.popRuleRank();
     }

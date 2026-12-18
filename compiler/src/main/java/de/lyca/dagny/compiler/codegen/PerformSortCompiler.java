@@ -104,12 +104,13 @@ final class PerformSortCompiler {
                     cob.goto_(loopCheck);
 
                     cob.labelBinding(loopBody);
+                    cob.aload(1);
                     cob.iload(jSlot);
                     cob.iconst_1();
                     cob.iadd();
                     cob.aload(nodesSlot);
                     cob.arraylength();
-                    cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int));
+                    cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_int, ConstantDescs.CD_int));
 
                     cob.aload(0); // this
                     cob.aload(1); // controller
@@ -120,7 +121,7 @@ final class PerformSortCompiler {
                     cob.aload(5); // serializer
                     cob.invokevirtual(thisClass, "forEachBody_" + feIdx, templateType);
 
-                    cob.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.aload(1).invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
 
                     cob.iinc(jSlot, 1);
 
@@ -143,13 +144,14 @@ final class PerformSortCompiler {
                     cob.goto_(loopCheck);
 
                     cob.labelBinding(loopBody);
+                    cob.aload(1);
                     cob.aload(6);
                     cob.invokevirtual(cdForEachExecutionState, "position", MethodTypeDesc.of(ConstantDescs.CD_int));
                     cob.aload(6);
                     cob.invokevirtual(cdForEachExecutionState, "size", MethodTypeDesc.of(ConstantDescs.CD_int));
                     cob.aload(6);
                     cob.invokevirtual(cdForEachExecutionState, "currentItem", MethodTypeDesc.of(cdItem));
-                    cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int, cdItem));
+                    cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_int, ConstantDescs.CD_int, cdItem));
 
                     cob.aload(0); // this
                     cob.aload(1); // controller
@@ -160,7 +162,7 @@ final class PerformSortCompiler {
                     cob.aload(5); // serializer
                     cob.invokevirtual(thisClass, "forEachBody_" + feIdx, templateType);
 
-                    cob.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.aload(1).invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
 
                     cob.labelBinding(loopCheck);
                     cob.aload(6); // state
@@ -178,8 +180,8 @@ final class PerformSortCompiler {
             clb.withMethodBody("forEachBody_" + feIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
                 constantPool.locationTable().enterMethod("forEachBody_" + feIdx);
                 constantPool.locationTable().emit(cob, fe, stylesheet);
-                cob.invokestatic(cdHelper, "enterFocusEstablished", MethodTypeDesc.of(ConstantDescs.CD_void));
-                cob.invokestatic(cdHelper, "enterTemplateRuleAbsent", MethodTypeDesc.of(ConstantDescs.CD_void));
+                cob.aload(1).invokestatic(cdHelper, "enterFocusEstablished", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
+                cob.aload(1).invokestatic(cdHelper, "enterTemplateRuleAbsent", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
                 cob.aload(1);
                 cob.invokevirtual(cdController, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
                 if (fe.defaultCollation() != null) {
@@ -195,8 +197,8 @@ final class PerformSortCompiler {
                 }
                 cob.aload(1);
                 cob.invokevirtual(cdController, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
-                cob.invokestatic(cdHelper, "exitTemplateRuleAbsent", MethodTypeDesc.of(ConstantDescs.CD_void));
-                cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                cob.aload(1).invokestatic(cdHelper, "exitTemplateRuleAbsent", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
+                cob.aload(1).invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
                 constantPool.locationTable().exitMethod();
                 cob.return_();
             });

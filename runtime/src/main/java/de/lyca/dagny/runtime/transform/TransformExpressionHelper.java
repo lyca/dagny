@@ -19,6 +19,7 @@ import de.lyca.dagny.runtime.streaming.StreamContext;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
 import de.lyca.dagny.runtime.xdm.AtomicType;
+import de.lyca.dagny.runtime.xdm.BooleanValue;
 import de.lyca.dagny.runtime.xdm.DateTimeValue;
 import de.lyca.dagny.runtime.xdm.DateValue;
 import de.lyca.dagny.runtime.xdm.DecimalValue;
@@ -269,7 +270,7 @@ public final class TransformExpressionHelper {
         NamePool storePool = store.getNamePool();
         if (preResolvedFp >= 0 && controller != null) {
             NamePool basePool = controller.baseNamePool();
-            if (basePool != null && (storePool == basePool || storePool.isDescendantOf(basePool))) {
+            if (basePool != null && (storePool == basePool || storePool.getParent() == basePool || storePool.isDescendantOf(basePool))) {
                 return preResolvedFp;
             }
         }
@@ -292,15 +293,41 @@ public final class TransformExpressionHelper {
 
     public enum ArithmeticOp { PLUS, MINUS, MULTIPLY, DIV, IDIV, MOD }
 
+    private static boolean isBackwardsCompatible(Controller ctrl) {
+        Controller effective = ctrl != null ? ctrl : Controller.current();
+        return effective != null && effective.isBackwardsCompatible();
+    }
+
     public static Sequence add(Controller ctrl, Sequence left, Sequence right) {
+        if (left instanceof IntegerValue li && right instanceof IntegerValue ri && !isBackwardsCompatible(ctrl)) {
+            try {
+                return IntegerValue.of(Math.addExact(li.value(), ri.value()));
+            } catch (ArithmeticException e) {
+                return NumericOperations.add(li, ri, false);
+            }
+        }
         return arithmetic(ctrl, left, right, ArithmeticOp.PLUS);
     }
 
     public static Sequence subtract(Controller ctrl, Sequence left, Sequence right) {
+        if (left instanceof IntegerValue li && right instanceof IntegerValue ri && !isBackwardsCompatible(ctrl)) {
+            try {
+                return IntegerValue.of(Math.subtractExact(li.value(), ri.value()));
+            } catch (ArithmeticException e) {
+                return NumericOperations.subtract(li, ri, false);
+            }
+        }
         return arithmetic(ctrl, left, right, ArithmeticOp.MINUS);
     }
 
     public static Sequence multiply(Controller ctrl, Sequence left, Sequence right) {
+        if (left instanceof IntegerValue li && right instanceof IntegerValue ri && !isBackwardsCompatible(ctrl)) {
+            try {
+                return IntegerValue.of(Math.multiplyExact(li.value(), ri.value()));
+            } catch (ArithmeticException e) {
+                return NumericOperations.multiply(li, ri, false);
+            }
+        }
         return arithmetic(ctrl, left, right, ArithmeticOp.MULTIPLY);
     }
 
@@ -309,10 +336,25 @@ public final class TransformExpressionHelper {
     }
 
     public static Sequence integerDivide(Controller ctrl, Sequence left, Sequence right) {
+        if (left instanceof IntegerValue li && right instanceof IntegerValue ri && !isBackwardsCompatible(ctrl)) {
+            long lv = li.value();
+            long rv = ri.value();
+            if (rv != 0L && !(lv == Long.MIN_VALUE && rv == -1L)) {
+                return IntegerValue.of(lv / rv);
+            }
+            return NumericOperations.integerDivide(li, ri);
+        }
         return arithmetic(ctrl, left, right, ArithmeticOp.IDIV);
     }
 
     public static Sequence mod(Controller ctrl, Sequence left, Sequence right) {
+        if (left instanceof IntegerValue li && right instanceof IntegerValue ri && !isBackwardsCompatible(ctrl)) {
+            long rv = ri.value();
+            if (rv != 0L) {
+                return IntegerValue.of(li.value() % rv);
+            }
+            return NumericOperations.mod(li, ri, false);
+        }
         return arithmetic(ctrl, left, right, ArithmeticOp.MOD);
     }
 
@@ -380,6 +422,48 @@ public final class TransformExpressionHelper {
     }
 
     public static Sequence arithmetic(Sequence left, Sequence right, ArithmeticOp op, boolean bc) {
+        if (!bc && left instanceof IntegerValue li && right instanceof IntegerValue ri) {
+            long lv = li.value();
+            long rv = ri.value();
+            switch (op) {
+                case PLUS -> {
+                    try {
+                        return IntegerValue.of(Math.addExact(lv, rv));
+                    } catch (ArithmeticException e) {
+                        return NumericOperations.add(li, ri, false);
+                    }
+                }
+                case MINUS -> {
+                    try {
+                        return IntegerValue.of(Math.subtractExact(lv, rv));
+                    } catch (ArithmeticException e) {
+                        return NumericOperations.subtract(li, ri, false);
+                    }
+                }
+                case MULTIPLY -> {
+                    try {
+                        return IntegerValue.of(Math.multiplyExact(lv, rv));
+                    } catch (ArithmeticException e) {
+                        return NumericOperations.multiply(li, ri, false);
+                    }
+                }
+                case IDIV -> {
+                    if (rv != 0L && !(lv == Long.MIN_VALUE && rv == -1L)) {
+                        return IntegerValue.of(lv / rv);
+                    }
+                    return NumericOperations.integerDivide(li, ri);
+                }
+                case MOD -> {
+                    if (rv != 0L) {
+                        return IntegerValue.of(lv % rv);
+                    }
+                    return NumericOperations.mod(li, ri, false);
+                }
+                case DIV -> {
+                    return NumericOperations.divide(li, ri, false);
+                }
+            }
+        }
         if (left == null) left = Sequence.empty();
         if (right == null) right = Sequence.empty();
 
@@ -572,16 +656,34 @@ public final class TransformExpressionHelper {
 
     public static Sequence generalEqual(Controller ctrl, Sequence left, Sequence right) { return TransformComparisonHelper.compare(ctrl, left, right, CompareOp.EQ, false); }
     public static Sequence generalNotEqual(Controller ctrl, Sequence left, Sequence right) { return TransformComparisonHelper.compare(ctrl, left, right, CompareOp.NE, false); }
-    public static Sequence valueEqual(Controller ctrl, Sequence left, Sequence right) { return TransformComparisonHelper.compare(ctrl, left, right, CompareOp.EQ, true); }
-    public static Sequence valueNotEqual(Controller ctrl, Sequence left, Sequence right) { return TransformComparisonHelper.compare(ctrl, left, right, CompareOp.NE, true); }
+    public static Sequence valueEqual(Controller ctrl, Sequence left, Sequence right) {
+        if (left instanceof IntegerValue li && right instanceof IntegerValue ri) return BooleanValue.of(li.value() == ri.value());
+        return TransformComparisonHelper.compare(ctrl, left, right, CompareOp.EQ, true);
+    }
+    public static Sequence valueNotEqual(Controller ctrl, Sequence left, Sequence right) {
+        if (left instanceof IntegerValue li && right instanceof IntegerValue ri) return BooleanValue.of(li.value() != ri.value());
+        return TransformComparisonHelper.compare(ctrl, left, right, CompareOp.NE, true);
+    }
     public static Sequence generalLessThan(Controller ctrl, Sequence left, Sequence right) { return TransformComparisonHelper.compare(ctrl, left, right, CompareOp.LT, false); }
     public static Sequence generalLessOrEqual(Controller ctrl, Sequence left, Sequence right) { return TransformComparisonHelper.compare(ctrl, left, right, CompareOp.LE, false); }
     public static Sequence generalGreaterThan(Controller ctrl, Sequence left, Sequence right) { return TransformComparisonHelper.compare(ctrl, left, right, CompareOp.GT, false); }
     public static Sequence generalGreaterOrEqual(Controller ctrl, Sequence left, Sequence right) { return TransformComparisonHelper.compare(ctrl, left, right, CompareOp.GE, false); }
-    public static Sequence valueLessThan(Controller ctrl, Sequence left, Sequence right) { return TransformComparisonHelper.compare(ctrl, left, right, CompareOp.LT, true); }
-    public static Sequence valueLessOrEqual(Controller ctrl, Sequence left, Sequence right) { return TransformComparisonHelper.compare(ctrl, left, right, CompareOp.LE, true); }
-    public static Sequence valueGreaterThan(Controller ctrl, Sequence left, Sequence right) { return TransformComparisonHelper.compare(ctrl, left, right, CompareOp.GT, true); }
-    public static Sequence valueGreaterOrEqual(Controller ctrl, Sequence left, Sequence right) { return TransformComparisonHelper.compare(ctrl, left, right, CompareOp.GE, true); }
+    public static Sequence valueLessThan(Controller ctrl, Sequence left, Sequence right) {
+        if (left instanceof IntegerValue li && right instanceof IntegerValue ri) return BooleanValue.of(li.value() < ri.value());
+        return TransformComparisonHelper.compare(ctrl, left, right, CompareOp.LT, true);
+    }
+    public static Sequence valueLessOrEqual(Controller ctrl, Sequence left, Sequence right) {
+        if (left instanceof IntegerValue li && right instanceof IntegerValue ri) return BooleanValue.of(li.value() <= ri.value());
+        return TransformComparisonHelper.compare(ctrl, left, right, CompareOp.LE, true);
+    }
+    public static Sequence valueGreaterThan(Controller ctrl, Sequence left, Sequence right) {
+        if (left instanceof IntegerValue li && right instanceof IntegerValue ri) return BooleanValue.of(li.value() > ri.value());
+        return TransformComparisonHelper.compare(ctrl, left, right, CompareOp.GT, true);
+    }
+    public static Sequence valueGreaterOrEqual(Controller ctrl, Sequence left, Sequence right) {
+        if (left instanceof IntegerValue li && right instanceof IntegerValue ri) return BooleanValue.of(li.value() >= ri.value());
+        return TransformComparisonHelper.compare(ctrl, left, right, CompareOp.GE, true);
+    }
     public static Sequence compare(Controller ctrl, Sequence left, Sequence right, CompareOp op, boolean isValueComp) { return TransformComparisonHelper.compare(ctrl, left, right, op, isValueComp); }
     public static Sequence compare(Controller ctrl, Sequence left, Sequence right, CompareOp op, boolean isValueComp, Map<String, String> inScopeNamespaces) { return TransformComparisonHelper.compare(ctrl, left, right, op, isValueComp, inScopeNamespaces); }
     public static Sequence compare(Sequence left, Sequence right, CompareOp op, boolean isValueComp, boolean bc, String defaultCollation) { return TransformComparisonHelper.compare(left, right, op, isValueComp, bc, defaultCollation); }

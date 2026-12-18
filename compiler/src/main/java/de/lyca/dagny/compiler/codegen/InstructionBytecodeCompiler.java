@@ -396,7 +396,9 @@ final class InstructionBytecodeCompiler {
                 cob.invokestatic(ctx.cdHelper(), "setNextIterateParamCaptured", MethodTypeDesc.of(ConstantDescs.CD_void, capParams));
                 continue;
             }
-            List<ClassDesc> params = new ArrayList<>(6);
+            List<ClassDesc> params = new ArrayList<>(7);
+            cob.aload(1);
+            params.add(ctx.cdController());
             if (hasSelect) {
                 cob.aload(2).iload(3);
                 params.add(ctx.cdNodeStore());
@@ -442,7 +444,7 @@ final class InstructionBytecodeCompiler {
         if (brk.body() != null && !brk.body().isEmpty()) {
             ctx.emitInstructions(cob, brk.body());
         }
-        cob.invokestatic(ctx.cdHelper(), "triggerIterateBreak", MethodTypeDesc.of(ConstantDescs.CD_void));
+        cob.aload(1).invokestatic(ctx.cdHelper(), "triggerIterateBreak", MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdController()));
         cob.return_();
     }
 
@@ -469,7 +471,7 @@ final class InstructionBytecodeCompiler {
                 .invokevirtual(thisClass, chunkName, templateType);
 
         if (InstructionChunker.hasBreak(part)) {
-            cob.invokestatic(cdHelper, "isIterateBreak", MethodTypeDesc.of(ConstantDescs.CD_boolean));
+            cob.aload(1).invokestatic(cdHelper, "isIterateBreak", MethodTypeDesc.of(ConstantDescs.CD_boolean, MethodDescriptors.CD_CONTROLLER));
             Label cont = cob.newLabel();
             cob.ifeq(cont);
             cob.return_();

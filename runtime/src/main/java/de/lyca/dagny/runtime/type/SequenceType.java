@@ -125,6 +125,9 @@ public record SequenceType(ItemType itemType, Occurrence occurrence) {
         if (sequence == null || sequence.isEmpty()) {
             return occurrence.allows(0);
         }
+        if (sequence instanceof Item single) {
+            return occurrence.allows(1) && itemType != null && itemType.matches(single);
+        }
         int size = sequence.size();
         if (!occurrence.allows(size)) {
             return false;

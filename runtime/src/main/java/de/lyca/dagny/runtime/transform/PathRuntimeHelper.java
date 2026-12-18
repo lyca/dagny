@@ -202,7 +202,7 @@ public final class PathRuntimeHelper {
 
     private static int findAttributeByFingerprint(NodeStore store, int elemId, int fp) {
         for (int a = store.getFirstAttribute(elemId); a != NodeStore.NULL_NODE; a = store.getNextAttribute(a)) {
-            if (store.getNodeKind(a) == NodeKind.ATTRIBUTE && store.getFingerprint(a) == fp) {
+            if (store.getFingerprint(a) == fp) {
                 return a;
             }
         }

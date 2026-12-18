@@ -91,8 +91,14 @@ public final class TransformComparisonHelper {
 
     public static Sequence compare(Controller ctrl, Sequence left, Sequence right, CompareOp op, boolean isValueComp,
                                    Map<String, String> inScopeNamespaces) {
+        if (isValueComp && left instanceof IntegerValue li && right instanceof IntegerValue ri) {
+            return BooleanValue.of(testLong(op, li.value(), ri.value()));
+        }
         Controller effective = ctrl != null ? ctrl : Controller.current();
         boolean bc = !isValueComp && (effective != null && effective.isBackwardsCompatible());
+        if (!bc && left instanceof IntegerValue li && right instanceof IntegerValue ri) {
+            return BooleanValue.of(testLong(op, li.value(), ri.value()));
+        }
         String defColl = (effective != null && effective.defaultCollation() != null)
                 ? effective.defaultCollation()
                 : CollationContext.getDefaultCollation();
@@ -105,10 +111,13 @@ public final class TransformComparisonHelper {
 
     public static Sequence compare(Sequence left, Sequence right, CompareOp op, boolean isValueComp, boolean bc,
                                    String defaultCollation, Map<String, String> inScopeNamespaces) {
+        boolean effectiveBc = !isValueComp && bc;
+        if (!effectiveBc && left instanceof IntegerValue li && right instanceof IntegerValue ri) {
+            return BooleanValue.of(testLong(op, li.value(), ri.value()));
+        }
         if (left == null) left = Sequence.empty();
         if (right == null) right = Sequence.empty();
 
-        boolean effectiveBc = !isValueComp && bc;
         if (effectiveBc) {
             boolean isEq = (op == CompareOp.EQ || op == CompareOp.NE);
             boolean leftHasBool = left.size() == 1 && left.head() instanceof BooleanValue;
@@ -509,6 +518,17 @@ public final class TransformComparisonHelper {
     }
 
     private static boolean testDouble(CompareOp op, double a, double b) {
+        return switch (op) {
+            case EQ -> a == b;
+            case NE -> a != b;
+            case LT -> a < b;
+            case LE -> a <= b;
+            case GT -> a > b;
+            case GE -> a >= b;
+        };
+    }
+
+    private static boolean testLong(CompareOp op, long a, long b) {
         return switch (op) {
             case EQ -> a == b;
             case NE -> a != b;

@@ -41,11 +41,12 @@ public final class TransformFastPathHelper {
         return store.getStringValue(nodeId);
     }
 
-    static int resolveFingerprint(Controller ctrl, NodeStore store, String uri, String local, int preResolvedFp) {
+    public static int resolveFingerprint(Controller ctrl, NodeStore store, String uri, String local, int preResolvedFp) {
         if (preResolvedFp >= 0) {
             NamePool storePool = store.getNamePool();
             NamePool basePool = ctrl != null ? ctrl.baseNamePool() : null;
-            if (storePool == basePool || (storePool != null && basePool != null && storePool.isDescendantOf(basePool))) {
+            if (storePool == basePool || (storePool != null && basePool != null
+                    && (storePool.getParent() == basePool || storePool.isDescendantOf(basePool)))) {
                 return preResolvedFp;
             }
         }
@@ -56,7 +57,7 @@ public final class TransformFastPathHelper {
         return store != null && contextNode >= 0 && !TransientNodeRegistry.isSyntheticId(contextNode);
     }
 
-    static int findAttributeByFingerprint(NodeStore store, int elemId, int fp) {
+    public static int findAttributeByFingerprint(NodeStore store, int elemId, int fp) {
         for (int a = store.getFirstAttribute(elemId); a != NodeStore.NULL_NODE; a = store.getNextAttribute(a)) {
             if (store.getFingerprint(a) == fp) {
                 return a;

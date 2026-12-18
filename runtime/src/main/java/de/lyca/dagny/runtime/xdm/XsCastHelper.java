@@ -6,6 +6,8 @@ package de.lyca.dagny.runtime.xdm;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.error.TypeError;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
+import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.type.AtomicItemType;
 
 import java.math.BigInteger;
@@ -36,15 +38,6 @@ public final class XsCastHelper {
     private static final BigInteger MAX_BYTE = BigInteger.valueOf(Byte.MAX_VALUE);
     private static final BigInteger MIN_LONG = BigInteger.valueOf(Long.MIN_VALUE);
     private static final BigInteger MAX_LONG = BigInteger.valueOf(Long.MAX_VALUE);
-
-    private static final Set<String> INTEGER_SUBTYPES = Set.of(
-            "integer", "nonPositiveInteger", "negativeInteger", "long", "int", "short", "byte",
-            "nonNegativeInteger", "unsignedLong", "unsignedInt", "unsignedShort", "unsignedByte", "positiveInteger"
-    );
-
-    private static final Set<String> STRING_SUBTYPES = Set.of(
-            "string", "normalizedString", "token", "language", "NMTOKEN", "Name", "NCName", "ID", "IDREF", "ENTITY"
-    );
 
     private static final Set<String> KNOWN_CAST_ATOMIC_TYPES = Set.of(
             "string", "normalizedString", "token", "language", "NMTOKEN", "Name", "NCName", "ID", "IDREF", "ENTITY",
@@ -118,6 +111,17 @@ public final class XsCastHelper {
     public static Sequence castSequence(Sequence seq, AtomicType targetType, boolean allowsEmpty, Map<String, String> namespaces) {
         if (targetType == null) {
             throw new StaticError("XPST0051", "Unknown atomic type: null");
+        }
+        if (targetType == AtomicType.INTEGER) {
+            if (seq instanceof IntegerValue iv) {
+                return iv.schemaTypeName() == null ? iv : IntegerValue.of(iv.value());
+            }
+            if (seq instanceof NodeItem ni) {
+                return parseIntegerLexical(nodeRawCharSequence(ni.nodeStore(), ni.nodeId()));
+            }
+            if (seq instanceof NodeSequence ns && ns.size() == 1) {
+                return parseIntegerLexical(nodeRawCharSequence(ns.nodeStore(), ns.firstNodeId()));
+            }
         }
         Sequence atomized = XdmCoercion.atomize(seq);
         if (atomized.isEmpty()) {
@@ -252,46 +256,91 @@ public final class XsCastHelper {
         }
     }
 
+    private static CharSequence nodeRawCharSequence(NodeStore store, int nodeId) {
+        byte kind = store.getNodeKind(nodeId);
+        if (kind == NodeKind.ATTRIBUTE || kind == NodeKind.TEXT || kind == NodeKind.COMMENT
+                || kind == NodeKind.PROCESSING_INSTRUCTION || kind == NodeKind.NAMESPACE) {
+            return store.getRawValue(nodeId);
+        }
+        return store.getStringValue(nodeId);
+    }
+
+    private static IntegerItem parseIntegerLexical(CharSequence raw) {
+        int start = 0;
+        int end = raw.length();
+        while (start < end && isXmlWhitespace(raw.charAt(start))) start++;
+        while (end > start && isXmlWhitespace(raw.charAt(end - 1))) end--;
+        int len = end - start;
+        if (len == 0) {
+            throw new DynamicError("FORG0001", "Cannot cast to integer: ");
+        }
+        int i = start;
+        boolean neg = false;
+        char first = raw.charAt(i);
+        if (first == '+' || first == '-') {
+            if (len == 1) {
+                throw new DynamicError("FORG0001", "Cannot cast to integer: " + raw.subSequence(start, end));
+            }
+            neg = (first == '-');
+            i++;
+        }
+        while (i < end && raw.charAt(i) == '0') i++;
+        if (end - i <= 18) {
+            long acc = 0L;
+            for (; i < end; i++) {
+                char c = raw.charAt(i);
+                if (c < '0' || c > '9') {
+                    throw new DynamicError("FORG0001", "Cannot cast to integer: " + raw.subSequence(start, end));
+                }
+                acc = acc * 10L + (c - '0');
+            }
+            return IntegerValue.of(neg ? -acc : acc);
+        }
+        String s = raw.subSequence(start, end).toString();
+        if (!isValidIntegerLexical(s)) {
+            throw new DynamicError("FORG0001", "Cannot cast to integer: " + s);
+        }
+        try {
+            return IntegerItem.of(s);
+        } catch (NumberFormatException e) {
+            throw new DynamicError("FORG0001", "Cannot cast to integer: " + s);
+        }
+    }
+
     public static AtomicItem castAtomicItem(AtomicItem item, String targetType, Map<String, String> namespaces) {
         String clean = stripXsPrefix(targetType);
-        if ("error".equals(clean)) {
-            throw new DynamicError("FORG0001", "Cannot cast non-empty value to xs:error");
-        }
-        if ("numeric".equals(clean)) {
-            return XdmCoercion.castToNumeric(item);
-        }
-        if (STRING_SUBTYPES.contains(clean)) {
-            return castToStringSubtype(item.stringValue(), clean);
-        }
-        if (INTEGER_SUBTYPES.contains(clean)) {
-            IntegerItem ii = XdmCoercion.castAs(item, AtomicType.INTEGER) instanceof IntegerItem intItem
-                    ? intItem
-                    : IntegerValue.of(item.asLong());
-            validateIntegerRange(ii.asBigInteger(), clean, item.stringValue());
-            if ("integer".equals(clean)) {
-                return ii instanceof BigIntegerValue bv
-                        ? BigIntegerValue.of(bv.asBigInteger())
-                        : IntegerValue.of(ii.asLong());
+        return switch (clean) {
+            case "error" -> throw new DynamicError("FORG0001", "Cannot cast non-empty value to xs:error");
+            case "numeric" -> XdmCoercion.castToNumeric(item);
+            case "string", "normalizedString", "token", "language", "NMTOKEN", "Name", "NCName", "ID", "IDREF", "ENTITY" ->
+                    castToStringSubtype(item.stringValue(), clean);
+            case "integer" -> XdmCoercion.castAs(item, AtomicType.INTEGER);
+            case "nonPositiveInteger", "negativeInteger", "long", "int", "short", "byte",
+                 "nonNegativeInteger", "unsignedLong", "unsignedInt", "unsignedShort", "unsignedByte", "positiveInteger" -> {
+                IntegerItem ii = XdmCoercion.castAs(item, AtomicType.INTEGER) instanceof IntegerItem intItem
+                        ? intItem
+                        : IntegerValue.of(item.asLong());
+                validateIntegerRange(ii.asBigInteger(), clean, item.stringValue());
+                yield ii instanceof BigIntegerValue bv
+                        ? BigIntegerValue.of(bv.asBigInteger(), clean)
+                        : IntegerValue.of(ii.asLong(), clean);
             }
-            return ii instanceof BigIntegerValue bv
-                    ? BigIntegerValue.of(bv.asBigInteger(), clean)
-                    : IntegerValue.of(ii.asLong(), clean);
-        }
-        if ("QName".equals(clean)) {
-            return castToQName(item, namespaces);
-        }
-        if ("dateTimeStamp".equals(clean)) {
-            DateTimeValue dt = (DateTimeValue) XdmCoercion.castAs(item, AtomicType.DATE_TIME);
-            if (dt.offset() == null) {
-                throw new DynamicError("FORG0001", "xs:dateTimeStamp requires an explicit timezone: " + item.stringValue());
+            case "QName" -> castToQName(item, namespaces);
+            case "dateTimeStamp" -> {
+                DateTimeValue dt = (DateTimeValue) XdmCoercion.castAs(item, AtomicType.DATE_TIME);
+                if (dt.offset() == null) {
+                    throw new DynamicError("FORG0001", "xs:dateTimeStamp requires an explicit timezone: " + item.stringValue());
+                }
+                yield new DateTimeValue(dt.asLocalDateTime(), dt.offset(), dt.rawString(), "dateTimeStamp");
             }
-            return new DateTimeValue(dt.asLocalDateTime(), dt.offset(), dt.rawString(), "dateTimeStamp");
-        }
-        AtomicType targetAtomicType = toPrimitiveAtomicType(clean);
-        if (targetAtomicType == null) {
-            throw new StaticError("XPST0051", "Unknown atomic type: " + targetType);
-        }
-        return XdmCoercion.castAs(item, targetAtomicType);
+            default -> {
+                AtomicType targetAtomicType = toPrimitiveAtomicType(clean);
+                if (targetAtomicType == null) {
+                    throw new StaticError("XPST0051", "Unknown atomic type: " + targetType);
+                }
+                yield XdmCoercion.castAs(item, targetAtomicType);
+            }
+        };
     }
 
     public static AtomicItem castAtomicItem(AtomicItem item, AtomicItemType targetType, Map<String, String> namespaces) {
@@ -303,18 +352,14 @@ public final class XsCastHelper {
             case NUMERIC -> XdmCoercion.castToNumeric(item);
             case STRING, NORMALIZED_STRING, TOKEN, LANGUAGE, NMTOKEN, NAME, NCNAME, ID, IDREF, ENTITY ->
                     castToStringSubtype(item.stringValue(), targetType.localName());
-            case INTEGER, NON_POSITIVE_INTEGER, NEGATIVE_INTEGER, LONG, INT, SHORT, BYTE,
+            case INTEGER -> XdmCoercion.castAs(item, AtomicType.INTEGER);
+            case NON_POSITIVE_INTEGER, NEGATIVE_INTEGER, LONG, INT, SHORT, BYTE,
                  NON_NEGATIVE_INTEGER, UNSIGNED_LONG, UNSIGNED_INT, UNSIGNED_SHORT, UNSIGNED_BYTE, POSITIVE_INTEGER -> {
                 IntegerItem ii = XdmCoercion.castAs(item, AtomicType.INTEGER) instanceof IntegerItem intItem
                         ? intItem
                         : IntegerValue.of(item.asLong());
                 String local = targetType.localName();
                 validateIntegerRange(ii.asBigInteger(), local, item.stringValue());
-                if (targetType == AtomicItemType.INTEGER) {
-                    yield ii instanceof BigIntegerValue bv
-                            ? BigIntegerValue.of(bv.asBigInteger())
-                            : IntegerValue.of(ii.asLong());
-                }
                 yield ii instanceof BigIntegerValue bv
                         ? BigIntegerValue.of(bv.asBigInteger(), local)
                         : IntegerValue.of(ii.asLong(), local);

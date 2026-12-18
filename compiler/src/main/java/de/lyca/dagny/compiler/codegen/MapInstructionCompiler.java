@@ -286,6 +286,7 @@ final class MapInstructionCompiler {
                 cob.invokevirtual(cdForEachExecutionState, "advance", MethodTypeDesc.of(ConstantDescs.CD_boolean));
                 cob.ifeq(loopEnd);
 
+                cob.aload(1);
                 cob.aload(stateSlot);
                 cob.invokevirtual(cdForEachExecutionState, "position", MethodTypeDesc.of(ConstantDescs.CD_int));
                 cob.aload(stateSlot);
@@ -293,8 +294,8 @@ final class MapInstructionCompiler {
                 cob.aload(stateSlot);
                 cob.invokevirtual(cdForEachExecutionState, "currentItem", MethodTypeDesc.of(cdItem));
                 cob.invokestatic(ctx.cdHelper(), "pushIteration",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int, cdItem));
-                cob.invokestatic(ctx.cdHelper(), "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdController(), ConstantDescs.CD_int, ConstantDescs.CD_int, cdItem));
+                cob.aload(1).invokestatic(ctx.cdHelper(), "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdController()));
 
                 int savedStore = cob.allocateLocal(TypeKind.REFERENCE);
                 int savedNode = cob.allocateLocal(TypeKind.INT);
@@ -317,8 +318,8 @@ final class MapInstructionCompiler {
                 cob.iload(savedNode);
                 cob.istore(3);
 
-                cob.invokestatic(ctx.cdHelper(), "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
-                cob.invokestatic(ctx.cdHelper(), "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
+                cob.aload(1).invokestatic(ctx.cdHelper(), "popScope", MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdController()));
+                cob.aload(1).invokestatic(ctx.cdHelper(), "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdController()));
 
                 cob.goto_(loopStart);
                 cob.labelBinding(loopEnd);

@@ -150,7 +150,7 @@ final class FlowInstructionCompiler {
                     cob.astore(sortDataTypesSlot);
                 }
 
-                cob.aload(2); // store
+                cob.aload(1).aload(2); // controller, store
                 cob.iload(3); // contextNode
                 cob.aload(4); // select
                 AuxExprPatternBytecodeCompiler.emitCompiledXPathRef(cob, constantPool, feg, 0,
@@ -173,20 +173,11 @@ final class FlowInstructionCompiler {
                 cob.aload(sortDataTypesSlot);
 
                 cob.invokestatic(cdGroupingRuntime, "prepareForEachGroupResolved", MethodTypeDesc.of(
-                        cdGroupState,
-                        cdNodeStore,
-                        ConstantDescs.CD_int,
-                        ConstantDescs.CD_Object,
-                        ConstantDescs.CD_Object,
-                        ConstantDescs.CD_Object,
-                        ConstantDescs.CD_Object,
-                        ConstantDescs.CD_Object,
-                        ConstantDescs.CD_String,
-                        ConstantDescs.CD_String,
-                        ConstantDescs.CD_boolean,
-                        ConstantDescs.CD_Object.arrayType(),
-                        ConstantDescs.CD_String.arrayType(),
-                        ConstantDescs.CD_String.arrayType()
+                        cdGroupState, cdController, cdNodeStore, ConstantDescs.CD_int,
+                        ConstantDescs.CD_Object, ConstantDescs.CD_Object, ConstantDescs.CD_Object,
+                        ConstantDescs.CD_Object, ConstantDescs.CD_Object, ConstantDescs.CD_String,
+                        ConstantDescs.CD_String, ConstantDescs.CD_boolean, ConstantDescs.CD_Object.arrayType(),
+                        ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType()
                 ));
                 int stateSlot = cob.allocateLocal(TypeKind.REFERENCE);
                 int gSlot = cob.allocateLocal(TypeKind.INT);
@@ -236,18 +227,16 @@ final class FlowInstructionCompiler {
             clb.withMethodBody("forEachGroupBody_" + fegIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
                 constantPool.locationTable().enterMethod("forEachGroupBody_" + fegIdx);
                 constantPool.locationTable().emit(cob, feg, stylesheet);
-                cob.invokestatic(cdHelper, "enterFocusEstablished", MethodTypeDesc.of(ConstantDescs.CD_void));
-                cob.invokestatic(cdHelper, "enterTemplateRuleAbsent", MethodTypeDesc.of(ConstantDescs.CD_void));
-                cob.aload(1);
-                cob.invokevirtual(cdController, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
+                cob.aload(1).invokestatic(cdHelper, "enterFocusEstablished", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
+                cob.aload(1).invokestatic(cdHelper, "enterTemplateRuleAbsent", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
+                cob.aload(1).invokevirtual(cdController, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
                 emitInstructions(cob, thisClass, feg.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence,
                         cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap,
                         iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap,
                         namedTemplateMethodMap, stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager);
-                cob.aload(1);
-                cob.invokevirtual(cdController, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
-                cob.invokestatic(cdHelper, "exitTemplateRuleAbsent", MethodTypeDesc.of(ConstantDescs.CD_void));
-                cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                cob.aload(1).invokevirtual(cdController, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
+                cob.aload(1).invokestatic(cdHelper, "exitTemplateRuleAbsent", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
+                cob.aload(1).invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
                 constantPool.locationTable().exitMethod();
                 cob.return_();
             });
@@ -273,13 +262,12 @@ final class FlowInstructionCompiler {
             clb.withMethodBody("iterate_" + iterIdx, forEachType, ClassFile.ACC_PUBLIC, cob -> {
                 constantPool.locationTable().enterMethod("iterate_" + iterIdx);
                 constantPool.locationTable().emit(cob, iter, stylesheet);
-                cob.invokestatic(cdHelper, "pushIterateScope", MethodTypeDesc.of(ConstantDescs.CD_void));
+                cob.aload(1).invokestatic(cdHelper, "pushIterateScope", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
 
                 for (ParamInstruction param : iter.params()) {
                     constantPool.locationTable().emit(cob, param, stylesheet);
                     if (param.select() != null || param.selectAst() != null) {
-                        cob.aload(2); // store
-                        cob.iload(3); // contextNode
+                        cob.aload(1).aload(2).iload(3); // controller, store, contextNode
                         if (param.slotIndex() >= 0) {
                             cob.loadConstant(param.slotIndex());
                         }
@@ -289,16 +277,16 @@ final class FlowInstructionCompiler {
                         if (param.slotIndex() >= 0) {
                             if (param.asType() != null) {
                                 XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, param.asType(), constantPool);
-                                cob.invokestatic(cdHelper, "bindIterateParam", MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode, MethodDescriptors.CD_SEQUENCE_TYPE));
+                                cob.invokestatic(cdHelper, "bindIterateParam", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode, MethodDescriptors.CD_SEQUENCE_TYPE));
                             } else {
-                                cob.invokestatic(cdHelper, "bindIterateParam", MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode));
+                                cob.invokestatic(cdHelper, "bindIterateParam", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode));
                             }
                         } else {
                             if (param.asType() != null) {
                                 XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, param.asType(), constantPool);
-                                cob.invokestatic(cdHelper, "bindIterateParam", MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode, MethodDescriptors.CD_SEQUENCE_TYPE));
+                                cob.invokestatic(cdHelper, "bindIterateParam", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode, MethodDescriptors.CD_SEQUENCE_TYPE));
                             } else {
-                                cob.invokestatic(cdHelper, "bindIterateParam", MethodTypeDesc.of(ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode));
+                                cob.invokestatic(cdHelper, "bindIterateParam", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXPathNode));
                             }
                         }
                     } else {
@@ -307,6 +295,7 @@ final class FlowInstructionCompiler {
                             if (child instanceof LiteralText lt) sb.append(lt.text());
                             else if (child instanceof TextInstruction ti) sb.append(ti.text());
                         }
+                        cob.aload(1);
                         if (param.slotIndex() >= 0) {
                             cob.loadConstant(param.slotIndex());
                         }
@@ -319,16 +308,16 @@ final class FlowInstructionCompiler {
                         if (param.slotIndex() >= 0) {
                             if (param.asType() != null) {
                                 XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, param.asType(), constantPool);
-                                cob.invokestatic(cdHelper, "bindIterateParamLiteral", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, MethodDescriptors.CD_SEQUENCE_TYPE));
+                                cob.invokestatic(cdHelper, "bindIterateParamLiteral", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, MethodDescriptors.CD_SEQUENCE_TYPE));
                             } else {
-                                cob.invokestatic(cdHelper, "bindIterateParamLiteral", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                                cob.invokestatic(cdHelper, "bindIterateParamLiteral", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
                             }
                         } else {
                             if (param.asType() != null) {
                                 XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, param.asType(), constantPool);
-                                cob.invokestatic(cdHelper, "bindIterateParamLiteral", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, MethodDescriptors.CD_SEQUENCE_TYPE));
+                                cob.invokestatic(cdHelper, "bindIterateParamLiteral", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_String, ConstantDescs.CD_String, MethodDescriptors.CD_SEQUENCE_TYPE));
                             } else {
-                                cob.invokestatic(cdHelper, "bindIterateParamLiteral", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                                cob.invokestatic(cdHelper, "bindIterateParamLiteral", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_String, ConstantDescs.CD_String));
                             }
                         }
                     }
@@ -354,15 +343,13 @@ final class FlowInstructionCompiler {
                             ConstantDescs.CD_void,
                             cdCompiledStylesheet, cdController, ConstantDescs.CD_int, ConstantDescs.CD_Object, cdXmlSerializer, ConstantDescs.CD_boolean
                     ));
-                    cob.invokestatic(cdHelper, "popIterateScope", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.aload(1).invokestatic(cdHelper, "popIterateScope", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
                     cob.return_();
 
                     cob.labelBinding(lNonStreamingIter);
                 }
-                cob.aload(2); // store
-                cob.iload(3); // contextNode
-                cob.aload(4); // select
-                cob.invokestatic(cdHelper, "prepareIterate", MethodTypeDesc.of(cdIterateExecutionState, cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
+                cob.aload(1).aload(2).iload(3).aload(4); // controller, store, contextNode, select
+                cob.invokestatic(cdHelper, "prepareIterate", MethodTypeDesc.of(cdIterateExecutionState, cdController, cdNodeStore, ConstantDescs.CD_int, cdXPathNode));
                 cob.astore(6); // IterateExecutionState in slot 6
 
                 Label loopCheck = cob.newLabel();
@@ -373,26 +360,22 @@ final class FlowInstructionCompiler {
                 cob.goto_(loopCheck);
 
                 cob.labelBinding(loopBody);
-                cob.aload(6);
-                cob.invokevirtual(cdIterateExecutionState, "position", MethodTypeDesc.of(ConstantDescs.CD_int));
-                cob.aload(6);
-                cob.invokevirtual(cdIterateExecutionState, "size", MethodTypeDesc.of(ConstantDescs.CD_int));
-                cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int));
+                cob.aload(1);
+                cob.aload(6).invokevirtual(cdIterateExecutionState, "position", MethodTypeDesc.of(ConstantDescs.CD_int));
+                cob.aload(6).invokevirtual(cdIterateExecutionState, "size", MethodTypeDesc.of(ConstantDescs.CD_int));
+                cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_int, ConstantDescs.CD_int));
 
-                cob.aload(0); // this
-                cob.aload(1); // controller
-                cob.aload(2); // store
-                cob.aload(6); // state
-                cob.invokevirtual(cdIterateExecutionState, "currentContextNode", MethodTypeDesc.of(ConstantDescs.CD_int));
+                cob.aload(0).aload(1).aload(2); // this, controller, store
+                cob.aload(6).invokevirtual(cdIterateExecutionState, "currentContextNode", MethodTypeDesc.of(ConstantDescs.CD_int));
                 cob.aload(5); // serializer
                 cob.invokevirtual(thisClass, "iterateBody_" + iterIdx, templateType);
 
-                cob.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
+                cob.aload(1).invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
 
-                cob.invokestatic(cdHelper, "isIterateBreak", MethodTypeDesc.of(ConstantDescs.CD_boolean));
+                cob.aload(1).invokestatic(cdHelper, "isIterateBreak", MethodTypeDesc.of(ConstantDescs.CD_boolean, cdController));
                 cob.ifne(loopBreak);
 
-                cob.invokestatic(cdHelper, "advanceIterateParams", MethodTypeDesc.of(ConstantDescs.CD_void));
+                cob.aload(1).invokestatic(cdHelper, "advanceIterateParams", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
 
                 cob.labelBinding(loopCheck);
                 cob.aload(6); // state
@@ -403,22 +386,17 @@ final class FlowInstructionCompiler {
                 cob.invokevirtual(cdIterateExecutionState, "close", MethodTypeDesc.of(ConstantDescs.CD_void));
 
                 if (iter.onCompletion() != null) {
-                    cob.aload(0); // this
-                    cob.aload(1); // controller
-                    cob.aload(2); // store
-                    cob.loadConstant(-1); // context item is undefined in on-completion
-                    cob.aload(5); // serializer
+                    cob.aload(0).aload(1).aload(2).loadConstant(-1).aload(5);
                     cob.invokevirtual(thisClass, "iterateOnCompletion_" + iterIdx, templateType);
                 }
                 cob.goto_(loopEnd);
 
                 cob.labelBinding(loopBreak);
-                cob.aload(6); // state
-                cob.invokevirtual(cdIterateExecutionState, "close", MethodTypeDesc.of(ConstantDescs.CD_void));
-                cob.invokestatic(cdHelper, "clearIterateBreak", MethodTypeDesc.of(ConstantDescs.CD_void));
+                cob.aload(6).invokevirtual(cdIterateExecutionState, "close", MethodTypeDesc.of(ConstantDescs.CD_void));
+                cob.aload(1).invokestatic(cdHelper, "clearIterateBreak", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
 
                 cob.labelBinding(loopEnd);
-                cob.invokestatic(cdHelper, "popIterateScope", MethodTypeDesc.of(ConstantDescs.CD_void));
+                cob.aload(1).invokestatic(cdHelper, "popIterateScope", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
                 constantPool.locationTable().exitMethod();
                 cob.return_();
             });
@@ -435,15 +413,15 @@ final class FlowInstructionCompiler {
                     cob.return_();
                 });
                 clb.withMethodBody("iterateBody_" + iterIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
-                    cob.invokestatic(cdHelper, "enterIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.aload(1).invokestatic(cdHelper, "enterIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
                     cob.trying(tryBlock -> {
                         tryBlock.aload(0).aload(1).aload(2).iload(3).aload(4);
                         tryBlock.invokevirtual(thisClass, "iterateBodyRaw_" + iterIdx, templateType);
-                        tryBlock.invokestatic(cdHelper, "exitIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        tryBlock.aload(1).invokestatic(cdHelper, "exitIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
                     }, catches -> catches.catchingAll(catchBlock -> {
                         int exSlot = catchBlock.allocateLocal(TypeKind.REFERENCE);
                         catchBlock.astore(exSlot);
-                        catchBlock.invokestatic(cdHelper, "exitIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        catchBlock.aload(1).invokestatic(cdHelper, "exitIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
                         catchBlock.aload(exSlot);
                         catchBlock.athrow();
                     }));
@@ -453,12 +431,12 @@ final class FlowInstructionCompiler {
                 clb.withMethodBody("iterateBody_" + iterIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
                     constantPool.locationTable().enterMethod("iterateBody_" + iterIdx);
                     constantPool.locationTable().emit(cob, iter, stylesheet);
-                    cob.invokestatic(cdHelper, "enterIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.aload(1).invokestatic(cdHelper, "enterIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
                     emitInstructions(cob, thisClass, iter.body(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence,
                             cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap,
                             iterateIndexMap, analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap,
                             namedTemplateMethodMap, stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager);
-                    cob.invokestatic(cdHelper, "exitIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.aload(1).invokestatic(cdHelper, "exitIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
                     constantPool.locationTable().exitMethod();
                     cob.return_();
                 });
@@ -468,11 +446,10 @@ final class FlowInstructionCompiler {
                 clb.withMethodBody("iterateOnCompletion_" + iterIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
                     constantPool.locationTable().enterMethod("iterateOnCompletion_" + iterIdx);
                     constantPool.locationTable().emit(cob, iter.onCompletion(), stylesheet);
-                    cob.invokestatic(cdHelper, "enterIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    cob.iconst_0();
-                    cob.iconst_0();
-                    cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int));
+                    cob.aload(1).invokestatic(cdHelper, "enterIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
+                    cob.aload(1).invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
+                    cob.aload(1).iconst_0().iconst_0();
+                    cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_int, ConstantDescs.CD_int));
                     if (iter.onCompletion().select() != null || iter.onCompletion().selectAst() != null) {
                         cob.aload(2); // store
                         cob.iload(3); // contextNode
@@ -489,9 +466,9 @@ final class FlowInstructionCompiler {
                                 sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(),
                                 ctx.mergeIndexMap(), chunkManager);
                     }
-                    cob.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    cob.invokestatic(cdHelper, "exitIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.aload(1).invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
+                    cob.aload(1).invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
+                    cob.aload(1).invokestatic(cdHelper, "exitIterateBody", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
                     constantPool.locationTable().exitMethod();
                     cob.return_();
                 });
@@ -576,11 +553,8 @@ final class FlowInstructionCompiler {
                 cob.invokevirtual(cdSegment, "synthId", MethodTypeDesc.of(ConstantDescs.CD_int));
                 cob.istore(12); // synthId in slot 12
 
-                cob.iload(10);
-                cob.iconst_1();
-                cob.iadd();
-                cob.iload(9);
-                cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int));
+                cob.aload(1).iload(10).iconst_1().iadd().iload(9);
+                cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_int, ConstantDescs.CD_int));
 
                 cob.aload(1);
                 cob.invokevirtual(cdController, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
@@ -618,9 +592,8 @@ final class FlowInstructionCompiler {
 
                 cob.labelBinding(endBranch);
                 cob.invokestatic(cdHelper, "popRegexGroups", MethodTypeDesc.of(ConstantDescs.CD_void));
-                cob.aload(1);
-                cob.invokevirtual(cdController, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
-                cob.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
+                cob.aload(1).invokevirtual(cdController, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
+                cob.aload(1).invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
 
                 cob.iinc(10, 1); // s++
 
@@ -775,15 +748,13 @@ final class FlowInstructionCompiler {
             clb.withMethodBody("mergeAction_" + miIdx, templateType, ClassFile.ACC_PUBLIC, cob -> {
                 constantPool.locationTable().enterMethod("mergeAction_" + miIdx);
                 constantPool.locationTable().emit(cob, mi, stylesheet);
-                cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
-                cob.aload(1);
-                cob.invokevirtual(cdController, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
+                cob.aload(1).invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
+                cob.aload(1).invokevirtual(cdController, "pushScope", MethodTypeDesc.of(ConstantDescs.CD_void));
                 emitInstructions(cob, thisClass, mi.actionChildren(), cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet,
                         forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap, analyzeStringType,
                         sourceDocumentIndexMap, namedTemplateMethodMap, stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager);
-                cob.aload(1);
-                cob.invokevirtual(cdController, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
-                cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                cob.aload(1).invokevirtual(cdController, "popScope", MethodTypeDesc.of(ConstantDescs.CD_void));
+                cob.aload(1).invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
                 constantPool.locationTable().exitMethod();
                 cob.return_();
             });

@@ -274,6 +274,11 @@ final class XPathFastPathCompiler {
         return true;
     }
 
+    static String[] extractSimpleAttributeSpec(XPathNode node) {
+        SimpleStep step = extractSimpleStep(node);
+        return (step != null && step.axis() == Axis.ATTRIBUTE) ? new String[] { step.uri(), step.local() } : null;
+    }
+
     private static SimpleStep extractSimpleStep(XPathNode node) {
         StepExpr step = null;
         if (node instanceof StepExpr s) {

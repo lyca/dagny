@@ -278,7 +278,8 @@ public final class Controller {
         }
         NamePool sourcePool = store.getNamePool();
         NamePool targetPool = baseNamePool();
-        if (sourcePool == null || targetPool == null || sourcePool == targetPool || sourcePool.isDescendantOf(targetPool)) {
+        if (sourcePool == null || targetPool == null || sourcePool == targetPool
+                || sourcePool.getParent() == targetPool || sourcePool.isDescendantOf(targetPool)) {
             return fp;
         }
         FingerprintRemappingTable table = this.lastRemapTable;

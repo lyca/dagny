@@ -347,7 +347,11 @@ final class AuxExprPatternBytecodeCompiler {
         }
         int idx = pool != null ? pool.compiledXPathIndex(key, slot) : -1;
         if (idx >= 0) {
-            AstConstantBytecodeHelper.emitLoadConstant(cob, pool.registerObject(new CompiledXPathRef(idx, fallbackAst)), ConstantDescs.CD_Object);
+            String[] attr = XPathFastPathCompiler.extractSimpleAttributeSpec(fallbackAst);
+            CompiledXPathRef ref = attr != null
+                    ? new CompiledXPathRef(idx, fallbackAst, attr[0], attr[1], pool.resolveFingerprint(attr[0], attr[1]))
+                    : new CompiledXPathRef(idx, fallbackAst);
+            AstConstantBytecodeHelper.emitLoadConstant(cob, pool.registerObject(ref), ConstantDescs.CD_Object);
         } else {
             AstConstantBytecodeHelper.emitXPathNode(cob, pool, fallbackAst, cdXPathNode);
         }

@@ -10,12 +10,16 @@ import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.TypeError;
 import de.lyca.dagny.runtime.fn.BuiltInFunctions;
 import de.lyca.dagny.runtime.fn.regex.XPathRegexCache;
+import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
 import de.lyca.dagny.runtime.transform.CompiledBodyRef;
+import de.lyca.dagny.runtime.transform.CompiledXPathRef;
 import de.lyca.dagny.runtime.transform.Controller;
 import de.lyca.dagny.runtime.transform.StableIntSort;
 import de.lyca.dagny.runtime.transform.TransformComparisonHelper;
+import de.lyca.dagny.runtime.transform.TransformFastPathHelper;
 import de.lyca.dagny.runtime.transform.TransformRuntime;
+import de.lyca.dagny.runtime.transform.TransientNodeRegistry;
 import de.lyca.dagny.runtime.transform.XdmKeyEquality;
 import de.lyca.dagny.runtime.transform.XdmOrderComparator;
 import de.lyca.dagny.runtime.xdm.AtomicItem;
@@ -27,11 +31,13 @@ import de.lyca.dagny.runtime.xdm.NumericOperations;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.SequenceIterator;
 import de.lyca.dagny.runtime.xdm.StringValue;
+import de.lyca.dagny.runtime.xdm.UntypedAtomic;
 import de.lyca.dagny.runtime.xdm.XdmCoercion;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -164,6 +170,27 @@ public final class GroupingRuntime {
     }
 
     public static GroupExecutionState prepareForEachGroupResolved(
+            Controller controller,
+            NodeStore store,
+            int contextNode,
+            Object selectAst,
+            Object groupByAst,
+            Object groupAdjacentAst,
+            Object groupStartingWithAst,
+            Object groupEndingWithAst,
+            String collationUri,
+            String defaultCollation,
+            boolean composite,
+            Object[] sortSelectAsts,
+            String[] sortOrders,
+            String[] sortDataTypes
+    ) {
+        return doPrepareForEachGroup(controller, store, contextNode, selectAst, groupByAst,
+                groupAdjacentAst, groupStartingWithAst, groupEndingWithAst, collationUri, defaultCollation,
+                composite, sortSelectAsts, sortOrders, sortDataTypes, false);
+    }
+
+    public static GroupExecutionState prepareForEachGroupResolved(
             NodeStore store,
             int contextNode,
             Object selectAst,
@@ -245,34 +272,39 @@ public final class GroupingRuntime {
         List<GroupRecord> groupList;
 
         if (groupByAst != null) {
-            GroupingKeyIndex index = new GroupingKeyIndex(collation);
-            for (int i = 0; i < nodes.length; i++) {
-                int nodeId = nodes[i];
-                Sequence keySeq = controller != null
-                        ? controller.evalSequenceWithFocus(store, nodeId, i + 1, nodes.length, groupByAst)
-                        : Sequence.empty();
-                if (composite) {
-                    Sequence atomized = keySeq instanceof AtomicItem ? keySeq : XdmCoercion.atomize(keySeq);
-                    index.findOrCreateComposite(atomized).nodes().add(nodeId);
-                } else if (keySeq instanceof AtomicItem ai) {
-                    index.findOrCreateSingle(ai).nodes().add(nodeId);
-                } else {
-                    Sequence atomized = XdmCoercion.atomize(keySeq);
-                    if (atomized instanceof AtomicItem ai) {
+            if (groupByAst instanceof CompiledXPathRef ref && ref.isSimpleAttribute() && !composite && store != null
+                    && !hasAnySynthetic(nodes)) {
+                groupList = groupByDirectAttribute(controller, store, nodes, ref, collation);
+            } else {
+                GroupingKeyIndex index = new GroupingKeyIndex(collation);
+                for (int i = 0; i < nodes.length; i++) {
+                    int nodeId = nodes[i];
+                    Sequence keySeq = controller != null
+                            ? controller.evalSequenceWithFocus(store, nodeId, i + 1, nodes.length, groupByAst)
+                            : Sequence.empty();
+                    if (composite) {
+                        Sequence atomized = keySeq instanceof AtomicItem ? keySeq : XdmCoercion.atomize(keySeq);
+                        index.findOrCreateComposite(atomized).nodes().add(nodeId);
+                    } else if (keySeq instanceof AtomicItem ai) {
                         index.findOrCreateSingle(ai).nodes().add(nodeId);
-                    } else if (!atomized.isEmpty()) {
-                        if (atomized.size() == 1) {
-                            index.findOrCreateSingle(atomized.head()).nodes().add(nodeId);
-                        } else {
-                            SequenceIterator it = atomized.iterate();
-                            while (it.hasNext()) {
-                                index.findOrCreateSingle(it.next()).nodes().add(nodeId);
+                    } else {
+                        Sequence atomized = XdmCoercion.atomize(keySeq);
+                        if (atomized instanceof AtomicItem ai) {
+                            index.findOrCreateSingle(ai).nodes().add(nodeId);
+                        } else if (!atomized.isEmpty()) {
+                            if (atomized.size() == 1) {
+                                index.findOrCreateSingle(atomized.head()).nodes().add(nodeId);
+                            } else {
+                                SequenceIterator it = atomized.iterate();
+                                while (it.hasNext()) {
+                                    index.findOrCreateSingle(it.next()).nodes().add(nodeId);
+                                }
                             }
                         }
                     }
                 }
+                groupList = index.groups();
             }
-            groupList = index.groups();
         } else if (groupAdjacentAst != null) {
             groupList = GroupingGatherers.groupAdjacent(nodes, controller, store, groupAdjacentAst, collation, composite);
         } else if (groupStartingWithAst != null) {
@@ -521,6 +553,55 @@ public final class GroupingRuntime {
         }
 
         return segments;
+    }
+
+    private static boolean hasAnySynthetic(int[] nodes) {
+        for (int id : nodes) {
+            if (id < 0 || TransientNodeRegistry.isSyntheticId(id)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static List<GroupRecord> groupByDirectAttribute(
+            Controller controller, NodeStore store, int[] nodes, CompiledXPathRef ref, Collation collation) {
+        int fp = TransformFastPathHelper.resolveFingerprint(controller, store, ref.attrUri(), ref.attrLocal(), ref.attrPreResolvedFp());
+        if (fp < 0) {
+            return List.of();
+        }
+        if (collation == CodepointCollation.INSTANCE) {
+            HashMap<String, GroupRecord> byKey = new HashMap<>(64);
+            List<GroupRecord> ordered = new ArrayList<>(64);
+            for (int nodeId : nodes) {
+                if (store.getNodeKind(nodeId) != NodeKind.ELEMENT) {
+                    continue;
+                }
+                int attr = TransformFastPathHelper.findAttributeByFingerprint(store, nodeId, fp);
+                if (attr != NodeStore.NULL_NODE) {
+                    String val = store.getStringValue(attr);
+                    GroupRecord rec = byKey.get(val);
+                    if (rec == null) {
+                        rec = new GroupRecord(UntypedAtomic.of(val), new IntNodeList(4));
+                        byKey.put(val, rec);
+                        ordered.add(rec);
+                    }
+                    rec.nodes().add(nodeId);
+                }
+            }
+            return ordered;
+        }
+        GroupingKeyIndex index = new GroupingKeyIndex(collation);
+        for (int nodeId : nodes) {
+            if (store.getNodeKind(nodeId) != NodeKind.ELEMENT) {
+                continue;
+            }
+            int attr = TransformFastPathHelper.findAttributeByFingerprint(store, nodeId, fp);
+            if (attr != NodeStore.NULL_NODE) {
+                index.findOrCreateSingle(UntypedAtomic.of(store.getStringValue(attr))).nodes().add(nodeId);
+            }
+        }
+        return index.groups();
     }
 
     static boolean groupingKeysMatch(Sequence k1, Sequence k2, Collation collation) {

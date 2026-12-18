@@ -193,7 +193,7 @@ final class ChooseInstructionCompiler {
         cob.invokevirtual(ctx.thisClass(), nextChunkName, ctx.templateType());
 
         if (InstructionChunker.hasBreak(chooseInst)) {
-            cob.invokestatic(ctx.cdHelper(), "isIterateBreak", MethodTypeDesc.of(ConstantDescs.CD_boolean));
+            cob.aload(1).invokestatic(ctx.cdHelper(), "isIterateBreak", MethodTypeDesc.of(ConstantDescs.CD_boolean, MethodDescriptors.CD_CONTROLLER));
             Label cont = cob.newLabel();
             cob.ifeq(cont);
             cob.return_();

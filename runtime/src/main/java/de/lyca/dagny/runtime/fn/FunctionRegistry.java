@@ -299,6 +299,31 @@ public final class FunctionRegistry {
         register(MAP_URI, "find", 2, args -> BuiltInFunctions.mapFind(args[0], args[1]));
         register(MAP_URI, "for-each", 2, args -> BuiltInFunctions.mapForEach(args[0], args[1]));
 
+        // XML Schema 1-arg constructor functions (pre-registered to avoid per-call lookup & lambda allocation)
+        for (AtomicItemType ait : AtomicItemType.values()) {
+            if (ait == AtomicItemType.ANY_ATOMIC_TYPE || ait == AtomicItemType.NOTATION) {
+                continue;
+            }
+            String local = ait.localName();
+            if (ait == AtomicItemType.QNAME) {
+                register(XS_URI, local, 1, args -> {
+                    Controller ctrl = Controller.current();
+                    Map<String, String> ns = ctrl != null ? ctrl.stylesheetNamespaces() : null;
+                    return XsCastHelper.castSequence(args[0], de.lyca.dagny.runtime.xdm.AtomicType.QNAME, true, ns);
+                });
+            } else {
+                de.lyca.dagny.runtime.xdm.AtomicType prim = XsCastHelper.toPrimitiveAtomicType(local);
+                if (prim != null) {
+                    register(XS_URI, local, 1, args -> XsCastHelper.castSequence(args[0], prim, true, null));
+                } else {
+                    register(XS_URI, local, 1, args -> XsCastHelper.castSequence(args[0], ait, true, null));
+                }
+            }
+        }
+        register(XS_URI, "NMTOKENS", 1, args -> XsCastHelper.constructListType(args[0], "NMTOKENS"));
+        register(XS_URI, "IDREFS", 1, args -> XsCastHelper.constructListType(args[0], "IDREFS"));
+        register(XS_URI, "ENTITIES", 1, args -> XsCastHelper.constructListType(args[0], "ENTITIES"));
+
         // Accumulator functions
         register(FN_URI, "accumulator-before", 1, args -> {
             throw new de.lyca.dagny.runtime.error.DynamicError("XPDY0002", "Context item is absent for accumulator-before()");

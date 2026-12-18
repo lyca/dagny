@@ -140,6 +140,7 @@ public final class NamePool {
     private final int parentPrefixBound;
     private final int parentLocalNameBound;
     private final int parentDynamicBound;
+    private FrozenNamePool parentFrozenSnapshot;
 
     private volatile Map<String, Integer> uriToCode;
     private final AtomicInteger nextUriCode;
@@ -200,6 +201,7 @@ public final class NamePool {
     private NamePool(NamePool parent, boolean unshared) {
         Objects.requireNonNull(parent, "parent must not be null");
         this.parent = parent;
+        this.parentFrozenSnapshot = parent.frozenSnapshot;
         this.unshared = unshared;
         this.allocationLock = unshared ? null : new ReentrantLock();
         this.parentUriBound = parent.uriBound();
@@ -240,7 +242,14 @@ public final class NamePool {
         if (ancestor == null) {
             return false;
         }
-        for (NamePool cur = this; cur != null; cur = cur.parent) {
+        if (this == ancestor || this.parent == ancestor) {
+            return true;
+        }
+        NamePool cur = this.parent;
+        if (cur == null) {
+            return false;
+        }
+        for (cur = cur.parent; cur != null; cur = cur.parent) {
             if (cur == ancestor) {
                 return true;
             }
@@ -269,6 +278,7 @@ public final class NamePool {
             }
             this.frozenSnapshot = FrozenNamePool.from(this);
             this.parent = null;
+            this.parentFrozenSnapshot = null;
             this.uriToCode = null;
             this.prefixToCode = null;
             this.localNameToCode = null;
@@ -743,6 +753,10 @@ public final class NamePool {
             return snap.getEntry(nameCode);
         }
         if (nameCode < parentDynamicBound) {
+            FrozenNamePool pSnap = this.parentFrozenSnapshot;
+            if (pSnap != null) {
+                return pSnap.getEntry(nameCode);
+            }
             NamePool p = this.parent;
             return p != null ? p.getEntry(nameCode) : null;
         }
