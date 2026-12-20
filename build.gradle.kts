@@ -75,12 +75,12 @@ val jacocoAggregatedVerification = tasks.register<JacocoCoverageVerification>("j
             limit {
                 counter = "LINE"
                 value = "COVEREDRATIO"
-                minimum = "0.70".toBigDecimal()
+                minimum = "0.78".toBigDecimal()
             }
             limit {
                 counter = "BRANCH"
                 value = "COVEREDRATIO"
-                minimum = "0.50".toBigDecimal()
+                minimum = "0.58".toBigDecimal()
             }
         }
     }
