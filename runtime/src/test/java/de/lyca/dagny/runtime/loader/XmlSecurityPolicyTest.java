@@ -449,4 +449,24 @@ class XmlSecurityPolicyTest {
             }
         }
     }
+
+    @Test
+    @DisplayName("WoodstoxFactoryCache isolates per-reader SymbolTable while preserving xml:/xmlns: and DTD ID handling")
+    void testWoodstoxFactoryCacheIsolatedSymbolTableAndXmlPrefixes() throws Exception {
+        XMLInputFactory2 factory = WoodstoxFactoryCache.forTree(XmlSecurityPolicy.DEFAULT);
+        for (int i = 0; i < 64; i++) {
+            String xml = "<!DOCTYPE root [ <!ATTLIST item id ID #IMPLIED> ]>"
+                    + "<root xmlns:p=\"urn:test:" + i + "\" xml:lang=\"en\" xml:space=\"preserve\">"
+                    + "<item id=\"k" + i + "\"/><p:dyn_" + i + ">  keep  </p:dyn_" + i + "></root>";
+            FlatNodeStore store = new XmlTreeLoader().load(new StringReader(xml));
+            int root = store.getFirstChild(store.getDocumentNode());
+            int item = store.getFirstChild(root);
+            int child = store.getNextSibling(item);
+            assertThat(store.getLocalName(child)).isEqualTo("dyn_" + i);
+            assertThat(store.getUri(child)).isEqualTo("urn:test:" + i);
+            assertThat(store.getStringValue(child)).isEqualTo("  keep  ");
+        }
+        assertThat(factory.getProperty(XMLInputFactory2.P_INTERN_NAMES)).isEqualTo(Boolean.TRUE);
+        assertThat(factory.getProperty(XMLInputFactory2.P_INTERN_NS_URIS)).isEqualTo(Boolean.TRUE);
+    }
 }

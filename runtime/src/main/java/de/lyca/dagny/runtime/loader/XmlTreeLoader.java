@@ -126,8 +126,8 @@ public final class XmlTreeLoader {
         if (estimatedBytes <= 0L) {
             return new FlatNodeStoreBuilder(namePool);
         }
-        int initNodes = (int) Math.min(1_048_576L, Math.max(256L, estimatedBytes / 16L));
-        int initChars = (int) Math.min(16_777_216L, Math.max(1024L, (estimatedBytes * 2L) / 3L));
+        int initNodes = (int) Math.min(1_048_576L, Math.max(64L, estimatedBytes / 16L));
+        int initChars = (int) Math.min(16_777_216L, Math.max(256L, (estimatedBytes * 2L) / 3L));
         return new FlatNodeStoreBuilder(namePool, initNodes, initChars);
     }
 
@@ -262,7 +262,7 @@ public final class XmlTreeLoader {
             }
             builder.startDocument();
 
-            byte[] contextStack = new byte[64];
+            byte[] contextStack = new byte[16];
             int contextDepth = 0;
             StringBuilder textBuffer = null;
             int textLine = -1;

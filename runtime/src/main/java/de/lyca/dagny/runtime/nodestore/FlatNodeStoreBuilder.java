@@ -13,10 +13,10 @@ import java.util.Objects;
  */
 public final class FlatNodeStoreBuilder implements NodeStoreBuilder {
 
-    private static final int INITIAL_CAPACITY = 256;
-    private static final int INITIAL_TEXT_CAPACITY = 1024;
-    private static final int INITIAL_STACK_CAPACITY = 64;
-    private static final int INITIAL_NS_CAPACITY = 32;
+    private static final int INITIAL_CAPACITY = 64;
+    private static final int INITIAL_TEXT_CAPACITY = 256;
+    private static final int INITIAL_STACK_CAPACITY = 16;
+    private static final int INITIAL_NS_CAPACITY = 8;
 
     final NamePool namePool;
     BitSet cdataNodes;

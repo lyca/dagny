@@ -12,7 +12,6 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -135,8 +134,7 @@ class NamePoolTest {
         NamePool pool = new NamePool();
         Field field = NamePool.class.getDeclaredField("nextLocalNameCode");
         field.setAccessible(true);
-        AtomicInteger counter = (AtomicInteger) field.get(pool);
-        counter.set(NamePool.MAX_LOCAL_NAME_CODE + 1);
+        field.setInt(pool, NamePool.MAX_LOCAL_NAME_CODE + 1);
 
         assertThatThrownBy(() -> pool.allocateLocalNameCode("overflowElem"))
                 .isInstanceOf(IllegalStateException.class)
@@ -148,8 +146,7 @@ class NamePoolTest {
         NamePool pool = new NamePool();
         Field field = NamePool.class.getDeclaredField("nextUriCode");
         field.setAccessible(true);
-        AtomicInteger counter = (AtomicInteger) field.get(pool);
-        counter.set(NamePool.MAX_URI_CODE + 1);
+        field.setInt(pool, NamePool.MAX_URI_CODE + 1);
 
         assertThatThrownBy(() -> pool.allocateUriCode("http://overflow.org"))
                 .isInstanceOf(IllegalStateException.class)
@@ -161,8 +158,7 @@ class NamePoolTest {
         NamePool pool = new NamePool();
         Field field = NamePool.class.getDeclaredField("nextPrefixCode");
         field.setAccessible(true);
-        AtomicInteger counter = (AtomicInteger) field.get(pool);
-        counter.set(NamePool.MAX_PREFIX_CODE + 1);
+        field.setInt(pool, NamePool.MAX_PREFIX_CODE + 1);
 
         assertThatThrownBy(() -> pool.allocatePrefixCode("overflowPrefix"))
                 .isInstanceOf(IllegalStateException.class)
@@ -174,8 +170,7 @@ class NamePoolTest {
         NamePool pool = new NamePool();
         Field fieldUri = NamePool.class.getDeclaredField("nextUriCode");
         fieldUri.setAccessible(true);
-        AtomicInteger uriCounter = (AtomicInteger) fieldUri.get(pool);
-        uriCounter.set(NamePool.MAX_URI_CODE + 1);
+        fieldUri.setInt(pool, NamePool.MAX_URI_CODE + 1);
 
         assertThatThrownBy(() -> pool.getFingerprint("http://overflow-uri.org", "normalName"))
                 .isInstanceOf(IllegalStateException.class)
@@ -392,5 +387,27 @@ class NamePoolTest {
         assertThat(table.remap(source.getFingerprint(srcMatched))).isEqualTo(expectedFp);
         assertThat(table.remap(source.getFingerprint(srcUnmatched))).isEqualTo(-1);
         assertThat(table.remap(-1)).isEqualTo(-1);
+    }
+
+    @Test
+    void testTransformOverlayGrowsBeyondSmallInitialCapacityWithoutMutatingFrozenParent() {
+        NamePool base = new NamePool().createChildPool();
+        int staticCode = base.allocate("root");
+        base.freeze();
+
+        NamePool overlay = base.createTransformOverlay();
+        int[] codes = new int[96];
+        for (int i = 0; i < codes.length; i++) {
+            codes[i] = overlay.allocate("ovp" + (i % 12), "urn:ovdyn:" + (i % 12), "overlay_dyn_" + i);
+        }
+
+        assertThat(overlay.getLocalName(staticCode)).isEqualTo("root");
+        for (int i = 0; i < codes.length; i++) {
+            assertThat(overlay.getLocalName(codes[i])).isEqualTo("overlay_dyn_" + i);
+            assertThat(overlay.getPrefix(codes[i])).isEqualTo("ovp" + (i % 12));
+            assertThat(overlay.getUri(codes[i])).isEqualTo("urn:ovdyn:" + (i % 12));
+            assertThat(overlay.allocate("ovp" + (i % 12), "urn:ovdyn:" + (i % 12), "overlay_dyn_" + i)).isEqualTo(codes[i]);
+            assertThat(base.findLocalNameCode("overlay_dyn_" + i)).isEqualTo(-1);
+        }
     }
 }

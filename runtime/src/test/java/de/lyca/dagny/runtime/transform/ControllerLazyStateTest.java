@@ -77,8 +77,16 @@ class ControllerLazyStateTest {
         c.setAttachment("stylesheet", dummyStylesheet);
         assertThat(c.<Object>getAttachment("stylesheet")).isSameAs(dummyStylesheet);
 
-        // Verify aux holder is still null
+        // Verify aux holder and dynamicContext are still null
         assertThat(getField(c, "aux")).isNull();
+        assertThat(getField(c, "dynamicContext")).isNull();
+
+        // Lazy dynamicContext materializes once and stays fixed for the transform
+        java.time.OffsetDateTime firstTs = c.currentDateTime();
+        assertThat(getField(c, "dynamicContext")).isNotNull();
+        assertThat(c.currentDateTime()).isSameAs(firstTs);
+        assertThat(c.dynamicContext().currentDateTime()).isSameAs(firstTs);
+        assertThat(c.implicitTimezone()).isEqualTo(firstTs.getOffset());
 
         // Verify all lazy stacks/arrays in ControllerExecutionStacks are still null
         ControllerExecutionStacks stacks = c.stacks();

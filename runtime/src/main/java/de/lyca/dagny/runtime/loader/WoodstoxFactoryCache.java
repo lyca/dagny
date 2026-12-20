@@ -3,8 +3,10 @@
 
 package de.lyca.dagny.runtime.loader;
 
+import com.ctc.wstx.api.ReaderConfig;
 import com.ctc.wstx.api.WstxInputProperties;
 import com.ctc.wstx.stax.WstxInputFactory;
+import com.ctc.wstx.util.SymbolTable;
 import de.lyca.dagny.runtime.nodestore.DtdMetadata;
 import org.codehaus.stax2.XMLInputFactory2;
 
@@ -108,9 +110,26 @@ public final class WoodstoxFactoryCache {
         }
     }
 
+    private static final class IsolatedSymbolWstxInputFactory extends WstxInputFactory {
+
+        private static final int INITIAL_SYMBOL_TABLE_SIZE = 64;
+
+        @Override
+        public void updateSymbolTable(SymbolTable t) {
+            // Intentionally no-op: avoids synchronized merge contention on reader close
+            // and prevents unbounded root SymbolTable growth (up to 16K slots) that would
+            // otherwise trigger huge SymbolTable.copyArrays() allocations on subsequent parses.
+        }
+
+        @Override
+        public ReaderConfig createPrivateConfig() {
+            return mConfig.createNonShared(new SymbolTable(true, INITIAL_SYMBOL_TABLE_SIZE));
+        }
+    }
+
     private static XMLInputFactory2 createFactory(Mode mode, XmlSecurityPolicy policy) {
-        WstxInputFactory factory = new WstxInputFactory();
-        // Optimize for speed and direct buffer access
+        WstxInputFactory factory = new IsolatedSymbolWstxInputFactory();
+        // Optimize for speed and direct buffer access (Woodstox DTD attribute-type parsing relies on interned symbols)
         factory.setProperty(XMLInputFactory2.P_INTERN_NAMES, Boolean.TRUE);
         factory.setProperty(XMLInputFactory2.P_INTERN_NS_URIS, Boolean.TRUE);
         factory.setProperty(WstxInputProperties.P_MAX_ATTRIBUTE_SIZE, policy.maxAttributeSize());

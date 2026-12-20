@@ -181,7 +181,7 @@ public final class Controller {
 
     public Controller(Executable exec, DynamicContext dynamicContext, CompilerServices compilerServices) {
         this.exec = exec;
-        this.dynamicContext = dynamicContext != null ? dynamicContext : DynamicContext.standard();
+        this.dynamicContext = dynamicContext;
         if (this.exec != null && this.exec.staticContext() != null && this.exec.staticContext().defaultCollation() != null) {
             stacks.setDefaultCollation(this.exec.staticContext().defaultCollation());
         }
@@ -193,9 +193,9 @@ public final class Controller {
     }
 
     public Controller(Executable exec, DynamicContext dynamicContext) { this(exec, dynamicContext, null); }
-    public Controller(Executable exec) { this(exec, DynamicContext.standard(), null); }
-    public Controller(CompilerServices compilerServices) { this(null, DynamicContext.standard(), compilerServices); }
-    public Controller() { this(null, DynamicContext.standard(), null); }
+    public Controller(Executable exec) { this(exec, null, null); }
+    public Controller(CompilerServices compilerServices) { this(null, null, compilerServices); }
+    public Controller() { this(null, null, null); }
 
     private static CompilerServices resolveCompilerServices(Executable exec, CompilerServices explicit) {
         if (explicit != null && !explicit.isEmpty()) {
@@ -368,11 +368,14 @@ public final class Controller {
         if (!executable.functions().isEmpty()) activeFunctions();
     }
 
-    public DynamicContext dynamicContext() { return dynamicContext; }
-    public DynamicContext getDynamicContext() { return dynamicContext; }
+    private DynamicContext ensureDynamicContext() {
+        return dynamicContext != null ? dynamicContext : (dynamicContext = DynamicContext.standard());
+    }
+    public DynamicContext dynamicContext() { return ensureDynamicContext(); }
+    public DynamicContext getDynamicContext() { return ensureDynamicContext(); }
     public void setDynamicContext(DynamicContext dynamicContext) { this.dynamicContext = Objects.requireNonNull(dynamicContext, "dynamicContext must not be null"); }
-    public OffsetDateTime currentDateTime() { return dynamicContext != null ? dynamicContext.currentDateTime() : OffsetDateTime.now(); }
-    public ZoneOffset implicitTimezone() { return dynamicContext != null ? dynamicContext.implicitTimezone() : ZoneOffset.UTC; }
+    public OffsetDateTime currentDateTime() { return ensureDynamicContext().currentDateTime(); }
+    public ZoneOffset implicitTimezone() { return ensureDynamicContext().implicitTimezone(); }
 
     public Deque<String> baseUriStack() { return stacks.baseUriStack(); }
     public void pushBaseUri(String uri) { stacks.pushBaseUri(uri); }
