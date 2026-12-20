@@ -5,11 +5,14 @@ package de.lyca.dagny.compiler.streaming;
 
 import de.lyca.dagny.compiler.xslt.loader.CompileOptions;
 import de.lyca.dagny.compiler.xslt.loader.XsltLoader;
+import de.lyca.dagny.compiler.xslt.model.AttributeSetDefinition;
 import de.lyca.dagny.compiler.xslt.model.MergeInstruction;
 import de.lyca.dagny.compiler.xslt.model.SourceDocumentInstruction;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.runtime.error.StaticError;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.xml.sax.InputSource;
 
 import java.io.StringReader;
@@ -253,5 +256,193 @@ class StreamabilityCheckerTest {
 
         assertThatThrownBy(() -> loadWithFallback(invalidXpath))
                 .isInstanceOf(Exception.class);
+    }
+
+    private void assertXTSE3430(String xslt) {
+        assertThatThrownBy(() -> loader.load(new StringReader(xslt)))
+                .isInstanceOf(StaticError.class)
+                .satisfies(e -> assertThat(((StaticError) e).getErrorCode()).isEqualTo("XTSE3430"));
+    }
+
+    @Test
+    void testStreamableAccumulatorsPreAndPostDescentAndViolations() throws Exception {
+        String valid = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                  <xsl:accumulator name="a" initial-value="0" streamable="yes">
+                    <xsl:accumulator-rule match="item" phase="start" select="$value + number(@n)"/>
+                    <xsl:accumulator-rule match="item" phase="end" select="$value + accumulator-after('a')"/>
+                    <xsl:accumulator-rule match="text()" select="$value + string-length(.)"/>
+                  </xsl:accumulator>
+                  <xsl:mode streamable="yes" use-accumulators="a"/>
+                  <xsl:template match="item">
+                    <out before="{accumulator-before('a')}">
+                      <xsl:value-of select="title"/>
+                      <after><xsl:value-of select="accumulator-after('a')"/></after>
+                    </out>
+                  </xsl:template>
+                </xsl:stylesheet>
+                """;
+        assertThat(loader.load(new StringReader(valid))).isNotNull();
+
+        assertXTSE3430("""
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                  <xsl:accumulator name="bad" initial-value="0" streamable="yes">
+                    <xsl:accumulator-rule match="item" phase="start" select="$value + count(child)"/>
+                  </xsl:accumulator>
+                </xsl:stylesheet>
+                """);
+
+        assertXTSE3430("""
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                  <xsl:accumulator name="bad2" initial-value="0" streamable="yes">
+                    <xsl:accumulator-rule match="item" select="."/>
+                  </xsl:accumulator>
+                </xsl:stylesheet>
+                """);
+
+        assertXTSE3430("""
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                  <xsl:accumulator name="bad3" initial-value="0" streamable="yes">
+                    <xsl:accumulator-rule match="item"><xsl:value-of select="a"/><xsl:value-of select="b"/></xsl:accumulator-rule>
+                  </xsl:accumulator>
+                </xsl:stylesheet>
+                """);
+    }
+
+    @Test
+    void testForkIterateMergeAndForEachGroupStreamability() throws Exception {
+        String valid = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                  <xsl:template name="main">
+                    <xsl:source-document href="doc.xml" streamable="yes">
+                      <xsl:fork>
+                        <xsl:sequence><a v="{count(item)}"/></xsl:sequence>
+                        <xsl:sequence><b v="{sum(item/@n)}"/></xsl:sequence>
+                      </xsl:fork>
+                    </xsl:source-document>
+                    <xsl:source-document href="doc.xml" streamable="yes">
+                      <xsl:iterate select="catalog/item">
+                        <xsl:param name="total" select="0"/>
+                        <xsl:next-iteration>
+                          <xsl:with-param name="total" select="$total + number(price)"/>
+                        </xsl:next-iteration>
+                        <xsl:on-completion><sum><xsl:value-of select="$total"/></sum></xsl:on-completion>
+                      </xsl:iterate>
+                    </xsl:source-document>
+                    <xsl:source-document href="doc.xml" streamable="yes">
+                      <xsl:for-each-group select="catalog/item" group-adjacent="@cat">
+                        <g k="{current-grouping-key()}"><xsl:value-of select="count(current-group())"/></g>
+                      </xsl:for-each-group>
+                    </xsl:source-document>
+                    <xsl:merge>
+                      <xsl:merge-source name="s1" for-each-item="doc('a.xml')" select="catalog/item" streamable="yes">
+                        <xsl:merge-key select="@id"/>
+                      </xsl:merge-source>
+                      <xsl:merge-action><out/></xsl:merge-action>
+                    </xsl:merge>
+                  </xsl:template>
+                </xsl:stylesheet>
+                """;
+        assertThat(loader.load(new StringReader(valid))).isNotNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "<xsl:value-of select='a'/><xsl:value-of select='b'/>",
+            "<xsl:variable name='x' select='item'/><xsl:value-of select='1'/>",
+            "<xsl:sequence select='item'/>",
+            "<out><xsl:sequence select='..'/></out>",
+            "<xsl:value-of select='following-sibling::x'/>",
+            "<xsl:copy-of select='following-sibling::x'/>",
+            "<xsl:number value='count(item)'/>",
+            "<out a='{title}' b='{author}'/>",
+            "<xsl:assert test='exists(a)' select='string(b)'/>",
+            "<xsl:map><xsl:map-entry key=\"'k'\" select='item'/></xsl:map>",
+            "<xsl:map><xsl:map-entry key='string(a)' select='string(b)'/></xsl:map>",
+            "<xsl:fork><xsl:sequence select='a'/><xsl:sequence select='b'/></xsl:fork>",
+            "<xsl:for-each select='.//item'><xsl:value-of select='title'/></xsl:for-each>",
+            "<xsl:iterate select='.//item'><xsl:value-of select='title'/></xsl:iterate>",
+            "<xsl:iterate select='item'><xsl:param name='p'/><xsl:next-iteration><xsl:with-param name='p' select='.'/></xsl:next-iteration></xsl:iterate>",
+            "<xsl:for-each-group select='item' group-by='title'><g/></xsl:for-each-group>",
+            "<xsl:for-each-group select='item' group-adjacent='title'><g/></xsl:for-each-group>",
+            "<xsl:for-each-group select='item' group-by='@k'><xsl:sort select='@k'/><g/></xsl:for-each-group>",
+            "<xsl:for-each-group select='item' group-by='@k'><xsl:copy select='@k'><xsl:copy-of select='current-group()'/></xsl:copy></xsl:for-each-group>"
+    })
+    void testStreamableTemplateInstructionViolationsThrowXTSE3430(String templateBody) {
+        String xslt = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                  <xsl:mode streamable="yes"/>
+                  <xsl:template match="root">
+                """ + templateBody + """
+                  </xsl:template>
+                </xsl:stylesheet>
+                """;
+        assertXTSE3430(xslt);
+    }
+
+    @Test
+    void testBackwardsCompatibleModeAndAttributeSetsAndMergeSortBeforeMerge() throws Exception {
+        assertXTSE3430("""
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                  <xsl:mode streamable="yes"/>
+                  <xsl:template match="root" version="1.0"><out/></xsl:template>
+                </xsl:stylesheet>
+                """);
+
+        assertXTSE3430("""
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                  <xsl:attribute-set name="bad" streamable="yes">
+                    <xsl:attribute name="a" select="title"/>
+                  </xsl:attribute-set>
+                </xsl:stylesheet>
+                """);
+
+        assertXTSE3430("""
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                  <xsl:attribute-set name="nonstream" streamable="no">
+                    <xsl:attribute name="a" select="'1'"/>
+                  </xsl:attribute-set>
+                  <xsl:mode streamable="yes"/>
+                  <xsl:template match="root">
+                    <xsl:element name="out" use-attribute-sets="nonstream"/>
+                  </xsl:template>
+                </xsl:stylesheet>
+                """);
+
+        assertXTSE3430("""
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                  <xsl:template name="main">
+                    <xsl:merge>
+                      <xsl:merge-source name="s1" for-each-item="doc('a.xml')" select="catalog/item"
+                                        streamable="yes" sort-before-merge="yes">
+                        <xsl:merge-key select="@id"/>
+                      </xsl:merge-source>
+                      <xsl:merge-action><out/></xsl:merge-action>
+                    </xsl:merge>
+                  </xsl:template>
+                </xsl:stylesheet>
+                """);
+
+        String fallbackSheet = """
+                <xsl:stylesheet version="3.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+                  <xsl:attribute-set name="asBad" streamable="yes">
+                    <xsl:attribute name="a" select="title"/>
+                  </xsl:attribute-set>
+                  <xsl:mode name="m1" streamable="yes"/>
+                  <xsl:template match="p[1]" mode="#all"/>
+                  <xsl:variable name="v">
+                    <xsl:if test="true()">
+                      <xsl:source-document href="d.xml" streamable="yes">
+                        <xsl:apply-templates mode="m1"/>
+                      </xsl:source-document>
+                    </xsl:if>
+                  </xsl:variable>
+                </xsl:stylesheet>
+                """;
+        Stylesheet downgraded = loadWithFallback(fallbackSheet);
+        assertThat(downgraded.attributeSets())
+                .extracting(AttributeSetDefinition::streamable)
+                .containsExactly(false);
+        assertThat(downgraded.modes()).anyMatch(m -> "m1".equals(m.name()) && !m.streamable());
     }
 }

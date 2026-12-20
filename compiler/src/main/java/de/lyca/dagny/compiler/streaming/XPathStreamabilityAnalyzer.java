@@ -17,6 +17,7 @@ import de.lyca.dagny.compiler.xpath.ast.FunctionCallExpr;
 import de.lyca.dagny.compiler.xpath.ast.IfExpr;
 import de.lyca.dagny.compiler.xpath.ast.InstanceOfExpr;
 import de.lyca.dagny.compiler.xpath.ast.KindTest;
+import de.lyca.dagny.compiler.xpath.ast.LetExpr;
 import de.lyca.dagny.compiler.xpath.ast.LiteralExpr;
 import de.lyca.dagny.compiler.xpath.ast.LookupExpr;
 import de.lyca.dagny.compiler.xpath.ast.MapConstructorExpr;
@@ -109,6 +110,7 @@ final class XPathStreamabilityAnalyzer {
             case ArrayConstructorExpr arrExpr -> analyzeArrayConstructor(arrExpr, contextType, inStreamableContext, inStreamableMode, postDescent);
             case LookupExpr lookup -> analyzeLookupExpr(lookup, contextType, inStreamableContext, inStreamableMode, postDescent);
             case ForExpr forExpr -> analyzeForExpr(forExpr, contextType, inStreamableContext, inStreamableMode, postDescent);
+            case LetExpr letExpr -> analyzeLetExpr(letExpr, contextType, inStreamableContext, inStreamableMode, postDescent);
             case QuantifiedExpr quant -> analyzeQuantifiedExpr(quant, contextType, inStreamableContext, inStreamableMode, postDescent);
             case IfExpr ifExpr -> analyzeIfExpr(ifExpr, contextType, inStreamableContext, inStreamableMode, postDescent);
             case ContextItemExpr ignored -> new StreamabilityType(contextType.posture(), StreamingSweep.MOTIONLESS);
@@ -228,6 +230,35 @@ final class XPathStreamabilityAnalyzer {
         } finally {
             this.streamedVarName = prevVar;
         }
+    }
+
+    private StreamabilityType analyzeLetExpr(LetExpr letExpr, StreamabilityType contextType, boolean inStreamableContext,
+                                             boolean inStreamableMode, boolean postDescent) {
+        int consumingCount = 0;
+        boolean freeRanging = false;
+        for (LetExpr.LetBinding binding : letExpr.bindings()) {
+            StreamabilityType assignType = analyzeExpr(binding.assignExpr(), contextType, inStreamableContext, inStreamableMode, postDescent);
+            if (!assignType.isGrounded()) {
+                return StreamabilityType.ROAMING;
+            }
+            if (isNonCrawlingFreeRanging(assignType)) {
+                freeRanging = true;
+            } else if (assignType.isConsuming()) {
+                consumingCount++;
+            }
+        }
+        StreamabilityType retType = analyzeExpr(letExpr.returnExpr(), contextType, inStreamableContext, inStreamableMode, postDescent);
+        if (isNonCrawlingFreeRanging(retType)) {
+            freeRanging = true;
+        } else if (retType.isConsuming()) {
+            consumingCount++;
+        }
+        if (inStreamableContext && consumingCount > 1) {
+            throw new StaticError("XTSE3430", "let-expression has multiple consuming operands on streamed input");
+        }
+        StreamingSweep sweep = freeRanging ? StreamingSweep.FREE_RANGING
+                : (consumingCount > 0 ? StreamingSweep.CONSUMING : StreamingSweep.MOTIONLESS);
+        return new StreamabilityType(retType.posture(), sweep);
     }
 
     private StreamabilityType analyzeQuantifiedExpr(QuantifiedExpr quant, StreamabilityType contextType, boolean inStreamableContext,
@@ -484,10 +515,14 @@ final class XPathStreamabilityAnalyzer {
                 && (arg0.isCrawling() || arg0.isRoaming() || arg0.isClimbing())) {
             throw new StaticError("XTSE3430", "First argument to " + sKind + " function cannot be climbing, crawling, or roaming: " + name);
         }
+        if ("deep-descent".equals(sKind) && (arg0.isRoaming() || arg0.isClimbing())) {
+            throw new StaticError("XTSE3430", "First argument to deep-descent function cannot be climbing or roaming: " + name);
+        }
         if (("inspection".equals(sKind) || "ascent".equals(sKind)) && arg0.isRoaming()) {
             throw new StaticError("XTSE3430", "First argument to " + sKind + " function cannot be roaming: " + name);
         }
-        int consumingCount = (arg0.isConsuming() || ("absorbing".equals(sKind) && arg0.isStriding())) ? 1 : 0;
+        int consumingCount = (arg0.isConsuming()
+                || (("absorbing".equals(sKind) || "shallow-descent".equals(sKind) || "deep-descent".equals(sKind)) && !arg0.isGrounded())) ? 1 : 0;
         for (int i = 1; i < fn.arguments().size(); i++) {
             StreamabilityType other = analyzeExpr(fn.arguments().get(i), contextType, inStreamableContext, inStreamableMode, postDescent);
             boolean isAtomicParam = false;
@@ -518,6 +553,9 @@ final class XPathStreamabilityAnalyzer {
             case "filter" -> new StreamabilityType(arg0.posture(), anyConsuming ? StreamingSweep.CONSUMING : arg0.sweep());
             case "shallow-descent" -> new StreamabilityType(
                     arg0.isGrounded() ? StreamingPosture.GROUNDED : StreamingPosture.STRIDING,
+                    (anyConsuming || !arg0.isGrounded()) ? StreamingSweep.CONSUMING : StreamingSweep.MOTIONLESS);
+            case "deep-descent" -> new StreamabilityType(
+                    arg0.isGrounded() ? StreamingPosture.GROUNDED : StreamingPosture.CRAWLING,
                     (anyConsuming || !arg0.isGrounded()) ? StreamingSweep.CONSUMING : StreamingSweep.MOTIONLESS);
             case "ascent" -> new StreamabilityType(
                     arg0.isGrounded() ? StreamingPosture.GROUNDED : StreamingPosture.CLIMBING,
