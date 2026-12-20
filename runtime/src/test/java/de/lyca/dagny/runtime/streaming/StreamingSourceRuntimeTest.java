@@ -20,6 +20,7 @@ import java.io.StringReader;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -143,6 +144,64 @@ class StreamingSourceRuntimeTest {
             int event = cursor.next();
             assertThat(event).isEqualTo(XMLStreamConstants.START_ELEMENT);
             assertThat(cursor.getReader().getLocalName()).isEqualTo("items");
+        }
+    }
+
+    @Test
+    @DisplayName("isStreamAvailable validates files, missing paths, fragments, malformed XML, and XmlSecurityPolicy")
+    void testIsStreamAvailableEdgeCases(@TempDir Path tempDir) throws Exception {
+        Path validXml = tempDir.resolve("valid.xml");
+        Files.writeString(validXml, "<root><ok/></root>");
+        Path brokenXml = tempDir.resolve("broken.xml");
+        Files.writeString(brokenXml, "<<<not-xml");
+        Path dirPath = tempDir.resolve("subdir");
+        Files.createDirectory(dirPath);
+
+        Controller controller = new Controller();
+
+        // Valid XML file -> true
+        assertThat(StreamingSourceRuntime.isStreamAvailable(controller, validXml.toUri().toString())).isTrue();
+
+        // Missing file, directory, null, empty without baseUri, backslash, fragment identifier, unsupported scheme, malformed XML -> false
+        assertThat(StreamingSourceRuntime.isStreamAvailable(controller, tempDir.resolve("missing.xml").toUri().toString())).isFalse();
+        assertThat(StreamingSourceRuntime.isStreamAvailable(controller, dirPath.toUri().toString())).isFalse();
+        assertThat(StreamingSourceRuntime.isStreamAvailable(controller, null)).isFalse();
+        assertThat(StreamingSourceRuntime.isStreamAvailable(controller, "")).isFalse();
+        assertThat(StreamingSourceRuntime.isStreamAvailable(controller, "foo\\bar.xml")).isFalse();
+        assertThat(StreamingSourceRuntime.isStreamAvailable(controller, validXml.toUri() + "#section1")).isFalse();
+        assertThat(StreamingSourceRuntime.isStreamAvailable(controller, "ftp://example.com/doc.xml")).isFalse();
+        assertThat(StreamingSourceRuntime.isStreamAvailable(controller, brokenXml.toUri().toString())).isFalse();
+
+        // Blocked protocol under XmlSecurityPolicy.STRICT_SECURE -> false
+        Controller strictController = new Controller();
+        strictController.setXmlSecurityPolicy(XmlSecurityPolicy.STRICT_SECURE);
+        assertThat(StreamingSourceRuntime.isStreamAvailable(strictController, validXml.toUri().toString())).isFalse();
+
+        // openCursor also rejects blocked protocol with FODC0002
+        assertThatThrownBy(() -> StreamingSourceRuntime.openCursor(validXml.toUri().toString(), null, strictController))
+                .isInstanceOf(DynamicError.class)
+                .satisfies(e -> assertThat(((DynamicError) e).getErrorCode()).isEqualTo("FODC0002"));
+
+        // Unsupported scheme in openCursor -> FODC0002
+        XmlSecurityPolicy customPolicy = new XmlSecurityPolicy(false, Set.of(), Set.of("all"), Set.of("all"), 100, 10, 1024);
+        Controller customCtrl = new Controller();
+        customCtrl.setXmlSecurityPolicy(customPolicy);
+        assertThatThrownBy(() -> StreamingSourceRuntime.openCursor("ftp://example.com/file.xml", null, customCtrl))
+                .isInstanceOf(DynamicError.class)
+                .satisfies(e -> assertThat(((DynamicError) e).getErrorCode()).isEqualTo("FODC0002"));
+    }
+
+    @Test
+    @DisplayName("openCursor supports fragment identifiers targeting xml:id elements")
+    void testOpenCursorWithFragmentIdentifier(@TempDir Path tempDir) throws Exception {
+        Path xmlFile = tempDir.resolve("frag.xml");
+        Files.writeString(xmlFile, "<doc><sec xml:id=\"s1\">First</sec><sec xml:id=\"s2\">Second</sec></doc>");
+
+        Controller controller = new Controller();
+        try (StaxStreamCursor cursor = StreamingSourceRuntime.openCursor(xmlFile.toUri() + "#s2", null, controller)) {
+            assertThat(cursor.getEventType()).isEqualTo(XMLStreamConstants.START_ELEMENT);
+            assertThat(cursor.getReader().getLocalName()).isEqualTo("sec");
+            assertThat(cursor.readElementText()).isEqualTo("Second");
         }
     }
 }

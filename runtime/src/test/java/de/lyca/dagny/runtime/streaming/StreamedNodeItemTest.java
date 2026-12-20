@@ -12,6 +12,7 @@ import de.lyca.dagny.runtime.type.ElementTest;
 import de.lyca.dagny.runtime.type.PiTest;
 import de.lyca.dagny.runtime.type.TextTest;
 import de.lyca.dagny.runtime.xdm.AnyUriValue;
+import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.QNameValue;
 import de.lyca.dagny.runtime.xdm.StringValue;
 import org.junit.jupiter.api.DisplayName;
@@ -21,8 +22,10 @@ import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamReader;
 import java.io.StringReader;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class StreamedNodeItemTest {
 
@@ -135,5 +138,63 @@ class StreamedNodeItemTest {
             assertThat(NodePathFunctions.name(codeAttr)).isEqualTo(StringValue.of("code"));
             assertThat(NodePathFunctions.namespaceUri(codeAttr)).isEqualTo(AnyUriValue.EMPTY);
         }
+    }
+
+    @Test
+    @DisplayName("StreamedNodeItem supports materializeSubtree, snapshot, stringValue, and factory helpers")
+    void testMaterializeSnapshotStringValueAndFactories() throws Exception {
+        // Element stringValue consumes and caches text
+        try (StreamContext ctx = createStreamContext("<root><item id='1'>hello</item></root>")) {
+            ctx.next(); // <root>
+            ctx.next(); // <item>
+            StreamedNodeItem item = ctx.currentNode();
+            assertThat(item.stringValue()).isEqualTo("hello");
+            assertThat(item.stringValue()).isEqualTo("hello");
+        }
+
+        // Document materializeSubtree and snapshot
+        try (StreamContext ctx = createStreamContext("<root>abc</root>")) {
+            NodeItem mat = ctx.currentNode().materializeSubtree();
+            assertThat(mat.nodeKind()).isEqualTo(NodeKind.DOCUMENT);
+            assertThat(mat.stringValue()).isEqualTo("abc");
+        }
+        try (StreamContext ctx = createStreamContext("<root><a id='1'>xyz</a></root>")) {
+            ctx.next(); // <root>
+            ctx.next(); // <a>
+            StreamedNodeItem a = ctx.currentNode();
+            StreamedNodeItem attr = a.getAttribute("id");
+            NodeItem attrCopy = attr.materializeSubtree();
+            assertThat(attrCopy.stringValue()).isEqualTo("1");
+            NodeItem attrSnap = attr.snapshot();
+            assertThat(attrSnap.stringValue()).isEqualTo("1");
+            NodeItem elemSnap = a.snapshot();
+            assertThat(elemSnap.stringValue()).isEqualTo("xyz");
+        }
+
+        // Detached StreamedNodeItem factories, setAttributes, and error guards
+        assertThat(StreamedNodeItem.forAncestor(null, null, 1)).isNull();
+        StreamedNodeItem endNull = StreamedNodeItem.forEndElement(null, null, 1);
+        assertThat(endNull.nodeKind()).isEqualTo(NodeKind.ELEMENT);
+        assertThat(endNull.stringValue()).isEmpty();
+
+        StaxStreamCursor.AncestorElement anc = new StaxStreamCursor.AncestorElement(
+                "p", "urn:p", "box",
+                List.of(new StaxStreamCursor.AncestorElement.AttributeData("", "", "k", "v")),
+                Map.of(), new StringBuilder("body"));
+        StreamedNodeItem endItem = StreamedNodeItem.forEndElement(null, anc, 2);
+        assertThat(endItem.qName()).isEqualTo("p:box");
+        assertThat(endItem.stringValue()).isEqualTo("body");
+        assertThat(endItem.getAttributeValue("k")).isEqualTo("v");
+
+        StreamedNodeItem attrItem = StreamedNodeItem.forAttribute(null, 2, "", "a", "", "val");
+        assertThat(attrItem.attributes()).isEmpty();
+        assertThat(attrItem.getAttributeValue("a")).isNull();
+        assertThat(attrItem.getAttribute("a", null)).isNull();
+
+        endItem.setAttributes(List.of(attrItem));
+        assertThat(endItem.getAttributeValue("a")).isEqualTo("val");
+        assertThat(endItem.getAttributeValue("missing")).isNull();
+        assertThatThrownBy(endItem::materializeSubtree).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(endItem::snapshot).isInstanceOf(IllegalStateException.class);
     }
 }
