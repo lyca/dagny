@@ -297,7 +297,7 @@ final class PackageOverrideValidator {
             ParseContext rewritten = PackageOriginalRewriter.rewriteIfContainsOriginal(store, ovEl, origName, context);
             if (!"abstract".equals(target.visibility()) && rewritten != null) {
                 TemplateRule origTmpl = new TemplateRule(target.matchPattern(), target.patternAst(), target.priority(), target.mode(),
-                        origName, target.body(), thisPrecedence, minImportPrecedence, LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet(),
+                        tEq + "_original_", target.body(), thisPrecedence, minImportPrecedence, LoaderUtils.TEMPLATE_DECL_COUNTER.incrementAndGet(),
                         target.asType(), target.xpathDefaultNamespace(), target.visibility(), target.contextItemAbsent(),
                         target.contextItemUse(), target.contextItemAs(), target.defaultCollation(), target.baseUri(),
                         target.backwardsCompatible(), target.declaringStylesheet(), target.explicitPriority());
@@ -451,7 +451,7 @@ final class PackageOverrideValidator {
             List<String> targetUses = new ArrayList<>();
             if (target.useAttributeSets() != null) {
                 for (String u : target.useAttributeSets()) {
-                    targetUses.add(usedPkgPrivateAsNames.contains(u) ? pkgScopePrefix + u : u);
+                    targetUses.add(PackageLinker.rewritePrivateAttributeSetRef(u, usedPkg, usedPkgPrivateAsNames, pkgScopePrefix));
                 }
             }
             attributeSets.add(new AttributeSetDefinition(origName, targetUses, target.attributes(), thisPrecedence, target.visibility(), target.streamable()));

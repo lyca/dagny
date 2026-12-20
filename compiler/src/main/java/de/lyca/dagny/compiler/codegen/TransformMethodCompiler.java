@@ -7,7 +7,6 @@ import de.lyca.dagny.compiler.xslt.model.ModeDeclaration;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.compiler.xslt.model.TemplateRule;
 import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
-import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 
 import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
@@ -292,13 +291,10 @@ final class TransformMethodCompiler {
         } else {
             boolean allText = gv.asType() == null && (gv.body() == null || gv.body().stream().allMatch(BytecodeCompiler::isTrulyStatic));
             if (allText) {
-                StringBuilder sb = new StringBuilder();
-                for (XsltInstruction child : gv.body()) {
-                    StaticContentSerializer.serializeStaticContent(child, sb);
-                }
+                String staticText = StaticContentSerializer.serializeStaticText(gv.body());
                 cob.aload(1); // controller in slot 1
                 cob.loadConstant(gv.name());
-                cob.loadConstant(sb.toString());
+                cob.loadConstant(staticText);
                 if (gv.asType() != null) {
                     XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, gv.asType(), constantPool);
                     cob.invokevirtual(cdController, "bindVariableLiteral",

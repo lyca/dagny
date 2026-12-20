@@ -8,11 +8,9 @@ import de.lyca.dagny.compiler.xslt.model.AnalyzeStringInstruction;
 import de.lyca.dagny.compiler.xslt.model.ForEachGroupInstruction;
 import de.lyca.dagny.compiler.xslt.model.ForEachInstruction;
 import de.lyca.dagny.compiler.xslt.model.IterateInstruction;
-import de.lyca.dagny.compiler.xslt.model.LiteralText;
 import de.lyca.dagny.compiler.xslt.model.MergeInstruction;
 import de.lyca.dagny.compiler.xslt.model.SourceDocumentInstruction;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
-import de.lyca.dagny.compiler.xslt.model.TextInstruction;
 import de.lyca.dagny.compiler.xslt.model.WithParamInstruction;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 
@@ -87,13 +85,8 @@ final class WithParamCompiler {
             cob.invokestatic(ctx.cdHelper(), methodValueName,
                     MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, cdSequence, MethodDescriptors.CD_SEQUENCE_TYPE));
         } else if (wp.asType() == null && wp.body() != null && !wp.body().isEmpty() && wp.body().stream().allMatch(BytecodeCompiler::isTrulyStatic)) {
-            StringBuilder sb = new StringBuilder();
-            for (XsltInstruction child : wp.body()) {
-                if (child instanceof LiteralText lt) sb.append(lt.text());
-                else if (child instanceof TextInstruction ti) sb.append(ti.text());
-            }
             cob.loadConstant(wp.name());
-            cob.loadConstant(sb.toString());
+            cob.loadConstant(StaticContentSerializer.serializeStaticText(wp.body()));
             if (wp.asType() != null) {
                 XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, wp.asType(), ctx.constantPool());
                 cob.invokestatic(ctx.cdHelper(), methodLiteralName,

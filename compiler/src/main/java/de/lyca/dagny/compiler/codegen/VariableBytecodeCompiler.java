@@ -4,9 +4,7 @@
 package de.lyca.dagny.compiler.codegen;
 
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
-import de.lyca.dagny.compiler.xslt.model.LiteralText;
 import de.lyca.dagny.compiler.xslt.model.ParamInstruction;
-import de.lyca.dagny.compiler.xslt.model.TextInstruction;
 import de.lyca.dagny.compiler.xslt.model.VariableInstruction;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 import de.lyca.dagny.runtime.type.SequenceType;
@@ -357,18 +355,6 @@ final class VariableBytecodeCompiler {
     }
 
     private static String serializeStaticText(List<XsltInstruction> body) {
-        StringBuilder sb = new StringBuilder();
-        if (body != null) {
-            boolean allPureText = body.stream().allMatch(c -> c instanceof LiteralText || c instanceof TextInstruction);
-            for (XsltInstruction child : body) {
-                if (allPureText) {
-                    if (child instanceof LiteralText lt) sb.append(lt.text());
-                    else if (child instanceof TextInstruction ti) sb.append(ti.text());
-                } else {
-                    StaticContentSerializer.serializeStaticContent(child, sb);
-                }
-            }
-        }
-        return sb.toString();
+        return StaticContentSerializer.serializeStaticText(body);
     }
 }

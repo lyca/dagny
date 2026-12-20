@@ -12,11 +12,8 @@ import de.lyca.dagny.compiler.xslt.model.CopyInstruction;
 import de.lyca.dagny.compiler.xslt.model.CopyOfInstruction;
 import de.lyca.dagny.compiler.xslt.model.DocumentInstruction;
 import de.lyca.dagny.compiler.xslt.model.LiteralResultElement;
-import de.lyca.dagny.compiler.xslt.model.LiteralText;
 import de.lyca.dagny.compiler.xslt.model.SequenceInstruction;
-import de.lyca.dagny.compiler.xslt.model.TextInstruction;
 import de.lyca.dagny.compiler.xslt.model.ValueOfInstruction;
-import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.Label;
@@ -358,12 +355,7 @@ final class LiteralAndCopyInstructionCompiler {
                     MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdXmlSerializer(), ctx.cdNodeStore(), ConstantDescs.CD_int, ConstantDescs.CD_String, ctx.cdXPathNode()));
         } else if (commentInst.children() != null && !commentInst.children().isEmpty()) {
             if (commentInst.children().stream().allMatch(BytecodeCompiler::isTrulyStatic)) {
-                StringBuilder sb = new StringBuilder();
-                for (XsltInstruction c : commentInst.children()) {
-                    if (c instanceof LiteralText lt) sb.append(lt.text());
-                    else if (c instanceof TextInstruction ti) sb.append(ti.text());
-                }
-                cob.aload(4).aload(2).iload(3).loadConstant(sb.toString()).aconst_null();
+                cob.aload(4).aload(2).iload(3).loadConstant(StaticContentSerializer.serializeStaticText(commentInst.children())).aconst_null();
                 cob.invokestatic(ctx.cdHelper(), "comment",
                         MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdXmlSerializer(), ctx.cdNodeStore(), ConstantDescs.CD_int, ConstantDescs.CD_String, ctx.cdXPathNode()));
             } else {

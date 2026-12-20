@@ -39,6 +39,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 public final class PackageLinker {
+    private static final ScopedValue<Set<String>> LOADING_STACK = ScopedValue.newInstance();
     private XsltLoader loader;
     private final PackageRegistry packageRegistry;
     private final URIResolver uriResolver;
@@ -390,7 +391,7 @@ public final class PackageLinker {
             List<String> rewrittenUses = new ArrayList<>();
             if (asd.useAttributeSets() != null) {
                 for (String u : asd.useAttributeSets()) {
-                    rewrittenUses.add(usedPkgPrivateAsNames.contains(u) ? pkgScopePrefix + u : u);
+                    rewrittenUses.add(rewritePrivateAttributeSetRef(u, usedPkg, usedPkgPrivateAsNames, pkgScopePrefix));
                 }
             }
             if ("private".equals(vis)) {
@@ -423,6 +424,14 @@ public final class PackageLinker {
             attributeSets.add(new AttributeSetDefinition(asd.name(), rewrittenUses, asd.attributes(),
                     thisPrecedence - 1, effectiveVis, asd.streamable()));
         }
+    }
+
+    static String rewritePrivateAttributeSetRef(String ref, Stylesheet usedPkg, Set<String> usedPkgPrivateAsNames, String pkgScopePrefix) {
+        String resolved = PackageExposeValidator.resolveComponentName(usedPkg.namespaces(), ref);
+        if (resolved != null && usedPkgPrivateAsNames.contains(resolved)) {
+            return pkgScopePrefix + resolved;
+        }
+        return usedPkgPrivateAsNames.contains(ref) ? pkgScopePrefix + ref : ref;
     }
 
     private static void recordUsedPrivateName(FlatNodeStore store, int elemId, String name, Set<String> target) {
@@ -548,20 +557,21 @@ public final class PackageLinker {
         if (entry == null) {
             throw new StaticError("XTSE3000", "No package matching name '" + uri + "' could be located");
         }
-        Set<String> stack = packageLoadingStack != null ? packageLoadingStack : new HashSet<>();
-        if (stack.contains(entry.uri())) {
+        Set<String> activeStack = LOADING_STACK.isBound()
+                ? LOADING_STACK.get()
+                : (packageLoadingStack != null ? packageLoadingStack : Set.of());
+        if (activeStack.contains(entry.uri())) {
             throw new StaticError("XTSE3005", "Circular package dependency: " + entry.uri());
         }
         if (entry.stylesheet() != null) return entry.stylesheet();
 
-        stack.add(entry.uri());
-        try {
-            Stylesheet loaded = loadPackageEntry(entry, effOptions);
-            entry.setStylesheet(loaded);
-            return loaded;
-        } finally {
-            stack.remove(entry.uri());
-        }
+        PackageRegistry.Entry resolvedEntry = entry;
+        Set<String> nextStack = new HashSet<>(activeStack);
+        nextStack.add(resolvedEntry.uri());
+        Stylesheet loaded = ScopedValue.where(LOADING_STACK, Set.copyOf(nextStack))
+                .call(() -> loadPackageEntry(resolvedEntry, effOptions));
+        resolvedEntry.setStylesheet(loaded);
+        return loaded;
     }
 
     private Stylesheet loadPackageEntry(PackageRegistry.Entry entry, CompileOptions compileOptions) {

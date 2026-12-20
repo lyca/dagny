@@ -253,16 +253,11 @@ final class InstructionAvtCompiler {
         } else if (piInst.children() != null && !piInst.children().isEmpty()) {
             boolean allStatic = piInst.children().stream().allMatch(BytecodeCompiler::isTrulyStatic);
             if (allStatic) {
-                StringBuilder sb = new StringBuilder();
-                for (XsltInstruction c : piInst.children()) {
-                    if (c instanceof LiteralText lt) sb.append(lt.text());
-                    else if (c instanceof TextInstruction ti) sb.append(ti.text());
-                }
                 cob.aload(4); // serializer
                 cob.aload(2); // store
                 cob.iload(3); // contextNode
                 cob.aload(targetSlot);
-                cob.loadConstant(sb.toString());
+                cob.loadConstant(StaticContentSerializer.serializeStaticText(piInst.children()));
                 cob.aconst_null();
                 cob.invokestatic(ctx.cdHelper(), "processingInstructionResolved", piResolvedDesc);
             } else {
