@@ -125,7 +125,7 @@ val quickCompareJmhRunArgs = listOf(
     "-p", "bookCount=1000",
     "-p", "templateCount=100",
     "-p", "elementCount=100000",
-    "-e", ".*\\.(?:legacy.*|modernSinglePassIngestion|modernXsltLoader|saxonCompileFreshProcessor|dagnyFullCompile|dagnyJaxpNewTemplates|dagnyJaxpEndToEndTransform|dagnyJaxpVirtualThreads|dagnySharedTemplatesConcurrent|dagnyDirectChildPoolConcurrent|dagnyDynamicQNamesSharedPoolConcurrent|dagnyDynamicQNamesChildPoolConcurrent)$",
+    "-e", ".*\\.(?:legacy.*|modernSinglePassIngestion|modernXsltLoader|saxonCompileFreshProcessor|dagnyFullCompile|dagnyJaxpNewTemplates|dagnySharedTemplatesConcurrent|dagnyDirectChildPoolConcurrent|dagnyDynamicQNamesSharedPoolConcurrent|dagnyDynamicQNamesChildPoolConcurrent)$",
     compareBenchmarkPattern
 )
 

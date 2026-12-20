@@ -5,11 +5,11 @@
 Generate compact Markdown comparison tables from JMH JSON results.
 
 Usage:
-    python3 -u scripts/jmh_summary.py [--show-median] [--fail-on-alloc-regression PCT] <results.json> [baseline.json]
+    python3 -u scripts/jmh_summary.py [--show-median] [--median-ratios] [--fail-on-alloc-regression PCT] <results.json> [baseline.json]
 
 Features:
-- Compares Dagný vs. Saxon-HE vs. JDK Xalan / JDK DOM with speedup ratios (>1.0x = faster)
-- Reports primary latency/throughput score, flattened rawData median, 99.9% CI percentage, and gc.alloc.rate.norm (KiB/op)
+- Compares Dagný vs. Saxon-HE vs. JDK Xalan / JDK DOM with speedup ratios (>1.0x = faster), optionally based on medians (--median-ratios)
+- Reports primary latency/throughput score, symmetric Dagný/Saxon flattened rawData medians (--show-median), 99.9% CI percentage, and gc.alloc.rate.norm (KiB/op)
 - Highlights noisy measurements with a warning flag when CI > 25%
 - Optionally computes before/after time and allocation deltas (Δ Baseline, Δ Alloc) against a baseline JMH JSON file,
   with scenario-level fallback (~) when a new Dagný variant wins a scenario
@@ -199,17 +199,33 @@ def scenario_group(class_name: str, method_name: str) -> str:
     return stripped if stripped else method_name
 
 
-def speedup_ratio(entry: Entry, reference: Optional[Entry]) -> Optional[float]:
+def effective_score(entry: Entry, use_median: bool = False) -> float:
+    if use_median and entry.median is not None and not math.isnan(entry.median):
+        return entry.median
+    return entry.score
+
+
+def speedup_ratio(entry: Entry, reference: Optional[Entry], use_median: bool = False) -> Optional[float]:
     """Return >1.0 when `entry` is faster than `reference`."""
-    if reference is None or reference.score == 0.0 or entry.score == 0.0:
-        return None
-    if math.isnan(entry.score) or math.isnan(reference.score):
+    if reference is None:
         return None
     if entry.mode != reference.mode or entry.score_unit != reference.score_unit:
         return None
+    if (
+        use_median
+        and entry.median is not None
+        and reference.median is not None
+        and not math.isnan(entry.median)
+        and not math.isnan(reference.median)
+    ):
+        lhs, rhs = entry.median, reference.median
+    else:
+        lhs, rhs = entry.score, reference.score
+    if lhs == 0.0 or rhs == 0.0 or math.isnan(lhs) or math.isnan(rhs):
+        return None
     if entry.higher_is_better:
-        return entry.score / reference.score
-    return reference.score / entry.score
+        return lhs / rhs
+    return rhs / lhs
 
 
 def format_number(value: float) -> str:
@@ -316,7 +332,7 @@ def find_alloc_regressions(
     return regressions
 
 
-def pick_primary_engine_entry(entries: List[Entry], engine: str) -> Optional[Entry]:
+def pick_primary_engine_entry(entries: List[Entry], engine: str, use_median: bool = False) -> Optional[Entry]:
     """Select the representative entry for an engine within a scenario group (best score if multiple)."""
     matches = [e for e in entries if classify_engine(e.class_name, e.method_name) == engine]
     if not matches:
@@ -325,8 +341,8 @@ def pick_primary_engine_entry(entries: List[Entry], engine: str) -> Optional[Ent
         return matches[0]
     # Prefer the fastest variant for the executive summary table
     if matches[0].higher_is_better:
-        return max(matches, key=lambda e: e.score)
-    return min(matches, key=lambda e: e.score)
+        return max(matches, key=lambda e: effective_score(e, use_median))
+    return min(matches, key=lambda e: effective_score(e, use_median))
 
 
 def build_scenario_buckets(
@@ -347,6 +363,7 @@ def render_markdown(
     baseline_map: Dict[Tuple[str, str, Tuple[Tuple[str, str], ...]], Entry],
     baseline_path: Optional[Path],
     show_median: bool = False,
+    median_ratios: bool = False,
 ) -> str:
     lines: List[str] = []
     has_baseline = baseline_path is not None
@@ -360,7 +377,10 @@ def render_markdown(
             "- **Baseline fallback:** `~` marks deltas compared against the best Dagný variant "
             "for the same scenario in the baseline when the winning method has no 1:1 baseline entry."
         )
-    lines.append("- **Ratio convention:** `> 1.00x` means faster than the referenced engine.")
+    if median_ratios:
+        lines.append("- **Ratio convention:** `> 1.00x` means faster than the referenced engine (computed from `rawData` medians via `--median-ratios`).")
+    else:
+        lines.append("- **Ratio convention:** `> 1.00x` means faster than the referenced engine.")
     lines.append(f"- **Noise threshold:** CI warning (`⚠`) when `scoreError / score > {CI_WARNING_THRESHOLD_PCT:.0f}%`.")
     lines.append("")
 
@@ -368,13 +388,18 @@ def render_markdown(
     scenario_buckets = build_scenario_buckets(entries)
     baseline_scenario_buckets = build_scenario_buckets(baseline_entries) if has_baseline else OrderedDict()
 
+    vs_saxon_header = "vs Saxon (med)" if median_ratios else "vs Saxon"
+    vs_xalan_header = "vs Xalan/DOM (med)" if median_ratios else "vs Xalan/DOM"
+
     # 1. Cross-Engine Comparison Summary (only scenarios with Dagný + at least one external engine)
     summary_rows: List[List[str]] = []
     for bucket_key, bucket in scenario_buckets.items():
         cls, params, _mode, grp = bucket_key
-        dagny = pick_primary_engine_entry(bucket, "Dagný")
-        saxon = pick_primary_engine_entry(bucket, "Saxon-HE")
-        xalan = pick_primary_engine_entry(bucket, "JDK Xalan") or pick_primary_engine_entry(bucket, "JDK DOM")
+        dagny = pick_primary_engine_entry(bucket, "Dagný", use_median=median_ratios)
+        saxon = pick_primary_engine_entry(bucket, "Saxon-HE", use_median=median_ratios)
+        xalan = pick_primary_engine_entry(bucket, "JDK Xalan", use_median=median_ratios) or pick_primary_engine_entry(
+            bucket, "JDK DOM", use_median=median_ratios
+        )
         if dagny is None or (saxon is None and xalan is None):
             continue
         label = f"{cls.removesuffix('Benchmark')} · {grp}"
@@ -386,12 +411,14 @@ def render_markdown(
         ]
         if show_median:
             row.append(format_median(dagny))
+        row.append(format_score(saxon) if saxon else "-")
+        if show_median:
+            row.append(format_median(saxon) if saxon else "-")
         row.extend(
             [
-                format_score(saxon) if saxon else "-",
                 format_score(xalan) if xalan else "-",
-                format_ratio(speedup_ratio(dagny, saxon)),
-                format_ratio(speedup_ratio(dagny, xalan)),
+                format_ratio(speedup_ratio(dagny, saxon, use_median=median_ratios)),
+                format_ratio(speedup_ratio(dagny, xalan, use_median=median_ratios)),
                 format_alloc(dagny.alloc_kib),
                 format_alloc(saxon.alloc_kib) if saxon else "-",
                 format_ci(dagny),
@@ -402,7 +429,7 @@ def render_markdown(
             is_fallback = False
             if base_entry is None:
                 base_bucket = baseline_scenario_buckets.get(bucket_key, [])
-                base_entry = pick_primary_engine_entry(base_bucket, "Dagný")
+                base_entry = pick_primary_engine_entry(base_bucket, "Dagný", use_median=median_ratios)
                 is_fallback = base_entry is not None
             row.append(format_baseline_delta(dagny, base_entry, fallback=is_fallback))
             row.append(format_alloc_delta(dagny, base_entry, fallback=is_fallback))
@@ -417,12 +444,14 @@ def render_markdown(
         ]
         if show_median:
             headers.append("Dagný Median")
+        headers.append("Saxon-HE")
+        if show_median:
+            headers.append("Saxon Median")
         headers.extend(
             [
-                "Saxon-HE",
                 "JDK Xalan / DOM",
-                "vs Saxon",
-                "vs Xalan/DOM",
+                vs_saxon_header,
+                vs_xalan_header,
                 "Dagný KiB/op",
                 "Saxon KiB/op",
                 "Dagný CI",
@@ -446,7 +475,7 @@ def render_markdown(
     for cls, cls_entries in by_class.items():
         lines.append(f"### `{cls}`")
         lines.append("")
-        headers = ["Method", "Engine", "Params", "Score", "Median", "CI %", "vs Saxon", "vs Xalan/DOM", "Alloc (KiB/op)"]
+        headers = ["Method", "Engine", "Params", "Score", "Median", "CI %", vs_saxon_header, vs_xalan_header, "Alloc (KiB/op)"]
         if has_baseline:
             headers.extend(["Δ Baseline", "Δ Alloc"])
         aligns = ["---", "---", "---", "---:", "---:", "---:", "---:", "---:", "---:"]
@@ -457,11 +486,13 @@ def render_markdown(
         for entry in cls_entries:
             grp = scenario_group(entry.class_name, entry.method_name)
             bucket = scenario_buckets[(entry.class_name, entry.params, entry.mode, grp)]
-            saxon_ref = pick_primary_engine_entry(bucket, "Saxon-HE")
-            xalan_ref = pick_primary_engine_entry(bucket, "JDK Xalan") or pick_primary_engine_entry(bucket, "JDK DOM")
+            saxon_ref = pick_primary_engine_entry(bucket, "Saxon-HE", use_median=median_ratios)
+            xalan_ref = pick_primary_engine_entry(bucket, "JDK Xalan", use_median=median_ratios) or pick_primary_engine_entry(
+                bucket, "JDK DOM", use_median=median_ratios
+            )
             engine = classify_engine(entry.class_name, entry.method_name)
-            vs_saxon = "-" if engine == "Saxon-HE" else format_ratio(speedup_ratio(entry, saxon_ref))
-            vs_xalan = "-" if engine in ("JDK Xalan", "JDK DOM") else format_ratio(speedup_ratio(entry, xalan_ref))
+            vs_saxon = "-" if engine == "Saxon-HE" else format_ratio(speedup_ratio(entry, saxon_ref, use_median=median_ratios))
+            vs_xalan = "-" if engine in ("JDK Xalan", "JDK DOM") else format_ratio(speedup_ratio(entry, xalan_ref, use_median=median_ratios))
             row = [
                 f"`{entry.method_name}`",
                 engine,
@@ -517,7 +548,15 @@ def parse_args(argv: List[str]) -> argparse.Namespace:
     parser.add_argument(
         "--show-median",
         action="store_true",
-        help="Also display the Dagný Median column in the Cross-Engine Comparison summary table.",
+        help="Also display symmetric Dagný Median and Saxon Median columns in the Cross-Engine Comparison summary table.",
+    )
+    parser.add_argument(
+        "--median-ratios",
+        action="store_true",
+        help=(
+            "Compute vs Saxon and vs Xalan/DOM speedup ratios (and best-variant selection) from rawData medians "
+            "instead of arithmetic means (falls back to mean when rawData is unavailable)."
+        ),
     )
     parser.add_argument(
         "--fail-on-alloc-regression",
@@ -568,6 +607,7 @@ def main(argv: List[str]) -> int:
             baseline_map,
             baseline_path,
             show_median=args.show_median,
+            median_ratios=args.median_ratios,
         )
     )
 
