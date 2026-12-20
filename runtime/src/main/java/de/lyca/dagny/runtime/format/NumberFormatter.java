@@ -61,7 +61,7 @@ public final class NumberFormatter {
         int len = fmt.length();
         int firstAlpha = -1;
         for (int i = 0; i < len; i++) {
-            if (Character.isLetterOrDigit(fmt.charAt(i))) {
+            if (isTokenChar(fmt.charAt(i))) {
                 firstAlpha = i;
                 break;
             }
@@ -75,13 +75,13 @@ public final class NumberFormatter {
             int idx = firstAlpha;
             while (idx < len) {
                 int tokenStart = idx;
-                while (idx < len && Character.isLetterOrDigit(fmt.charAt(idx))) {
+                while (idx < len && isTokenChar(fmt.charAt(idx))) {
                     idx++;
                 }
                 formatTokens.add(fmt.substring(tokenStart, idx));
 
                 int sepStart = idx;
-                while (idx < len && !Character.isLetterOrDigit(fmt.charAt(idx))) {
+                while (idx < len && !isTokenChar(fmt.charAt(idx))) {
                     idx++;
                 }
                 if (idx < len) {
@@ -131,6 +131,14 @@ public final class NumberFormatter {
         }
         out.append(trailingSep);
         return out.toString();
+    }
+
+    private static boolean isTokenChar(char ch) {
+        if (Character.isLetterOrDigit(ch)) {
+            return true;
+        }
+        int type = Character.getType(ch);
+        return type == Character.OTHER_NUMBER || type == Character.LETTER_NUMBER;
     }
 
     private static String formatSingle(BigInteger val, String tok, String lang, String letterValue,
