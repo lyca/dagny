@@ -253,7 +253,7 @@ public final class FunctionIntrospectionHelper {
         }
 
         Controller ctrl = Controller.current();
-        if (ctrl != null && ctrl.activeFunctions() != null) {
+        if (ctrl != null && ctrl.hasActiveFunctions()) {
             for (FunctionDefinition f : ctrl.activeFunctions().values()) {
                 if ("abstract".equals(f.visibility())) {
                     continue;

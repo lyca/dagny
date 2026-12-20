@@ -58,7 +58,7 @@ public final class TryScopeManager {
     }
 
     public static XmlSerializer commitTryScope(Controller ctrl) {
-        if (ctrl.tryScopeStack().isEmpty()) {
+        if (!ctrl.isInTryBlock()) {
             return ctrl.serializer();
         }
         TryScope scope = ctrl.tryScopeStack().pop();
@@ -84,7 +84,7 @@ public final class TryScopeManager {
     }
 
     public static XmlSerializer rollbackTryScope(Controller ctrl, Throwable t) {
-        if (ctrl.tryScopeStack().isEmpty()) {
+        if (!ctrl.isInTryBlock()) {
             return ctrl.serializer();
         }
         TryScope scope = ctrl.tryScopeStack().pop();

@@ -156,7 +156,7 @@ public final class TransformFunctionHelper {
     }
 
     public static void abortFunctionSequenceCollector(Controller ctrl) {
-        if (ctrl != null && !ctrl.templateFrameStack().isEmpty()) {
+        if (ctrl != null && ctrl.frameManager().hasTemplateFrames()) {
             ctrl.popTemplateFrameEntry();
         }
     }
@@ -166,8 +166,7 @@ public final class TransformFunctionHelper {
         if (c == null) {
             return null;
         }
-        if ((varName != null && c.currentlyEvaluatingVariables().contains(varName))
-                || (localName != null && c.currentlyEvaluatingVariables().contains(localName))) {
+        if (c.isVariableEvaluating(varName) || c.isVariableEvaluating(localName)) {
             throw new DynamicError("XTDE0640", "Circular dependency detected for variable: " + varName);
         }
         if (Boolean.TRUE.equals(c.dynamicEvaluation())) {

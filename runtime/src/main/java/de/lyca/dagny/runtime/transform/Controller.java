@@ -6,7 +6,6 @@ package de.lyca.dagny.runtime.transform;
 import de.lyca.dagny.runtime.collation.CollationResolver;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.fn.DecimalFormatResolver;
-import de.lyca.dagny.runtime.nodestore.FingerprintRemappingTable;
 import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -17,17 +16,15 @@ import de.lyca.dagny.runtime.streaming.StreamContext;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.xdm.Item;
+import de.lyca.dagny.runtime.xdm.NodeItem;
 import de.lyca.dagny.runtime.xdm.Sequence;
 import de.lyca.dagny.runtime.xdm.StringValue;
 
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -128,10 +125,7 @@ public final class Controller {
 
     private final FrameManager frameManager;
     private final ControllerExecutionStacks stacks = new ControllerExecutionStacks();
-    private final AccumulatorStateManager accumulators = new AccumulatorStateManager();
-    private final TransientNodeRegistry transientNodes = new TransientNodeRegistry();
-    private final ResourceConflictTracker resourceConflicts = new ResourceConflictTracker();
-    private final TransformResourceTracker resourceTracker = new TransformResourceTracker();
+    private ControllerAuxState aux;
 
     private Executable exec;
     private DynamicContext dynamicContext;
@@ -141,53 +135,49 @@ public final class Controller {
     private DecimalFormatResolver decimalFormatResolver;
     private NamePool namePool;
     private Map<String, String> stylesheetNamespaces;
-    private NamePool lastRemapSourcePool;
-    private NamePool lastRemapTargetPool;
-    private FingerprintRemappingTable lastRemapTable;
-    private IdentityHashMap<NamePool, FingerprintRemappingTable> remapTables;
 
     private CompilerServices compilerServices;
     private PackageLocator packageLocator = PackageLocator.EMPTY;
 
-    private final Map<String, NodeStore> documentCache = new HashMap<>();
     private NodeStore initialDocument;
     private int initialContextNode = -1;
     private boolean initialContextNodeSet;
     private NodeStore stylesheetStore;
 
-    private final List<KeyDefinition> currentKeys = new ArrayList<>();
-    private final Set<String> currentlyEvaluatingKeys = new HashSet<>();
-    private final IdentityHashMap<NodeStore, Map<Object, Object>> keyIndexCache = new IdentityHashMap<>();
-    private final IdentityHashMap<NodeStore, Object> idIndexCache = new IdentityHashMap<>();
     private boolean dynamicEvaluation;
     private boolean dynamicEvaluationEnabled = true;
     private boolean streamingEnabled = true;
     private boolean backwardsCompatibilityEnabled = true;
     private boolean strictBytecodeOnly;
 
-    private final Map<String, FunctionDefinition> activeFunctions = new HashMap<>();
     private Sequence rawResultSequence;
     private Sequence lastCapturedSequence;
-    private final Map<Object, Sequence> functionCache = new HashMap<>();
 
     private boolean assertionsEnabled = true;
     private MessageListener messageListener;
     private int messageDepth;
 
-    private final Map<String, Sequence> suppliedParameters = new HashMap<>();
-    private final Map<String, List<String>> collections = new HashMap<>();
-    private final Map<String, ResourceMapping> resources = new HashMap<>();
-
     private ResultDocumentHandler resultDocumentHandler;
     private CompiledStylesheet activeCompiledStylesheet;
     private boolean primaryWrittenByResultDoc;
     private int temporaryOutputDepth;
-    private final Deque<TryScope> tryScopeStack = new ArrayDeque<>();
-    private final Map<Object, Object> attachments = new HashMap<>();
+    private Object stylesheetAttachment;
     private String defaultLanguage = "en";
     private CollationResolver collationResolver;
     private Long randomSeed;
     private XmlSecurityPolicy xmlSecurityPolicy = XmlSecurityPolicy.DEFAULT;
+
+    private ControllerAuxState ensureAux() { return aux != null ? aux : (aux = new ControllerAuxState()); }
+
+    private Map<Object, Object> ensureAttachments() {
+        ControllerAuxState a = ensureAux();
+        if (a.attachments == null) {
+            Map<Object, Object> map = a.ensureAttachments(stylesheetAttachment);
+            stylesheetAttachment = null;
+            return map;
+        }
+        return a.attachments;
+    }
 
     public Controller(Executable exec, DynamicContext dynamicContext, CompilerServices compilerServices) {
         this.exec = exec;
@@ -282,23 +272,13 @@ public final class Controller {
                 || sourcePool.getParent() == targetPool || sourcePool.isDescendantOf(targetPool)) {
             return fp;
         }
-        FingerprintRemappingTable table = this.lastRemapTable;
-        if (table == null || this.lastRemapSourcePool != sourcePool || this.lastRemapTargetPool != targetPool) {
-            table = (this.remapTables != null && this.lastRemapTargetPool == targetPool) ? this.remapTables.get(sourcePool) : null;
-            if (this.lastRemapTargetPool != targetPool && this.remapTables != null) this.remapTables.clear();
-            if (table == null) {
-                table = new FingerprintRemappingTable(sourcePool, targetPool);
-                if (this.remapTables == null) this.remapTables = new IdentityHashMap<>(4);
-                this.remapTables.put(sourcePool, table);
-            }
-            this.lastRemapSourcePool = sourcePool; this.lastRemapTargetPool = targetPool; this.lastRemapTable = table;
-        }
-        return table.remap(fp);
+        return ensureAux().remapFingerprint(sourcePool, targetPool, fp);
     }
 
     // --- Transactional Snapshots & TryScope ---
-    public Deque<TryScope> tryScopeStack() { return tryScopeStack; }
-    public TryScope currentTryScope() { return tryScopeStack.peek(); }
+    public Deque<TryScope> tryScopeStack() { return ensureAux().ensureTryScopeStack(); }
+    public TryScope currentTryScope() { return (aux != null && aux.tryScopeStack != null) ? aux.tryScopeStack.peek() : null; }
+    public boolean isInTryBlock() { return aux != null && aux.tryScopeStack != null && !aux.tryScopeStack.isEmpty(); }
 
     public StackSnapshot captureStackSnapshot() {
         return stacks.captureStackSnapshot(frameManager, temporaryOutputDepth, messageDepth, primaryWrittenByResultDoc);
@@ -399,7 +379,8 @@ public final class Controller {
     public void popBaseUri(String uri) { stacks.popBaseUri(uri); }
 
     public String baseUri() {
-        if (!stacks.baseUriStack().isEmpty()) return stacks.baseUriStack().peek();
+        String top = stacks.peekBaseUri();
+        if (top != null) return top;
         return (dynamicContext != null && dynamicContext.baseUri() != null) ? dynamicContext.baseUri() : null;
     }
 
@@ -429,42 +410,52 @@ public final class Controller {
     public void setSerializer(XmlSerializer serializer) { this.serializer = serializer; }
 
     // --- Accumulator Delegation ---
-    public IdentityHashMap<NodeStore, Map<String, AccumulatorValues>> accumulatorCache() { return accumulators.accumulatorCache(); }
-    public IdentityHashMap<NodeStore, Map<String, AccumulatorValues>> getAccumulatorCache() { return accumulators.accumulatorCache(); }
-    public void setApplicableAccumulators(NodeStore store, Set<String> accNames) { accumulators.setApplicableAccumulators(store, accNames); }
-    public Set<String> getApplicableAccumulators(NodeStore store) { return accumulators.getApplicableAccumulators(store); }
-    public boolean hasApplicableAccumulators(NodeStore store) { return accumulators.hasApplicableAccumulators(store); }
+    public IdentityHashMap<NodeStore, Map<String, AccumulatorValues>> accumulatorCache() { return ensureAux().ensureAccumulators().accumulatorCache(); }
+    public IdentityHashMap<NodeStore, Map<String, AccumulatorValues>> getAccumulatorCache() { return ensureAux().ensureAccumulators().accumulatorCache(); }
+    public void setApplicableAccumulators(NodeStore store, Set<String> accNames) { ensureAux().ensureAccumulators().setApplicableAccumulators(store, accNames); }
+    public Set<String> getApplicableAccumulators(NodeStore store) { return (aux != null && aux.accumulators != null) ? aux.accumulators.getApplicableAccumulators(store) : null; }
+    public boolean hasApplicableAccumulators(NodeStore store) { return aux != null && aux.accumulators != null && aux.accumulators.hasApplicableAccumulators(store); }
     public boolean hasAccumulatorValues(NodeStore store) {
         if (store == null) return false;
-        Map<String, AccumulatorValues> cached = accumulators.getAllAccumulatorValues(store);
-        if (cached != null && !cached.isEmpty()) return true;
+        AccumulatorStateManager acc = aux != null ? aux.accumulators : null;
+        if (acc != null) {
+            Map<String, AccumulatorValues> cached = acc.getAllAccumulatorValues(store);
+            if (cached != null && !cached.isEmpty()) return true;
+        }
         List<AccumulatorDefinition> accList = currentAccumulators();
         if (accList == null || accList.isEmpty()) return false;
-        if (accumulators.hasApplicableAccumulators(store)) {
-            Set<String> applicable = accumulators.getApplicableAccumulators(store);
+        if (acc != null && acc.hasApplicableAccumulators(store)) {
+            Set<String> applicable = acc.getApplicableAccumulators(store);
             return applicable != null && !applicable.isEmpty();
         }
         return true;
     }
-    public AccumulatorValues getAccumulatorValues(NodeStore store, String qname) { return accumulators.getAccumulatorValues(store, qname); }
-    public Map<String, AccumulatorValues> getAllAccumulatorValues(NodeStore store) { return accumulators.getAllAccumulatorValues(store); }
-    public void putAccumulatorValues(NodeStore store, String qname, AccumulatorValues values) { accumulators.putAccumulatorValues(store, qname, values); }
+    public AccumulatorValues getAccumulatorValues(NodeStore store, String qname) { return (aux != null && aux.accumulators != null) ? aux.accumulators.getAccumulatorValues(store, qname) : null; }
+    public Map<String, AccumulatorValues> getAllAccumulatorValues(NodeStore store) { return (aux != null && aux.accumulators != null) ? aux.accumulators.getAllAccumulatorValues(store) : null; }
+    public void putAccumulatorValues(NodeStore store, String qname, AccumulatorValues values) { ensureAux().ensureAccumulators().putAccumulatorValues(store, qname, values); }
     public List<AccumulatorDefinition> currentAccumulators() {
         Object pkg = currentPackageStylesheet();
-        if (pkg != null && exec != null && exec.hasPackageAccumulators(pkg)) {
-            return exec.getPackageAccumulators(pkg);
-        }
-        return accumulators.currentAccumulators(exec);
+        if (pkg != null && exec != null && exec.hasPackageAccumulators(pkg)) return exec.getPackageAccumulators(pkg);
+        if ((aux == null || aux.accumulators == null) && (exec == null || exec.accumulators().isEmpty())) return List.of();
+        return ensureAux().ensureAccumulators().currentAccumulators(exec);
     }
-    public void setCurrentAccumulators(List<? extends AccumulatorDefinition> accs) { accumulators.setCurrentAccumulators(accs); }
-    public Set<String> currentlyEvaluatingAccumulators() { return accumulators.currentlyEvaluatingAccumulators(); }
-    public String currentlyEvaluatingPostDescentAccumulator() { return accumulators.currentlyEvaluatingPostDescentAccumulator(); }
-    public void setCurrentlyEvaluatingPostDescentAccumulator(String acc) { accumulators.setCurrentlyEvaluatingPostDescentAccumulator(acc); }
+    public void setCurrentAccumulators(List<? extends AccumulatorDefinition> accs) {
+        if ((aux == null || aux.accumulators == null) && (accs == null || accs.isEmpty())) return;
+        ensureAux().ensureAccumulators().setCurrentAccumulators(accs);
+    }
+    public Set<String> currentlyEvaluatingAccumulators() { return ensureAux().ensureAccumulators().currentlyEvaluatingAccumulators(); }
+    public String currentlyEvaluatingPostDescentAccumulator() { return (aux != null && aux.accumulators != null) ? aux.accumulators.currentlyEvaluatingPostDescentAccumulator() : null; }
+    public void setCurrentlyEvaluatingPostDescentAccumulator(String acc) {
+        if ((aux == null || aux.accumulators == null) && acc == null) return;
+        ensureAux().ensureAccumulators().setCurrentlyEvaluatingPostDescentAccumulator(acc);
+    }
 
     // --- Document, Node & Evaluation State ---
-    public TransientNodeRegistry transientNodes() { return transientNodes; }
-    public TransientNodeRegistry getTransientNodes() { return transientNodes; }
-    public Map<String, NodeStore> documentCache() { return documentCache; }
+    public TransientNodeRegistry transientNodes() { return ensureAux().ensureTransientNodes(); }
+    public TransientNodeRegistry getTransientNodes() { return ensureAux().ensureTransientNodes(); }
+    public Map<String, NodeStore> documentCache() { return ensureAux().ensureDocumentCache(); }
+    public NodeStore getDocument(String uri) { return (uri != null && aux != null && aux.documentCache != null) ? aux.documentCache.get(uri) : null; }
+    public boolean hasDocumentCache() { return aux != null && aux.documentCache != null && !aux.documentCache.isEmpty(); }
     public NodeStore initialDocument() { return initialDocument; }
     public void setInitialDocument(NodeStore doc) { this.initialDocument = doc; }
     public int initialContextNode() { return initialContextNode; }
@@ -474,6 +465,9 @@ public final class Controller {
     public void setStylesheetStore(NodeStore store) { this.stylesheetStore = store; }
 
     public LinkedHashSet<String> currentlyEvaluatingVariables() { return frameManager.currentlyEvaluatingVariables(); }
+    public boolean isVariableEvaluating(String name) { return frameManager.isVariableEvaluating(name); }
+    void finishEvaluatingVariable(String name) { frameManager.finishEvaluatingVariable(name); }
+    String currentlyEvaluatingVariable() { return frameManager.currentlyEvaluatingVariable(); }
     public boolean dynamicEvaluation() { return dynamicEvaluation; }
     public void setDynamicEvaluation(boolean dynamicEvaluation) { this.dynamicEvaluation = dynamicEvaluation; }
     public boolean dynamicEvaluationEnabled() { return dynamicEvaluationEnabled; }
@@ -490,26 +484,31 @@ public final class Controller {
     public void setStrictBytecodeOnly(boolean strictBytecodeOnly) { this.strictBytecodeOnly = strictBytecodeOnly; }
 
     // --- Function & Result State ---
+    public boolean hasActiveFunctions() {
+        return (aux != null && aux.activeFunctions != null && !aux.activeFunctions.isEmpty()) || (exec != null && !exec.functions().isEmpty());
+    }
+
     public Map<String, FunctionDefinition> activeFunctions() {
-        if (activeFunctions.isEmpty() && exec != null && !exec.functions().isEmpty()) {
+        Map<String, FunctionDefinition> map = ensureAux().ensureActiveFunctions();
+        if (map.isEmpty() && exec != null && !exec.functions().isEmpty()) {
             for (FunctionDefinition f : exec.functions()) {
-                activeFunctions.put(f.name() + "#" + f.arity(), f);
+                map.put(f.name() + "#" + f.arity(), f);
                 String local = TransformFunctionHelper.extractLocal(f.name());
-                activeFunctions.putIfAbsent(local + "#" + f.arity(), f);
+                map.putIfAbsent(local + "#" + f.arity(), f);
                 String uri = (f.namespaceUri() != null && !f.namespaceUri().isEmpty()) ? f.namespaceUri() : "";
-                activeFunctions.put("Q{" + uri + "}" + local + "#" + f.arity(), f);
+                map.put("Q{" + uri + "}" + local + "#" + f.arity(), f);
             }
         }
-        return activeFunctions;
+        return map;
     }
 
     public Sequence rawResultSequence() { return rawResultSequence; }
     public void setRawResultSequence(Sequence seq) { this.rawResultSequence = seq; }
     public Sequence lastCapturedSequence() { return lastCapturedSequence; }
     public void setLastCapturedSequence(Sequence seq) { this.lastCapturedSequence = seq; }
-    public Map<Object, Sequence> functionCache() { return functionCache; }
-    public Sequence getCachedFunctionResult(Object key) { return functionCache.get(key); }
-    public void putCachedFunctionResult(Object key, Sequence result) { functionCache.put(key, result); }
+    public Map<Object, Sequence> functionCache() { return ensureAux().ensureFunctionCache(); }
+    public Sequence getCachedFunctionResult(Object key) { return (aux != null && aux.functionCache != null) ? aux.functionCache.get(key) : null; }
+    public void putCachedFunctionResult(Object key, Sequence result) { ensureAux().ensureFunctionCache().put(key, result); }
 
     // --- Messages, Assertions, Collections, Precedence, Collations ---
     public boolean assertionsEnabled() { return assertionsEnabled; }
@@ -519,19 +518,17 @@ public final class Controller {
     public int messageDepth() { return messageDepth; }
     public void setMessageDepth(int depth) { this.messageDepth = depth; }
 
-    public void registerCollection(String uri, List<String> docUris) { collections.put(uri != null ? uri : "", new ArrayList<>(docUris)); }
-    public List<String> getCollectionUris(String uri) { return collections.get(uri != null ? uri : ""); }
-    public Map<String, List<String>> collections() { return collections; }
+    public void registerCollection(String uri, List<String> docUris) { ensureAux().ensureCollections().put(uri != null ? uri : "", new ArrayList<>(docUris)); }
+    public List<String> getCollectionUris(String uri) { return (aux != null && aux.collections != null) ? aux.collections.get(uri != null ? uri : "") : null; }
+    public Map<String, List<String>> collections() { return ensureAux().ensureCollections(); }
+    public boolean hasCollections() { return aux != null && aux.collections != null && !aux.collections.isEmpty(); }
 
     public void registerResource(String uri, Path filePath, String encoding, String mediaType) {
-        if (uri != null) {
-            resources.put(uri, new ResourceMapping(filePath, encoding, mediaType));
-        }
+        if (uri != null) ensureAux().registerResource(uri, filePath, encoding, mediaType);
     }
-    public ResourceMapping getResource(String uri) {
-        return uri != null ? resources.get(uri) : null;
-    }
-    public Map<String, ResourceMapping> resources() { return resources; }
+    public ResourceMapping getResource(String uri) { return (uri != null && aux != null && aux.resources != null) ? aux.resources.get(uri) : null; }
+    public Map<String, ResourceMapping> resources() { return ensureAux().ensureResources(); }
+    public boolean hasResources() { return aux != null && aux.resources != null && !aux.resources.isEmpty(); }
 
     ControllerExecutionStacks stacks() { return stacks; }
     FrameManager frameManager() { return frameManager; }
@@ -550,6 +547,7 @@ public final class Controller {
     public int priorityDepth() { return stacks.priorityDepth(); }
 
     public Deque<String> defaultCollationStack() { return stacks.defaultCollationStack(); }
+    public void clearDefaultCollationStack() { stacks.clearDefaultCollationStack(); }
     public String defaultCollation() { return stacks.defaultCollation(); }
     public void pushDefaultCollation(String uri) { stacks.pushDefaultCollation(uri); }
     public void popDefaultCollation() { stacks.popDefaultCollation(); }
@@ -559,25 +557,29 @@ public final class Controller {
     public void setCollationResolver(CollationResolver resolver) { this.collationResolver = resolver; }
     public String defaultLanguage() { return defaultLanguage; }
     public void setDefaultLanguage(String lang) { this.defaultLanguage = (lang != null && !lang.isBlank()) ? lang : "en"; }
-    public long randomSeed() {
-        if (randomSeed == null) {
-            randomSeed = System.nanoTime();
-        }
-        return randomSeed;
-    }
+    public long randomSeed() { if (randomSeed == null) randomSeed = System.nanoTime(); return randomSeed; }
     public Deque<Boolean> backwardsCompatibleStack() { return stacks.backwardsCompatibleStack(); }
+    public Boolean peekBackwardsCompatible() { return stacks.peekBackwardsCompatible(); }
 
     public boolean isBackwardsCompatible() {
-        if (!stacks.backwardsCompatibleStack().isEmpty()) return stacks.backwardsCompatibleStack().peek();
+        Boolean top = stacks.peekBackwardsCompatible();
+        if (top != null) return top;
         return exec != null && exec.staticContext() != null && exec.staticContext().backwardsCompatible();
     }
 
     // --- Supplied Params, Output & Serializers ---
-    public Map<String, Sequence> suppliedParameters() { return suppliedParameters; }
+    public Map<String, Sequence> suppliedParameters() { return ensureAux().ensureSuppliedParameters(); }
+    public boolean hasSuppliedParameters() { return aux != null && aux.suppliedParameters != null && !aux.suppliedParameters.isEmpty(); }
+    public Sequence getSuppliedParameter(String name) { return (name != null && aux != null && aux.suppliedParameters != null) ? aux.suppliedParameters.get(name) : null; }
 
     public void setSuppliedParameters(Map<String, Sequence> params) {
-        this.suppliedParameters.clear();
-        if (params != null) this.suppliedParameters.putAll(params);
+        if (params == null || params.isEmpty()) {
+            if (aux != null && aux.suppliedParameters != null) aux.suppliedParameters.clear();
+            return;
+        }
+        Map<String, Sequence> map = ensureAux().ensureSuppliedParameters();
+        map.clear();
+        map.putAll(params);
     }
 
     public ResultDocumentHandler resultDocumentHandler() { return resultDocumentHandler; }
@@ -594,8 +596,9 @@ public final class Controller {
     public void enterTemporaryOutputState() { temporaryOutputDepth++; frameManager.pushTemplateFrameEntry(TemplateFrame.BARRIER); }
     public void exitTemporaryOutputState() {
         if (temporaryOutputDepth > 0) temporaryOutputDepth--;
-        Deque<TemplateFrame> stack = frameManager.templateFrameStack();
-        if (!stack.isEmpty() && stack.peek().barrier()) frameManager.popTemplateFrameEntry();
+        if (frameManager.hasTemplateFrames() && frameManager.templateFrameStack().peek().barrier()) {
+            frameManager.popTemplateFrameEntry();
+        }
     }
 
     // --- Template Frames, Packages, Attachments & Keys ---
@@ -616,39 +619,51 @@ public final class Controller {
     public boolean isIterateBreak() { return stacks.isIterateBreak(); }
     public void setIterateBreak(boolean broken) { stacks.setIterateBreak(broken); }
 
-    public Map<Object, Object> attachments() { return attachments; }
+    public Map<Object, Object> attachments() { return ensureAttachments(); }
     @SuppressWarnings("unchecked")
-    public <T> T getAttachment(Object key) { return (T) attachments.get(key); }
-    public void setAttachment(Object key, Object value) { if (value == null) attachments.remove(key); else attachments.put(key, value); }
+    public <T> T getAttachment(Object key) {
+        if (aux != null && aux.attachments != null) return (T) aux.attachments.get(key);
+        return "stylesheet".equals(key) ? (T) stylesheetAttachment : null;
+    }
+    public void setAttachment(Object key, Object value) {
+        if ((aux == null || aux.attachments == null) && "stylesheet".equals(key)) { stylesheetAttachment = value; return; }
+        if (value == null) { if (aux != null && aux.attachments != null) aux.attachments.remove(key); }
+        else { ensureAttachments().put(key, value); }
+    }
 
     public XmlSecurityPolicy xmlSecurityPolicy() { return xmlSecurityPolicy; }
     public void setXmlSecurityPolicy(XmlSecurityPolicy policy) { this.xmlSecurityPolicy = Objects.requireNonNullElse(policy, XmlSecurityPolicy.DEFAULT); }
 
     public List<KeyDefinition> currentKeys() {
         Object pkg = currentPackageStylesheet();
-        if (pkg != null && exec != null && exec.hasPackageKeys(pkg)) {
-            return exec.getPackageKeys(pkg);
+        if (pkg != null && exec != null && exec.hasPackageKeys(pkg)) return exec.getPackageKeys(pkg);
+        List<KeyDefinition> keys = aux != null ? aux.currentKeys : null;
+        if ((keys == null || keys.isEmpty()) && exec != null && !exec.keys().isEmpty()) {
+            keys = ensureAux().ensureCurrentKeys();
+            keys.addAll(exec.keys().values());
         }
-        if (currentKeys.isEmpty() && exec != null && !exec.keys().isEmpty()) {
-            currentKeys.addAll(exec.keys().values());
-        }
-        return currentKeys;
+        return keys != null ? keys : List.of();
     }
 
     public List<KeyDefinition> getCurrentKeys() { return currentKeys(); }
     public void setCurrentKeys(List<? extends KeyDefinition> keys) {
-        this.currentKeys.clear();
-        if (keys != null) this.currentKeys.addAll(keys);
-        this.keyIndexCache.clear();
+        if (keys == null || keys.isEmpty()) {
+            if (aux != null && aux.currentKeys != null) aux.currentKeys.clear();
+        } else {
+            List<KeyDefinition> list = ensureAux().ensureCurrentKeys();
+            list.clear();
+            list.addAll(keys);
+        }
+        if (aux != null && aux.keyIndexCache != null) aux.keyIndexCache.clear();
     }
 
-    public IdentityHashMap<NodeStore, Map<Object, Object>> keyIndexCache() { return keyIndexCache; }
-    public IdentityHashMap<NodeStore, Object> idIndexCache() { return idIndexCache; }
-    public Set<String> currentlyEvaluatingKeys() { return currentlyEvaluatingKeys; }
-    public Set<String> getCurrentlyEvaluatingKeys() { return currentlyEvaluatingKeys; }
-    public boolean isKeyEvaluating(String keyName) { return currentlyEvaluatingKeys.contains(keyName); }
-    public void startEvaluatingKey(String keyName) { currentlyEvaluatingKeys.add(keyName); }
-    public void finishEvaluatingKey(String keyName) { currentlyEvaluatingKeys.remove(keyName); }
+    public IdentityHashMap<NodeStore, Map<Object, Object>> keyIndexCache() { return ensureAux().ensureKeyIndexCache(); }
+    public IdentityHashMap<NodeStore, Object> idIndexCache() { return ensureAux().ensureIdIndexCache(); }
+    public Set<String> currentlyEvaluatingKeys() { return ensureAux().ensureCurrentlyEvaluatingKeys(); }
+    public Set<String> getCurrentlyEvaluatingKeys() { return ensureAux().ensureCurrentlyEvaluatingKeys(); }
+    public boolean isKeyEvaluating(String keyName) { return aux != null && aux.currentlyEvaluatingKeys != null && aux.currentlyEvaluatingKeys.contains(keyName); }
+    public void startEvaluatingKey(String keyName) { ensureAux().ensureCurrentlyEvaluatingKeys().add(keyName); }
+    public void finishEvaluatingKey(String keyName) { if (aux != null && aux.currentlyEvaluatingKeys != null) aux.currentlyEvaluatingKeys.remove(keyName); }
 
     // --- Regex, Grouping & Merge Delegation ---
     public void pushRegexGroups(String[] groups) { stacks.pushRegexGroups(groups); }
@@ -765,53 +780,47 @@ public final class Controller {
     public void popPinnedCurrent() { stacks.popPinnedCurrent(); }
 
     // --- Synthetic Nodes Delegation ---
-    public int registerSyntheticItem(Item item) { return transientNodes.register(item); }
-    public void putSyntheticItem(int id, Item item) { transientNodes.put(id, item); }
-    public Item getSyntheticItem(int id) { return transientNodes.get(id); }
-    public Item removeSyntheticItem(int id) { return transientNodes.remove(id); }
-    public NodeStore resolveStore(NodeStore store, int contextNode) { return transientNodes.resolveStore(store, contextNode); }
-    public int resolveNodeId(int contextNode) { return transientNodes.resolveNodeId(contextNode); }
-    public int toContextNode(NodeStore store, Item item) { return transientNodes.toContextNode(store, item); }
+    public int registerSyntheticItem(Item item) { return ensureAux().ensureTransientNodes().register(item); }
+    public void putSyntheticItem(int id, Item item) { ensureAux().ensureTransientNodes().put(id, item); }
+    public Item getSyntheticItem(int id) { return (aux != null && aux.transientNodes != null) ? aux.transientNodes.get(id) : null; }
+    public Item removeSyntheticItem(int id) { return (aux != null && aux.transientNodes != null) ? aux.transientNodes.remove(id) : null; }
+    public NodeStore resolveStore(NodeStore store, int contextNode) { return (aux != null && aux.transientNodes != null) ? aux.transientNodes.resolveStore(store, contextNode) : store; }
+    public int resolveNodeId(int contextNode) { return (aux != null && aux.transientNodes != null) ? aux.transientNodes.resolveNodeId(contextNode) : contextNode; }
+    public int toContextNode(NodeStore store, Item item) {
+        if (item == null) return -1;
+        if (item instanceof NodeItem ni && ni.nodeStore() == store) return ni.nodeId();
+        return ensureAux().ensureTransientNodes().register(item);
+    }
 
-    public void checkReadUriAllowed(String uri) { resourceConflicts.checkReadAllowed(uri); }
-    public void recordReadUri(String uri) { resourceConflicts.recordRead(uri); }
-    public void recordWriteUri(String uri) { resourceConflicts.recordWrite(uri); }
+    public void checkReadUriAllowed(String uri) { if (aux != null && aux.resourceConflicts != null) aux.resourceConflicts.checkReadAllowed(uri); }
+    public void recordReadUri(String uri) { ensureAux().ensureResourceConflicts().recordRead(uri); }
+    public void recordWriteUri(String uri) { ensureAux().ensureResourceConflicts().recordWrite(uri); }
 
-    public void trackResource(Object resource) { resourceTracker.track(resource); }
-    public boolean hasTrackedResources() { return resourceTracker.hasTrackedResources(); }
-    public void closeTransformResources(Set<NodeStore> retained) { resourceTracker.closeUnretained(retained); }
+    public void trackResource(Object resource) { if (resource instanceof AutoCloseable) ensureAux().ensureResourceTracker().track(resource); }
+    public boolean hasTrackedResources() { return aux != null && aux.resourceTracker != null && aux.resourceTracker.hasTrackedResources(); }
+    public void closeTransformResources(Set<NodeStore> retained) { if (aux != null && aux.resourceTracker != null) aux.resourceTracker.closeUnretained(retained); }
 
     public void reset() {
         frameManager.reset();
         stacks.reset();
-        accumulators.reset();
-        resourceConflicts.reset();
-        resourceTracker.closeAll();
+        if (aux != null) aux.reset();
         baseOutputUri = null;
-        currentlyEvaluatingKeys.clear();
-        keyIndexCache.clear();
-        idIndexCache.clear();
-        documentCache.clear();
         dynamicEvaluation = false;
         dynamicEvaluationEnabled = true;
         streamingEnabled = true;
         backwardsCompatibilityEnabled = true;
         strictBytecodeOnly = false;
-        activeFunctions.clear();
         rawResultSequence = null;
         lastCapturedSequence = null;
-        functionCache.clear();
         assertionsEnabled = true;
         messageListener = null;
         messageDepth = 0;
-        suppliedParameters.clear();
         resultDocumentHandler = null;
         activeCompiledStylesheet = null;
         primaryWrittenByResultDoc = false;
         temporaryOutputDepth = 0;
-        tryScopeStack.clear();
         stylesheetStore = null;
-        attachments.clear();
+        stylesheetAttachment = null;
         namePool = null;
         initialDocument = null;
         initialContextNode = -1;
@@ -819,10 +828,6 @@ public final class Controller {
         defaultLanguage = "en";
         collationResolver = null;
         randomSeed = null;
-        lastRemapSourcePool = null;
-        lastRemapTargetPool = null;
-        lastRemapTable = null;
-        if (remapTables != null) remapTables.clear();
         packageLocator = PackageLocator.EMPTY;
         xmlSecurityPolicy = XmlSecurityPolicy.DEFAULT;
         if (this.exec != null && !this.exec.isEmpty()) bindExecutableInternal(this.exec);

@@ -24,11 +24,8 @@ public final class ControllerGroupingHelper {
         if (ctrl.currentGroupSupplier() != null) {
             return ctrl.currentGroupSupplier().get();
         }
-        if (ctrl.groupingStack().isEmpty()) {
-            throw new DynamicError("XTDE1061", "current-group() called when no grouping context is active");
-        }
-        Controller.GroupingContext gc = ctrl.groupingStack().peek();
-        if (gc == Controller.GroupingContext.ABSENT || gc.group() == null) {
+        Controller.GroupingContext gc = ctrl.stacks().peekGroupingContext();
+        if (gc == null || gc == Controller.GroupingContext.ABSENT || gc.group() == null) {
             throw new DynamicError("XTDE1061", "current-group() called when no grouping context is active");
         }
         NodeStore s = store != null ? store : gc.store();
@@ -64,10 +61,11 @@ public final class ControllerGroupingHelper {
         if (ctrl.currentGroupingKeySupplier() != null) {
             return ctrl.currentGroupingKeySupplier().get();
         }
-        if (ctrl.groupingStack().isEmpty() || ctrl.groupingStack().peek() == Controller.GroupingContext.ABSENT) {
+        Controller.GroupingContext gc = ctrl.stacks().peekGroupingContext();
+        if (gc == null || gc == Controller.GroupingContext.ABSENT) {
             throw new DynamicError("XTDE1071", "current-grouping-key() called when no grouping context is active");
         }
-        Sequence key = ctrl.groupingStack().peek().key();
+        Sequence key = gc.key();
         if (key == null) {
             throw new DynamicError("XTDE1071", "current-grouping-key() called when grouping without keys");
         }
@@ -78,10 +76,10 @@ public final class ControllerGroupingHelper {
         if (ctrl.currentMergeGroupResolver() != null) {
             return ctrl.currentMergeGroupResolver().apply(sourceName);
         }
-        if (ctrl.mergeStack().isEmpty() || ctrl.mergeStack().peek() == Controller.MergeGroup.ABSENT || ctrl.mergeStack().peek().allItems() == null) {
+        Controller.MergeGroup grp = ctrl.stacks().peekMergeContext();
+        if (grp == null || grp == Controller.MergeGroup.ABSENT || grp.allItems() == null) {
             throw new DynamicError("XTDE3480", "current-merge-group() called when current merge group is absent");
         }
-        Controller.MergeGroup grp = ctrl.mergeStack().peek();
         if (sourceName == null) {
             return Sequence.of(grp.allItems().toArray(Item[]::new));
         }
@@ -99,9 +97,10 @@ public final class ControllerGroupingHelper {
         if (ctrl.currentMergeKeySupplier() != null) {
             return ctrl.currentMergeKeySupplier().get();
         }
-        if (ctrl.mergeStack().isEmpty() || ctrl.mergeStack().peek() == Controller.MergeGroup.ABSENT || ctrl.mergeStack().peek().compositeKey() == null) {
+        Controller.MergeGroup grp = ctrl.stacks().peekMergeContext();
+        if (grp == null || grp == Controller.MergeGroup.ABSENT || grp.compositeKey() == null) {
             throw new DynamicError("XTDE3510", "current-merge-key() called when current merge key is absent");
         }
-        return ctrl.mergeStack().peek().compositeKey();
+        return grp.compositeKey();
     }
 }

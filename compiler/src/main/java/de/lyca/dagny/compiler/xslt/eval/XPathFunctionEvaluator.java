@@ -146,9 +146,8 @@ final class XPathFunctionEvaluator {
             return Sequence.empty();
         }
 
-        boolean bc = (ctx.controller() != null && !ctx.controller().backwardsCompatibleStack().isEmpty())
-                ? ctx.controller().backwardsCompatibleStack().peek()
-                : TransformRuntime.isCurrentBackwardsCompatible();
+        Boolean bcTop = ctx.controller() != null ? ctx.controller().peekBackwardsCompatible() : null;
+        boolean bc = bcTop != null ? bcTop : TransformRuntime.isCurrentBackwardsCompatible();
         if (bc && uri != null && !uri.isEmpty()) {
             throw new DynamicError("XTDE1425", "Extension function not available in backwards-compatible mode: " + fullFuncName);
         }

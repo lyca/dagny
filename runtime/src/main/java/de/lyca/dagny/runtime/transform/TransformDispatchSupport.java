@@ -61,10 +61,14 @@ final class TransformDispatchSupport {
         if (controller == null) controller = getController();
         while (controller.frameCount() > 1) controller.popFrame();
         controller.setTemporaryOutputDepth(0);
-        for (Map.Entry<String, Sequence> entry : controller.suppliedParameters().entrySet()) {
-            controller.globalFrame().setVariable(entry.getKey(), entry.getValue());
+        if (controller.hasSuppliedParameters()) {
+            for (Map.Entry<String, Sequence> entry : controller.suppliedParameters().entrySet()) {
+                controller.globalFrame().setVariable(entry.getKey(), entry.getValue());
+            }
         }
-        if (controller.tunnelStack().isEmpty()) controller.tunnelStack().push(new HashMap<>());
+        if (controller.frameManager().hasTunnelStack() && controller.tunnelStack().isEmpty()) {
+            controller.tunnelStack().push(new HashMap<>(4));
+        }
         if (controller.modeStack().isEmpty()) controller.modeStack().push("#default");
         NodeStore initDoc = controller.initialDocument();
         if (initDoc != null && initDoc.getDocumentUri() != null) {
@@ -326,17 +330,17 @@ final class TransformDispatchSupport {
 
     static FunctionDefinition getFunction(String name, int arity) {
         Controller ctrl = Controller.current();
-        return ctrl != null ? ctrl.activeFunctions().get(name + "#" + arity) : null;
+        return (ctrl != null && ctrl.hasActiveFunctions()) ? ctrl.activeFunctions().get(name + "#" + arity) : null;
     }
 
     static boolean hasFunction(String name, int arity) {
         Controller ctrl = Controller.current();
-        return ctrl != null && ctrl.activeFunctions().containsKey(name + "#" + arity);
+        return ctrl != null && ctrl.hasActiveFunctions() && ctrl.activeFunctions().containsKey(name + "#" + arity);
     }
 
     static FunctionDefinition getFunctionByQName(String uri, String local, int arity) {
         Controller ctrl = Controller.current();
-        if (ctrl == null || local == null) return null;
+        if (ctrl == null || local == null || !ctrl.hasActiveFunctions()) return null;
         String effUri = uri != null ? uri : "";
         FunctionDefinition f = ctrl.activeFunctions().get("Q{" + effUri + "}" + local + "#" + arity);
         if (f != null) return f;

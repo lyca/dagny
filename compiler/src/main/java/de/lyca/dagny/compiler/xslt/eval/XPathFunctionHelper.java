@@ -36,7 +36,7 @@ public final class XPathFunctionHelper {
 
     public static boolean hasFunction(String name, int arity) {
         Controller ctrl = Controller.current();
-        if (ctrl == null) return false;
+        if (ctrl == null || !ctrl.hasActiveFunctions()) return false;
         if (ctrl.activeFunctions().containsKey(name + "#" + arity)) return true;
         if (name.startsWith("Q{")) {
             int close = name.indexOf('}');
@@ -51,7 +51,7 @@ public final class XPathFunctionHelper {
 
     public static FunctionDefinition getFunction(String name, int arity) {
         Controller ctrl = Controller.current();
-        if (ctrl == null) return null;
+        if (ctrl == null || !ctrl.hasActiveFunctions()) return null;
         FunctionDefinition f = ctrl.activeFunctions().get(name + "#" + arity);
         if (f != null) return f;
         if (name.startsWith("Q{")) {

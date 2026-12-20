@@ -617,6 +617,8 @@ public final class TransformInstructionHelper {
 
     static void initInitialDocumentAccumulators(Controller ctrl, NodeStore store, String className, String initialMode, ExecutionEntry entry) {
         if (ctrl == null || store == null) return;
+        Executable exec = ctrl.getExecutable();
+        if (ctrl.currentAccumulators().isEmpty() && (exec == null || exec.packageAccumulators().isEmpty())) return;
         if (entry == ExecutionEntry.NAMED_TEMPLATE) {
             java.util.Set<String> all = new java.util.HashSet<>();
             for (AccumulatorDefinition ad : ctrl.currentAccumulators()) {

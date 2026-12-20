@@ -308,12 +308,16 @@ public final class TransformFunctionRuntime {
                 && src.packageLocator() != PackageLocator.EMPTY) {
             dst.setPackageLocator(src.packageLocator());
         }
-        for (var entry : src.resources().entrySet()) {
-            Controller.ResourceMapping rm = entry.getValue();
-            dst.registerResource(entry.getKey(), rm.filePath(), rm.encoding(), rm.mediaType());
+        if (src.hasResources()) {
+            for (var entry : src.resources().entrySet()) {
+                Controller.ResourceMapping rm = entry.getValue();
+                dst.registerResource(entry.getKey(), rm.filePath(), rm.encoding(), rm.mediaType());
+            }
         }
-        for (var entry : src.collections().entrySet()) {
-            dst.registerCollection(entry.getKey(), entry.getValue());
+        if (src.hasCollections()) {
+            for (var entry : src.collections().entrySet()) {
+                dst.registerCollection(entry.getKey(), entry.getValue());
+            }
         }
     }
 

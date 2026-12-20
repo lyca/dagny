@@ -62,18 +62,21 @@ final class SourceDocumentLoader {
 
         if (ctrl != null) {
             String earlyUriKey = uri.toString();
-            NodeStore earlyCachedDoc = ctrl.documentCache().get(earlyUriKey);
-            if (earlyCachedDoc == null) {
-                earlyCachedDoc = ctrl.documentCache().get(uri.toASCIIString());
-            }
-            if (earlyCachedDoc == null) {
-                for (Map.Entry<String, NodeStore> entry : ctrl.documentCache().entrySet()) {
-                    try {
-                        if (Paths.get(uri).equals(Paths.get(new URI(entry.getKey())))) {
-                            earlyCachedDoc = entry.getValue();
-                            break;
-                        }
-                    } catch (Exception ignored) {}
+            NodeStore earlyCachedDoc = null;
+            if (ctrl.hasDocumentCache()) {
+                earlyCachedDoc = ctrl.getDocument(earlyUriKey);
+                if (earlyCachedDoc == null) {
+                    earlyCachedDoc = ctrl.getDocument(uri.toASCIIString());
+                }
+                if (earlyCachedDoc == null) {
+                    for (Map.Entry<String, NodeStore> entry : ctrl.documentCache().entrySet()) {
+                        try {
+                            if (Paths.get(uri).equals(Paths.get(new URI(entry.getKey())))) {
+                                earlyCachedDoc = entry.getValue();
+                                break;
+                            }
+                        } catch (Exception ignored) {}
+                    }
                 }
             }
             if (earlyCachedDoc != null) {
@@ -119,8 +122,8 @@ final class SourceDocumentLoader {
         }
 
         String uriKey = uri.toString();
-        if (ctrl != null) {
-            NodeStore cachedDoc = ctrl.documentCache().get(uriKey);
+        if (ctrl != null && ctrl.hasDocumentCache()) {
+            NodeStore cachedDoc = ctrl.getDocument(uriKey);
             if (cachedDoc != null) {
                 if (in != null) {
                     try {
@@ -209,18 +212,21 @@ final class SourceDocumentLoader {
             }
             String cacheKey = targetUri.toString();
             if (ctrl != null) {
-                NodeStore cached = ctrl.documentCache().get(cacheKey);
-                if (cached == null) {
-                    cached = ctrl.documentCache().get(targetUri.toASCIIString());
-                }
-                if (cached == null) {
-                    for (Map.Entry<String, NodeStore> entry : ctrl.documentCache().entrySet()) {
-                        try {
-                            if (Paths.get(targetUri).equals(Paths.get(new URI(entry.getKey())))) {
-                                cached = entry.getValue();
-                                break;
-                            }
-                        } catch (Exception ignored) {}
+                NodeStore cached = null;
+                if (ctrl.hasDocumentCache()) {
+                    cached = ctrl.getDocument(cacheKey);
+                    if (cached == null) {
+                        cached = ctrl.getDocument(targetUri.toASCIIString());
+                    }
+                    if (cached == null) {
+                        for (Map.Entry<String, NodeStore> entry : ctrl.documentCache().entrySet()) {
+                            try {
+                                if (Paths.get(targetUri).equals(Paths.get(new URI(entry.getKey())))) {
+                                    cached = entry.getValue();
+                                    break;
+                                }
+                            } catch (Exception ignored) {}
+                        }
                     }
                 }
                 if (cached != null) {

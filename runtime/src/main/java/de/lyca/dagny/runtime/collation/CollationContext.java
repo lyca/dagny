@@ -47,7 +47,7 @@ public final class CollationContext {
     public static void clear() {
         Controller ctrl = Controller.current();
         if (ctrl != null) {
-            ctrl.defaultCollationStack().clear();
+            ctrl.clearDefaultCollationStack();
             ctrl.setDefaultCollation(null);
         }
     }

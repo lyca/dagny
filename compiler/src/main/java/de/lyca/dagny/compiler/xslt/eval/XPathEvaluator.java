@@ -528,7 +528,7 @@ public final class XPathEvaluator {
         String varName = qname.prefix().isEmpty() ? qname.localName() : qname.prefix() + ":" + qname.localName();
         String localName = qname.localName();
         Controller ctrl = ctx.controller() != null ? ctx.controller() : Controller.current();
-        boolean isEval = (ctrl != null && (ctrl.currentlyEvaluatingVariables().contains(varName) || (localName != null && ctrl.currentlyEvaluatingVariables().contains(localName))))
+        boolean isEval = (ctrl != null && (ctrl.isVariableEvaluating(varName) || ctrl.isVariableEvaluating(localName)))
                 || TransformRuntime.isVariableEvaluating(varName)
                 || (localName != null && TransformRuntime.isVariableEvaluating(localName));
         if (isEval) {

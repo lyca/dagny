@@ -15,7 +15,6 @@ import de.lyca.dagny.runtime.xdm.StringValue;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.function.BiFunction;
 
@@ -293,16 +292,15 @@ public final class ParamAndVariableHelper {
     }
 
     public static void finishEvaluatingVariable(String name) {
-        getController().currentlyEvaluatingVariables().remove(name);
+        getController().finishEvaluatingVariable(name);
     }
 
     public static boolean isVariableEvaluating(String name) {
         Controller ctrl = Controller.current();
-        return ctrl != null && ctrl.currentlyEvaluatingVariables().contains(name);
+        return ctrl != null && ctrl.isVariableEvaluating(name);
     }
 
     public static String currentlyEvaluatingVariable() {
-        LinkedHashSet<String> vars = getController().currentlyEvaluatingVariables();
-        return vars.isEmpty() ? null : vars.getLast();
+        return getController().currentlyEvaluatingVariable();
     }
 }

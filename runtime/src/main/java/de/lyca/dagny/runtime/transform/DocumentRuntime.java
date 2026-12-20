@@ -119,12 +119,12 @@ public final class DocumentRuntime {
         if (isTemporaryOutputState(ctrl)) {
             return Sequence.empty();
         }
-        if (ctrl == null || ctrl.resultDocUriStack().isEmpty()) {
+        String uri = ctrl != null ? ctrl.stacks().peekResultDocUri() : null;
+        if (uri == null) {
             String base = ctrl != null ? ctrl.baseOutputUri() : null;
             return base != null && !base.isEmpty() ? StringValue.of(base) : Sequence.empty();
         }
-        String uri = ctrl.resultDocUriStack().peek();
-        if (uri == null || uri.isEmpty()) {
+        if (uri.isEmpty()) {
             return Sequence.empty();
         }
         return StringValue.of(uri);
@@ -574,7 +574,8 @@ public final class DocumentRuntime {
 
     public static XmlSerializer popResultDocument(Controller ctrl, XmlSerializer currentSerializer, NodeStore store, int contextNode, Object hrefAvt) {
         if (ctrl == null) ctrl = Controller.current();
-        String uri = (ctrl != null && !ctrl.resultDocUriStack().isEmpty()) ? ctrl.resultDocUriStack().pop() : "";
+        String poppedUri = ctrl != null ? ctrl.stacks().popResultDocUri() : null;
+        String uri = poppedUri != null ? poppedUri : "";
         if (uri != null && !uri.isEmpty()) {
             ResultDocumentHandler handler = ctrl != null ? ctrl.resultDocumentHandler() : null;
             if (handler != null) {
@@ -590,7 +591,8 @@ public final class DocumentRuntime {
                 currentSerializer.setClosed(true);
             }
         }
-        return (ctrl != null && !ctrl.serializerStack().isEmpty()) ? ctrl.serializerStack().pop() : currentSerializer;
+        XmlSerializer prev = ctrl != null ? ctrl.stacks().popSerializer() : null;
+        return prev != null ? prev : currentSerializer;
     }
 
     public static XmlSerializer openResultDocument(NodeStore store, int contextNode, String hrefAvt, String format, String method, String indent, String omitXmlDecl, String encoding) {
