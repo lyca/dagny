@@ -30,6 +30,14 @@ tasks.test {
     }
 }
 
+tasks.named<JacocoReport>("jacocoTestReport") {
+    classDirectories.setFrom(
+        fileTree(layout.buildDirectory.dir("classes/java/main")) {
+            exclude("**/de/lyca/dagny/benchmark/**")
+        }
+    )
+}
+
 val jmhReportDir = layout.buildDirectory.dir("reports/jmh")
 val jmhDefaultReportFile = jmhReportDir.map { it.file("results.json") }
 val jmhCompareReportFile = jmhReportDir.map { it.file("compare.json") }

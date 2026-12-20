@@ -67,3 +67,11 @@ tasks.generateGrammarSource {
     maxHeapSize = "1g"
     arguments = listOf("-visitor", "-no-listener")
 }
+
+tasks.named<JacocoReport>("jacocoTestReport") {
+    classDirectories.setFrom(
+        fileTree(layout.buildDirectory.dir("classes/java/main")) {
+            exclude("**/XPath31*.class")
+        }
+    )
+}
