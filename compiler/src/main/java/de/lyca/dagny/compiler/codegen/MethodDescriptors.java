@@ -27,9 +27,60 @@ final class MethodDescriptors {
     static final ClassDesc CD_TRANSFORM_FUNCTION_HELPER = ClassDesc.of("de.lyca.dagny.runtime.transform.TransformFunctionHelper");
     static final ClassDesc CD_TYPE_VALIDATOR = ClassDesc.of("de.lyca.dagny.runtime.transform.TypeValidator");
     static final ClassDesc CD_THROWABLE = ClassDesc.of("java.lang.Throwable");
+    static final ClassDesc CD_EXECUTION_ENTRY = ClassDesc.of("de.lyca.dagny.runtime.transform.ExecutionEntry");
+    static final ClassDesc CD_COMPILED_STYLESHEET = ClassDesc.of("de.lyca.dagny.runtime.transform.CompiledStylesheet");
+    static final ClassDesc CD_STREAMING_DISPATCHER = ClassDesc.of("de.lyca.dagny.runtime.streaming.StreamingTemplateDispatcher");
+    static final ClassDesc CD_DOCUMENT_RUNTIME = ClassDesc.of("de.lyca.dagny.runtime.transform.DocumentRuntime");
+    static final ClassDesc CD_STREAMING_SOURCE_RUNTIME = ClassDesc.of("de.lyca.dagny.runtime.streaming.StreamingSourceRuntime");
+    static final ClassDesc CD_STAX_STREAM_CURSOR = ClassDesc.of("de.lyca.dagny.runtime.streaming.StaxStreamCursor");
+    static final ClassDesc CD_STREAM_CONTEXT = ClassDesc.of("de.lyca.dagny.runtime.streaming.StreamContext");
 
     static final MethodTypeDesc MTD_TEMPLATE = MethodTypeDesc.of(
             ConstantDescs.CD_void, CD_CONTROLLER, CD_NODE_STORE, ConstantDescs.CD_int, CD_XML_SERIALIZER);
+
+    static final MethodTypeDesc MTD_APPLY_TEMPLATES = MethodTypeDesc.of(
+            ConstantDescs.CD_void, CD_CONTROLLER, CD_NODE_STORE, ConstantDescs.CD_int,
+            ConstantDescs.CD_String, CD_XML_SERIALIZER);
+
+    static final MethodTypeDesc MTD_TRANSFORM_PRIMARY = MethodTypeDesc.of(
+            ConstantDescs.CD_void, CD_CONTROLLER, CD_NODE_STORE, ConstantDescs.CD_String,
+            CD_EXECUTION_ENTRY, ConstantDescs.CD_String, CD_XML_SERIALIZER);
+
+    static final MethodTypeDesc MTD_APPLY_TEMPLATES_SELECT = MethodTypeDesc.of(
+            ConstantDescs.CD_void, CD_CONTROLLER, CD_NODE_STORE, ConstantDescs.CD_int,
+            ConstantDescs.CD_Object, ConstantDescs.CD_String, CD_XML_SERIALIZER);
+
+    static final MethodTypeDesc MTD_APPLY_TEMPLATES_SELECT_AND_SORT = MethodTypeDesc.of(
+            ConstantDescs.CD_void, CD_CONTROLLER, CD_NODE_STORE, ConstantDescs.CD_int,
+            ConstantDescs.CD_Object, ConstantDescs.CD_Object.arrayType(),
+            ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(),
+            ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(),
+            ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String,
+            ConstantDescs.CD_String, CD_XML_SERIALIZER);
+
+    static final MethodTypeDesc MTD_FOR_EACH = MethodTypeDesc.of(
+            ConstantDescs.CD_void, CD_CONTROLLER, CD_NODE_STORE, ConstantDescs.CD_int,
+            ConstantDescs.CD_Object, CD_XML_SERIALIZER);
+
+    static final MethodTypeDesc MTD_ANALYZE_STRING = MethodTypeDesc.of(
+            ConstantDescs.CD_void, CD_CONTROLLER, CD_NODE_STORE, ConstantDescs.CD_int,
+            ConstantDescs.CD_Object, ConstantDescs.CD_String, ConstantDescs.CD_String, CD_XML_SERIALIZER);
+
+    static final MethodTypeDesc MTD_APPLY_TEMPLATES_SELECT_NO_CTRL = MethodTypeDesc.of(
+            ConstantDescs.CD_void, CD_NODE_STORE, ConstantDescs.CD_int,
+            ConstantDescs.CD_Object, ConstantDescs.CD_String, CD_XML_SERIALIZER);
+
+    static final MethodTypeDesc MTD_APPLY_TEMPLATES_SELECT_AND_SORT_NO_CTRL = MethodTypeDesc.of(
+            ConstantDescs.CD_void, CD_NODE_STORE, ConstantDescs.CD_int,
+            ConstantDescs.CD_Object, ConstantDescs.CD_Object.arrayType(),
+            ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(),
+            ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(),
+            ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String,
+            ConstantDescs.CD_String, CD_XML_SERIALIZER);
+
+    static final MethodTypeDesc MTD_APPLY_TEMPLATES_NO_CTRL = MethodTypeDesc.of(
+            ConstantDescs.CD_void, CD_NODE_STORE, ConstantDescs.CD_int,
+            ConstantDescs.CD_String, CD_XML_SERIALIZER);
 
     static final MethodTypeDesc MTD_FUNCTION = MethodTypeDesc.of(
             CD_SEQUENCE, CD_CONTROLLER, CD_SEQUENCE_ARRAY);

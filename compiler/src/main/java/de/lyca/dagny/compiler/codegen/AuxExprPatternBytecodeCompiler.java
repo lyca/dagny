@@ -37,6 +37,7 @@ import java.util.Arrays;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * Compiles auxiliary XPath expressions and XSLT patterns (such as {@code xsl:sort/@select},
@@ -114,19 +115,22 @@ final class AuxExprPatternBytecodeCompiler {
         List<XPathNode> patternExprs = new ArrayList<>();
         List<SourceLocation> patternLocations = new ArrayList<>();
         List<AvtEntry> avtEntries = new ArrayList<>();
-        IdentityHashMap<Object, int[]> xpathIndices = new IdentityHashMap<>();
-        IdentityHashMap<Object, int[]> patternSlots = new IdentityHashMap<>();
-        IdentityHashMap<Object, Integer> runtimePatternIndices = new IdentityHashMap<>();
-        IdentityHashMap<Object, int[]> avtIndices = new IdentityHashMap<>();
+        IdentityHashMap<Object, int[]> xpathIndices = new IdentityHashMap<>(4);
+        IdentityHashMap<Object, int[]> patternSlots = new IdentityHashMap<>(4);
+        IdentityHashMap<Object, Integer> runtimePatternIndices = new IdentityHashMap<>(4);
+        IdentityHashMap<Object, int[]> avtIndices = new IdentityHashMap<>(4);
 
         if (stylesheet == null) {
             return new AuxCollection(xpathExprs, xpathLocations, patternExprs, patternLocations, avtEntries,
                     xpathIndices, patternSlots, runtimePatternIndices, avtIndices);
         }
 
-        if (allInstructionBodies != null) {
-            for (List<XsltInstruction> body : allInstructionBodies) {
-                collectFromInstructions(body, stylesheet, xpathExprs, xpathLocations, patternExprs, patternLocations, xpathIndices, patternSlots, runtimePatternIndices);
+        if (allInstructionBodies != null && !allInstructionBodies.isEmpty()) {
+            InstructionAuxCollector collector = new InstructionAuxCollector(
+                    stylesheet, xpathExprs, xpathLocations, patternExprs, patternLocations,
+                    xpathIndices, patternSlots, runtimePatternIndices);
+            for (int i = 0, n = allInstructionBodies.size(); i < n; i++) {
+                collector.accept(allInstructionBodies.get(i));
             }
         }
 
@@ -200,69 +204,90 @@ final class AuxExprPatternBytecodeCompiler {
         }
     }
 
-    private static void collectFromInstructions(
-            List<XsltInstruction> instructions,
-            Stylesheet stylesheet,
-            List<XPathNode> xpathExprs,
-            List<SourceLocation> xpathLocations,
-            List<XPathNode> patternExprs,
-            List<SourceLocation> patternLocations,
-            IdentityHashMap<Object, int[]> xpathIndices,
-            IdentityHashMap<Object, int[]> patternSlots,
-            IdentityHashMap<Object, Integer> runtimePatternIndices
-    ) {
-        if (instructions == null) return;
-        for (XsltInstruction inst : instructions) {
-            List<SortInstruction> sorts = switch (inst) {
-                case ApplyTemplatesInstruction ati -> ati.sorts();
-                case ForEachInstruction fe -> fe.sorts();
-                case ForEachGroupInstruction feg -> feg.sorts();
-                default -> null;
-            };
-            if (sorts != null) {
-                for (SortInstruction s : sorts) {
-                    if (s.body() == null || s.body().isEmpty()) {
-                        XPathNode selectAst = AstConstantBytecodeHelper.resolveAst(
-                                s.selectAst(), s.select(), s.xpathDefaultNamespace(), s.inScopeNamespaces(), stylesheet);
-                        registerXPath(selectAst, s, 0, 1, stylesheet.sourceLocationOf(s), xpathExprs, xpathLocations, xpathIndices);
-                    }
-                }
-            }
-            if (inst instanceof ForEachGroupInstruction feg) {
-                SourceLocation fegLoc = stylesheet.sourceLocationOf(feg);
-                registerXPath(AstConstantBytecodeHelper.resolveAst(feg.groupByAst(), feg.groupBy(), null, Map.of(), stylesheet),
-                        feg, 0, 2, fegLoc, xpathExprs, xpathLocations, xpathIndices);
-                registerXPath(AstConstantBytecodeHelper.resolveAst(feg.groupAdjacentAst(), feg.groupAdjacent(), null, Map.of(), stylesheet),
-                        feg, 1, 2, fegLoc, xpathExprs, xpathLocations, xpathIndices);
-                registerPattern(AstConstantBytecodeHelper.resolvePatternAst(feg.groupStartingWithAst(), feg.groupStartingWith(), null, Map.of(), stylesheet),
-                        feg, 0, 2, false, fegLoc, patternExprs, patternLocations, patternSlots, runtimePatternIndices);
-                registerPattern(AstConstantBytecodeHelper.resolvePatternAst(feg.groupEndingWithAst(), feg.groupEndingWith(), null, Map.of(), stylesheet),
-                        feg, 1, 2, false, fegLoc, patternExprs, patternLocations, patternSlots, runtimePatternIndices);
-            } else if (inst instanceof NumberInstruction num) {
-                SourceLocation numLoc = stylesheet.sourceLocationOf(num);
-                registerPattern(AstConstantBytecodeHelper.resolvePatternAst(num.countAst(), num.count(), null, Map.of(), stylesheet),
-                        num, 0, 2, false, numLoc, patternExprs, patternLocations, patternSlots, runtimePatternIndices);
-                registerPattern(AstConstantBytecodeHelper.resolvePatternAst(num.fromAst(), num.from(), null, Map.of(), stylesheet),
-                        num, 1, 2, false, numLoc, patternExprs, patternLocations, patternSlots, runtimePatternIndices);
-            } else if (inst instanceof MergeInstruction mi && mi.sources() != null) {
-                SourceLocation miLoc = stylesheet.sourceLocationOf(mi);
-                for (MergeSourceDefinition src : mi.sources()) {
-                    SourceLocation srcLoc = stylesheet.sourceLocationOf(src);
-                    if (srcLoc == null) srcLoc = miLoc;
-                    registerXPath(src.forEachItemAst(), src, 0, 3, srcLoc, xpathExprs, xpathLocations, xpathIndices);
-                    registerXPath(src.forEachSourceAst(), src, 1, 3, srcLoc, xpathExprs, xpathLocations, xpathIndices);
-                    registerXPath(src.selectAst(), src, 2, 3, srcLoc, xpathExprs, xpathLocations, xpathIndices);
-                    if (src.mergeKeys() != null) {
-                        for (MergeKeyDefinition mk : src.mergeKeys()) {
-                            SourceLocation mkLoc = stylesheet.sourceLocationOf(mk);
-                            if (mkLoc == null) mkLoc = srcLoc;
-                            registerXPath(mk.selectAst(), mk, 0, 1, mkLoc, xpathExprs, xpathLocations, xpathIndices);
+    private static final class InstructionAuxCollector implements Consumer<List<XsltInstruction>> {
+        private final Stylesheet stylesheet;
+        private final List<XPathNode> xpathExprs;
+        private final List<SourceLocation> xpathLocations;
+        private final List<XPathNode> patternExprs;
+        private final List<SourceLocation> patternLocations;
+        private final IdentityHashMap<Object, int[]> xpathIndices;
+        private final IdentityHashMap<Object, int[]> patternSlots;
+        private final IdentityHashMap<Object, Integer> runtimePatternIndices;
+
+        InstructionAuxCollector(
+                Stylesheet stylesheet,
+                List<XPathNode> xpathExprs,
+                List<SourceLocation> xpathLocations,
+                List<XPathNode> patternExprs,
+                List<SourceLocation> patternLocations,
+                IdentityHashMap<Object, int[]> xpathIndices,
+                IdentityHashMap<Object, int[]> patternSlots,
+                IdentityHashMap<Object, Integer> runtimePatternIndices) {
+            this.stylesheet = stylesheet;
+            this.xpathExprs = xpathExprs;
+            this.xpathLocations = xpathLocations;
+            this.patternExprs = patternExprs;
+            this.patternLocations = patternLocations;
+            this.xpathIndices = xpathIndices;
+            this.patternSlots = patternSlots;
+            this.runtimePatternIndices = runtimePatternIndices;
+        }
+
+        @Override
+        public void accept(List<XsltInstruction> instructions) {
+            if (instructions == null || instructions.isEmpty()) return;
+            for (int i = 0, n = instructions.size(); i < n; i++) {
+                XsltInstruction inst = instructions.get(i);
+                List<SortInstruction> sorts = switch (inst) {
+                    case ApplyTemplatesInstruction ati -> ati.sorts();
+                    case ForEachInstruction fe -> fe.sorts();
+                    case ForEachGroupInstruction feg -> feg.sorts();
+                    default -> null;
+                };
+                if (sorts != null && !sorts.isEmpty()) {
+                    for (SortInstruction s : sorts) {
+                        if (s.body() == null || s.body().isEmpty()) {
+                            XPathNode selectAst = AstConstantBytecodeHelper.resolveAst(
+                                    s.selectAst(), s.select(), s.xpathDefaultNamespace(), s.inScopeNamespaces(), stylesheet);
+                            registerXPath(selectAst, s, 0, 1, stylesheet.sourceLocationOf(s), xpathExprs, xpathLocations, xpathIndices);
                         }
                     }
                 }
+                if (inst instanceof ForEachGroupInstruction feg) {
+                    SourceLocation fegLoc = stylesheet.sourceLocationOf(feg);
+                    registerXPath(AstConstantBytecodeHelper.resolveAst(feg.groupByAst(), feg.groupBy(), null, Map.of(), stylesheet),
+                            feg, 0, 2, fegLoc, xpathExprs, xpathLocations, xpathIndices);
+                    registerXPath(AstConstantBytecodeHelper.resolveAst(feg.groupAdjacentAst(), feg.groupAdjacent(), null, Map.of(), stylesheet),
+                            feg, 1, 2, fegLoc, xpathExprs, xpathLocations, xpathIndices);
+                    registerPattern(AstConstantBytecodeHelper.resolvePatternAst(feg.groupStartingWithAst(), feg.groupStartingWith(), null, Map.of(), stylesheet),
+                            feg, 0, 2, false, fegLoc, patternExprs, patternLocations, patternSlots, runtimePatternIndices);
+                    registerPattern(AstConstantBytecodeHelper.resolvePatternAst(feg.groupEndingWithAst(), feg.groupEndingWith(), null, Map.of(), stylesheet),
+                            feg, 1, 2, false, fegLoc, patternExprs, patternLocations, patternSlots, runtimePatternIndices);
+                } else if (inst instanceof NumberInstruction num) {
+                    SourceLocation numLoc = stylesheet.sourceLocationOf(num);
+                    registerPattern(AstConstantBytecodeHelper.resolvePatternAst(num.countAst(), num.count(), null, Map.of(), stylesheet),
+                            num, 0, 2, false, numLoc, patternExprs, patternLocations, patternSlots, runtimePatternIndices);
+                    registerPattern(AstConstantBytecodeHelper.resolvePatternAst(num.fromAst(), num.from(), null, Map.of(), stylesheet),
+                            num, 1, 2, false, numLoc, patternExprs, patternLocations, patternSlots, runtimePatternIndices);
+                } else if (inst instanceof MergeInstruction mi && mi.sources() != null) {
+                    SourceLocation miLoc = stylesheet.sourceLocationOf(mi);
+                    for (MergeSourceDefinition src : mi.sources()) {
+                        SourceLocation srcLoc = stylesheet.sourceLocationOf(src);
+                        if (srcLoc == null) srcLoc = miLoc;
+                        registerXPath(src.forEachItemAst(), src, 0, 3, srcLoc, xpathExprs, xpathLocations, xpathIndices);
+                        registerXPath(src.forEachSourceAst(), src, 1, 3, srcLoc, xpathExprs, xpathLocations, xpathIndices);
+                        registerXPath(src.selectAst(), src, 2, 3, srcLoc, xpathExprs, xpathLocations, xpathIndices);
+                        if (src.mergeKeys() != null) {
+                            for (MergeKeyDefinition mk : src.mergeKeys()) {
+                                SourceLocation mkLoc = stylesheet.sourceLocationOf(mk);
+                                if (mkLoc == null) mkLoc = srcLoc;
+                                registerXPath(mk.selectAst(), mk, 0, 1, mkLoc, xpathExprs, xpathLocations, xpathIndices);
+                            }
+                        }
+                    }
+                }
+                DynamicContextRegistrar.visitChildren(inst, this);
             }
-            DynamicContextRegistrar.visitChildren(inst, children ->
-                    collectFromInstructions(children, stylesheet, xpathExprs, xpathLocations, patternExprs, patternLocations, xpathIndices, patternSlots, runtimePatternIndices));
         }
     }
 

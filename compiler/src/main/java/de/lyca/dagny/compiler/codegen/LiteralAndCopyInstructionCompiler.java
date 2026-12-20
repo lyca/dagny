@@ -65,30 +65,30 @@ final class LiteralAndCopyInstructionCompiler {
     }
 
     static void emitLiteralResultElement(CodeBuilder cob, LiteralResultElement elem, InstructionContext ctx) {
+        StylesheetConstantPool pool = ctx.constantPool();
         if (elem.backwardsCompatible() != null) {
             cob.loadConstant(elem.backwardsCompatible() ? 1 : 0);
-            cob.invokestatic(ctx.cdHelper(), "pushBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_boolean));
+            CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.TR_PUSH_BC);
         }
         if (elem.baseUri() != null) {
-            cob.loadConstant(elem.baseUri());
-            cob.invokestatic(ctx.cdHelper(), "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+            CodegenPoolCache.loadString(cob, pool, elem.baseUri());
+            CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.TR_PUSH_BASE_URI);
         }
         cob.aload(4);
-        cob.loadConstant(elem.prefix() != null ? elem.prefix() : "");
-        cob.loadConstant(elem.localName());
-        cob.loadConstant(elem.uri() != null ? elem.uri() : "");
-        cob.invokevirtual(ctx.cdXmlSerializer(), "startElement",
-                MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_String));
+        CodegenPoolCache.loadString(cob, pool, elem.prefix() != null ? elem.prefix() : "");
+        CodegenPoolCache.loadString(cob, pool, elem.localName());
+        CodegenPoolCache.loadString(cob, pool, elem.uri() != null ? elem.uri() : "");
+        CodegenPoolCache.invokeVirtual(cob, pool, CodegenPoolCache.XML_START_ELEMENT);
         if (!elem.inheritNamespaces()) {
-            cob.aload(4).iconst_0().invokevirtual(ctx.cdXmlSerializer(), "setCurrentElementInheritNamespaces", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_boolean));
+            cob.aload(4).iconst_0();
+            CodegenPoolCache.invokeVirtual(cob, pool, CodegenPoolCache.XML_SET_INHERIT_NS);
         }
 
         if (elem.uri() != null && !elem.uri().isEmpty() && elem.inScopeNamespaces() == null) {
             cob.aload(4);
-            cob.loadConstant(elem.prefix() != null ? elem.prefix() : "");
-            cob.loadConstant(elem.uri());
-            cob.invokevirtual(ctx.cdXmlSerializer(), "namespace",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+            CodegenPoolCache.loadString(cob, pool, elem.prefix() != null ? elem.prefix() : "");
+            CodegenPoolCache.loadString(cob, pool, elem.uri());
+            CodegenPoolCache.invokeVirtual(cob, pool, CodegenPoolCache.XML_NAMESPACE);
         }
         if (elem.inScopeNamespaces() != null) {
             for (Map.Entry<String, String> nsEntry : elem.inScopeNamespaces().entrySet()) {
@@ -96,17 +96,16 @@ final class LiteralAndCopyInstructionCompiler {
                 String u = nsEntry.getValue();
                 if (!"xml".equals(p) && !"xmlns".equals(p)) {
                     cob.aload(4);
-                    cob.loadConstant(p != null ? p : "");
-                    cob.loadConstant(u != null ? u : "");
-                    cob.invokevirtual(ctx.cdXmlSerializer(), "namespace",
-                            MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                    CodegenPoolCache.loadString(cob, pool, p != null ? p : "");
+                    CodegenPoolCache.loadString(cob, pool, u != null ? u : "");
+                    CodegenPoolCache.invokeVirtual(cob, pool, CodegenPoolCache.XML_NAMESPACE);
                 }
             }
         }
 
         if (elem.useAttributeSets() != null && !elem.useAttributeSets().isEmpty()) {
             ClassDesc tc = ctx.thisClass();
-            cob.loadConstant(tc.packageName().isEmpty() ? tc.displayName() : tc.packageName() + "." + tc.displayName());
+            CodegenPoolCache.loadString(cob, pool, tc.packageName().isEmpty() ? tc.displayName() : tc.packageName() + "." + tc.displayName());
             cob.aload(2);
             cob.iload(3);
             BytecodeCompiler.emitStringArray(cob, elem.useAttributeSets());
@@ -119,51 +118,47 @@ final class LiteralAndCopyInstructionCompiler {
             AttributeValueTemplate avt = attr.getValue();
             if (avt == null || !avt.hasExpressions()) {
                 cob.aload(4);
-                cob.loadConstant(attr.getKey());
-                AvtBytecodeCompiler.emitAvtEvaluation(cob, avt, null, ctx.constantPool(), 1, 2, 3);
-                cob.invokevirtual(ctx.cdXmlSerializer(), "attribute",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                CodegenPoolCache.loadString(cob, pool, attr.getKey());
+                AvtBytecodeCompiler.emitAvtEvaluation(cob, avt, null, pool, 1, 2, 3);
+                CodegenPoolCache.invokeVirtual(cob, pool, CodegenPoolCache.XML_ATTRIBUTE_STRING);
             } else {
                 int valSlot = cob.allocateLocal(TypeKind.REFERENCE);
-                if (XPathFastPathCompiler.tryEmitFastAvtCharSequence(cob, avt, ctx.constantPool(), 1, 2, 3)) {
+                if (XPathFastPathCompiler.tryEmitFastAvtCharSequence(cob, avt, pool, 1, 2, 3)) {
                     cob.astore(valSlot);
                     cob.aload(4);
-                    cob.loadConstant(attr.getKey());
+                    CodegenPoolCache.loadString(cob, pool, attr.getKey());
                     cob.aload(valSlot);
-                    cob.invokevirtual(ctx.cdXmlSerializer(), "attribute",
-                            MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ctx.cdCharSequence()));
+                    CodegenPoolCache.invokeVirtual(cob, pool, CodegenPoolCache.XML_ATTRIBUTE_CHAR_SEQ);
                 } else {
-                    AvtBytecodeCompiler.emitAvtEvaluation(cob, avt, null, ctx.constantPool(), 1, 2, 3);
+                    AvtBytecodeCompiler.emitAvtEvaluation(cob, avt, null, pool, 1, 2, 3);
                     cob.astore(valSlot);
                     cob.aload(4);
-                    cob.loadConstant(attr.getKey());
+                    CodegenPoolCache.loadString(cob, pool, attr.getKey());
                     cob.aload(valSlot);
-                    cob.invokevirtual(ctx.cdXmlSerializer(), "attribute",
-                            MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                    CodegenPoolCache.invokeVirtual(cob, pool, CodegenPoolCache.XML_ATTRIBUTE_STRING);
                 }
             }
         }
 
         if (elem.defaultCollation() != null) {
-            cob.loadConstant(elem.defaultCollation());
-            cob.invokestatic(ctx.cdHelper(), "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+            CodegenPoolCache.loadString(cob, pool, elem.defaultCollation());
+            CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.TR_PUSH_COLLATION);
         }
         ctx.emitInstructions(cob, elem.children());
         if (elem.defaultCollation() != null) {
-            cob.invokestatic(ctx.cdHelper(), "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
+            CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.TR_POP_COLLATION);
         }
 
         cob.aload(4);
-        cob.loadConstant(elem.prefix() != null ? elem.prefix() : "");
-        cob.loadConstant(elem.localName());
-        cob.invokevirtual(ctx.cdXmlSerializer(), "endElement",
-                MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_String));
+        CodegenPoolCache.loadString(cob, pool, elem.prefix() != null ? elem.prefix() : "");
+        CodegenPoolCache.loadString(cob, pool, elem.localName());
+        CodegenPoolCache.invokeVirtual(cob, pool, CodegenPoolCache.XML_END_ELEMENT);
         if (elem.baseUri() != null) {
-            cob.loadConstant(elem.baseUri());
-            cob.invokestatic(ctx.cdHelper(), "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+            CodegenPoolCache.loadString(cob, pool, elem.baseUri());
+            CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.TR_POP_BASE_URI);
         }
         if (elem.backwardsCompatible() != null) {
-            cob.invokestatic(ctx.cdHelper(), "popBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void));
+            CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.TR_POP_BC);
         }
     }
 
@@ -261,13 +256,14 @@ final class LiteralAndCopyInstructionCompiler {
     }
 
     static void emitValueOf(CodeBuilder cob, ValueOfInstruction val, InstructionContext ctx) {
+        StylesheetConstantPool pool = ctx.constantPool();
         if (val.backwardsCompatible() != null) {
             cob.loadConstant(val.backwardsCompatible() ? 1 : 0);
-            cob.invokestatic(ctx.cdHelper(), "pushBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_boolean));
+            CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.TR_PUSH_BC);
         }
         if (val.baseUri() != null) {
-            cob.loadConstant(val.baseUri());
-            cob.invokestatic(ctx.cdHelper(), "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+            CodegenPoolCache.loadString(cob, pool, val.baseUri());
+            CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.TR_PUSH_BASE_URI);
         }
         if (val.body() != null && !val.body().isEmpty()) {
             int savedSlot = cob.allocateLocal(TypeKind.REFERENCE);
@@ -283,14 +279,14 @@ final class LiteralAndCopyInstructionCompiler {
             cob.astore(recorderSlot);
             cob.astore(4);
 
-            cob.invokestatic(ctx.cdHelper(), "pushValueOfCaptureFrame", MethodTypeDesc.of(ConstantDescs.CD_void));
+            cob.invokestatic(ctx.cdHelper(), "pushValueOfCaptureFrame", ConstantDescs.MTD_void);
             ctx.emitInstructions(cob, val.body());
 
             cob.aload(savedSlot);
             cob.astore(4);
 
             int sepSlot = cob.allocateLocal(TypeKind.REFERENCE);
-            AvtBytecodeCompiler.emitAvtEvaluation(cob, val.separatorTemplate(), val.separator() != null ? val.separator() : (val.select() != null ? " " : ""), ctx.constantPool(), 1, 2, 3);
+            AvtBytecodeCompiler.emitAvtEvaluation(cob, val.separatorTemplate(), val.separator() != null ? val.separator() : (val.select() != null ? " " : ""), pool, 1, 2, 3);
             cob.astore(sepSlot);
             cob.aload(sepSlot);
             cob.aload(recorderSlot);
@@ -302,35 +298,34 @@ final class LiteralAndCopyInstructionCompiler {
             cob.aload(4);
             cob.aload(textSlot);
             cob.loadConstant(val.disableOutputEscaping() ? 1 : 0);
-            cob.invokestatic(ctx.cdHelper(), "emitText", MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdXmlSerializer(), ctx.cdCharSequence(), ConstantDescs.CD_boolean));
+            CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.TR_EMIT_TEXT);
         } else if (val.select() == null && val.selectAst() == null) {
             cob.aload(4);
-            cob.loadConstant("");
+            CodegenPoolCache.loadString(cob, pool, "");
             cob.loadConstant(val.disableOutputEscaping() ? 1 : 0);
-            cob.invokestatic(ctx.cdHelper(), "emitText", MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdXmlSerializer(), ctx.cdCharSequence(), ConstantDescs.CD_boolean));
+            CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.TR_EMIT_TEXT);
         } else {
             XPathNode selectAst = BytecodeCompiler.resolveAst(val.selectAst(), val.select() != null ? val.select() : ".", ctx.stylesheet());
             boolean hasDynSep = val.separatorTemplate() != null ? val.separatorTemplate().hasExpressions() : (val.separator() != null && (val.separator().contains("{") || val.separator().contains("}")));
             String staticSep = val.separatorTemplate() != null ? val.separatorTemplate().evaluateStatic() : val.separator();
             if (selectAst instanceof LiteralExpr lit && !val.disableOutputEscaping() && !hasDynSep && (staticSep == null || staticSep.equals(" ")) && val.defaultCollation() == null) {
                 cob.aload(4);
-                cob.loadConstant(lit.value().stringValue());
+                CodegenPoolCache.loadString(cob, pool, lit.value().stringValue());
                 cob.iconst_0();
-                cob.invokevirtual(ctx.cdXmlSerializer(), "characters",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdCharSequence(), ConstantDescs.CD_boolean));
+                CodegenPoolCache.invokeVirtual(cob, pool, CodegenPoolCache.XML_CHARACTERS);
             } else if (!hasDynSep && val.defaultCollation() == null
-                    && XPathFastPathCompiler.tryEmitFastValueOf(cob, selectAst, val.disableOutputEscaping(), staticSep, ctx.constantPool(), 1, 2, 3, 4)) {
+                    && XPathFastPathCompiler.tryEmitFastValueOf(cob, selectAst, val.disableOutputEscaping(), staticSep, pool, 1, 2, 3, 4)) {
                 // Fast zero-sequence value-of emitted directly
             } else {
                 if (val.defaultCollation() != null) {
-                    cob.loadConstant(val.defaultCollation());
-                    cob.invokestatic(ctx.cdHelper(), "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                    CodegenPoolCache.loadString(cob, pool, val.defaultCollation());
+                    CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.TR_PUSH_COLLATION);
                 }
                 int sepSlot = cob.allocateLocal(TypeKind.REFERENCE);
-                AvtBytecodeCompiler.emitNullableAvtEvaluation(cob, val.separatorTemplate(), val.separator(), ctx.constantPool(), 1, 2, 3);
+                AvtBytecodeCompiler.emitNullableAvtEvaluation(cob, val.separatorTemplate(), val.separator(), pool, 1, 2, 3);
                 cob.astore(sepSlot);
                 int seqSlot = cob.allocateLocal(TypeKind.REFERENCE);
-                XPathBytecodeCompiler.emitXPathEvaluation(cob, selectAst, ctx.constantPool(), 1, 2, 3);
+                XPathBytecodeCompiler.emitXPathEvaluation(cob, selectAst, pool, 1, 2, 3);
                 cob.astore(seqSlot);
 
                 cob.aload(2);
@@ -339,19 +334,18 @@ final class LiteralAndCopyInstructionCompiler {
                 cob.loadConstant(val.disableOutputEscaping() ? 1 : 0);
                 cob.aload(sepSlot);
                 cob.aload(4);
-                cob.invokestatic(ctx.cdHelper(), "valueOfResolved",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, ctx.cdNodeStore(), ConstantDescs.CD_int, CD_SEQUENCE, ConstantDescs.CD_boolean, ConstantDescs.CD_String, ctx.cdXmlSerializer()));
+                CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.TR_VALUE_OF_RESOLVED);
                 if (val.defaultCollation() != null) {
-                    cob.invokestatic(ctx.cdHelper(), "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.TR_POP_COLLATION);
                 }
             }
         }
         if (val.baseUri() != null) {
-            cob.loadConstant(val.baseUri());
-            cob.invokestatic(ctx.cdHelper(), "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+            CodegenPoolCache.loadString(cob, pool, val.baseUri());
+            CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.TR_POP_BASE_URI);
         }
         if (val.backwardsCompatible() != null) {
-            cob.invokestatic(ctx.cdHelper(), "popBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void));
+            CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.TR_POP_BC);
         }
     }
 

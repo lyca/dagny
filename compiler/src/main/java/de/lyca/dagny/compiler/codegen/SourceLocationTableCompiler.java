@@ -14,12 +14,12 @@ import java.lang.constant.ConstantDescs;
 import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 
 /**
  * Collects per-method JVM line-number mappings to exact {@link SourceLocation} entries
@@ -31,13 +31,20 @@ final class SourceLocationTableCompiler {
 
     private static final int MAX_JVM_LINE = 65535;
     private static final int MAX_CHUNK_CHARS = 16_000;
-
-    private record LocationKey(int modIdx, int realLine, int column) {}
+    private static final int INITIAL_CAPACITY = 8;
+    private static final int HASH_THRESHOLD = 16;
+    private static final int INSERTION_SORT_THRESHOLD = 32;
 
     private static final class MethodEntry {
         final String methodName;
-        final Map<LocationKey, Integer> entryToJvmLine = new HashMap<>();
-        final TreeMap<Integer, LocationKey> jvmLineToEntry = new TreeMap<>();
+        // Stride-4 packed entries: [jvmLine, modIdx, realLine, column]
+        int[] data = new int[INITIAL_CAPACITY << 2];
+        int count;
+        boolean sorted = true;
+        // Lazily allocated open-addressed primitive hash tables once count > HASH_THRESHOLD:
+        // keyTable stores (entryIndex + 1), 0 = empty; lineTable stores jvmLine (>= 1), 0 = empty.
+        int[] keyTable;
+        int[] lineTable;
         int nextSyntheticLine = MAX_JVM_LINE;
         SourceLocation currentLocation;
 
@@ -45,11 +52,203 @@ final class SourceLocationTableCompiler {
             this.methodName = methodName;
         }
 
+        boolean isEmpty() {
+            return count == 0;
+        }
+
+        int findJvmLine(int modIdx, int realLine, int column) {
+            int[] d = this.data;
+            int n = this.count;
+            if (keyTable == null) {
+                for (int i = 0; i < n; i++) {
+                    int off = i << 2;
+                    if (d[off + 2] == realLine && d[off + 3] == column && d[off + 1] == modIdx) {
+                        return d[off];
+                    }
+                }
+                return -1;
+            }
+            int[] kt = this.keyTable;
+            int mask = kt.length - 1;
+            int slot = mixKey(modIdx, realLine, column) & mask;
+            while (true) {
+                int entryPlusOne = kt[slot];
+                if (entryPlusOne == 0) {
+                    return -1;
+                }
+                int off = (entryPlusOne - 1) << 2;
+                if (d[off + 2] == realLine && d[off + 3] == column && d[off + 1] == modIdx) {
+                    return d[off];
+                }
+                slot = (slot + 1) & mask;
+            }
+        }
+
+        boolean containsJvmLine(int jvmLine) {
+            int n = this.count;
+            if (n == 0) {
+                return false;
+            }
+            int[] d = this.data;
+            if (sorted && jvmLine > d[(n - 1) << 2]) {
+                return false;
+            }
+            if (lineTable == null) {
+                for (int i = 0; i < n; i++) {
+                    if (d[i << 2] == jvmLine) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            int[] lt = this.lineTable;
+            int mask = lt.length - 1;
+            int slot = mixInt(jvmLine) & mask;
+            while (true) {
+                int existing = lt[slot];
+                if (existing == 0) {
+                    return false;
+                }
+                if (existing == jvmLine) {
+                    return true;
+                }
+                slot = (slot + 1) & mask;
+            }
+        }
+
+        void add(int jvmLine, int modIdx, int realLine, int column) {
+            int idx = this.count;
+            int off = idx << 2;
+            if (off >= data.length) {
+                data = Arrays.copyOf(data, data.length << 1);
+            }
+            if (idx > 0 && jvmLine <= data[(idx - 1) << 2]) {
+                sorted = false;
+            }
+            data[off] = jvmLine;
+            data[off + 1] = modIdx;
+            data[off + 2] = realLine;
+            data[off + 3] = column;
+            this.count = idx + 1;
+
+            if (keyTable != null) {
+                if ((this.count << 1) > keyTable.length) {
+                    rebuildHashTables(keyTable.length << 1);
+                } else {
+                    insertIntoKeyTable(keyTable, idx, modIdx, realLine, column);
+                    insertIntoLineTable(lineTable, jvmLine);
+                }
+            } else if (this.count > HASH_THRESHOLD) {
+                rebuildHashTables(HASH_THRESHOLD << 2);
+            }
+        }
+
         int allocateSyntheticLine() {
-            while (nextSyntheticLine >= 1 && jvmLineToEntry.containsKey(nextSyntheticLine)) {
+            while (nextSyntheticLine >= 1 && containsJvmLine(nextSyntheticLine)) {
                 nextSyntheticLine--;
             }
             return nextSyntheticLine >= 1 ? nextSyntheticLine-- : -1;
+        }
+
+        void appendSortedEntries(StringBuilder sb) {
+            int n = this.count;
+            int[] d = this.data;
+            if (sorted) {
+                for (int i = 0; i < n; i++) {
+                    appendEntry(sb, d, i << 2);
+                }
+                return;
+            }
+            if (n <= INSERTION_SORT_THRESHOLD) {
+                for (int i = 1; i < n; i++) {
+                    int off = i << 2;
+                    int jl = d[off];
+                    int m = d[off + 1];
+                    int rl = d[off + 2];
+                    int c = d[off + 3];
+                    int j = i - 1;
+                    while (j >= 0 && d[j << 2] > jl) {
+                        int src = j << 2;
+                        int dst = (j + 1) << 2;
+                        d[dst] = d[src];
+                        d[dst + 1] = d[src + 1];
+                        d[dst + 2] = d[src + 2];
+                        d[dst + 3] = d[src + 3];
+                        j--;
+                    }
+                    int dst = (j + 1) << 2;
+                    d[dst] = jl;
+                    d[dst + 1] = m;
+                    d[dst + 2] = rl;
+                    d[dst + 3] = c;
+                }
+                sorted = true;
+                for (int i = 0; i < n; i++) {
+                    appendEntry(sb, d, i << 2);
+                }
+                return;
+            }
+            long[] order = new long[n];
+            for (int i = 0; i < n; i++) {
+                order[i] = (((long) d[i << 2]) << 32) | (i & 0xFFFF_FFFFL);
+            }
+            Arrays.sort(order);
+            for (int i = 0; i < n; i++) {
+                int idx = (int) order[i];
+                appendEntry(sb, d, idx << 2);
+            }
+        }
+
+        private static void appendEntry(StringBuilder sb, int[] d, int off) {
+            sb.append(d[off])
+                    .append('\t').append(d[off + 1])
+                    .append('\t').append(d[off + 2])
+                    .append('\t').append(d[off + 3])
+                    .append('\n');
+        }
+
+        private void rebuildHashTables(int tableSize) {
+            int[] kt = new int[tableSize];
+            int[] lt = new int[tableSize];
+            int[] d = this.data;
+            for (int i = 0; i < count; i++) {
+                int off = i << 2;
+                insertIntoKeyTable(kt, i, d[off + 1], d[off + 2], d[off + 3]);
+                insertIntoLineTable(lt, d[off]);
+            }
+            this.keyTable = kt;
+            this.lineTable = lt;
+        }
+
+        private static void insertIntoKeyTable(int[] kt, int entryIndex, int modIdx, int realLine, int column) {
+            int mask = kt.length - 1;
+            int slot = mixKey(modIdx, realLine, column) & mask;
+            while (kt[slot] != 0) {
+                slot = (slot + 1) & mask;
+            }
+            kt[slot] = entryIndex + 1;
+        }
+
+        private static void insertIntoLineTable(int[] lt, int jvmLine) {
+            int mask = lt.length - 1;
+            int slot = mixInt(jvmLine) & mask;
+            while (lt[slot] != 0) {
+                slot = (slot + 1) & mask;
+            }
+            lt[slot] = jvmLine;
+        }
+
+        private static int mixKey(int modIdx, int realLine, int column) {
+            int h = realLine * 31 + column;
+            h = h * 31 + modIdx;
+            return mixInt(h);
+        }
+
+        private static int mixInt(int x) {
+            x ^= (x >>> 16);
+            x *= 0x7feb352d;
+            x ^= (x >>> 15);
+            return x;
         }
     }
 
@@ -58,6 +257,8 @@ final class SourceLocationTableCompiler {
     private final Map<String, MethodEntry> methods = new LinkedHashMap<>();
     private final Deque<MethodEntry> activeMethods = new ArrayDeque<>();
     private String mainBaseUri;
+    private String lastModuleUri;
+    private int lastModuleIdx = -1;
     private boolean needsTable;
     private SourceLocation lastLocation;
 
@@ -67,6 +268,8 @@ final class SourceLocationTableCompiler {
         this.methods.clear();
         this.activeMethods.clear();
         this.mainBaseUri = mainBaseUri != null ? mainBaseUri : "";
+        this.lastModuleUri = null;
+        this.lastModuleIdx = -1;
         this.needsTable = false;
         this.lastLocation = null;
     }
@@ -123,13 +326,12 @@ final class SourceLocationTableCompiler {
 
         method.currentLocation = loc;
         int modIdx = registerModule(modUri);
-        LocationKey key = new LocationKey(modIdx, realLine, col);
-        Integer existing = method.entryToJvmLine.get(key);
+        int existing = method.findJvmLine(modIdx, realLine, col);
         int jvmLine;
-        if (existing != null) {
+        if (existing >= 1) {
             jvmLine = existing;
         } else {
-            if (realLine <= MAX_JVM_LINE && !method.jvmLineToEntry.containsKey(realLine)) {
+            if (realLine <= MAX_JVM_LINE && !method.containsJvmLine(realLine)) {
                 jvmLine = realLine;
             } else {
                 jvmLine = method.allocateSyntheticLine();
@@ -137,8 +339,7 @@ final class SourceLocationTableCompiler {
             if (jvmLine < 1) {
                 return;
             }
-            method.entryToJvmLine.put(key, jvmLine);
-            method.jvmLineToEntry.put(jvmLine, key);
+            method.add(jvmLine, modIdx, realLine, col);
         }
         cob.lineNumber(jvmLine);
 
@@ -152,7 +353,7 @@ final class SourceLocationTableCompiler {
             return false;
         }
         for (MethodEntry entry : methods.values()) {
-            if (!entry.jvmLineToEntry.isEmpty()) {
+            if (!entry.isEmpty()) {
                 return true;
             }
         }
@@ -163,23 +364,16 @@ final class SourceLocationTableCompiler {
         if (!needsTable()) {
             return;
         }
-        StringBuilder sb = new StringBuilder();
+        StringBuilder sb = new StringBuilder(Math.max(256, methods.size() * 64));
         for (String mod : modules) {
             sb.append("M\t").append(sanitize(mod)).append('\n');
         }
         for (MethodEntry entry : methods.values()) {
-            if (entry.jvmLineToEntry.isEmpty()) {
+            if (entry.isEmpty()) {
                 continue;
             }
             sb.append("F\t").append(sanitize(entry.methodName)).append('\n');
-            for (var e : entry.jvmLineToEntry.entrySet()) {
-                LocationKey k = e.getValue();
-                sb.append(e.getKey())
-                        .append('\t').append(k.modIdx())
-                        .append('\t').append(k.realLine())
-                        .append('\t').append(k.column())
-                        .append('\n');
-            }
+            entry.appendSortedEntries(sb);
         }
         List<String> chunks = chunkString(sb.toString());
         clb.withMethodBody(
@@ -201,11 +395,21 @@ final class SourceLocationTableCompiler {
     }
 
     private int registerModule(String modUri) {
-        return moduleIndices.computeIfAbsent(modUri, uri -> {
-            int idx = modules.size();
-            modules.add(uri);
-            return idx;
-        });
+        if (modUri.equals(lastModuleUri)) {
+            return lastModuleIdx;
+        }
+        Integer existing = moduleIndices.get(modUri);
+        int idx;
+        if (existing != null) {
+            idx = existing;
+        } else {
+            idx = modules.size();
+            modules.add(modUri);
+            moduleIndices.put(modUri, idx);
+        }
+        lastModuleUri = modUri;
+        lastModuleIdx = idx;
+        return idx;
     }
 
     private boolean isNonMainModule(String modUri) {

@@ -45,6 +45,8 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class BytecodeCompiler {
 
     private static final AtomicLong CLASS_COUNTER = new AtomicLong(1);
+    private static final XPathNode WILDCARD_CHILDREN_AST = XPathParser.parse("?*");
+    private static final XPathNode ATTRIBUTE_AST = XPathParser.parse("@*");
     private final NamePool namePool;
 
     public BytecodeCompiler() {
@@ -83,10 +85,11 @@ public final class BytecodeCompiler {
     public CompiledStylesheet compile(Stylesheet stylesheet, StylesheetConstantPool constantPool, NamePool compilePool, PackageLocator packageLocator) {
         NamePool targetPool = compilePool != null ? compilePool : this.namePool.createChildPool();
         String className = "de.lyca.dagny.runtime.transform.GeneratedStylesheet_" + CLASS_COUNTER.getAndIncrement();
-        Executable executable = buildExecutable(stylesheet, targetPool, packageLocator);
+        AuxBodyBytecodeCompiler.AuxBodyCollection auxBodies = AuxBodyBytecodeCompiler.collect(stylesheet);
+        Executable executable = StylesheetMetadataBytecodeCompiler.buildExecutable(stylesheet, targetPool, packageLocator, auxBodies);
         int execIdx = constantPool.registerObject(executable);
         try {
-            byte[] bytes = generateClassBytes(stylesheet, className, constantPool, executable, execIdx, targetPool);
+            byte[] bytes = generateClassBytes(stylesheet, className, constantPool, executable, execIdx, targetPool, auxBodies);
             List<Object> constants = constantPool.build();
             MethodHandles.Lookup lookup = MethodHandles.privateLookupIn(CompiledStylesheet.class, MethodHandles.lookup())
                     .defineHiddenClassWithClassData(bytes, constants, true, MethodHandles.Lookup.ClassOption.NESTMATE);
@@ -124,85 +127,56 @@ public final class BytecodeCompiler {
     }
 
     public byte[] generateClassBytes(Stylesheet stylesheet, String className, StylesheetConstantPool constantPool, Executable executable, int execIdx, NamePool compilationNamePool) {
+        return generateClassBytes(stylesheet, className, constantPool, executable, execIdx, compilationNamePool, null);
+    }
+
+    private byte[] generateClassBytes(
+            Stylesheet stylesheet,
+            String className,
+            StylesheetConstantPool constantPool,
+            Executable executable,
+            int execIdx,
+            NamePool compilationNamePool,
+            AuxBodyBytecodeCompiler.AuxBodyCollection precomputedAuxBodies
+    ) {
         ClassDesc thisClass = ClassDesc.of(className);
         ClassDesc superClass = ConstantDescs.CD_Object;
-        ClassDesc compiledStylesheetInterface = ClassDesc.of("de.lyca.dagny.runtime.transform.CompiledStylesheet");
+        ClassDesc compiledStylesheetInterface = MethodDescriptors.CD_COMPILED_STYLESHEET;
 
-        ClassDesc cdController = ClassDesc.of("de.lyca.dagny.runtime.transform.Controller");
-        ClassDesc cdExecutionEntry = ClassDesc.of("de.lyca.dagny.runtime.transform.ExecutionEntry");
-        ClassDesc cdNodeStore = ClassDesc.of("de.lyca.dagny.runtime.nodestore.NodeStore");
-        ClassDesc cdXmlSerializer = ClassDesc.of("de.lyca.dagny.runtime.serializer.XmlSerializer");
-        ClassDesc cdCharSequence = ClassDesc.of("java.lang.CharSequence");
-        ClassDesc cdHelper = ClassDesc.of("de.lyca.dagny.runtime.transform.TransformRuntime");
+        ClassDesc cdController = MethodDescriptors.CD_CONTROLLER;
+        ClassDesc cdExecutionEntry = MethodDescriptors.CD_EXECUTION_ENTRY;
+        ClassDesc cdNodeStore = MethodDescriptors.CD_NODE_STORE;
+        ClassDesc cdXmlSerializer = MethodDescriptors.CD_XML_SERIALIZER;
+        ClassDesc cdCharSequence = CodegenPoolCache.CD_CHAR_SEQUENCE;
+        ClassDesc cdHelper = MethodDescriptors.CD_TRANSFORM_RUNTIME;
         ClassDesc cdXPathNode = ConstantDescs.CD_Object;
         ClassDesc cdAvt = ConstantDescs.CD_Object;
-        ClassDesc cdStreamingDispatcher = ClassDesc.of("de.lyca.dagny.runtime.streaming.StreamingTemplateDispatcher");
-        ClassDesc cdCompiledStylesheet = ClassDesc.of("de.lyca.dagny.runtime.transform.CompiledStylesheet");
-        XPathNode wildcardChildrenAst = XPathParser.parse("?*");
-        XPathNode attributeAst = XPathParser.parse("@*");
+        ClassDesc cdStreamingDispatcher = MethodDescriptors.CD_STREAMING_DISPATCHER;
+        ClassDesc cdCompiledStylesheet = MethodDescriptors.CD_COMPILED_STYLESHEET;
         constantPool.locationTable().reset(stylesheet.baseUri());
         ChunkManager chunkManager = new ChunkManager(constantPool.locationTable());
         constantPool.setNamePool(compilationNamePool != null ? compilationNamePool : this.namePool);
         constantPool.enableCompiledFunctions(thisClass, stylesheet.functions(), stylesheet.namespaces());
         constantPool.enableInlineFunctions(thisClass);
 
-        MethodTypeDesc templateType = MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer);
-        MethodTypeDesc applyTemplatesType = MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer);
-        MethodTypeDesc transformPrimaryType = MethodTypeDesc.of(
-                ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_String, cdExecutionEntry, ConstantDescs.CD_String, cdXmlSerializer
-        );
-        MethodTypeDesc applyTemplatesSelectType = MethodTypeDesc.of(
-                ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, cdXPathNode, ConstantDescs.CD_String, cdXmlSerializer
-        );
-        MethodTypeDesc applyTemplatesSelectAndSortType = MethodTypeDesc.of(
-                ConstantDescs.CD_void,
-                cdController,
-                cdNodeStore,
-                ConstantDescs.CD_int,
-                cdXPathNode,
-                cdXPathNode.arrayType(),
-                ConstantDescs.CD_String.arrayType(),
-                ConstantDescs.CD_String.arrayType(),
-                ConstantDescs.CD_String.arrayType(),
-                ConstantDescs.CD_String.arrayType(),
-                ConstantDescs.CD_String.arrayType(),
-                ConstantDescs.CD_String,
-                ConstantDescs.CD_String,
-                cdXmlSerializer
-        );
-        MethodTypeDesc forEachType = MethodTypeDesc.of(
-                ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, cdXPathNode, cdXmlSerializer
-        );
-        MethodTypeDesc analyzeStringType = MethodTypeDesc.of(
-                ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, cdXPathNode, ConstantDescs.CD_String, ConstantDescs.CD_String, cdXmlSerializer
-        );
-        MethodTypeDesc applyTemplatesSelectWithoutCtrlType = MethodTypeDesc.of(
-                ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, cdXPathNode, ConstantDescs.CD_String, cdXmlSerializer
-        );
-        MethodTypeDesc applyTemplatesSelectAndSortWithoutCtrlType = MethodTypeDesc.of(
-                ConstantDescs.CD_void,
-                cdNodeStore,
-                ConstantDescs.CD_int,
-                cdXPathNode,
-                cdXPathNode.arrayType(),
-                ConstantDescs.CD_String.arrayType(),
-                ConstantDescs.CD_String.arrayType(),
-                ConstantDescs.CD_String.arrayType(),
-                ConstantDescs.CD_String.arrayType(),
-                ConstantDescs.CD_String.arrayType(),
-                ConstantDescs.CD_String,
-                ConstantDescs.CD_String,
-                cdXmlSerializer
-        );
-        MethodTypeDesc applyTemplatesWithoutCtrlType = MethodTypeDesc.of(
-                ConstantDescs.CD_void, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer
-        );
-        ClassDesc cdDocumentRuntime = ClassDesc.of("de.lyca.dagny.runtime.transform.DocumentRuntime");
-        ClassDesc cdStreamingSourceRuntime = ClassDesc.of("de.lyca.dagny.runtime.streaming.StreamingSourceRuntime");
-        ClassDesc cdStaxStreamCursor = ClassDesc.of("de.lyca.dagny.runtime.streaming.StaxStreamCursor");
-        ClassDesc cdStreamContext = ClassDesc.of("de.lyca.dagny.runtime.streaming.StreamContext");
+        MethodTypeDesc templateType = MethodDescriptors.MTD_TEMPLATE;
+        MethodTypeDesc applyTemplatesType = MethodDescriptors.MTD_APPLY_TEMPLATES;
+        MethodTypeDesc transformPrimaryType = MethodDescriptors.MTD_TRANSFORM_PRIMARY;
+        MethodTypeDesc applyTemplatesSelectType = MethodDescriptors.MTD_APPLY_TEMPLATES_SELECT;
+        MethodTypeDesc applyTemplatesSelectAndSortType = MethodDescriptors.MTD_APPLY_TEMPLATES_SELECT_AND_SORT;
+        MethodTypeDesc forEachType = MethodDescriptors.MTD_FOR_EACH;
+        MethodTypeDesc analyzeStringType = MethodDescriptors.MTD_ANALYZE_STRING;
+        MethodTypeDesc applyTemplatesSelectWithoutCtrlType = MethodDescriptors.MTD_APPLY_TEMPLATES_SELECT_NO_CTRL;
+        MethodTypeDesc applyTemplatesSelectAndSortWithoutCtrlType = MethodDescriptors.MTD_APPLY_TEMPLATES_SELECT_AND_SORT_NO_CTRL;
+        MethodTypeDesc applyTemplatesWithoutCtrlType = MethodDescriptors.MTD_APPLY_TEMPLATES_NO_CTRL;
+        ClassDesc cdDocumentRuntime = MethodDescriptors.CD_DOCUMENT_RUNTIME;
+        ClassDesc cdStreamingSourceRuntime = MethodDescriptors.CD_STREAMING_SOURCE_RUNTIME;
+        ClassDesc cdStaxStreamCursor = MethodDescriptors.CD_STAX_STREAM_CURSOR;
+        ClassDesc cdStreamContext = MethodDescriptors.CD_STREAM_CONTEXT;
 
-        AuxBodyBytecodeCompiler.AuxBodyCollection auxBodies = AuxBodyBytecodeCompiler.collect(stylesheet);
+        AuxBodyBytecodeCompiler.AuxBodyCollection auxBodies = precomputedAuxBodies != null
+                ? precomputedAuxBodies
+                : AuxBodyBytecodeCompiler.collect(stylesheet);
         constantPool.setSortBodyIndices(auxBodies.sortIndices());
 
         List<List<XsltInstruction>> allInstructionBodies = collectAllInstructionBodies(stylesheet, auxBodies);
@@ -214,20 +188,22 @@ public final class BytecodeCompiler {
                 auxExprPatterns.runtimePatternIndices(), auxExprPatterns.avtIndices());
         constantPool.setUnifiedIndexTable(unifiedIndexTable);
 
-        List<ForEachInstruction> forEachList = AstConstantBytecodeHelper.collectAll(allInstructionBodies, ForEachInstruction.class);
-        Map<ForEachInstruction, Integer> forEachIndexMap = AstConstantBytecodeHelper.indexMap(forEachList);
-        List<ForEachGroupInstruction> forEachGroupList = AstConstantBytecodeHelper.collectAll(allInstructionBodies, ForEachGroupInstruction.class);
-        Map<ForEachGroupInstruction, Integer> forEachGroupIndexMap = AstConstantBytecodeHelper.indexMap(forEachGroupList);
-        List<IterateInstruction> iterateList = AstConstantBytecodeHelper.collectAll(allInstructionBodies, IterateInstruction.class);
-        Map<IterateInstruction, Integer> iterateIndexMap = AstConstantBytecodeHelper.indexMap(iterateList);
-        List<AnalyzeStringInstruction> analyzeStringList = AstConstantBytecodeHelper.collectAll(allInstructionBodies, AnalyzeStringInstruction.class);
-        Map<AnalyzeStringInstruction, Integer> analyzeStringIndexMap = AstConstantBytecodeHelper.indexMap(analyzeStringList);
-        List<SourceDocumentInstruction> sourceDocumentList = AstConstantBytecodeHelper.collectAll(allInstructionBodies, SourceDocumentInstruction.class);
-        Map<SourceDocumentInstruction, Integer> sourceDocumentIndexMap = AstConstantBytecodeHelper.indexMap(sourceDocumentList);
-        List<MergeInstruction> mergeList = AstConstantBytecodeHelper.collectAll(allInstructionBodies, MergeInstruction.class);
+        AstConstantBytecodeHelper.FlowInstructionCollections flows =
+                AstConstantBytecodeHelper.collectFlowInstructions(allInstructionBodies);
+        List<ForEachInstruction> forEachList = flows.forEachList();
+        Map<ForEachInstruction, Integer> forEachIndexMap = flows.forEachIndexMap();
+        List<ForEachGroupInstruction> forEachGroupList = flows.forEachGroupList();
+        Map<ForEachGroupInstruction, Integer> forEachGroupIndexMap = flows.forEachGroupIndexMap();
+        List<IterateInstruction> iterateList = flows.iterateList();
+        Map<IterateInstruction, Integer> iterateIndexMap = flows.iterateIndexMap();
+        List<AnalyzeStringInstruction> analyzeStringList = flows.analyzeStringList();
+        Map<AnalyzeStringInstruction, Integer> analyzeStringIndexMap = flows.analyzeStringIndexMap();
+        List<SourceDocumentInstruction> sourceDocumentList = flows.sourceDocumentList();
+        Map<SourceDocumentInstruction, Integer> sourceDocumentIndexMap = flows.sourceDocumentIndexMap();
+        List<MergeInstruction> mergeList = flows.mergeList();
         CompilationContext ctx = new CompilationContext();
         for (int i = 0; i < mergeList.size(); i++) {
-            ctx.mergeIndexMap().put(mergeList.get(i), i);
+            ctx.putMergeIndex(mergeList.get(i), i);
         }
 
         Map<String, String> namedTemplateMethodMap = new HashMap<>();
@@ -235,7 +211,7 @@ public final class BytecodeCompiler {
         collectNamedTemplates(stylesheet, namedTemplateMethodMap, namedTemplateVisibilityMap);
 
         List<PrioritizedRule> sortedRules = sortMatchRules(stylesheet);
-        Map<Integer, Integer> originalIndexToRank = new HashMap<>();
+        Map<Integer, Integer> originalIndexToRank = HashMap.newHashMap(sortedRules.size());
         for (int rank = 0; rank < sortedRules.size(); rank++) {
             originalIndexToRank.put(sortedRules.get(rank).originalIndex(), rank);
         }
@@ -245,6 +221,9 @@ public final class BytecodeCompiler {
         boolean hasFailMode = stylesheet.modes().isEmpty() || stylesheet.modes().stream().anyMatch(m -> !"use-last".equals(m.onMultipleMatch()));
 
         return ClassFile.of().build(thisClass, clb -> {
+            CodegenPoolCache poolCache = new CodegenPoolCache(clb.constantPool(), thisClass);
+            constantPool.setPoolCache(poolCache);
+            try {
             clb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_FINAL);
             clb.withSuperclass(superClass);
             clb.withInterfaceSymbols(compiledStylesheetInterface);
@@ -257,9 +236,9 @@ public final class BytecodeCompiler {
                 }
             }
 
-            clb.withMethodBody(ConstantDescs.INIT_NAME, MethodTypeDesc.of(ConstantDescs.CD_void), ClassFile.ACC_PUBLIC, cob -> {
+            clb.withMethodBody(ConstantDescs.INIT_NAME, ConstantDescs.MTD_void, ClassFile.ACC_PUBLIC, cob -> {
                 cob.aload(0);
-                cob.invokespecial(superClass, ConstantDescs.INIT_NAME, MethodTypeDesc.of(ConstantDescs.CD_void));
+                cob.invokespecial(superClass, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void);
                 cob.return_();
             });
 
@@ -324,7 +303,7 @@ public final class BytecodeCompiler {
                     applyTemplatesSelectAndSortType, applyTemplatesSelectAndSortWithoutCtrlType,
                     applyTemplatesType, applyTemplatesWithoutCtrlType, templateType,
                     cdNodeStore, cdXPathNode, cdHelper, cdController, cdXmlSerializer,
-                    ruleBook, stylesheet, className, hasFailMode, constantPool, sortedRules, wildcardChildrenAst, attributeAst
+                    ruleBook, stylesheet, className, hasFailMode, constantPool, sortedRules, WILDCARD_CHILDREN_AST, ATTRIBUTE_AST
             );
             TransformMethodCompiler.compileTransformMethods(
                     clb, thisClass, stylesheet, className, cdController, cdNodeStore, cdXmlSerializer,
@@ -337,7 +316,7 @@ public final class BytecodeCompiler {
 
             TemplateBodyBytecodeCompiler.emitBodyDispatchers(
                     clb, thisClass, templateType, cdController, cdNodeStore, cdXmlSerializer,
-                    forEachList, iterateList, stylesheet
+                    forEachList, iterateList, stylesheet, constantPool
             );
 
             FunctionBytecodeCompiler.emitInvokeFunctionMethod(clb, thisClass, stylesheet);
@@ -363,7 +342,7 @@ public final class BytecodeCompiler {
                                     cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet,
                                     forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap,
                                     analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap,
-                                    stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager
+                                    stylesheet.defaultMode(), ctx, chunkManager
                             );
                         }
                         constantPool.locationTable().exitMethod();
@@ -379,6 +358,9 @@ public final class BytecodeCompiler {
             FunctionBytecodeCompiler.emitInvokeInlineFunctionMethod(clb, thisClass, constantPool);
             if (constantPool.locationTable().needsTable()) {
                 constantPool.locationTable().emitLocationTableMethod(clb);
+            }
+            } finally {
+                constantPool.setPoolCache(null);
             }
         });
     }

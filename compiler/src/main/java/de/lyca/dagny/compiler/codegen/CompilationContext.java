@@ -13,9 +13,25 @@ import java.util.Map;
  */
 final class CompilationContext {
 
-    private final Map<MergeInstruction, Integer> mergeIndexMap = new IdentityHashMap<>();
+    private Map<MergeInstruction, Integer> mergeIndexMap;
+    private InstructionBytecodeCompiler.InstructionContext cachedInstructionContext;
 
     Map<MergeInstruction, Integer> mergeIndexMap() {
-        return mergeIndexMap;
+        return mergeIndexMap != null ? mergeIndexMap : Map.of();
+    }
+
+    void putMergeIndex(MergeInstruction merge, int index) {
+        if (mergeIndexMap == null) {
+            mergeIndexMap = new IdentityHashMap<>(4);
+        }
+        mergeIndexMap.put(merge, index);
+    }
+
+    InstructionBytecodeCompiler.InstructionContext instructionContext() {
+        return cachedInstructionContext;
+    }
+
+    void setInstructionContext(InstructionBytecodeCompiler.InstructionContext instructionContext) {
+        this.cachedInstructionContext = instructionContext;
     }
 }

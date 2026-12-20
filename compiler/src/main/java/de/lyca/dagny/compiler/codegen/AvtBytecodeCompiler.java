@@ -9,7 +9,6 @@ import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
-import java.lang.constant.MethodTypeDesc;
 import java.util.List;
 import java.util.function.Function;
 
@@ -21,23 +20,7 @@ import java.util.function.Function;
  */
 public final class AvtBytecodeCompiler {
 
-    private static final ClassDesc CD_STRING_BUILDER = ClassDesc.of("java.lang.StringBuilder");
-    private static final MethodTypeDesc MTD_AVT_PART_TO_STRING = MethodTypeDesc.of(
-            ConstantDescs.CD_String,
-            XPathBytecodeCompiler.CD_CONTROLLER,
-            XPathBytecodeCompiler.CD_SEQUENCE
-    );
-    private static final MethodTypeDesc MTD_APPEND_AVT_PART = MethodTypeDesc.of(
-            ConstantDescs.CD_void,
-            XPathBytecodeCompiler.CD_CONTROLLER,
-            CD_STRING_BUILDER,
-            XPathBytecodeCompiler.CD_SEQUENCE
-    );
-    private static final MethodTypeDesc MTD_SB_APPEND_STRING = MethodTypeDesc.of(
-            CD_STRING_BUILDER,
-            ConstantDescs.CD_String
-    );
-    private static final MethodTypeDesc MTD_SB_TO_STRING = MethodTypeDesc.of(ConstantDescs.CD_String);
+    private static final ClassDesc CD_STRING_BUILDER = CodegenPoolCache.CD_STRING_BUILDER;
 
     private AvtBytecodeCompiler() {}
 
@@ -52,11 +35,11 @@ public final class AvtBytecodeCompiler {
         AttributeValueTemplate resolved = avt;
         if (resolved == null) {
             if (rawFallback == null) {
-                cob.loadConstant("");
+                CodegenPoolCache.loadString(cob, pool, "");
                 return;
             }
             if (!rawFallback.contains("{") && !rawFallback.contains("}")) {
-                cob.loadConstant(rawFallback);
+                CodegenPoolCache.loadString(cob, pool, rawFallback);
                 return;
             }
             resolved = AttributeValueTemplate.parse(rawFallback);
@@ -64,14 +47,14 @@ public final class AvtBytecodeCompiler {
 
         if (!resolved.hasExpressions()) {
             String literal = resolved.evaluateStatic();
-            cob.loadConstant(literal != null ? literal : "");
+            CodegenPoolCache.loadString(cob, pool, literal != null ? literal : "");
             return;
         }
 
         if (resolved.parts().size() == 1
                 && resolved.parts().get(0) instanceof AttributeValueTemplate.ExpressionPart ep) {
             if (ep.ast() == null) {
-                cob.loadConstant("");
+                CodegenPoolCache.loadString(cob, pool, "");
                 return;
             }
             int seqSlot = cob.allocateLocal(TypeKind.REFERENCE);
@@ -79,14 +62,14 @@ public final class AvtBytecodeCompiler {
             cob.astore(seqSlot);
             cob.aload(controllerSlot);
             cob.aload(seqSlot);
-            cob.invokestatic(XPathBytecodeCompiler.CD_TRANSFORM_RUNTIME, "avtPartToString", MTD_AVT_PART_TO_STRING);
+            CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.TR_AVT_PART_TO_STRING);
             return;
         }
 
         int sbSlot = cob.allocateLocal(TypeKind.REFERENCE);
         cob.new_(CD_STRING_BUILDER);
         cob.dup();
-        cob.invokespecial(CD_STRING_BUILDER, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void);
+        CodegenPoolCache.invokeSpecial(cob, pool, CodegenPoolCache.SB_INIT);
         cob.astore(sbSlot);
 
         int seqSlot = -1;
@@ -94,8 +77,8 @@ public final class AvtBytecodeCompiler {
             if (part instanceof AttributeValueTemplate.LiteralPart lit) {
                 if (!lit.text().isEmpty()) {
                     cob.aload(sbSlot);
-                    cob.loadConstant(lit.text());
-                    cob.invokevirtual(CD_STRING_BUILDER, "append", MTD_SB_APPEND_STRING);
+                    CodegenPoolCache.loadString(cob, pool, lit.text());
+                    CodegenPoolCache.invokeVirtual(cob, pool, CodegenPoolCache.SB_APPEND_STR);
                     cob.pop();
                 }
             } else if (part instanceof AttributeValueTemplate.ExpressionPart ep) {
@@ -108,13 +91,13 @@ public final class AvtBytecodeCompiler {
                     cob.aload(controllerSlot);
                     cob.aload(sbSlot);
                     cob.aload(seqSlot);
-                    cob.invokestatic(XPathBytecodeCompiler.CD_TRANSFORM_RUNTIME, "appendAvtPart", MTD_APPEND_AVT_PART);
+                    CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.TR_APPEND_AVT_PART);
                 }
             }
         }
 
         cob.aload(sbSlot);
-        cob.invokevirtual(CD_STRING_BUILDER, "toString", MTD_SB_TO_STRING);
+        CodegenPoolCache.invokeVirtual(cob, pool, CodegenPoolCache.SB_TO_STRING);
     }
 
     /**

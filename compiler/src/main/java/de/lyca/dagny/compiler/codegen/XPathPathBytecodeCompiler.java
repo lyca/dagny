@@ -178,7 +178,7 @@ final class XPathPathBytecodeCompiler {
         cob.aload(controllerSlot);
         cob.aload(storeSlot);
         cob.iload(contextNodeSlot);
-        cob.invokestatic(CD_PATH_HELPER, "resolveRelativeSequence", MTD_RESOLVE_CTX);
+        CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.PATH_RESOLVE_REL);
         int seqSlot = cob.allocateLocal(TypeKind.REFERENCE);
         cob.astore(seqSlot);
         emitStepOnSequence(cob, step, seqSlot, pool, controllerSlot, varCtx);
@@ -191,34 +191,34 @@ final class XPathPathBytecodeCompiler {
         cob.aload(storeSlot);
         cob.iload(contextNodeSlot);
         if (uri != null && local != null) {
-            cob.loadConstant(uri);
-            cob.loadConstant(local);
+            CodegenPoolCache.loadString(cob, pool, uri);
+            CodegenPoolCache.loadString(cob, pool, local);
             int preResolvedFp = pool != null ? pool.resolveFingerprint(uri, local) : -1;
+            boolean isAttr = "selectAttributeByUriAndLocalName".equals(methodName);
             if (preResolvedFp >= 0) {
                 cob.loadConstant(preResolvedFp);
-                cob.invokestatic(XPathBytecodeCompiler.CD_TRANSFORM_RUNTIME, methodName,
-                        MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_CONTROLLER,
-                                XPathBytecodeCompiler.CD_NODE_STORE, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_int));
+                CodegenPoolCache.invokeStatic(cob, pool,
+                        isAttr ? CodegenPoolCache.TR_SELECT_ATTR_URI_FP : CodegenPoolCache.TR_SELECT_CHILD_URI_FP);
             } else {
-                cob.invokestatic(XPathBytecodeCompiler.CD_TRANSFORM_RUNTIME, methodName,
-                        MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_CONTROLLER,
-                                XPathBytecodeCompiler.CD_NODE_STORE, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_String));
+                CodegenPoolCache.invokeStatic(cob, pool,
+                        isAttr ? CodegenPoolCache.TR_SELECT_ATTR_URI : CodegenPoolCache.TR_SELECT_CHILD_URI);
             }
         } else if (local != null) {
-            cob.loadConstant(local);
+            CodegenPoolCache.loadString(cob, pool, local);
             int preResolvedFp = pool != null ? pool.resolveFingerprint("", local) : -1;
+            boolean isAttr = "selectAttribute".equals(methodName);
             if (preResolvedFp >= 0) {
                 cob.loadConstant(preResolvedFp);
-                cob.invokestatic(XPathBytecodeCompiler.CD_TRANSFORM_RUNTIME, methodName,
-                        MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_CONTROLLER,
-                                XPathBytecodeCompiler.CD_NODE_STORE, ConstantDescs.CD_int, ConstantDescs.CD_String, ConstantDescs.CD_int));
+                CodegenPoolCache.invokeStatic(cob, pool,
+                        isAttr ? CodegenPoolCache.TR_SELECT_ATTR_FP : CodegenPoolCache.TR_SELECT_CHILD_FP);
             } else {
-                cob.invokestatic(XPathBytecodeCompiler.CD_TRANSFORM_RUNTIME, methodName,
-                        MethodTypeDesc.of(XPathBytecodeCompiler.CD_SEQUENCE, XPathBytecodeCompiler.CD_CONTROLLER,
-                                XPathBytecodeCompiler.CD_NODE_STORE, ConstantDescs.CD_int, ConstantDescs.CD_String));
+                CodegenPoolCache.invokeStatic(cob, pool,
+                        isAttr ? CodegenPoolCache.TR_SELECT_ATTR : CodegenPoolCache.TR_SELECT_CHILD);
             }
         } else {
-            cob.invokestatic(XPathBytecodeCompiler.CD_TRANSFORM_RUNTIME, methodName, MTD_RESOLVE_CTX);
+            boolean isAttr = "selectAllAttributes".equals(methodName);
+            CodegenPoolCache.invokeStatic(cob, pool,
+                    isAttr ? CodegenPoolCache.TR_SELECT_ALL_ATTRS : CodegenPoolCache.TR_SELECT_CHILD_ELEMS);
         }
     }
 
@@ -236,13 +236,14 @@ final class XPathPathBytecodeCompiler {
         int seqSlot = cob.allocateLocal(TypeKind.REFERENCE);
         if (path.initialExpr() != null) {
             XPathBytecodeCompiler.emitSubExpr(cob, path.initialExpr(), pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
-            cob.invokestatic(CD_PATH_HELPER, "toInitialNodeSequence", MTD_SEQ_TO_SEQ);
+            CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.PATH_TO_INITIAL);
             cob.astore(seqSlot);
         } else {
             cob.aload(controllerSlot);
             cob.aload(storeSlot);
             cob.iload(contextNodeSlot);
-            cob.invokestatic(CD_PATH_HELPER, path.isAbsolute() ? "resolveRootSequence" : "resolveRelativeSequence", MTD_RESOLVE_CTX);
+            CodegenPoolCache.invokeStatic(cob, pool,
+                    path.isAbsolute() ? CodegenPoolCache.PATH_RESOLVE_ROOT : CodegenPoolCache.PATH_RESOLVE_REL);
             cob.astore(seqSlot);
         }
 

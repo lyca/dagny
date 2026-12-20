@@ -43,8 +43,6 @@ import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 import java.lang.classfile.CodeBuilder;
 import java.lang.classfile.TypeKind;
 import java.lang.constant.ClassDesc;
-import java.lang.constant.ConstantDescs;
-import java.lang.constant.MethodTypeDesc;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -53,10 +51,6 @@ import java.util.List;
  */
 public final class TextNodeCompiler {
 
-    private static final ClassDesc cdCharSequence = ClassDesc.of("java.lang.CharSequence");
-    private static final ClassDesc cdXmlSerializer = ClassDesc.of("de.lyca.dagny.runtime.serializer.XmlSerializer");
-    private static final ClassDesc cdHelper = ClassDesc.of("de.lyca.dagny.runtime.transform.TransformRuntime");
-
     private TextNodeCompiler() {
     }
 
@@ -64,11 +58,14 @@ public final class TextNodeCompiler {
      * Compiles a {@link LiteralText} instruction to bytecode.
      */
     public static void compileLiteralText(CodeBuilder cob, LiteralText text) {
+        compileLiteralText(cob, text, null);
+    }
+
+    static void compileLiteralText(CodeBuilder cob, LiteralText text, StylesheetConstantPool constantPool) {
         cob.aload(4);
-        cob.loadConstant(text.text());
+        CodegenPoolCache.loadString(cob, constantPool, text.text());
         cob.iconst_0();
-        cob.invokestatic(cdHelper, "emitText",
-                MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, cdCharSequence, ConstantDescs.CD_boolean));
+        CodegenPoolCache.invokeStatic(cob, constantPool, CodegenPoolCache.TR_EMIT_TEXT);
     }
 
     /**
@@ -86,22 +83,20 @@ public final class TextNodeCompiler {
             } else {
                 cob.iconst_0();
             }
-            cob.invokestatic(cdHelper, "emitText",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, cdCharSequence, ConstantDescs.CD_boolean));
+            CodegenPoolCache.invokeStatic(cob, constantPool, CodegenPoolCache.TR_EMIT_TEXT);
         } else {
             cob.aload(4); // serializer
             if (textInst.avt() != null) {
                 AvtBytecodeCompiler.emitAvtEvaluation(cob, textInst.avt(), null, constantPool, 1, 2, 3);
             } else {
-                cob.loadConstant(textInst.text() != null ? textInst.text() : "");
+                CodegenPoolCache.loadString(cob, constantPool, textInst.text() != null ? textInst.text() : "");
             }
             if (textInst.disableOutputEscaping()) {
                 cob.iconst_1();
             } else {
                 cob.iconst_0();
             }
-            cob.invokestatic(cdHelper, "emitText",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, cdCharSequence, ConstantDescs.CD_boolean));
+            CodegenPoolCache.invokeStatic(cob, constantPool, CodegenPoolCache.TR_EMIT_TEXT);
         }
     }
 
@@ -113,8 +108,7 @@ public final class TextNodeCompiler {
         } else {
             cob.iconst_0();
         }
-        cob.invokestatic(cdHelper, "emitText",
-                MethodTypeDesc.of(ConstantDescs.CD_void, cdXmlSerializer, cdCharSequence, ConstantDescs.CD_boolean));
+        CodegenPoolCache.invokeStatic(cob, null, CodegenPoolCache.TR_EMIT_TEXT);
     }
 
     /**

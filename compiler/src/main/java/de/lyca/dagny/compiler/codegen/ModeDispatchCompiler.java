@@ -113,7 +113,7 @@ final class ModeDispatchCompiler {
         if (ruleBook.modeRuleSets().isEmpty()) {
             clb.withMethodBody(methodName, applyTemplatesType, ClassFile.ACC_PUBLIC, cob -> {
                 cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3); cob.aload(4); cob.aload(5);
-                cob.invokevirtual(thisClass, "executeBuiltinRule", applyTemplatesType);
+                CodegenPoolCache.invokeThisExecuteBuiltinRule(cob, constantPool, thisClass, applyTemplatesType);
                 cob.return_();
             });
             return;
@@ -133,12 +133,12 @@ final class ModeDispatchCompiler {
                 if (!ruleBook.hasAllModeRules()) {
                     Label execRules = cob.newLabel();
                     cob.aload(4); // mode
-                    cob.loadConstant("#default");
-                    cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                    CodegenPoolCache.loadString(cob, constantPool, "#default");
+                    CodegenPoolCache.invokeVirtual(cob, constantPool, CodegenPoolCache.STR_EQUALS);
                     cob.ifne(execRules);
 
                     cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3); cob.aload(4); cob.aload(5);
-                    cob.invokevirtual(thisClass, "executeBuiltinRule", applyTemplatesType);
+                    CodegenPoolCache.invokeThisExecuteBuiltinRule(cob, constantPool, thisClass, applyTemplatesType);
                     cob.return_();
 
                     cob.labelBinding(execRules);
@@ -566,15 +566,15 @@ final class ModeDispatchCompiler {
 
             cob.aload(1); // controller
             cob.aload(4); // mode
-            cob.invokestatic(cdHelper, "pushMode", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_String));
+            CodegenPoolCache.invokeStatic(cob, constantPool, CodegenPoolCache.TR_PUSH_MODE);
             cob.aload(0); // this
             cob.aload(1); // controller
             cob.aload(2); // store
             cob.iload(3); // contextNode
             cob.aload(5); // serializer
-            cob.invokevirtual(thisClass, "template_" + entry.templateIndex(), templateType);
+            CodegenPoolCache.invokeThisTemplate(cob, constantPool, thisClass, entry.templateIndex());
             cob.aload(1); // controller
-            cob.invokestatic(cdHelper, "popMode", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
+            CodegenPoolCache.invokeStatic(cob, constantPool, CodegenPoolCache.TR_POP_MODE);
             emitCallerMatchedReturn(cob, returnMode);
 
             if (guaranteed) {

@@ -78,13 +78,17 @@ final class TemplateBodyBytecodeCompiler {
             ChunkManager chunkManager
     ) {
         boolean stylesheetHasPackages = hasPackageComponents(stylesheet);
+        CodegenPoolCache poolCache = constantPool.poolCache();
+        java.lang.classfile.constantpool.Utf8Entry templateDescUtf8 =
+                (poolCache != null && poolCache.belongsTo(clb.constantPool())) ? poolCache.templateDescUtf8() : null;
         for (int i = 0; i < stylesheet.templates().size(); i++) {
             final int tmplIdx = i;
             TemplateRule rule = stylesheet.templates().get(i);
             boolean trackPackage = rule.declaringStylesheet() != null || stylesheetHasPackages;
             int ruleRank = originalIndexToRank.getOrDefault(i, -1);
-            clb.withMethodBody("template_" + i, templateType, ClassFile.ACC_PUBLIC, cob -> {
-                constantPool.locationTable().enterMethod("template_" + tmplIdx);
+            String tmplMethodName = "template_" + i;
+            java.util.function.Consumer<java.lang.classfile.CodeBuilder> bodyEmitter = cob -> {
+                constantPool.locationTable().enterMethod(tmplMethodName);
                 constantPool.locationTable().emit(cob, rule, stylesheet);
                 if ("abstract".equals(rule.visibility()) || ("hidden".equals(rule.visibility()) && (rule.body() == null || rule.body().stream().allMatch(c_ -> c_ instanceof ParamInstruction)))) {
                     cob.loadConstant(rule.name() != null ? rule.name() : "");
@@ -101,13 +105,13 @@ final class TemplateBodyBytecodeCompiler {
                 cob.loadConstant(rule.declarationId());
                 cob.loadConstant(rule.priority());
                 XPathTypeBytecodeCompiler.emitLoadSequenceType(cob, rule.asType(), constantPool);
-                cob.invokestatic(cdHelper, "enterTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_double, MethodDescriptors.CD_SEQUENCE_TYPE));
+                CodegenPoolCache.invokeStatic(cob, constantPool, CodegenPoolCache.TR_ENTER_TEMPLATE);
                 if (rule.backwardsCompatible()) {
                     cob.iconst_1();
-                    cob.invokestatic(cdHelper, "pushBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_boolean));
+                    CodegenPoolCache.invokeStatic(cob, constantPool, CodegenPoolCache.TR_PUSH_BC);
                 }
                 if (rule.contextItemAbsent()) {
-                    cob.invokestatic(cdHelper, "enterFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.invokestatic(cdHelper, "enterFocusReset", ConstantDescs.MTD_void);
                     cob.iconst_0();
                     cob.iconst_0();
                     cob.invokestatic(cdHelper, "pushIteration", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, ConstantDescs.CD_int));
@@ -115,18 +119,18 @@ final class TemplateBodyBytecodeCompiler {
                     cob.istore(3);
                 }
                 if (rule.defaultCollation() != null) {
-                    cob.loadConstant(rule.defaultCollation());
-                    cob.invokestatic(cdHelper, "pushDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                    CodegenPoolCache.loadString(cob, constantPool, rule.defaultCollation());
+                    CodegenPoolCache.invokeStatic(cob, constantPool, CodegenPoolCache.TR_PUSH_COLLATION);
                 }
                 if (trackPackage) {
-                    cob.loadConstant(className);
+                    CodegenPoolCache.loadString(cob, constantPool, className);
                     cob.loadConstant(tmplIdx);
                     cob.aload(1);
-                    cob.invokestatic(cdHelper, "pushTemplatePackage", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_int, cdController));
+                    CodegenPoolCache.invokeStatic(cob, constantPool, CodegenPoolCache.TR_PUSH_TEMPLATE_PKG);
                 }
                 if (rule.baseUri() != null) {
-                    cob.loadConstant(rule.baseUri());
-                    cob.invokestatic(cdHelper, "pushBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                    CodegenPoolCache.loadString(cob, constantPool, rule.baseUri());
+                    CodegenPoolCache.invokeStatic(cob, constantPool, CodegenPoolCache.TR_PUSH_BASE_URI);
                 }
                 int oldTmplSer = -1;
                 if (rule.asType() != null) {
@@ -146,7 +150,7 @@ final class TemplateBodyBytecodeCompiler {
                             tryBlock.aload(2); // store
                             tryBlock.iload(3); // contextNode
                             XPathTypeBytecodeCompiler.emitLoadSequenceType(tryBlock, rule.contextItemAs(), constantPool);
-                            tryBlock.loadConstant(rule.contextItemUse() != null ? rule.contextItemUse() : "required");
+                            CodegenPoolCache.loadString(tryBlock, constantPool, rule.contextItemUse() != null ? rule.contextItemUse() : "required");
                             tryBlock.invokestatic(cdHelper, "validateContextItem", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, MethodDescriptors.CD_SEQUENCE_TYPE, ConstantDescs.CD_String));
                         } else if (rule.asType() == null && !definitelyEmitsBytecode(rule.body())) {
                             tryBlock.nop();
@@ -156,7 +160,7 @@ final class TemplateBodyBytecodeCompiler {
                                 cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet,
                                 forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap,
                                 analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap,
-                                stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager
+                                stylesheet.defaultMode(), ctx, chunkManager
                         );
                         if (rule.asType() != null) {
                             tryBlock.aload(1);
@@ -169,53 +173,58 @@ final class TemplateBodyBytecodeCompiler {
                         int exSlot = catchBlock.allocateLocal(TypeKind.REFERENCE);
                         catchBlock.astore(exSlot);
                         if (rule.baseUri() != null) {
-                            catchBlock.loadConstant(rule.baseUri());
-                            catchBlock.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                            CodegenPoolCache.loadString(catchBlock, constantPool, rule.baseUri());
+                            CodegenPoolCache.invokeStatic(catchBlock, constantPool, CodegenPoolCache.TR_POP_BASE_URI);
                         }
                         if (rule.defaultCollation() != null) {
-                            catchBlock.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
+                            CodegenPoolCache.invokeStatic(catchBlock, constantPool, CodegenPoolCache.TR_POP_COLLATION);
                         }
                         if (rule.contextItemAbsent()) {
-                            catchBlock.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
-                            catchBlock.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                            catchBlock.invokestatic(cdHelper, "popIteration", ConstantDescs.MTD_void);
+                            catchBlock.invokestatic(cdHelper, "exitFocusReset", ConstantDescs.MTD_void);
                         }
                         if (rule.backwardsCompatible()) {
-                            catchBlock.invokestatic(cdHelper, "popBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void));
+                            CodegenPoolCache.invokeStatic(catchBlock, constantPool, CodegenPoolCache.TR_POP_BC);
                         }
                         if (trackPackage) {
                             catchBlock.aload(1);
-                            catchBlock.invokestatic(cdHelper, "popTemplatePackage", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
+                            CodegenPoolCache.invokeStatic(catchBlock, constantPool, CodegenPoolCache.TR_POP_TEMPLATE_PKG);
                         }
                         catchBlock.aload(1);
-                        catchBlock.invokestatic(cdHelper, "abortTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
+                        CodegenPoolCache.invokeStatic(catchBlock, constantPool, CodegenPoolCache.TR_ABORT_TEMPLATE);
                         catchBlock.aload(exSlot);
                         catchBlock.athrow();
                     }));
                 }
                 if (rule.baseUri() != null) {
-                    cob.loadConstant(rule.baseUri());
-                    cob.invokestatic(cdHelper, "popBaseUri", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                    CodegenPoolCache.loadString(cob, constantPool, rule.baseUri());
+                    CodegenPoolCache.invokeStatic(cob, constantPool, CodegenPoolCache.TR_POP_BASE_URI);
                 }
                 if (rule.defaultCollation() != null) {
-                    cob.invokestatic(cdHelper, "popDefaultCollation", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    CodegenPoolCache.invokeStatic(cob, constantPool, CodegenPoolCache.TR_POP_COLLATION);
                 }
                 if (rule.contextItemAbsent()) {
-                    cob.invokestatic(cdHelper, "popIteration", MethodTypeDesc.of(ConstantDescs.CD_void));
-                    cob.invokestatic(cdHelper, "exitFocusReset", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    cob.invokestatic(cdHelper, "popIteration", ConstantDescs.MTD_void);
+                    cob.invokestatic(cdHelper, "exitFocusReset", ConstantDescs.MTD_void);
                 }
                 if (rule.backwardsCompatible()) {
-                    cob.invokestatic(cdHelper, "popBackwardsCompatible", MethodTypeDesc.of(ConstantDescs.CD_void));
+                    CodegenPoolCache.invokeStatic(cob, constantPool, CodegenPoolCache.TR_POP_BC);
                 }
                 if (trackPackage) {
                     cob.aload(1);
-                    cob.invokestatic(cdHelper, "popTemplatePackage", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
+                    CodegenPoolCache.invokeStatic(cob, constantPool, CodegenPoolCache.TR_POP_TEMPLATE_PKG);
                 }
                 cob.aload(1);
                 cob.aload(4);
-                cob.invokestatic(cdHelper, "exitTemplate", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdXmlSerializer));
+                CodegenPoolCache.invokeStatic(cob, constantPool, CodegenPoolCache.TR_EXIT_TEMPLATE);
                 constantPool.locationTable().exitMethod();
                 cob.return_();
-            });
+            };
+            if (templateDescUtf8 != null) {
+                clb.withMethodBody(clb.constantPool().utf8Entry(tmplMethodName), templateDescUtf8, ClassFile.ACC_PUBLIC, bodyEmitter);
+            } else {
+                clb.withMethodBody(tmplMethodName, templateType, ClassFile.ACC_PUBLIC, bodyEmitter);
+            }
         }
     }
 
@@ -334,11 +343,12 @@ final class TemplateBodyBytecodeCompiler {
             ClassDesc cdXmlSerializer,
             List<ForEachInstruction> forEachList,
             List<IterateInstruction> iterateList,
-            Stylesheet stylesheet
+            Stylesheet stylesheet,
+            StylesheetConstantPool constantPool
     ) {
         MethodTypeDesc dispatchType = MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_int, cdController, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer);
-        emitIndexedSwitchDispatcher(clb, thisClass, dispatchType, templateType, "invokeForEachBody", "forEachBody_", forEachList.size());
-        emitIndexedSwitchDispatcher(clb, thisClass, dispatchType, templateType, "invokeIterateBody", "iterateBody_", iterateList.size());
+        emitIndexedSwitchDispatcher(clb, thisClass, dispatchType, templateType, "invokeForEachBody", "forEachBody_", forEachList.size(), null);
+        emitIndexedSwitchDispatcher(clb, thisClass, dispatchType, templateType, "invokeIterateBody", "iterateBody_", iterateList.size(), null);
 
         // Synthesize invokeIterateOnCompletion
         clb.withMethodBody("invokeIterateOnCompletion", dispatchType, ClassFile.ACC_PUBLIC, cob -> {
@@ -369,7 +379,7 @@ final class TemplateBodyBytecodeCompiler {
             cob.return_();
         });
 
-        emitIndexedSwitchDispatcher(clb, thisClass, dispatchType, templateType, "invokeTemplate", "template_", stylesheet.templates().size());
+        emitIndexedSwitchDispatcher(clb, thisClass, dispatchType, templateType, "invokeTemplate", "template_", stylesheet.templates().size(), constantPool);
     }
 
     private static void emitIndexedSwitchDispatcher(
@@ -379,8 +389,10 @@ final class TemplateBodyBytecodeCompiler {
             MethodTypeDesc templateType,
             String methodName,
             String targetPrefix,
-            int count
+            int count,
+            StylesheetConstantPool constantPool
     ) {
+        boolean isTemplateTarget = constantPool != null && "template_".equals(targetPrefix);
         PartitionedSwitchEmitter.emit(
                 clb,
                 thisClass,
@@ -393,7 +405,11 @@ final class TemplateBodyBytecodeCompiler {
                     cob.aload(3); // store
                     cob.iload(4); // contextNode
                     cob.aload(5); // serializer
-                    cob.invokevirtual(thisClass, targetPrefix + i, templateType);
+                    if (isTemplateTarget) {
+                        CodegenPoolCache.invokeThisTemplate(cob, constantPool, thisClass, i);
+                    } else {
+                        cob.invokevirtual(thisClass, targetPrefix + i, templateType);
+                    }
                     cob.return_();
                 },
                 cob -> cob.return_());

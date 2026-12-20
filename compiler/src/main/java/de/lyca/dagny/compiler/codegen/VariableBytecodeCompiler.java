@@ -303,49 +303,43 @@ final class VariableBytecodeCompiler {
             cob.trying(tryBlock -> {
                 tryBlock.aload(1); // controller
                 tryBlock.loadConstant(var.slotIndex());
-                tryBlock.loadConstant(var.name());
+                CodegenPoolCache.loadString(tryBlock, constantPool, var.name());
                 emitVariableSelectOrDefault(tryBlock, constantPool, var, selectAst, contextNodeSlot);
-                tryBlock.invokestatic(cdHelper, "bindEvaluatedVariable",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_int, ConstantDescs.CD_String, CD_SEQUENCE, MethodDescriptors.CD_SEQUENCE_TYPE));
-            }, catches -> catches.catching(ClassDesc.of("java.lang.Throwable"), catchBlock -> {
+                CodegenPoolCache.invokeStatic(tryBlock, constantPool, CodegenPoolCache.TR_BIND_EVAL_VAR_SLOT);
+            }, catches -> catches.catching(MethodDescriptors.CD_THROWABLE, catchBlock -> {
                 int exSlot = catchBlock.allocateLocal(TypeKind.REFERENCE);
                 catchBlock.astore(exSlot);
                 catchBlock.aload(1); // controller
                 catchBlock.loadConstant(var.slotIndex());
-                catchBlock.loadConstant(var.name());
+                CodegenPoolCache.loadString(catchBlock, constantPool, var.name());
                 catchBlock.aload(exSlot);
-                catchBlock.invokestatic(cdHelper, "handleVariableEvaluationError",
-                        MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_int, ConstantDescs.CD_String, ClassDesc.of("java.lang.Throwable")));
+                CodegenPoolCache.invokeStatic(catchBlock, constantPool, CodegenPoolCache.TR_HANDLE_VAR_ERR_SLOT);
             }));
             return;
         }
         Label skipVar = cob.newLabel();
         cob.aload(1); // controller
-        cob.loadConstant(var.name());
-        cob.invokestatic(cdHelper, "shouldEvaluateVariable",
-                MethodTypeDesc.of(ConstantDescs.CD_boolean, cdController, ConstantDescs.CD_String));
+        CodegenPoolCache.loadString(cob, constantPool, var.name());
+        CodegenPoolCache.invokeStatic(cob, constantPool, CodegenPoolCache.TR_SHOULD_EVAL_VAR);
         cob.ifeq(skipVar);
 
         cob.trying(tryBlock -> {
             tryBlock.aload(1); // controller
-            tryBlock.loadConstant(var.name());
+            CodegenPoolCache.loadString(tryBlock, constantPool, var.name());
             emitVariableSelectOrDefault(tryBlock, constantPool, var, selectAst, contextNodeSlot);
-            tryBlock.invokestatic(cdHelper, "bindEvaluatedVariable",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_String, CD_SEQUENCE, MethodDescriptors.CD_SEQUENCE_TYPE));
-        }, catches -> catches.catching(ClassDesc.of("java.lang.Throwable"), catchBlock -> {
+            CodegenPoolCache.invokeStatic(tryBlock, constantPool, CodegenPoolCache.TR_BIND_EVAL_VAR_NAME);
+        }, catches -> catches.catching(MethodDescriptors.CD_THROWABLE, catchBlock -> {
             int exSlot = catchBlock.allocateLocal(TypeKind.REFERENCE);
             catchBlock.astore(exSlot);
             catchBlock.aload(1); // controller
-            catchBlock.loadConstant(var.name());
+            CodegenPoolCache.loadString(catchBlock, constantPool, var.name());
             catchBlock.aload(exSlot);
-            catchBlock.invokestatic(cdHelper, "handleVariableEvaluationError",
-                    MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_String, ClassDesc.of("java.lang.Throwable")));
+            CodegenPoolCache.invokeStatic(catchBlock, constantPool, CodegenPoolCache.TR_HANDLE_VAR_ERR_NAME);
         }));
 
         cob.aload(1); // controller
-        cob.loadConstant(var.name());
-        cob.invokestatic(cdHelper, "finishVariableEvaluation",
-                MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_String));
+        CodegenPoolCache.loadString(cob, constantPool, var.name());
+        CodegenPoolCache.invokeStatic(cob, constantPool, CodegenPoolCache.TR_FINISH_EVAL_VAR);
         cob.labelBinding(skipVar);
     }
 
@@ -354,11 +348,10 @@ final class VariableBytecodeCompiler {
         if (selectAst != null) {
             XPathBytecodeCompiler.emitXPathEvaluation(tryBlock, selectAst, constantPool, 1, 2, contextNodeSlot);
         } else if (var.asType() != null) {
-            tryBlock.invokestatic(CD_SEQUENCE, "empty", MethodTypeDesc.of(CD_SEQUENCE), true);
+            CodegenPoolCache.invokeSequenceEmpty(tryBlock, constantPool);
         } else {
-            tryBlock.loadConstant("");
-            tryBlock.invokestatic(XPathBytecodeCompiler.CD_STRING_VALUE, "of",
-                    MethodTypeDesc.of(XPathBytecodeCompiler.CD_STRING_VALUE, ConstantDescs.CD_String));
+            CodegenPoolCache.loadString(tryBlock, constantPool, "");
+            CodegenPoolCache.invokeStatic(tryBlock, constantPool, CodegenPoolCache.VAL_STRING_OF);
         }
         XPathTypeBytecodeCompiler.emitLoadSequenceType(tryBlock, var.asType(), constantPool);
     }

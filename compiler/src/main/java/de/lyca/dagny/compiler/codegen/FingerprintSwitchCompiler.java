@@ -144,7 +144,7 @@ final class FingerprintSwitchCompiler {
         int fpSlot = cob.allocateLocal(TypeKind.INT);
         cob.aload(2); // store
         cob.iload(3); // contextNode
-        cob.invokestatic(cdHelper, "getFingerprint", MethodTypeDesc.of(ConstantDescs.CD_int, cdNodeStore, ConstantDescs.CD_int));
+        CodegenPoolCache.invokeStatic(cob, constantPool, CodegenPoolCache.TR_GET_FINGERPRINT);
         cob.istore(fpSlot);
 
         Label lblWildcards = cob.newLabel();
@@ -173,7 +173,7 @@ final class FingerprintSwitchCompiler {
                 cdNodeStore, cdXPathNode, cdHelper, cdController, cdXmlSerializer, constantPool, stylesheet, className, hasFailMode, streamableMode, chainCounter);
         if (!wcAlwaysMatched) {
             cob.aload(0); cob.aload(1); cob.aload(2); cob.iload(3); cob.aload(4); cob.aload(5);
-            cob.invokevirtual(thisClass, "executeBuiltinRule", applyTemplatesType);
+            CodegenPoolCache.invokeThisExecuteBuiltinRule(cob, constantPool, thisClass, applyTemplatesType);
             cob.return_();
         }
     }

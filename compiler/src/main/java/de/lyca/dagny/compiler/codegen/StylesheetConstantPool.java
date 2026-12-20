@@ -46,13 +46,14 @@ public final class StylesheetConstantPool {
     private final Map<String, CompiledFunctionTarget> compiledFunctions = new HashMap<>();
     private final Set<String> ambiguousFunctionKeys = new HashSet<>();
     private Map<String, String> stylesheetNamespaces = Map.of();
-    private IdentityHashMap<SortInstruction, Integer> sortBodyIndices = new IdentityHashMap<>();
+    private IdentityHashMap<SortInstruction, Integer> sortBodyIndices;
     private AuxExprPatternBytecodeCompiler.AuxCollection auxExprPatterns;
     private CompiledBodyIndexTable unifiedIndexTable;
     private ClassDesc inlineOwnerClass;
     private NamePool namePool;
     private final SourceLocationTableCompiler locationTable = new SourceLocationTableCompiler();
-    private final IdentityHashMap<InlineFunctionExpr, Integer> inlineFunctionIndexMap = new IdentityHashMap<>();
+    private CodegenPoolCache poolCache;
+    private final IdentityHashMap<InlineFunctionExpr, Integer> inlineFunctionIndexMap = new IdentityHashMap<>(4);
     private final List<InlineFunctionExpr> inlineFunctions = new ArrayList<>();
     private final List<SourceLocation> inlineFunctionLocations = new ArrayList<>();
     private final List<XPathChunkMethod> xpathChunks = new ArrayList<>();
@@ -69,6 +70,14 @@ public final class StylesheetConstantPool {
         return locationTable;
     }
 
+    void setPoolCache(CodegenPoolCache poolCache) {
+        this.poolCache = poolCache;
+    }
+
+    CodegenPoolCache poolCache() {
+        return poolCache;
+    }
+
     public int resolveFingerprint(String uri, String localName) {
         if (namePool == null || localName == null) {
             return -1;
@@ -80,11 +89,11 @@ public final class StylesheetConstantPool {
     }
 
     public void setSortBodyIndices(IdentityHashMap<SortInstruction, Integer> indices) {
-        this.sortBodyIndices = indices != null ? indices : new IdentityHashMap<>();
+        this.sortBodyIndices = indices;
     }
 
     public int sortBodyIndex(SortInstruction sort) {
-        return sort != null ? sortBodyIndices.getOrDefault(sort, -1) : -1;
+        return sort != null && sortBodyIndices != null ? sortBodyIndices.getOrDefault(sort, -1) : -1;
     }
 
     void setAuxExprPatterns(AuxExprPatternBytecodeCompiler.AuxCollection auxExprPatterns) {

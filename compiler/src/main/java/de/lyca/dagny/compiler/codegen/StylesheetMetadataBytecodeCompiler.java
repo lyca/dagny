@@ -91,7 +91,7 @@ final class StylesheetMetadataBytecodeCompiler {
                                 cdCharSequence, cdHelper, cdXPathNode, cdAvt, constantPool, stylesheet,
                                 forEachIndexMap, forEachGroupIndexMap, iterateIndexMap, analyzeStringIndexMap,
                                 analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap,
-                                stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager
+                                stylesheet.defaultMode(), ctx, chunkManager
                         );
                         cobVar.loadConstant(gv.name());
                         cobVar.aload(4); // serializer in slot 4
@@ -164,6 +164,15 @@ final class StylesheetMetadataBytecodeCompiler {
     }
 
     static Executable buildExecutable(Stylesheet stylesheet, NamePool namePool, PackageLocator packageLocator) {
+        return buildExecutable(stylesheet, namePool, packageLocator, null);
+    }
+
+    static Executable buildExecutable(
+            Stylesheet stylesheet,
+            NamePool namePool,
+            PackageLocator packageLocator,
+            AuxBodyBytecodeCompiler.AuxBodyCollection precomputedAuxBodies
+    ) {
         StaticContext staticContext = new StaticContext(
                 stylesheet.baseUri(),
                 stylesheet.defaultCollation(),
@@ -185,7 +194,9 @@ final class StylesheetMetadataBytecodeCompiler {
         } else {
             functions = List.of();
         }
-        AuxBodyBytecodeCompiler.AuxBodyCollection auxBodies = AuxBodyBytecodeCompiler.collect(stylesheet);
+        AuxBodyBytecodeCompiler.AuxBodyCollection auxBodies = precomputedAuxBodies != null
+                ? precomputedAuxBodies
+                : AuxBodyBytecodeCompiler.collect(stylesheet);
         Map<StructuredQName, de.lyca.dagny.runtime.transform.KeyDefinition> keys = new LinkedHashMap<>();
         if (stylesheet.keys() != null) {
             int keyIdx = 0;

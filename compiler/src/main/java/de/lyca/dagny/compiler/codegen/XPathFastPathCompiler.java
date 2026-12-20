@@ -21,72 +21,12 @@ import de.lyca.dagny.runtime.xdm.IntegerValue;
 import de.lyca.dagny.runtime.xdm.StringValue;
 
 import java.lang.classfile.CodeBuilder;
-import java.lang.constant.ClassDesc;
-import java.lang.constant.ConstantDescs;
-import java.lang.constant.MethodTypeDesc;
 
 /**
  * Emits zero-sequence and zero-String JVM bytecode fast paths for simple {@code xsl:value-of},
  * single-expression Attribute Value Templates (AVTs), and node-vs-literal comparisons.
  */
 final class XPathFastPathCompiler {
-
-    private static final ClassDesc CD_FAST_PATH =
-            ClassDesc.of("de.lyca.dagny.runtime.transform.TransformFastPathHelper");
-    private static final ClassDesc CD_COMPARE_FAST_PATH =
-            ClassDesc.of("de.lyca.dagny.runtime.transform.TransformCompareFastPath");
-    private static final ClassDesc CD_CHAR_SEQUENCE = ClassDesc.of("java.lang.CharSequence");
-
-    private static final MethodTypeDesc MTD_VALUE_OF_CONTEXT = MethodTypeDesc.of(
-            ConstantDescs.CD_void,
-            XPathBytecodeCompiler.CD_CONTROLLER, XPathBytecodeCompiler.CD_NODE_STORE,
-            ConstantDescs.CD_int, ConstantDescs.CD_boolean, MethodDescriptors.CD_XML_SERIALIZER);
-
-    private static final MethodTypeDesc MTD_VALUE_OF_ATTR = MethodTypeDesc.of(
-            ConstantDescs.CD_void,
-            XPathBytecodeCompiler.CD_CONTROLLER, XPathBytecodeCompiler.CD_NODE_STORE, ConstantDescs.CD_int,
-            ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_int,
-            ConstantDescs.CD_boolean, MethodDescriptors.CD_XML_SERIALIZER);
-
-    private static final MethodTypeDesc MTD_VALUE_OF_CHILD = MethodTypeDesc.of(
-            ConstantDescs.CD_void,
-            XPathBytecodeCompiler.CD_CONTROLLER, XPathBytecodeCompiler.CD_NODE_STORE, ConstantDescs.CD_int,
-            ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_int,
-            ConstantDescs.CD_boolean, ConstantDescs.CD_String, MethodDescriptors.CD_XML_SERIALIZER);
-
-    private static final MethodTypeDesc MTD_VALUE_OF_CHILD_ATTR = MethodTypeDesc.of(
-            ConstantDescs.CD_void,
-            XPathBytecodeCompiler.CD_CONTROLLER, XPathBytecodeCompiler.CD_NODE_STORE, ConstantDescs.CD_int,
-            ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_int,
-            ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_int,
-            ConstantDescs.CD_boolean, ConstantDescs.CD_String, MethodDescriptors.CD_XML_SERIALIZER);
-
-    private static final MethodTypeDesc MTD_AVT_CTX = MethodTypeDesc.of(
-            CD_CHAR_SEQUENCE,
-            XPathBytecodeCompiler.CD_CONTROLLER, XPathBytecodeCompiler.CD_NODE_STORE, ConstantDescs.CD_int);
-
-    private static final MethodTypeDesc MTD_AVT_STEP = MethodTypeDesc.of(
-            CD_CHAR_SEQUENCE,
-            XPathBytecodeCompiler.CD_CONTROLLER, XPathBytecodeCompiler.CD_NODE_STORE, ConstantDescs.CD_int,
-            ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_int);
-
-    private static final MethodTypeDesc MTD_AVT_CHILD_ATTR = MethodTypeDesc.of(
-            CD_CHAR_SEQUENCE,
-            XPathBytecodeCompiler.CD_CONTROLLER, XPathBytecodeCompiler.CD_NODE_STORE, ConstantDescs.CD_int,
-            ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_int,
-            ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_int);
-
-    private static final MethodTypeDesc MTD_TEST_STR = MethodTypeDesc.of(
-            ConstantDescs.CD_boolean,
-            XPathBytecodeCompiler.CD_CONTROLLER, XPathBytecodeCompiler.CD_NODE_STORE, ConstantDescs.CD_int,
-            ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_int,
-            ConstantDescs.CD_String, ConstantDescs.CD_boolean, ConstantDescs.CD_boolean);
-
-    private static final MethodTypeDesc MTD_TEST_DBL = MethodTypeDesc.of(
-            ConstantDescs.CD_boolean,
-            XPathBytecodeCompiler.CD_CONTROLLER, XPathBytecodeCompiler.CD_NODE_STORE, ConstantDescs.CD_int,
-            ConstantDescs.CD_String, ConstantDescs.CD_String, ConstantDescs.CD_int,
-            ConstantDescs.CD_double, ConstantDescs.CD_int, ConstantDescs.CD_boolean);
 
     private static final long MAX_EXACT_DOUBLE_LONG = 1L << 53;
 
@@ -103,7 +43,7 @@ final class XPathFastPathCompiler {
             cob.iload(contextNodeSlot);
             cob.loadConstant(doe ? 1 : 0);
             cob.aload(serializerSlot);
-            cob.invokestatic(CD_FAST_PATH, "valueOfContext", MTD_VALUE_OF_CONTEXT);
+            CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.FP_VALUE_OF_CONTEXT);
             return true;
         }
         SimpleStep single = extractSimpleStep(selectAst);
@@ -112,17 +52,17 @@ final class XPathFastPathCompiler {
             cob.aload(controllerSlot);
             cob.aload(storeSlot);
             cob.iload(contextNodeSlot);
-            cob.loadConstant(single.uri());
-            cob.loadConstant(single.local());
+            CodegenPoolCache.loadString(cob, pool, single.uri());
+            CodegenPoolCache.loadString(cob, pool, single.local());
             cob.loadConstant(fp);
             cob.loadConstant(doe ? 1 : 0);
             if (single.axis() == Axis.ATTRIBUTE) {
                 cob.aload(serializerSlot);
-                cob.invokestatic(CD_FAST_PATH, "valueOfAttribute", MTD_VALUE_OF_ATTR);
+                CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.FP_VALUE_OF_ATTR);
             } else {
-                if (staticSep != null) cob.loadConstant(staticSep); else cob.aconst_null();
+                CodegenPoolCache.loadString(cob, pool, staticSep);
                 cob.aload(serializerSlot);
-                cob.invokestatic(CD_FAST_PATH, "valueOfChildName", MTD_VALUE_OF_CHILD);
+                CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.FP_VALUE_OF_CHILD);
             }
             return true;
         }
@@ -133,16 +73,16 @@ final class XPathFastPathCompiler {
             cob.aload(controllerSlot);
             cob.aload(storeSlot);
             cob.iload(contextNodeSlot);
-            cob.loadConstant(twoStep[0].uri());
-            cob.loadConstant(twoStep[0].local());
+            CodegenPoolCache.loadString(cob, pool, twoStep[0].uri());
+            CodegenPoolCache.loadString(cob, pool, twoStep[0].local());
             cob.loadConstant(childFp);
-            cob.loadConstant(twoStep[1].uri());
-            cob.loadConstant(twoStep[1].local());
+            CodegenPoolCache.loadString(cob, pool, twoStep[1].uri());
+            CodegenPoolCache.loadString(cob, pool, twoStep[1].local());
             cob.loadConstant(attrFp);
             cob.loadConstant(doe ? 1 : 0);
-            if (staticSep != null) cob.loadConstant(staticSep); else cob.aconst_null();
+            CodegenPoolCache.loadString(cob, pool, staticSep);
             cob.aload(serializerSlot);
-            cob.invokestatic(CD_FAST_PATH, "valueOfChildAttribute", MTD_VALUE_OF_CHILD_ATTR);
+            CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.FP_VALUE_OF_CHILD_ATTR);
             return true;
         }
         return false;
@@ -161,7 +101,7 @@ final class XPathFastPathCompiler {
             cob.aload(controllerSlot);
             cob.aload(storeSlot);
             cob.iload(contextNodeSlot);
-            cob.invokestatic(CD_FAST_PATH, "avtContext", MTD_AVT_CTX);
+            CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.FP_AVT_CTX);
             return true;
         }
         if (ast instanceof FunctionCallExpr fn
@@ -171,7 +111,7 @@ final class XPathFastPathCompiler {
             cob.aload(controllerSlot);
             cob.aload(storeSlot);
             cob.iload(contextNodeSlot);
-            cob.invokestatic(CD_FAST_PATH, "avtLocalName", MTD_AVT_CTX);
+            CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.FP_AVT_LOCAL_NAME);
             return true;
         }
         SimpleStep single = extractSimpleStep(ast);
@@ -180,12 +120,11 @@ final class XPathFastPathCompiler {
             cob.aload(controllerSlot);
             cob.aload(storeSlot);
             cob.iload(contextNodeSlot);
-            cob.loadConstant(single.uri());
-            cob.loadConstant(single.local());
+            CodegenPoolCache.loadString(cob, pool, single.uri());
+            CodegenPoolCache.loadString(cob, pool, single.local());
             cob.loadConstant(fp);
-            cob.invokestatic(CD_FAST_PATH,
-                    single.axis() == Axis.ATTRIBUTE ? "avtAttribute" : "avtChildName",
-                    MTD_AVT_STEP);
+            CodegenPoolCache.invokeStatic(cob, pool,
+                    single.axis() == Axis.ATTRIBUTE ? CodegenPoolCache.FP_AVT_ATTR : CodegenPoolCache.FP_AVT_CHILD);
             return true;
         }
         SimpleStep[] twoStep = extractChildThenAttr(ast);
@@ -195,13 +134,13 @@ final class XPathFastPathCompiler {
             cob.aload(controllerSlot);
             cob.aload(storeSlot);
             cob.iload(contextNodeSlot);
-            cob.loadConstant(twoStep[0].uri());
-            cob.loadConstant(twoStep[0].local());
+            CodegenPoolCache.loadString(cob, pool, twoStep[0].uri());
+            CodegenPoolCache.loadString(cob, pool, twoStep[0].local());
             cob.loadConstant(childFp);
-            cob.loadConstant(twoStep[1].uri());
-            cob.loadConstant(twoStep[1].local());
+            CodegenPoolCache.loadString(cob, pool, twoStep[1].uri());
+            CodegenPoolCache.loadString(cob, pool, twoStep[1].local());
             cob.loadConstant(attrFp);
-            cob.invokestatic(CD_FAST_PATH, "avtChildAttribute", MTD_AVT_CHILD_ATTR);
+            CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.FP_AVT_CHILD_ATTR);
             return true;
         }
         return false;
@@ -239,15 +178,14 @@ final class XPathFastPathCompiler {
             cob.aload(controllerSlot);
             cob.aload(storeSlot);
             cob.iload(contextNodeSlot);
-            cob.loadConstant(step.uri());
-            cob.loadConstant(step.local());
+            CodegenPoolCache.loadString(cob, pool, step.uri());
+            CodegenPoolCache.loadString(cob, pool, step.local());
             cob.loadConstant(fp);
-            cob.loadConstant(sv.value());
+            CodegenPoolCache.loadString(cob, pool, sv.value());
             cob.loadConstant(opCode == TransformCompareFastPath.OP_NE ? 1 : 0);
             cob.loadConstant(isValueComp ? 1 : 0);
-            cob.invokestatic(CD_COMPARE_FAST_PATH,
-                    step.axis() == Axis.ATTRIBUTE ? "testAttrStringCompare" : "testChildStringCompare",
-                    MTD_TEST_STR);
+            CodegenPoolCache.invokeStatic(cob, pool,
+                    step.axis() == Axis.ATTRIBUTE ? CodegenPoolCache.CMP_ATTR_STR : CodegenPoolCache.CMP_CHILD_STR);
             return true;
         }
         double numVal;
@@ -262,15 +200,14 @@ final class XPathFastPathCompiler {
         cob.aload(controllerSlot);
         cob.aload(storeSlot);
         cob.iload(contextNodeSlot);
-        cob.loadConstant(step.uri());
-        cob.loadConstant(step.local());
+        CodegenPoolCache.loadString(cob, pool, step.uri());
+        CodegenPoolCache.loadString(cob, pool, step.local());
         cob.loadConstant(fp);
         cob.loadConstant(numVal);
         cob.loadConstant(opCode);
         cob.loadConstant(isValueComp ? 1 : 0);
-        cob.invokestatic(CD_COMPARE_FAST_PATH,
-                step.axis() == Axis.ATTRIBUTE ? "testAttrDoubleCompare" : "testChildDoubleCompare",
-                MTD_TEST_DBL);
+        CodegenPoolCache.invokeStatic(cob, pool,
+                step.axis() == Axis.ATTRIBUTE ? CodegenPoolCache.CMP_ATTR_DBL : CodegenPoolCache.CMP_CHILD_DBL);
         return true;
     }
 

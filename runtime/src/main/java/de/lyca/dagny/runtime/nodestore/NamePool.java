@@ -276,7 +276,20 @@ public final class NamePool {
             if (this.frozenSnapshot != null) {
                 return;
             }
-            this.frozenSnapshot = FrozenNamePool.from(this);
+            FrozenNamePool parentSnap = this.parentFrozenSnapshot;
+            if (parentSnap != null
+                    && (this.uriToCode == null || this.uriToCode.isEmpty())
+                    && (this.prefixToCode == null || this.prefixToCode.isEmpty())
+                    && (this.localNameToCode == null || this.localNameToCode.isEmpty())
+                    && (this.qNameToCode == null || this.qNameToCode.isEmpty())
+                    && this.nextUriCode.get() == this.parentUriBound
+                    && this.nextPrefixCode.get() == this.parentPrefixBound
+                    && this.nextLocalNameCode.get() == this.parentLocalNameBound
+                    && this.nextDynamicCode.get() == this.parentDynamicBound) {
+                this.frozenSnapshot = parentSnap;
+            } else {
+                this.frozenSnapshot = FrozenNamePool.from(this);
+            }
             this.parent = null;
             this.parentFrozenSnapshot = null;
             this.uriToCode = null;

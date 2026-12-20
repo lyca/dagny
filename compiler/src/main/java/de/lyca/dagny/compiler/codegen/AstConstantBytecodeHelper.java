@@ -35,8 +35,14 @@ import de.lyca.dagny.compiler.xpath.ast.UnaryExpr;
 import de.lyca.dagny.compiler.xpath.ast.VariableRefExpr;
 import de.lyca.dagny.compiler.xpath.ast.WildcardExpr;
 import de.lyca.dagny.compiler.xpath.ast.XPathNode;
+import de.lyca.dagny.compiler.xslt.model.AnalyzeStringInstruction;
+import de.lyca.dagny.compiler.xslt.model.ForEachGroupInstruction;
+import de.lyca.dagny.compiler.xslt.model.ForEachInstruction;
+import de.lyca.dagny.compiler.xslt.model.IterateInstruction;
 import de.lyca.dagny.compiler.xslt.model.LiteralText;
+import de.lyca.dagny.compiler.xslt.model.MergeInstruction;
 import de.lyca.dagny.compiler.xslt.model.SortInstruction;
+import de.lyca.dagny.compiler.xslt.model.SourceDocumentInstruction;
 import de.lyca.dagny.compiler.xslt.model.Stylesheet;
 import de.lyca.dagny.compiler.xslt.model.TextInstruction;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
@@ -50,6 +56,7 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * Shared AST resolution, constant-pool condy emission, streamability classification,
@@ -94,26 +101,114 @@ final class AstConstantBytecodeHelper {
         return false;
     }
 
+    record FlowInstructionCollections(
+            List<ForEachInstruction> forEachList,
+            Map<ForEachInstruction, Integer> forEachIndexMap,
+            List<ForEachGroupInstruction> forEachGroupList,
+            Map<ForEachGroupInstruction, Integer> forEachGroupIndexMap,
+            List<IterateInstruction> iterateList,
+            Map<IterateInstruction, Integer> iterateIndexMap,
+            List<AnalyzeStringInstruction> analyzeStringList,
+            Map<AnalyzeStringInstruction, Integer> analyzeStringIndexMap,
+            List<SourceDocumentInstruction> sourceDocumentList,
+            Map<SourceDocumentInstruction, Integer> sourceDocumentIndexMap,
+            List<MergeInstruction> mergeList
+    ) {}
+
+    private static final class FlowCollector implements Consumer<List<XsltInstruction>> {
+        List<ForEachInstruction> forEachList;
+        List<ForEachGroupInstruction> forEachGroupList;
+        List<IterateInstruction> iterateList;
+        List<AnalyzeStringInstruction> analyzeStringList;
+        List<SourceDocumentInstruction> sourceDocumentList;
+        List<MergeInstruction> mergeList;
+
+        @Override
+        public void accept(List<XsltInstruction> instructions) {
+            if (instructions == null || instructions.isEmpty()) {
+                return;
+            }
+            for (int i = 0, n = instructions.size(); i < n; i++) {
+                XsltInstruction inst = instructions.get(i);
+                switch (inst) {
+                    case ForEachInstruction fe -> {
+                        if (forEachList == null) forEachList = new ArrayList<>();
+                        forEachList.add(fe);
+                    }
+                    case ForEachGroupInstruction feg -> {
+                        if (forEachGroupList == null) forEachGroupList = new ArrayList<>();
+                        forEachGroupList.add(feg);
+                    }
+                    case IterateInstruction iter -> {
+                        if (iterateList == null) iterateList = new ArrayList<>();
+                        iterateList.add(iter);
+                    }
+                    case AnalyzeStringInstruction asi -> {
+                        if (analyzeStringList == null) analyzeStringList = new ArrayList<>();
+                        analyzeStringList.add(asi);
+                    }
+                    case SourceDocumentInstruction sdi -> {
+                        if (sourceDocumentList == null) sourceDocumentList = new ArrayList<>();
+                        sourceDocumentList.add(sdi);
+                    }
+                    case MergeInstruction mi -> {
+                        if (mergeList == null) mergeList = new ArrayList<>();
+                        mergeList.add(mi);
+                    }
+                    default -> {}
+                }
+                DynamicContextRegistrar.visitChildren(inst, this);
+            }
+        }
+    }
+
+    static FlowInstructionCollections collectFlowInstructions(List<List<XsltInstruction>> bodies) {
+        FlowCollector c = new FlowCollector();
+        for (int i = 0, n = bodies.size(); i < n; i++) {
+            c.accept(bodies.get(i));
+        }
+        List<ForEachInstruction> fe = c.forEachList != null ? c.forEachList : List.of();
+        List<ForEachGroupInstruction> feg = c.forEachGroupList != null ? c.forEachGroupList : List.of();
+        List<IterateInstruction> iter = c.iterateList != null ? c.iterateList : List.of();
+        List<AnalyzeStringInstruction> asi = c.analyzeStringList != null ? c.analyzeStringList : List.of();
+        List<SourceDocumentInstruction> sdi = c.sourceDocumentList != null ? c.sourceDocumentList : List.of();
+        List<MergeInstruction> mi = c.mergeList != null ? c.mergeList : List.of();
+        return new FlowInstructionCollections(
+                fe, indexMap(fe),
+                feg, indexMap(feg),
+                iter, indexMap(iter),
+                asi, indexMap(asi),
+                sdi, indexMap(sdi),
+                mi
+        );
+    }
+
     static <T extends XsltInstruction> List<T> collectAll(List<List<XsltInstruction>> bodies, Class<T> type) {
         List<T> result = new ArrayList<>();
-        for (List<XsltInstruction> body : bodies) {
-            collectFromList(body, type, result);
+        Consumer<List<XsltInstruction>> visitor = new Consumer<>() {
+            @Override
+            public void accept(List<XsltInstruction> instructions) {
+                if (instructions == null || instructions.isEmpty()) return;
+                for (int i = 0, n = instructions.size(); i < n; i++) {
+                    XsltInstruction inst = instructions.get(i);
+                    if (type.isInstance(inst)) {
+                        result.add(type.cast(inst));
+                    }
+                    DynamicContextRegistrar.visitChildren(inst, this);
+                }
+            }
+        };
+        for (int i = 0, n = bodies.size(); i < n; i++) {
+            visitor.accept(bodies.get(i));
         }
         return result;
     }
 
-    private static <T extends XsltInstruction> void collectFromList(List<XsltInstruction> instructions, Class<T> type, List<T> result) {
-        if (instructions == null) return;
-        for (XsltInstruction inst : instructions) {
-            if (type.isInstance(inst)) {
-                result.add(type.cast(inst));
-            }
-            DynamicContextRegistrar.visitChildren(inst, children -> collectFromList(children, type, result));
-        }
-    }
-
     static <T> Map<T, Integer> indexMap(List<T> items) {
-        Map<T, Integer> map = new IdentityHashMap<>();
+        if (items.isEmpty()) {
+            return Map.of();
+        }
+        Map<T, Integer> map = new IdentityHashMap<>(items.size());
         for (int i = 0; i < items.size(); i++) {
             map.put(items.get(i), i);
         }

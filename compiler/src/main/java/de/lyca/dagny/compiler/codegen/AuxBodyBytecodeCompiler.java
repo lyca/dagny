@@ -38,6 +38,7 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * Compiles auxiliary instruction constructor bodies ({@code <xsl:sort>}, {@code <xsl:key>},
@@ -81,28 +82,30 @@ final class AuxBodyBytecodeCompiler {
 
     static AuxBodyCollection collect(Stylesheet stylesheet) {
         List<List<XsltInstruction>> bodies = new ArrayList<>();
-        IdentityHashMap<SortInstruction, Integer> sortIndices = new IdentityHashMap<>();
-        IdentityHashMap<KeyDefinition, Integer> keyIndices = new IdentityHashMap<>();
-        IdentityHashMap<AccumulatorRule, Integer> accRuleIndices = new IdentityHashMap<>();
-        IdentityHashMap<Object, Integer> allKeyed = new IdentityHashMap<>();
+        IdentityHashMap<SortInstruction, Integer> sortIndices = new IdentityHashMap<>(4);
+        IdentityHashMap<KeyDefinition, Integer> keyIndices = new IdentityHashMap<>(4);
+        IdentityHashMap<AccumulatorRule, Integer> accRuleIndices = new IdentityHashMap<>(4);
+        IdentityHashMap<Object, Integer> allKeyed = new IdentityHashMap<>(4);
 
         if (stylesheet == null) {
             return new AuxBodyCollection(bodies, sortIndices, keyIndices, accRuleIndices, allKeyed);
         }
 
+        AuxBodyCollector collector = new AuxBodyCollector(bodies, sortIndices, allKeyed);
+
         if (stylesheet.templates() != null) {
             for (TemplateRule tr : stylesheet.templates()) {
-                collectAuxBodies(tr.body(), bodies, sortIndices, allKeyed);
+                collector.accept(tr.body());
             }
         }
         if (stylesheet.globalVariables() != null) {
             for (VariableInstruction gv : stylesheet.globalVariables()) {
-                collectAuxBodies(gv.body(), bodies, sortIndices, allKeyed);
+                collector.accept(gv.body());
             }
         }
         if (stylesheet.functions() != null) {
             for (FunctionDefinition fn : stylesheet.functions()) {
-                collectAuxBodies(fn.body(), bodies, sortIndices, allKeyed);
+                collector.accept(fn.body());
             }
         }
         if (stylesheet.keys() != null) {
@@ -112,7 +115,7 @@ final class AuxBodyBytecodeCompiler {
                     bodies.add(kd.body());
                     keyIndices.put(kd, idx);
                     allKeyed.put(kd, idx);
-                    collectAuxBodies(kd.body(), bodies, sortIndices, allKeyed);
+                    collector.accept(kd.body());
                 }
             }
         }
@@ -125,7 +128,7 @@ final class AuxBodyBytecodeCompiler {
                             bodies.add(rule.body());
                             accRuleIndices.put(rule, idx);
                             allKeyed.put(rule, idx);
-                            collectAuxBodies(rule.body(), bodies, sortIndices, allKeyed);
+                            collector.accept(rule.body());
                         }
                     }
                 }
@@ -140,13 +143,13 @@ final class AuxBodyBytecodeCompiler {
                             bodies.add(attr.children());
                             allKeyed.put(attr, idx);
                         }
-                        collectAuxBodies(attr.children(), bodies, sortIndices, allKeyed);
+                        collector.accept(attr.children());
                     }
                 }
             }
         }
         for (Stylesheet pkg : collectUsedPackageStylesheets(stylesheet)) {
-            collectKeysAndAccumulators(pkg, bodies, sortIndices, keyIndices, accRuleIndices, allKeyed);
+            collectKeysAndAccumulators(pkg, bodies, collector, keyIndices, accRuleIndices, allKeyed);
         }
 
         return new AuxBodyCollection(bodies, sortIndices, keyIndices, accRuleIndices, allKeyed);
@@ -154,29 +157,41 @@ final class AuxBodyBytecodeCompiler {
 
     static List<Stylesheet> collectUsedPackageStylesheets(Stylesheet stylesheet) {
         if (stylesheet == null) return List.of();
-        IdentityHashMap<Stylesheet, Boolean> seen = new IdentityHashMap<>();
-        List<Stylesheet> pkgs = new ArrayList<>();
+        IdentityHashMap<Stylesheet, Boolean> seen = null;
+        List<Stylesheet> pkgs = null;
         if (stylesheet.templates() != null) {
             for (TemplateRule tr : stylesheet.templates()) {
-                if (tr.declaringStylesheet() instanceof Stylesheet pkg && seen.put(pkg, Boolean.TRUE) == null) {
-                    pkgs.add(pkg);
+                if (tr.declaringStylesheet() instanceof Stylesheet pkg) {
+                    if (seen == null) {
+                        seen = new IdentityHashMap<>(4);
+                        pkgs = new ArrayList<>(4);
+                    }
+                    if (seen.put(pkg, Boolean.TRUE) == null) {
+                        pkgs.add(pkg);
+                    }
                 }
             }
         }
         if (stylesheet.functions() != null) {
             for (FunctionDefinition fn : stylesheet.functions()) {
-                if (fn.declaringStylesheet() instanceof Stylesheet pkg && seen.put(pkg, Boolean.TRUE) == null) {
-                    pkgs.add(pkg);
+                if (fn.declaringStylesheet() instanceof Stylesheet pkg) {
+                    if (seen == null) {
+                        seen = new IdentityHashMap<>(4);
+                        pkgs = new ArrayList<>(4);
+                    }
+                    if (seen.put(pkg, Boolean.TRUE) == null) {
+                        pkgs.add(pkg);
+                    }
                 }
             }
         }
-        return pkgs;
+        return pkgs != null ? pkgs : List.of();
     }
 
     private static void collectKeysAndAccumulators(
             Stylesheet ss,
             List<List<XsltInstruction>> bodies,
-            IdentityHashMap<SortInstruction, Integer> sortIndices,
+            AuxBodyCollector collector,
             IdentityHashMap<KeyDefinition, Integer> keyIndices,
             IdentityHashMap<AccumulatorRule, Integer> accRuleIndices,
             IdentityHashMap<Object, Integer> allKeyed) {
@@ -187,7 +202,7 @@ final class AuxBodyBytecodeCompiler {
                     bodies.add(kd.body());
                     keyIndices.put(kd, idx);
                     allKeyed.put(kd, idx);
-                    collectAuxBodies(kd.body(), bodies, sortIndices, allKeyed);
+                    collector.accept(kd.body());
                 }
             }
         }
@@ -200,7 +215,7 @@ final class AuxBodyBytecodeCompiler {
                             bodies.add(rule.body());
                             accRuleIndices.put(rule, idx);
                             allKeyed.put(rule, idx);
-                            collectAuxBodies(rule.body(), bodies, sortIndices, allKeyed);
+                            collector.accept(rule.body());
                         }
                     }
                 }
@@ -208,52 +223,64 @@ final class AuxBodyBytecodeCompiler {
         }
     }
 
-    private static void collectAuxBodies(
-            List<XsltInstruction> instructions,
-            List<List<XsltInstruction>> bodies,
-            IdentityHashMap<SortInstruction, Integer> sortIndices,
-            IdentityHashMap<Object, Integer> allKeyed
-    ) {
-        if (instructions == null) return;
-        for (XsltInstruction inst : instructions) {
-            List<SortInstruction> sorts = switch (inst) {
-                case ApplyTemplatesInstruction ati -> ati.sorts();
-                case ForEachInstruction fe -> fe.sorts();
-                case ForEachGroupInstruction feg -> feg.sorts();
-                default -> null;
-            };
-            if (sorts != null) {
-                for (SortInstruction s : sorts) {
-                    if (s.body() != null && !s.body().isEmpty() && !sortIndices.containsKey(s)) {
-                        int idx = bodies.size();
-                        bodies.add(s.body());
-                        sortIndices.put(s, idx);
-                        allKeyed.put(s, idx);
-                    }
-                }
-            }
-            if (inst instanceof MergeInstruction mi && mi.sources() != null) {
-                for (MergeSourceDefinition src : mi.sources()) {
-                    if (src.mergeKeys() != null) {
-                        for (MergeKeyDefinition mk : src.mergeKeys()) {
-                            if (mk.selectAst() == null && mk.children() != null && !mk.children().isEmpty() && !allKeyed.containsKey(mk)) {
-                                int idx = bodies.size();
-                                bodies.add(mk.children());
-                                allKeyed.put(mk, idx);
-                            }
+    private static final class AuxBodyCollector implements Consumer<List<XsltInstruction>> {
+        private final List<List<XsltInstruction>> bodies;
+        private final IdentityHashMap<SortInstruction, Integer> sortIndices;
+        private final IdentityHashMap<Object, Integer> allKeyed;
+
+        AuxBodyCollector(
+                List<List<XsltInstruction>> bodies,
+                IdentityHashMap<SortInstruction, Integer> sortIndices,
+                IdentityHashMap<Object, Integer> allKeyed) {
+            this.bodies = bodies;
+            this.sortIndices = sortIndices;
+            this.allKeyed = allKeyed;
+        }
+
+        @Override
+        public void accept(List<XsltInstruction> instructions) {
+            if (instructions == null || instructions.isEmpty()) return;
+            for (int i = 0, n = instructions.size(); i < n; i++) {
+                XsltInstruction inst = instructions.get(i);
+                List<SortInstruction> sorts = switch (inst) {
+                    case ApplyTemplatesInstruction ati -> ati.sorts();
+                    case ForEachInstruction fe -> fe.sorts();
+                    case ForEachGroupInstruction feg -> feg.sorts();
+                    default -> null;
+                };
+                if (sorts != null && !sorts.isEmpty()) {
+                    for (SortInstruction s : sorts) {
+                        if (s.body() != null && !s.body().isEmpty() && !sortIndices.containsKey(s)) {
+                            int idx = bodies.size();
+                            bodies.add(s.body());
+                            sortIndices.put(s, idx);
+                            allKeyed.put(s, idx);
                         }
                     }
                 }
-            } else if (inst instanceof EvaluateInstruction evalInst && evalInst.withParams() != null) {
-                for (WithParamInstruction wp : evalInst.withParams()) {
-                    if (wp.selectAst() == null && wp.body() != null && !wp.body().isEmpty() && !allKeyed.containsKey(wp)) {
-                        int idx = bodies.size();
-                        bodies.add(wp.body());
-                        allKeyed.put(wp, idx);
+                if (inst instanceof MergeInstruction mi && mi.sources() != null) {
+                    for (MergeSourceDefinition src : mi.sources()) {
+                        if (src.mergeKeys() != null) {
+                            for (MergeKeyDefinition mk : src.mergeKeys()) {
+                                if (mk.selectAst() == null && mk.children() != null && !mk.children().isEmpty() && !allKeyed.containsKey(mk)) {
+                                    int idx = bodies.size();
+                                    bodies.add(mk.children());
+                                    allKeyed.put(mk, idx);
+                                }
+                            }
+                        }
+                    }
+                } else if (inst instanceof EvaluateInstruction evalInst && evalInst.withParams() != null) {
+                    for (WithParamInstruction wp : evalInst.withParams()) {
+                        if (wp.selectAst() == null && wp.body() != null && !wp.body().isEmpty() && !allKeyed.containsKey(wp)) {
+                            int idx = bodies.size();
+                            bodies.add(wp.body());
+                            allKeyed.put(wp, idx);
+                        }
                     }
                 }
+                DynamicContextRegistrar.visitChildren(inst, this);
             }
-            DynamicContextRegistrar.visitChildren(inst, children -> collectAuxBodies(children, bodies, sortIndices, allKeyed));
         }
     }
 
@@ -292,7 +319,7 @@ final class AuxBodyBytecodeCompiler {
                         cdXPathNode, cdAvt, constantPool, stylesheet,
                         forEachIndexMap, forEachGroupIndexMap, iterateIndexMap,
                         analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap,
-                        namedTemplateMethodMap, stylesheet.defaultMode(), ctx.mergeIndexMap(), chunkManager
+                        namedTemplateMethodMap, stylesheet.defaultMode(), ctx, chunkManager
                 );
                 constantPool.locationTable().exitMethod();
                 cob.return_();

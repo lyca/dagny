@@ -168,8 +168,7 @@ public final class XPathBytecodeCompiler {
             cob.aload(controllerSlot);
             cob.aload(storeSlot);
             cob.iload(contextNodeSlot);
-            cob.invokestatic(CD_TRANSFORM_RUNTIME, "isStreamingFocusActive",
-                    MethodTypeDesc.of(ConstantDescs.CD_boolean, CD_CONTROLLER, CD_NODE_STORE, ConstantDescs.CD_int));
+            CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.TR_IS_STREAMING_FOCUS);
             cob.ifeq(nonStreamLabel);
             emitInterpreterFallback(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot);
             cob.goto_(doneLabel);
@@ -255,7 +254,7 @@ public final class XPathBytecodeCompiler {
     static void emitSubExpr(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool,
                             int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         if (node == null || node instanceof EmptySequenceExpr) {
-            cob.invokestatic(CD_SEQUENCE, "empty", MethodTypeDesc.of(CD_SEQUENCE), true);
+            CodegenPoolCache.invokeSequenceEmpty(cob, pool);
             return;
         }
         if (pool != null && XPathAstAnalysis.exceedsLimit(node, XPATH_OUTLINE_BYTE_THRESHOLD, XPATH_OUTLINE_DEPTH_THRESHOLD)) {
@@ -288,7 +287,7 @@ public final class XPathBytecodeCompiler {
     private static void emitSubExprCore(CodeBuilder cob, XPathNode node, StylesheetConstantPool pool,
                                         int controllerSlot, int storeSlot, int contextNodeSlot, PrimitiveVarContext varCtx) {
         if (node == null || node instanceof EmptySequenceExpr) {
-            cob.invokestatic(CD_SEQUENCE, "empty", MethodTypeDesc.of(CD_SEQUENCE), true);
+            CodegenPoolCache.invokeSequenceEmpty(cob, pool);
             return;
         }
         if (node instanceof SequenceConstructorExpr seq
@@ -305,18 +304,18 @@ public final class XPathBytecodeCompiler {
             if (binding != null && binding.jvmSlot() >= 0) {
                 if (binding.kind() == PrimitiveVarContext.Kind.LONG) {
                     cob.lload(binding.jvmSlot());
-                    cob.invokestatic(CD_INTEGER_VALUE, "of", MethodTypeDesc.of(CD_INTEGER_VALUE, ConstantDescs.CD_long));
+                    CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.VAL_INT_OF);
                     return;
                 }
                 if (binding.kind() == PrimitiveVarContext.Kind.DOUBLE) {
                     cob.dload(binding.jvmSlot());
-                    cob.invokestatic(CD_DOUBLE_VALUE, "of", MethodTypeDesc.of(CD_DOUBLE_VALUE, ConstantDescs.CD_double));
+                    CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.VAL_DBL_OF);
                     return;
                 }
             }
             cob.aload(controllerSlot);
             cob.loadConstant(vr.slotIndex());
-            cob.invokevirtual(CD_CONTROLLER, "getLocalVariable", MethodTypeDesc.of(CD_SEQUENCE, ConstantDescs.CD_int));
+            CodegenPoolCache.invokeVirtual(cob, pool, CodegenPoolCache.CTRL_GET_LOCAL_VAR);
             return;
         }
         if (node instanceof VariableRefExpr vr && pool != null) {
@@ -327,8 +326,7 @@ public final class XPathBytecodeCompiler {
             cob.aload(controllerSlot);
             cob.aload(storeSlot);
             cob.iload(contextNodeSlot);
-            cob.invokestatic(CD_TRANSFORM_RUNTIME, "contextItem",
-                    MethodTypeDesc.of(CD_SEQUENCE, CD_CONTROLLER, CD_NODE_STORE, ConstantDescs.CD_int));
+            CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.TR_CONTEXT_ITEM);
             return;
         }
         if (node instanceof FunctionCallExpr fn && XPathFunctionBytecodeCompiler.isSupportedFunction(fn, pool, pool == null)) {
@@ -436,7 +434,7 @@ public final class XPathBytecodeCompiler {
                 && (pool != null || (canEmitDirectInternal(bin.left()) && canEmitDirectInternal(bin.right())))) {
             if (bin.op() == BinaryOp.AND || bin.op() == BinaryOp.OR) {
                 XPathCoreBytecodeHelper.emitBooleanBinary(cob, bin, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
-                cob.invokestatic(CD_BOOLEAN_VALUE, "of", MethodTypeDesc.of(CD_BOOLEAN_VALUE, ConstantDescs.CD_boolean));
+                CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.VAL_BOOL_OF);
                 return;
             }
             int leftSlot = cob.allocateLocal(TypeKind.REFERENCE);
@@ -463,8 +461,7 @@ public final class XPathBytecodeCompiler {
         cob.aload(storeSlot);
         cob.iload(contextNodeSlot);
         BytecodeCompiler.emitXPathNode(cob, pool, node, CD_XPATH_NODE);
-        cob.invokevirtual(CD_CONTROLLER, "evalSequence",
-                MethodTypeDesc.of(CD_SEQUENCE, CD_NODE_STORE, ConstantDescs.CD_int, ConstantDescs.CD_Object));
+        CodegenPoolCache.invokeVirtual(cob, pool, CodegenPoolCache.CTRL_EVAL_SEQUENCE);
     }
 
     /**
@@ -485,7 +482,7 @@ public final class XPathBytecodeCompiler {
         if (node != null && pool != null
                 && XPathAstAnalysis.exceedsLimit(node, XPATH_OUTLINE_BYTE_THRESHOLD, XPATH_OUTLINE_DEPTH_THRESHOLD)) {
             emitXPathEvaluation(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
-            cob.invokestatic(CD_TRANSFORM_RUNTIME, "test", MethodTypeDesc.of(ConstantDescs.CD_boolean, CD_SEQUENCE));
+            CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.TR_TEST);
             return;
         }
         if (node instanceof FunctionCallExpr fn
@@ -542,7 +539,7 @@ public final class XPathBytecodeCompiler {
         }
 
         emitXPathEvaluation(cob, node, pool, controllerSlot, storeSlot, contextNodeSlot, varCtx);
-        cob.invokestatic(CD_TRANSFORM_RUNTIME, "test", MethodTypeDesc.of(ConstantDescs.CD_boolean, CD_SEQUENCE));
+        CodegenPoolCache.invokeStatic(cob, pool, CodegenPoolCache.TR_TEST);
     }
 
     /**

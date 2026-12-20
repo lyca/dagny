@@ -350,4 +350,62 @@ class SourceLocationResolutionTest {
                     assertThat(xe.location().column()).isEqualTo(9);
                 });
     }
+
+    @Test
+    void testManyLocationsAndSameLineCollisionsProduceSortedExactLocationTable() throws Exception {
+        StringBuilder sb = new StringBuilder();
+        sb.append("<?xml version=\"1.0\"?>\n");
+        sb.append("<xsl:stylesheet xmlns:xsl=\"http://www.w3.org/1999/XSL/Transform\" version=\"3.0\">\n");
+        sb.append("  <xsl:template name=\"main\">\n");
+        // Emit >40 instructions including multiple instructions on the same line (triggering synthetic lines,
+        // hash-table transition > 16, and large-array sorting > 32).
+        for (int i = 0; i < 20; i++) {
+            sb.append("    <a id=\"").append(i).append("\"><xsl:value-of select=\"'v").append(i).append("'\"/></a>\n");
+        }
+        sb.append("    <xsl:for-each select=\"1 to 2\">\n");
+        sb.append("      <b/><xsl:result-document href=\"many-loc.out\"><out/></xsl:result-document>\n");
+        sb.append("    </xsl:for-each>\n");
+        sb.append("  </xsl:template>\n");
+        sb.append("</xsl:stylesheet>\n");
+
+        String moduleUri = "file:///tmp/many-locations.xsl";
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(sb.toString()), moduleUri);
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        byte[] bytes = compiler.generateClassBytes(stylesheet, "de.lyca.dagny.runtime.transform.GeneratedStylesheet_ManyLoc");
+        assertThat(ClassFile.of().verify(bytes)).isEmpty();
+
+        CompiledStylesheet compiled = compiler.compile(stylesheet);
+        FlatNodeStore store = new XmlTreeLoader().load(new StringReader("<root/>"));
+        Controller ctrl = new Controller();
+        ctrl.setResultDocumentHandler(new InMemoryResultDocumentHandler());
+        assertThatThrownBy(() -> ctrl.run(() -> compiled.transform(ctrl, store, null, "main", new XmlSerializer(new StringWriter()))))
+                .isInstanceOf(XPathException.class)
+                .satisfies(ex -> {
+                    XPathException xe = (XPathException) ex;
+                    assertThat(xe.errorCode()).isEqualTo("XTDE1490");
+                    assertThat(xe.location().moduleUri()).isEqualTo(moduleUri);
+                    assertThat(xe.location().line()).isEqualTo(25);
+                    assertThat(xe.location().column()).isEqualTo(11);
+                });
+    }
+
+    @Test
+    void testCodegenPoolCacheIsStrictlyPerClassWhenConstantPoolReused() throws Exception {
+        String xslt = """
+                <?xml version="1.0"?>
+                <xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="3.0">
+                  <xsl:template match="item">
+                    <div class="card"><xsl:value-of select="title"/></div>
+                  </xsl:template>
+                </xsl:stylesheet>
+                """;
+        Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt), "file:///tmp/pool-iso.xsl");
+        BytecodeCompiler compiler = new BytecodeCompiler();
+        StylesheetConstantPool sharedPool = new StylesheetConstantPool();
+        byte[] class1 = compiler.generateClassBytes(stylesheet, "de.lyca.dagny.runtime.transform.GeneratedStylesheet_PoolIso1", sharedPool);
+        byte[] class2 = compiler.generateClassBytes(stylesheet, "de.lyca.dagny.runtime.transform.GeneratedStylesheet_PoolIso2", sharedPool);
+        assertThat(ClassFile.of().verify(class1)).isEmpty();
+        assertThat(ClassFile.of().verify(class2)).isEmpty();
+        assertThat(sharedPool.poolCache()).isNull();
+    }
 }

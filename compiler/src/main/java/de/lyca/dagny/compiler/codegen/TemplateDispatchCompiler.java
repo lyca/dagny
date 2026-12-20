@@ -278,10 +278,9 @@ final class TemplateDispatchCompiler {
                         cob.if_icmplt(nextRule);
 
                         if (!"#all".equals(r.mode())) {
-                            cob.loadConstant(r.mode());
+                            CodegenPoolCache.loadString(cob, constantPool, r.mode());
                             cob.aload(4); // mode
-                            cob.invokevirtual(ConstantDescs.CD_String, "equals",
-                                    MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                            CodegenPoolCache.invokeVirtual(cob, constantPool, CodegenPoolCache.STR_EQUALS);
                             cob.ifeq(nextRule);
                         }
 
@@ -293,14 +292,14 @@ final class TemplateDispatchCompiler {
                                 nextRule, cdNodeStore, cdHelper, cdXPathNode, constantPool);
 
                         cob.aload(4); // mode
-                        cob.invokestatic(cdHelper, "pushMode", MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String));
+                        CodegenPoolCache.invokeStatic(cob, constantPool, CodegenPoolCache.TR_PUSH_MODE_NO_CTRL);
                         cob.aload(0); // this
                         cob.aload(1); // controller
                         cob.aload(2); // store
                         cob.iload(3); // contextNode
                         cob.aload(5); // serializer
-                        cob.invokevirtual(thisClass, "template_" + i, templateType);
-                        cob.invokestatic(cdHelper, "popMode", MethodTypeDesc.of(ConstantDescs.CD_void));
+                        CodegenPoolCache.invokeThisTemplate(cob, constantPool, thisClass, i);
+                        CodegenPoolCache.invokeStatic(cob, constantPool, CodegenPoolCache.TR_POP_MODE_NO_CTRL);
                         cob.iconst_1();
                         cob.ireturn();
 
@@ -403,13 +402,13 @@ final class TemplateDispatchCompiler {
                         cob.loadConstant(rank);
                         cob.loadConstant(r.declarationId());
                         cob.loadConstant(r.priority());
-                        cob.invokestatic(cdHelper, "isNextMatchCandidate", MethodTypeDesc.of(ConstantDescs.CD_boolean, cdController, ConstantDescs.CD_int, ConstantDescs.CD_int, ConstantDescs.CD_double));
+                        CodegenPoolCache.invokeStatic(cob, constantPool, CodegenPoolCache.TR_IS_NEXT_MATCH_CAND);
                         cob.ifeq(nextRule);
 
                         if (!"#all".equals(r.mode())) {
-                            cob.loadConstant(r.mode());
+                            CodegenPoolCache.loadString(cob, constantPool, r.mode());
                             cob.aload(4); // mode
-                            cob.invokevirtual(ConstantDescs.CD_String, "equals", MethodTypeDesc.of(ConstantDescs.CD_boolean, ConstantDescs.CD_Object));
+                            CodegenPoolCache.invokeVirtual(cob, constantPool, CodegenPoolCache.STR_EQUALS);
                             cob.ifeq(nextRule);
                         }
 
@@ -423,15 +422,15 @@ final class TemplateDispatchCompiler {
                         // Matched!
                         cob.aload(1); // controller
                         cob.aload(4); // mode
-                        cob.invokestatic(cdHelper, "pushMode", MethodTypeDesc.of(ConstantDescs.CD_void, cdController, ConstantDescs.CD_String));
+                        CodegenPoolCache.invokeStatic(cob, constantPool, CodegenPoolCache.TR_PUSH_MODE);
                         cob.aload(0); // this
                         cob.aload(1); // controller
                         cob.aload(2); // store
                         cob.iload(3); // contextNode
                         cob.aload(5); // serializer
-                        cob.invokevirtual(thisClass, "template_" + i, templateType);
+                        CodegenPoolCache.invokeThisTemplate(cob, constantPool, thisClass, i);
                         cob.aload(1); // controller
-                        cob.invokestatic(cdHelper, "popMode", MethodTypeDesc.of(ConstantDescs.CD_void, cdController));
+                        CodegenPoolCache.invokeStatic(cob, constantPool, CodegenPoolCache.TR_POP_MODE);
                         cob.iconst_1();
                         cob.ireturn();
 

@@ -143,11 +143,66 @@ final class InstructionBytecodeCompiler {
                                  Map<SourceDocumentInstruction, Integer> sourceDocumentIndexMap,
                                  Map<String, String> namedTemplateMethodMap,
                                  String defaultMode,
+                                 CompilationContext compilationContext,
+                                 ChunkManager chunkManager) {
+        if (instructions == null || instructions.isEmpty()) return;
+        InstructionContext ctx = compilationContext != null ? compilationContext.instructionContext() : null;
+        if (ctx == null
+                || !java.util.Objects.equals(ctx.defaultMode(), defaultMode)
+                || ctx.chunkManager() != chunkManager
+                || !ctx.thisClass().equals(thisClass)) {
+            ctx = createContext(thisClass, cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper,
+                    cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap,
+                    analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap,
+                    defaultMode, compilationContext != null ? compilationContext.mergeIndexMap() : Map.of(), chunkManager);
+            if (compilationContext != null && java.util.Objects.equals(defaultMode, stylesheet.defaultMode())) {
+                compilationContext.setInstructionContext(ctx);
+            }
+        }
+        emitInstructions(cob, instructions, ctx);
+    }
+
+    static void emitInstructions(CodeBuilder cob, ClassDesc thisClass, List<XsltInstruction> instructions,
+                                 ClassDesc cdController, ClassDesc cdNodeStore, ClassDesc cdXmlSerializer,
+                                 ClassDesc cdCharSequence, ClassDesc cdHelper,
+                                 ClassDesc cdXPathNode, ClassDesc cdAvt,
+                                 StylesheetConstantPool constantPool, Stylesheet stylesheet,
+                                 Map<ForEachInstruction, Integer> forEachIndexMap,
+                                 Map<ForEachGroupInstruction, Integer> forEachGroupIndexMap,
+                                 Map<IterateInstruction, Integer> iterateIndexMap,
+                                 Map<AnalyzeStringInstruction, Integer> analyzeStringIndexMap,
+                                 MethodTypeDesc analyzeStringType,
+                                 Map<SourceDocumentInstruction, Integer> sourceDocumentIndexMap,
+                                 Map<String, String> namedTemplateMethodMap,
+                                 String defaultMode,
                                  Map<MergeInstruction, Integer> currentMergeIndexMap,
                                  ChunkManager chunkManager) {
         if (instructions == null || instructions.isEmpty()) return;
+        InstructionContext ctx = createContext(thisClass, cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper,
+                cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap,
+                analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap,
+                defaultMode, currentMergeIndexMap, chunkManager);
+        emitInstructions(cob, instructions, ctx);
+    }
 
-        MethodTypeDesc templateType = MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, cdXmlSerializer);
+    private static InstructionContext createContext(
+            ClassDesc thisClass,
+            ClassDesc cdController, ClassDesc cdNodeStore, ClassDesc cdXmlSerializer,
+            ClassDesc cdCharSequence, ClassDesc cdHelper,
+            ClassDesc cdXPathNode, ClassDesc cdAvt,
+            StylesheetConstantPool constantPool, Stylesheet stylesheet,
+            Map<ForEachInstruction, Integer> forEachIndexMap,
+            Map<ForEachGroupInstruction, Integer> forEachGroupIndexMap,
+            Map<IterateInstruction, Integer> iterateIndexMap,
+            Map<AnalyzeStringInstruction, Integer> analyzeStringIndexMap,
+            MethodTypeDesc analyzeStringType,
+            Map<SourceDocumentInstruction, Integer> sourceDocumentIndexMap,
+            Map<String, String> namedTemplateMethodMap,
+            String defaultMode,
+            Map<MergeInstruction, Integer> currentMergeIndexMap,
+            ChunkManager chunkManager
+    ) {
+        MethodTypeDesc templateType = MethodDescriptors.MTD_TEMPLATE;
         WithParamCompiler.WithParamContext withParamCtx = new WithParamCompiler.WithParamContext(
                 thisClass, templateType, cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper,
                 cdXPathNode, cdAvt, constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap,
@@ -168,21 +223,17 @@ final class InstructionBytecodeCompiler {
                 analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap,
                 defaultMode, currentMergeIndexMap, chunkManager);
 
-        InstructionContext ctx = new InstructionContext(
+        return new InstructionContext(
                 thisClass,
                 templateType,
-                MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, ConstantDescs.CD_String, cdXmlSerializer),
-                MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, cdXPathNode, ConstantDescs.CD_String, cdXmlSerializer),
-                MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, cdXPathNode, cdXPathNode.arrayType(),
-                        ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(),
-                        ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String.arrayType(), ConstantDescs.CD_String, ConstantDescs.CD_String, cdXmlSerializer),
-                MethodTypeDesc.of(ConstantDescs.CD_void, cdController, cdNodeStore, ConstantDescs.CD_int, cdXPathNode, cdXmlSerializer),
+                MethodDescriptors.MTD_APPLY_TEMPLATES,
+                MethodDescriptors.MTD_APPLY_TEMPLATES_SELECT,
+                MethodDescriptors.MTD_APPLY_TEMPLATES_SELECT_AND_SORT,
+                MethodDescriptors.MTD_FOR_EACH,
                 cdController, cdNodeStore, cdXmlSerializer, cdCharSequence, cdHelper, cdXPathNode, cdAvt,
                 constantPool, stylesheet, forEachIndexMap, forEachGroupIndexMap, iterateIndexMap,
                 analyzeStringIndexMap, analyzeStringType, sourceDocumentIndexMap, namedTemplateMethodMap,
                 defaultMode, currentMergeIndexMap, chunkManager, withParamCtx, avtCtx, chooseCtx, mapCtx);
-
-        emitInstructions(cob, instructions, ctx);
     }
 
     static void emitInstructions(CodeBuilder cob, List<XsltInstruction> instructions, InstructionContext ctx) {
@@ -218,7 +269,7 @@ final class InstructionBytecodeCompiler {
                 case MapEntryInstruction mapEntry -> MapInstructionCompiler.compileMapEntryInstruction(cob, mapEntry, ctx.mapContext());
                 case SequenceInstruction seq -> LiteralAndCopyInstructionCompiler.emitSequence(cob, seq, ctx);
                 case LiteralResultElement elem -> LiteralAndCopyInstructionCompiler.emitLiteralResultElement(cob, elem, ctx);
-                case LiteralText text -> TextNodeCompiler.compileLiteralText(cob, text);
+                case LiteralText text -> TextNodeCompiler.compileLiteralText(cob, text, ctx.constantPool());
                 case TextInstruction textInst -> TextNodeCompiler.compileTextInstruction(
                         cob, textInst, ctx.constantPool(), ctx.cdHelper(), ctx.cdNodeStore(), ctx.cdXmlSerializer(), ctx.cdAvt(), ctx.cdCharSequence());
                 case NamespaceInstruction nsInst -> InstructionAvtCompiler.emitNamespace(cob, nsInst, ctx.avtContext());
