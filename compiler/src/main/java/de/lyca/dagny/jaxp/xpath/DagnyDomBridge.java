@@ -21,6 +21,8 @@ import javax.xml.XMLConstants;
 import javax.xml.transform.dom.DOMSource;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -107,16 +109,16 @@ public final class DagnyDomBridge {
             int docId = builder.startDocument();
             domToId.put(root, docId);
             idToDom.put(docId, root);
-            appendChildren(root, builder, domToId, idToDom, whitespaceFilter, false, false, false);
+            appendChildren(root, builder, domToId, idToDom, whitespaceFilter);
             builder.endDocument();
         } else if (root.getNodeType() == Node.ELEMENT_NODE) {
             if (wrapAsDocument) {
                 Map<String, String> inheritedNs = collectAncestorNamespaces(root);
                 builder.startDocument();
-                appendElement(root, false, inheritedNs, builder, domToId, idToDom, whitespaceFilter, false, false);
+                appendElement(root, false, inheritedNs, builder, domToId, idToDom, whitespaceFilter);
                 builder.endDocument();
             } else {
-                appendElement(root, true, Map.of(), builder, domToId, idToDom, whitespaceFilter, false, false);
+                appendElement(root, true, Map.of(), builder, domToId, idToDom, whitespaceFilter);
             }
         } else if (root.getNodeType() == Node.ATTRIBUTE_NODE) {
             Attr attr = (Attr) root;
@@ -229,7 +231,56 @@ public final class DagnyDomBridge {
         return DagnyDomNode.wrap(store, nodeId);
     }
 
+    private static final class TraversalFrame {
+        Node nextChild;
+        final boolean preserveSpace;
+        final boolean stripChildren;
+        final boolean hasDefaultNs;
+        final boolean closeElementOnExit;
+
+        TraversalFrame(
+                Node firstChild,
+                boolean preserveSpace,
+                boolean stripChildren,
+                boolean hasDefaultNs,
+                boolean closeElementOnExit
+        ) {
+            this.nextChild = firstChild;
+            this.preserveSpace = preserveSpace;
+            this.stripChildren = stripChildren;
+            this.hasDefaultNs = hasDefaultNs;
+            this.closeElementOnExit = closeElementOnExit;
+        }
+    }
+
     private static void appendElement(
+            Node elem,
+            boolean asRootElement,
+            Map<String, String> extraNamespaces,
+            FlatNodeStoreBuilder builder,
+            Map<Node, Integer> domToId,
+            Map<Integer, Node> idToDom,
+            WhitespaceFilter whitespaceFilter
+    ) {
+        Deque<TraversalFrame> stack = new ArrayDeque<>();
+        stack.push(openElementFrame(
+                elem, asRootElement, extraNamespaces, builder, domToId, idToDom, whitespaceFilter, false, false));
+        drainTraversalStack(stack, builder, domToId, idToDom, whitespaceFilter);
+    }
+
+    private static void appendChildren(
+            Node parent,
+            FlatNodeStoreBuilder builder,
+            Map<Node, Integer> domToId,
+            Map<Integer, Node> idToDom,
+            WhitespaceFilter whitespaceFilter
+    ) {
+        Deque<TraversalFrame> stack = new ArrayDeque<>();
+        stack.push(new TraversalFrame(parent.getFirstChild(), false, false, false, false));
+        drainTraversalStack(stack, builder, domToId, idToDom, whitespaceFilter);
+    }
+
+    private static TraversalFrame openElementFrame(
             Node elem,
             boolean asRootElement,
             Map<String, String> extraNamespaces,
@@ -252,27 +303,32 @@ public final class DagnyDomBridge {
         boolean hasDefaultNs = appendElementAttributesAndNamespaces(
                 elem, elemId, elemPrefix, elemUri, extraNamespaces, parentHasDefaultNs, builder, domToId, idToDom);
         boolean stripChildren = !preserveSpace && whitespaceFilter != null && whitespaceFilter.shouldStrip(elemUri, elemLocal);
-        appendChildren(elem, builder, domToId, idToDom, whitespaceFilter, preserveSpace, stripChildren, hasDefaultNs);
-        builder.endElement();
+        return new TraversalFrame(elem.getFirstChild(), preserveSpace, stripChildren, hasDefaultNs, true);
     }
 
-    private static void appendChildren(
-            Node parent,
+    private static void drainTraversalStack(
+            Deque<TraversalFrame> stack,
             FlatNodeStoreBuilder builder,
             Map<Node, Integer> domToId,
             Map<Integer, Node> idToDom,
-            WhitespaceFilter whitespaceFilter,
-            boolean preserveSpace,
-            boolean stripChildren,
-            boolean hasDefaultNs
+            WhitespaceFilter whitespaceFilter
     ) {
-        Node child = parent.getFirstChild();
-        while (child != null) {
+        while (!stack.isEmpty()) {
+            TraversalFrame frame = stack.peek();
+            Node child = frame.nextChild;
+            if (child == null) {
+                stack.pop();
+                if (frame.closeElementOnExit) {
+                    builder.endElement();
+                }
+                continue;
+            }
             short type = child.getNodeType();
-            if (stripChildren && (type == Node.TEXT_NODE || type == Node.CDATA_SECTION_NODE)) {
+            if (frame.stripChildren && (type == Node.TEXT_NODE || type == Node.CDATA_SECTION_NODE)) {
                 Node runEnd = child;
                 boolean allWhitespace = true;
-                while (runEnd != null && (runEnd.getNodeType() == Node.TEXT_NODE || runEnd.getNodeType() == Node.CDATA_SECTION_NODE)) {
+                while (runEnd != null
+                        && (runEnd.getNodeType() == Node.TEXT_NODE || runEnd.getNodeType() == Node.CDATA_SECTION_NODE)) {
                     if (allWhitespace && !isAllWhitespace(nonNull(runEnd.getNodeValue()))) {
                         allWhitespace = false;
                     }
@@ -283,12 +339,14 @@ public final class DagnyDomBridge {
                         addDomTextNode(t, builder, domToId, idToDom);
                     }
                 }
-                child = runEnd;
+                frame.nextChild = runEnd;
                 continue;
             }
+            frame.nextChild = child.getNextSibling();
             switch (type) {
-                case Node.ELEMENT_NODE -> appendElement(
-                        child, false, Map.of(), builder, domToId, idToDom, whitespaceFilter, preserveSpace, hasDefaultNs);
+                case Node.ELEMENT_NODE -> stack.push(openElementFrame(
+                        child, false, Map.of(), builder, domToId, idToDom, whitespaceFilter,
+                        frame.preserveSpace, frame.hasDefaultNs));
                 case Node.TEXT_NODE, Node.CDATA_SECTION_NODE -> addDomTextNode(child, builder, domToId, idToDom);
                 case Node.COMMENT_NODE -> {
                     int id = builder.addComment(nonNull(child.getNodeValue()));
@@ -300,11 +358,10 @@ public final class DagnyDomBridge {
                     domToId.put(child, id);
                     idToDom.put(id, child);
                 }
-                case Node.ENTITY_REFERENCE_NODE -> appendChildren(
-                        child, builder, domToId, idToDom, whitespaceFilter, preserveSpace, stripChildren, hasDefaultNs);
+                case Node.ENTITY_REFERENCE_NODE -> stack.push(new TraversalFrame(
+                        child.getFirstChild(), frame.preserveSpace, frame.stripChildren, frame.hasDefaultNs, false));
                 default -> { /* ignore DTD / Entity / Notation metadata nodes */ }
             }
-            child = child.getNextSibling();
         }
     }
 
