@@ -19,7 +19,7 @@ flowchart TD
     Conf --> ConfQT3["QT3 XPath 3.1: 99.6%\n(20,173 / 20,247)"]
     Conf --> Gate["ExpectedPassManager\nRegression Gating"]
 
-    Perf --> JMH["14 JMH Benchmarks (101 Methods)\n(vs. Xalan & Saxon-HE 12.5 + -prof gc)"]
+    Perf --> JMH["14 JMH Benchmarks (106 Methods)\n(vs. Xalan & Saxon-HE 12.5 + -prof gc)"]
     Perf --> LoaderSpeed["CompilerLoadingPerfTest\n>= 1.5x Speedup vs. DOM"]
     Perf --> O1Dispatch["TemplateDispatchBenchTest\nO(1) Scaling (< 4x at 20x Rules)"]
     Perf --> StrictBC["StrictBytecodeAuditTest\n(strictBytecodeOnly)"]
@@ -36,7 +36,7 @@ flowchart TD
 
     Maint --> JAXP["JAXP XSLT/XPath SPI & Direct Pipeline\n(Stream/SAX/DOMSource & DOMResult)"]
     Maint --> Decouple["Strictly Separated :runtime / :compiler\n(CompilerServices ServiceLoader)"]
-    Maint --> BuildGates["Build Quality Gates\njavac -Xlint -Werror, Checkstyle 14.5,\nVerifyFileSizeLimits (0 Violations), JaCoCo 0.8.16"]
+    Maint --> BuildGates["Build Quality Gates\njavac & javadoc -Werror, Checkstyle 14.5,\nVerifyFileSizeLimits (0 Violations, 793 Files),\nJaCoCo 0.8.16 (>= 80% Line / >= 60% Branch)"]
 ```
 
 ---
@@ -68,22 +68,25 @@ Both conformance suites execute via [`W3cConformanceTest`](../../test-harness/sr
 
 | Quality Attribute | Tooling & Configuration | Enforced Standard | Automated Check |
 | :--- | :--- | :--- | :--- |
-| **Strict `javac` Lints** | `-Xlint:all,-serial,-processing,-classfile -Werror` (UTF-8, `-parameters`) on Java 25 LTS | **0 compiler warnings** in all hand-written sources of `:runtime`, `:compiler`, and `:test-harness`; ANTLR 4 artifacts isolated in separate `generatedAntlr` source set (`-Xlint:none`) | [`buildlogic.java-common-conventions.gradle.kts`](../../build-logic/src/main/kotlin/buildlogic.java-common-conventions.gradle.kts), [`compiler/build.gradle.kts`](../../compiler/build.gradle.kts) |
+| **Strict `javac` Lints & `javadoc` Gate** | `javac`: `-Xlint:all,-serial,-processing,-classfile -Werror` (UTF-8, `-parameters`); `javadoc`: `-Xdoclint:all,-missing -quiet -Werror` (in `:runtime:check` & `:compiler:check`) | **0 compiler & Javadoc warnings** in all hand-written sources of `:runtime`, `:compiler`, and `:test-harness`; ANTLR 4 artifacts isolated in separate `generatedAntlr` source set (`-Xlint:none`) | [`buildlogic.java-common-conventions.gradle.kts`](../../build-logic/src/main/kotlin/buildlogic.java-common-conventions.gradle.kts), [`runtime/build.gradle.kts`](../../runtime/build.gradle.kts), [`compiler/build.gradle.kts`](../../compiler/build.gradle.kts) |
 | **Checkstyle & License Consistency** | Gradle `checkstyle` plugin with **Checkstyle `14.5.0`** (`maxWarnings = 0`, `isIgnoreFailures = false`) | Consistent `SPDX-License-Identifier: Apache-2.0` header (`RegexpHeader`), UTF-8 line endings without tabs, no wildcard/unused/redundant imports, consistent `@Override` annotations, `UpperEll`, `OuterTypeFilename` | [`config/checkstyle/checkstyle.xml`](../../config/checkstyle/checkstyle.xml) |
-| **Architecture File-Size Guard** | Cacheable Gradle task `verifyFileSizeLimits` (hooked into `check`) | Hard limit **850 LOC** on all Java source files (**747** files checked, maximum `847` LOC); [`config/file-size-baseline.txt`](../../config/file-size-baseline.txt) is **completely empty (0 legacy violations)**; new classes stay under 500 LOC | [`VerifyFileSizeLimitsTask`](../../build-logic/src/main/kotlin/VerifyFileSizeLimitsTask.kt), [`config/file-size-baseline.txt`](../../config/file-size-baseline.txt) |
+| **Architecture File-Size Guard** | Cacheable Gradle task `verifyFileSizeLimits` (hooked into `check`) | Hard limit **850 LOC** on all Java source files (**793** files checked, maximum `848` LOC); [`config/file-size-baseline.txt`](../../config/file-size-baseline.txt) is **completely empty (0 legacy violations)**; new classes stay under 500 LOC | [`VerifyFileSizeLimitsTask`](../../build-logic/src/main/kotlin/VerifyFileSizeLimitsTask.kt), [`config/file-size-baseline.txt`](../../config/file-size-baseline.txt) |
 | **Architecture, Loom & Bytecode Guards** | JUnit 5 architecture and audit tests in `:compiler:test` | **0 `synchronized`** in production code, **0 `:compiler`/ANTLR dependencies** in `:runtime`, **0 misclassified `DynamicError`** for `XPTY*`/`XTTE*`/`XPST*`/`XTSE*`, 100% bytecode hot paths under `TransformOptions.strictBytecodeOnly()` | [`ArchitectureMetricsTest`](../../compiler/src/test/java/de/lyca/dagny/compiler/codegen/ArchitectureMetricsTest.java), [`StrictBytecodeAuditTest`](../../compiler/src/test/java/de/lyca/dagny/compiler/codegen/StrictBytecodeAuditTest.java) |
-| **Security, DOM & Off-Heap Gates** | Dedicated hardening and integration test suites | Enforcement of `FEATURE_SECURE_PROCESSING`, `ACCESS_EXTERNAL_*`, XXE/Billion-Laughs/redirect protection, `DOMSource`/`DOMResult` (including iterative `DomResultWriter`), off-heap FFM `Arena` lifecycle, stack safety at 10,000+ levels, and $O(\log_{32} N)$/`50k` `ArrayItem` scaling | [`JaxpSecurityHardeningTest`](../../compiler/src/test/java/de/lyca/dagny/jaxp/JaxpSecurityHardeningTest.java), [`XmlSecurityPolicyTest`](../../runtime/src/test/java/de/lyca/dagny/runtime/loader/XmlSecurityPolicyTest.java), [`JaxpDomSourceResultTest`](../../compiler/src/test/java/de/lyca/dagny/jaxp/JaxpDomSourceResultTest.java), [`OffHeapTransformTest`](../../compiler/src/test/java/de/lyca/dagny/jaxp/OffHeapTransformTest.java), [`DeepCopyIterativeTest`](../../runtime/src/test/java/de/lyca/dagny/runtime/transform/DeepCopyIterativeTest.java), [`ArrayItemTest`](../../runtime/src/test/java/de/lyca/dagny/runtime/xdm/ArrayItemTest.java) |
-| **Code Coverage Reporting** | Gradle `jacoco` plugin (**JaCoCo `0.8.16`** for Java 25) via `./gradlew test jacocoTestReport` | Generates XML & HTML coverage reports (`build/reports/jacoco/test/`) for `:runtime` (plus broad coverage via `w3cTest`/`qt3Test`) and `:compiler` (excluding `generatedAntlr`); `JacocoTaskExtension` disabled on `w3cTest`/`qt3Test` | [`buildlogic.java-common-conventions.gradle.kts`](../../build-logic/src/main/kotlin/buildlogic.java-common-conventions.gradle.kts), [`test-harness/build.gradle.kts`](../../test-harness/build.gradle.kts) |
+| **Security, DOM & Off-Heap Gates** | Dedicated hardening and integration test suites | Enforcement of `FEATURE_SECURE_PROCESSING`, `ACCESS_EXTERNAL_*`, XXE/Billion-Laughs/redirect protection, `DOMSource`/`DOMResult` (including iterative `DomResultWriter` & iterative `DagnyDomBridge` at 6,000+ DOM levels), off-heap FFM `Arena` lifecycle, stack safety at 10,000+ levels, and $O(\log_{32} N)$/`50k` `ArrayItem` scaling | [`JaxpSecurityHardeningTest`](../../compiler/src/test/java/de/lyca/dagny/jaxp/JaxpSecurityHardeningTest.java), [`XmlSecurityPolicyTest`](../../runtime/src/test/java/de/lyca/dagny/runtime/loader/XmlSecurityPolicyTest.java), [`JaxpDomSourceResultTest`](../../compiler/src/test/java/de/lyca/dagny/jaxp/JaxpDomSourceResultTest.java), [`DagnyDomBridgeIterativeTest`](../../compiler/src/test/java/de/lyca/dagny/jaxp/xpath/DagnyDomBridgeIterativeTest.java), [`OffHeapTransformTest`](../../compiler/src/test/java/de/lyca/dagny/jaxp/OffHeapTransformTest.java), [`DeepCopyIterativeTest`](../../runtime/src/test/java/de/lyca/dagny/runtime/transform/DeepCopyIterativeTest.java), [`ArrayItemTest`](../../runtime/src/test/java/de/lyca/dagny/runtime/xdm/ArrayItemTest.java) |
+| **Aggregated JaCoCo Coverage Gate** | **JaCoCo `0.8.16`** via `jacocoAggregatedReport` & `jacocoAggregatedVerification` (hooked into root `check` and CI artifact upload `jacoco-report`) | Aggregates `:runtime:test`, `:compiler:test`, and `:test-harness:test` (excl. `**/XPath31*.class` & `**/benchmark/**`). **Ratchet gate: ≥ 80% line / ≥ 60% branch**. Verified Phase 99 actuals: **80.08% line** (`57,766 / 72,138`), **60.98% branch** (`40,978 / 67,203`), **80.74% method**, **98.21% class** — per-module breakdown: `:runtime` **79.59% / 61.46%**, `:compiler` **81.12% / 61.17%**, `:test-harness` (`harness.w3c`) **73.69% / 53.56%** (`JacocoTaskExtension` disabled on `w3cTest`/`qt3Test`) | [`build.gradle.kts`](../../build.gradle.kts), [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) |
 
 ---
 
 ## 10.3 JMH Benchmark Suite (Comparison vs. JDK Xalan & Saxon-HE 12.5)
 
-In package `de.lyca.dagny.benchmark`, `:test-harness` provides **14 JMH benchmark classes** (`jmh-core:1.37`) with **101 `@Benchmark` methods**, guarded for compile and runtime health by [`BenchmarkSmokeTest`](../../test-harness/src/test/java/de/lyca/dagny/benchmark/BenchmarkSmokeTest.java):
+In package `de.lyca.dagny.benchmark`, `:test-harness` provides **14 JMH benchmark classes** (`jmh-core:1.37`, + `ReusableStringBuilderWriter`) with **106 `@Benchmark` methods**, guarded for compile and runtime health by [`BenchmarkSmokeTest`](../../test-harness/src/test/java/de/lyca/dagny/benchmark/BenchmarkSmokeTest.java):
 
 - `./gradlew :test-harness:jmh` – runs the default benchmark (`TransformationBenchmark`, `@Fork(2)`, `5×1s` warmup/measurement; customizable via `-PjmhArgs=...`, `-PjmhProf=...`, `-PjmhResultFile=...`).
 - `./gradlew :test-harness:jmhGc` – runs JMH with `-prof gc` (`gc.alloc.rate.norm` in `B/op`, `gc.count`) and exports a structured JSON report to `test-harness/build/reports/jmh/results.json`.
+- `./gradlew :test-harness:jmhCompare` – runs the curated cross-processor comparison suite (Dagný vs. Saxon-HE 12.5 & JDK Xalan, excluding `legacy*`) with `-prof gc` and writes `test-harness/build/reports/jmh/compare.json`.
+- `./gradlew :test-harness:jmhQuickCompare` – runs a fast (~3–5 min) curated comparison subset (`-f 1 -wi 4 -w 500ms -i 5 -r 500ms`, 18 scenarios / 47 benchmarks incl. JAXP paths, `-prof gc`) to `test-harness/build/reports/jmh/quick-compare.json`.
 - `./gradlew :test-harness:jmhReport` – runs the full benchmark suite (`.*Benchmark.*`) with `-prof gc` and JSON report export to `test-harness/build/reports/jmh/results.json`.
+- [`scripts/jmh_summary.py`](../../scripts/jmh_summary.py) – renders compact Markdown comparison tables from JMH JSON reports including symmetric medians (`--show-median`, `--median-ratios`), before/after deltas (`Δ Baseline`, `Δ Alloc`), and a deterministic allocation regression gate (`--fail-on-alloc-regression <PCT>`).
 
 | JMH Benchmark Class | Compared Systems / Metric | Unit |
 | :--- | :--- | :--- |
@@ -101,3 +104,22 @@ In package `de.lyca.dagny.benchmark`, `:test-harness` provides **14 JMH benchmar
 | [`LargeDocumentOffHeapBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/LargeDocumentOffHeapBenchmark.java) | > 10 MB XML ingestion & transformation with adaptive FFM off-heap spillover vs. heap & Saxon-HE | `ms/op` |
 | [`ConcurrentTransformationBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/ConcurrentTransformationBenchmark.java) | Multi-threaded scaling (shared `Templates`, child/overlay `NamePool`, dynamic QNames): Dagný vs. Saxon-HE vs. JDK Xalan | `ops/s`, `ms/op` |
 | [`VirtualThreadFanOutBenchmark`](../../test-harness/src/main/java/de/lyca/dagny/benchmark/VirtualThreadFanOutBenchmark.java) | Project Loom virtual-thread fan-out (`ScopedValue` context, regex & catalog batches): Dagný vs. Saxon-HE vs. JDK Xalan | `ms/op` |
+
+### Reference Results (`jmhQuickCompare`, Dagný vs. Saxon-HE 12.5 & JDK Xalan/DOM)
+
+Excerpt from a verified post-Phase-93 `jmhQuickCompare` run (OpenJDK `25.0.4+7-LTS`, AMD Ryzen 7 3700U, 8 logical cores, JMH `1.37`, `-f 1 -wi 4 -w 500ms -i 5 -r 500ms -prof gc`, 18 scenarios / 47 benchmarks). Dagný achieves **lower heap allocation than Saxon-HE 12.5 in all 18 of 18 scenarios** (up to **4.9×–5.3×** less) and leads on median latency/throughput in **13 of 18** scenarios against Saxon-HE 12.5 as well as all 5 runtime/ingestion scenarios against JDK Xalan/DOM:
+
+| Scenario | Dagný Median | Saxon-HE 12.5 Median | vs. Saxon (med) | vs. Xalan/DOM (med) | Dagný Alloc | Saxon Alloc |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **XSLT 3.0 · Regex & Text** | `2,240.7 µs/op` | `12,918.4 µs/op` | **5.77×** | — | `1,570.7 KiB/op` | `4,161.5 KiB/op` |
+| **VirtualThread Fan-Out · Regex** | `22.22 ms/op` | `102.34 ms/op` | **4.61×** | — | `15,750.2 KiB/op` | `48,647.0 KiB/op` |
+| **Transform · End-to-End (1,000 books)** | `2,461.6 µs/op` | `8,706.2 µs/op` | **3.54×** | **1.14×** | `1,075.4 KiB/op` | `1,315.8 KiB/op` |
+| **Concurrent (8T) · Dynamic QNames** | `33,787.6 ops/s` | `9,867.5 ops/s` | **3.42×** | **1.69×** | `15.7 KiB/op` | `46.5 KiB/op` |
+| **XML Ingestion (500 books)** | `709.9 µs/op` | `2,364.5 µs/op` | **3.33×** | **2.19×** | `219.5 KiB/op` | `286.4 KiB/op` |
+| **VirtualThread Fan-Out · Orders** | `28.94 ms/op` | `61.35 ms/op` | **2.12×** | **1.81×** | `11,613.1 KiB/op` | `18,595.7 KiB/op` |
+| **XSLT 3.0 · JSON Pipeline** | `2,185.5 µs/op` | `4,130.1 µs/op` | **1.89×** | — | `2,352.8 KiB/op` | `3,255.1 KiB/op` |
+| **Large Doc Off-Heap · Transform (> 10 MB)** | `86.33 ms/op` | `150.06 ms/op` | **1.74×** | — | `16,478.4 KiB/op` | `81,242.2 KiB/op` |
+| **Streaming (`streamable="yes"`, 100k)** | `272.94 ms/op` | `382.91 ms/op` | **1.40×** | — | `67,619.0 KiB/op` | `158,835.5 KiB/op` |
+| **Compiler Loading (100 templates, JEP 484)** | `73,554.5 µs/op` | `68,964.6 µs/op` | `0.94×` | `0.95×` | `5,610.7 KiB/op` | `5,661.9 KiB/op` |
+
+> *Reproduction:* `./gradlew :test-harness:jmhQuickCompare && python3 -u scripts/jmh_summary.py --show-median --median-ratios test-harness/build/reports/jmh/quick-compare.json` (use `:test-harness:jmhCompare` for tight multi-fork confidence intervals).

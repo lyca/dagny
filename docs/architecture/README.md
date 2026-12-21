@@ -5,7 +5,7 @@
 
 Diese Dokumentation beschreibt die Softwarearchitektur von **Dagný** (`de.lyca.dagny`), einer auf **Java 25 LTS** basierenden XSLT-3.0- und XPath-3.1-Compiler- und Runtime-Engine, strukturiert nach dem offiziellen [arc42-Template](https://arc42.org/).
 
-> **Stand der Dokumentation:** Verifiziert gegen Repository-Stand `main` (`0.1.0-SNAPSHOT`, nach Abschluss der Härtungsphasen 36–73): **257** `:runtime`-Main-Klassen (~62,0 kLOC), **261** `:compiler`-Main-Klassen + ANTLR-4-Grammatik (~59,1 kLOC) und **36** `:test-harness`-Main-Klassen (~6,0 kLOC) — insgesamt **747** geprüfte Java-Quelldateien inkl. Tests (**0 LOC-Altlasten**, Maximum `847` LOC).
+> **Stand der Dokumentation:** Verifiziert gegen Repository-Stand `main` (`0.1.0-SNAPSHOT`, nach Abschluss der Phasen 36–99): **265** `:runtime`-Main-Klassen (~67,1 kLOC), **264** `:compiler`-Main-Klassen + ANTLR-4-Grammatik (~61,6 kLOC) und **43** `:test-harness`-Main-Klassen (~8,5 kLOC) — insgesamt **572** Main-Klassen (~137,2 kLOC) bzw. **793** geprüfte Java-Quelldateien inkl. Tests (**0 LOC-Altlasten**, Maximum `848` LOC), **80,08 % Line / 60,98 % Branch** aggregierte JaCoCo-Coverage sowie **14 JMH-Benchmark-Klassen** (**106** `@Benchmark`-Methoden).
 
 ---
 
@@ -31,10 +31,12 @@ Dagný verfolgt das Ziel, **vollständige W3C-XSLT-3.0- und XPath-3.1-Konformit�
 | **Bytecode-Backend** | Java 25 Class-File API (JEP 484), `defineHiddenClassWithClassData` | [`BytecodeCompiler`](../../compiler/src/main/java/de/lyca/dagny/compiler/codegen/BytecodeCompiler.java) |
 | **Baummodell** | SoA `FlatNodeStore` (25 B/Knoten) & Off-Heap FFM `MemorySegmentNodeStore` | [`FlatNodeStore`](../../runtime/src/main/java/de/lyca/dagny/runtime/nodestore/FlatNodeStore.java), [`MemorySegmentNodeStore`](../../runtime/src/main/java/de/lyca/dagny/runtime/nodestore/MemorySegmentNodeStore.java) |
 | **XML-Parser & Security** | Woodstox `7.1.0` + `stax2-api` `4.2.2`, `XmlSecurityPolicy`, `SafeHttpLoader` | [`XmlTreeLoader`](../../runtime/src/main/java/de/lyca/dagny/runtime/loader/XmlTreeLoader.java), [`XmlSecurityPolicy`](../../runtime/src/main/java/de/lyca/dagny/runtime/loader/XmlSecurityPolicy.java) |
-| **XPath-Frontend** | ANTLR `4.13.2` (`XPath31.g4`, 618 Zeilen) | [`XPath31.g4`](../../compiler/src/main/antlr/de/lyca/dagny/compiler/xpath/parser/XPath31.g4) |
+| **XPath-Frontend** | ANTLR `4.13.2` (`XPath31.g4`, 621 Zeilen) | [`XPath31.g4`](../../compiler/src/main/antlr/de/lyca/dagny/compiler/xpath/parser/XPath31.g4) |
 | **W3C XSLT 3.0** | **10.915 / 10.915** (**100,0 %**, 233 Test-Sets) | [`expected-pass.txt`](../../test-harness/src/test/resources/expected-pass.txt) |
 | **QT3 XPath 3.1 / F&O** | **20.173 / 20.247** (**99,6 %**, 419 Test-Sets) | [`expected-pass-qt3.txt`](../../test-harness/src/test/resources/expected-pass-qt3.txt) |
-| **Loom & Code-Hygiene** | **0** `ThreadLocal`s, **0** `synchronized`, **0** LOC-Altlasten (747 Dateien ≤ 850 LOC) | [`ArchitectureMetricsTest`](../../compiler/src/test/java/de/lyca/dagny/compiler/codegen/ArchitectureMetricsTest.java), [`config/file-size-baseline.txt`](../../config/file-size-baseline.txt) |
+| **Coverage & Doc-Gates** | **80,08 % Line / 60,98 % Branch** aggregiert (Ratchet ≥ 80 % / ≥ 60 %); `javadoc` (`-Xdoclint:all,-missing -Werror`) | [`build.gradle.kts`](../../build.gradle.kts), [`buildlogic.java-common-conventions.gradle.kts`](../../build-logic/src/main/kotlin/buildlogic.java-common-conventions.gradle.kts) |
+| **JMH-Benchmark-Suite** | **14** JMH-Klassen (**106** `@Benchmark`-Methoden, `jmhCompare` / `jmhQuickCompare`, `-prof gc`) | [`test-harness/build.gradle.kts`](../../test-harness/build.gradle.kts), [`scripts/jmh_summary.py`](../../scripts/jmh_summary.py) |
+| **Loom & Code-Hygiene** | **0** `ThreadLocal`s, **0** `synchronized`, **0** LOC-Altlasten (793 Dateien ≤ 850 LOC, Max. `848`) | [`ArchitectureMetricsTest`](../../compiler/src/test/java/de/lyca/dagny/compiler/codegen/ArchitectureMetricsTest.java), [`config/file-size-baseline.txt`](../../config/file-size-baseline.txt) |
 
 ---
 
@@ -51,6 +53,6 @@ Dagný verfolgt das Ziel, **vollständige W3C-XSLT-3.0- und XPath-3.1-Konformit�
 | **7** | [Verteilungssicht](07_deployment_view.md) | JAR-Artefakte, 3 SPI-Registrierungen (XSLT/XPath/`CompilerServices`), JDK-25/Off-Heap-Runtime, Loom-Modell |
 | **8** | [Querschnittliche Konzepte](08_crosscutting_concepts.md) | SoA & Off-Heap FFM, `NamePool`, XDM-3.1-Tries, `sealed XPathException`, Streamability, `XmlSecurityPolicy`, Zero-Alloc |
 | **9** | [Architekturentscheidungen](09_architecture_decisions.md) | ADR-001 bis ADR-011 (JEP 484, SoA, NamePool, ANTLR 4, Woodstox, UCA, Loom, Basic Scope, FFM, Security, Iterative/Tries) |
-| **10** | [Qualitätsanforderungen](10_quality_requirements.md) | Qualitätsbaum, W3C-/QT3-Konformitätsszenarien, Architektur-/Security-Gates & 51 JMH-Benchmarks |
-| **11** | [Risiken und technische Schulden](11_risks_and_technical_debt.md) | JVM-64-KB-Limit, offene Technical Debts (TD-01/TD-02), Systemgrenzen & abgeschlossene Phasen 36–73 |
+| **10** | [Qualitätsanforderungen](10_quality_requirements.md) | Qualitätsbaum, W3C-/QT3-Konformitätsszenarien, JaCoCo-/Javadoc-/Security-Gates & 14 JMH-Suiten (106 Methoden) |
+| **11** | [Risiken und technische Schulden](11_risks_and_technical_debt.md) | JVM-64-KB-Limit, verbleibende optionale Technical Debt (TD-02; TD-01 geschlossen), Systemgrenzen & Phasen 36–99 |
 | **12** | [Glossar](12_glossary.md) | Fach- und Architekturbegriffe (XDM, SoA, FFM, `XmlSecurityPolicy`, `CharMapTable`, `PersistentSequenceVector`, JEP 484 u. v. m.) |

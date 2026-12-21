@@ -5,12 +5,12 @@
 
 ## 7.1 Artefaktstruktur & Deployment-Bausteine
 
-Dagný wird als schlanke Java-Bibliothek ausgeliefert, die über den regulären Classpath eingebunden wird (ohne JPMS-`module-info.java`):
+Dagný wird als schlanke Java-Bibliothek ausgeliefert, die über den regulären Classpath sowie über stabile JPMS-`Automatic-Module-Name`-Manifest-Attribute eingebunden werden kann (ohne `module-info.java`). Alle JARs enthalten `LICENSE`, `NOTICE` sowie `Implementation-Title`, `Implementation-Version` und `Implementation-Vendor` (`de.lyca.dagny`); `:runtime` und `:compiler` erzeugen zudem begleitende `-sources.jar`- und `-javadoc.jar`-Artefakte (`withSourcesJar()`, `withJavadocJar()`):
 
-| Artefakt | Maven-Koordinate | Transitivabhängigkeiten | Zielumgebung |
+| Artefakt | Maven-Koordinate & JPMS `Automatic-Module-Name` | Transitivabhängigkeiten | Zielumgebung |
 | :--- | :--- | :--- | :--- |
-| **`runtime-0.1.0-SNAPSHOT.jar`** | `de.lyca.dagny:runtime` | `com.fasterxml.woodstox:woodstox-core:7.1.0`, `org.codehaus.woodstox:stax2-api:4.2.2` | Laufzeitbibliothek (kann prinzipiell auch separat für `FlatNodeStore`/`MemorySegmentNodeStore`/`XmlSerializer` genutzt werden; für XSLT-Transformationen wird `:compiler` benötigt). |
-| **`compiler-0.1.0-SNAPSHOT.jar`** | `de.lyca.dagny:compiler` | `:runtime`, `org.antlr:antlr4-runtime:4.13.2` | Vollständiger XSLT-3.0-/XPath-3.1-Compiler, JEP-484-Backend sowie JAXP-SPI-Provider (`TransformerFactory`, `XPathFactory`) und `CompilerServices`-Bridge. |
+| **`runtime-0.1.0-SNAPSHOT.jar`** (+ `-sources.jar`, `-javadoc.jar`) | `de.lyca.dagny:runtime` (`de.lyca.dagny.runtime`) | `com.fasterxml.woodstox:woodstox-core:7.1.0`, `org.codehaus.woodstox:stax2-api:4.2.2` | Laufzeitbibliothek (kann prinzipiell auch separat für `FlatNodeStore`/`MemorySegmentNodeStore`/`XmlSerializer` genutzt werden; für XSLT-Transformationen wird `:compiler` benötigt). |
+| **`compiler-0.1.0-SNAPSHOT.jar`** (+ `-sources.jar`, `-javadoc.jar`) | `de.lyca.dagny:compiler` (`de.lyca.dagny.compiler`) | `:runtime`, `org.antlr:antlr4-runtime:4.13.2` | Vollständiger XSLT-3.0-/XPath-3.1-Compiler, JEP-484-Backend sowie JAXP-SPI-Provider (`TransformerFactory`, `XPathFactory`) und `CompilerServices`-Bridge. |
 | **`test-harness-0.1.0-SNAPSHOT.jar`** | `de.lyca.dagny:test-harness` | `:compiler`, `:runtime`, `jmh-core:1.37`, `Saxon-HE:12.5` | Nur für Konformitätsprüfungen (`w3cTest`, `qt3Test`) und JMH-Benchmarks; **nicht** für Produktions-Deployments. |
 
 ### SPI-Registrierungen (`META-INF/services`)
@@ -30,7 +30,7 @@ Das Artefakt `:compiler` registriert drei `ServiceLoader`-Provider:
 | :--- | :--- | :--- |
 | **JDK-Version** | **Java 25 LTS** (final, ohne `--enable-preview`) | Erforderlich für `java.lang.classfile` (JEP 484), `java.lang.foreign` (FFM), `ScopedValue`, `Gatherers` (JEP 485) und `defineHiddenClassWithClassData`. |
 | **GC, Heap & Off-Heap** | G1GC / ZGC / ParallelGC; ab `-Xmx64m` für Streaming; Off-Heap-Schwelle über `-Ddagny.nodestore.offheap.thresholdBytes` (Default: `10485760` = 10 MB) | `FlatNodeStore` minimiert langlebige Heap-Objekte; Dokumente oberhalb der Schwelle werden automatisch in ein natives [`MemorySegmentNodeStore`](../../runtime/src/main/java/de/lyca/dagny/runtime/nodestore/MemorySegmentNodeStore.java) (FFM `Arena`) ausgelagert und deterministisch am Transformationsende freigegeben. |
-| **Stack-Größe (`-Xss`)** | Standard-Stack für reguläre und sehr tiefe Dokumente ausreichend; `-Xss8m` im Testbetrieb für tief rekursive Stylesheets | Sämtliche Laufzeit-Baumtraversierungen (`NodeDeepEqual`, `AccumulatorRuntime`, `CopyNodeStoreHelper`, `DocumentKeyIndex`, JSON↔XML, `DomResultWriter`) arbeiten iterativ und stack-sicher; `-Xss8m` in `test-harness/build.gradle.kts` deckt lediglich tief rekursive XSLT-Templates/Funktionen im W3C-/QT3-Katalog ab. |
+| **Stack-Größe (`-Xss`)** | Standard-Stack für reguläre und sehr tiefe Dokumente (auch `DOMSource`/`DOMResult`) ausreichend; `-Xss8m` im Testbetrieb für tief rekursive Stylesheets | Sämtliche Baumtraversierungen im gesamten Repository — inkl. `NodeDeepEqual`, `AccumulatorRuntime`, `CopyNodeStoreHelper`, `DocumentKeyIndex`, JSON↔XML, `DomResultWriter` und seit Phase 99 auch [`DagnyDomBridge`](../../compiler/src/main/java/de/lyca/dagny/jaxp/xpath/DagnyDomBridge.java) (verifiziert bis 6.000 geschachtelte DOM-Ebenen) — arbeiten 100 % iterativ und stack-sicher; `-Xss8m` in `test-harness/build.gradle.kts` deckt lediglich tief rekursive XSLT-Templates/Funktionen im W3C-/QT3-Katalog ab. |
 | **Hidden-Class-Metaspace & Caches** | Standard-Metaspace; automatische Entladung über GC; alle statischen Caches sind hart begrenzt | Pro kompiliertem Stylesheet entsteht eine Hidden Class (`GeneratedStylesheet_<N>`). Da keine statischen Caches auf generierte Klassen verweisen und alle Runtime-Caches feste Obergrenzen besitzen (`WoodstoxFactoryCache` ≤ 64, `XPathRegexCache` ≤ 512, `CollationRegistry.DYNAMIC_CACHE` ≤ 1024), bleibt der Speicherbedarf langfristig stabil. |
 
 ---
