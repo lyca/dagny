@@ -5,7 +5,7 @@
 
 ## 7.1 Artifact Structure & Deployment Building Blocks
 
-Dagný is delivered as a lightweight Java library usable on the standard classpath as well as with stable JPMS `Automatic-Module-Name` manifest attributes (without `module-info.java`). All JARs bundle `LICENSE`, `NOTICE`, and `Implementation-Title`, `Implementation-Version`, and `Implementation-Vendor` (`de.lyca.dagny`); `:runtime` and `:compiler` also produce accompanying `-sources.jar` and `-javadoc.jar` artifacts (`withSourcesJar()`, `withJavadocJar()`):
+Dagný is delivered as a lightweight Java library usable on the standard classpath as well as with stable JPMS `Automatic-Module-Name` manifest attributes (without `module-info.java`). All JARs are built reproducibly (`isPreserveFileTimestamps = false`, `isReproducibleFileOrder = true`) and bundle `LICENSE`, `NOTICE`, and `Implementation-Title`, `Implementation-Version`, and `Implementation-Vendor` (`de.lyca.dagny`). Exclusively the library modules `:runtime` and `:compiler` apply the Maven publishing convention plugin (`buildlogic.maven-publish-conventions` with `maven-publish`, conditional in-memory PGP `signing`, and accompanying `-sources.jar` and `-javadoc.jar` artifacts); `:test-harness` is **not** published:
 
 | Artifact | Maven Coordinates & JPMS `Automatic-Module-Name` | Transitive Dependencies | Target Environment |
 | :--- | :--- | :--- | :--- |

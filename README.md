@@ -128,6 +128,30 @@ The project is organized as a Gradle 9.7.1 multi-module build targeting Java 25 
 
 ## Quickstart
 
+### Installation (Gradle & Maven)
+
+Dagný requires **Java 25 LTS**. Adding `de.lyca.dagny:compiler` automatically brings in `de.lyca.dagny:runtime` transitively (along with Woodstox StAX2 and `antlr4-runtime`).
+
+**Gradle (Kotlin DSL):**
+
+```kotlin
+dependencies {
+    implementation("de.lyca.dagny:compiler:0.1.0")
+}
+```
+
+**Maven:**
+
+```xml
+<dependency>
+    <groupId>de.lyca.dagny</groupId>
+    <artifactId>compiler</artifactId>
+    <version>0.1.0</version>
+</dependency>
+```
+
+> Release notes are maintained in [`CHANGELOG.md`](CHANGELOG.md). For vulnerability reporting and hardening guidance, see [`SECURITY.md`](SECURITY.md).
+
 ### 1. XSLT 3.0 via Standard JAXP (Drop-In Replacement)
 
 When `:compiler` is on the classpath, `TransformerFactory.newInstance()` automatically discovers [`DagnyTransformerFactory`](compiler/src/main/java/de/lyca/dagny/jaxp/DagnyTransformerFactory.java) via `META-INF/services/javax.xml.transform.TransformerFactory`:
