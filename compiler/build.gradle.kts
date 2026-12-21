@@ -5,6 +5,7 @@ import org.gradle.api.artifacts.type.ArtifactTypeDefinition
 
 plugins {
     id("buildlogic.java-library-conventions")
+    id("buildlogic.maven-publish-conventions")
     antlr
 }
 
@@ -53,6 +54,12 @@ tasks.jar {
 }
 
 configurations {
+    api {
+        setExtendsFrom(extendsFrom.filterNot { it.name == "antlr" })
+    }
+    implementation {
+        setExtendsFrom(extendsFrom.filterNot { it.name == "antlr" })
+    }
     apiElements {
         outgoing.variants.named("classes") {
             artifact(compileGeneratedAntlrJava.flatMap { it.destinationDirectory }) {
@@ -86,4 +93,14 @@ tasks.named<JacocoReport>("jacocoTestReport") {
 
 tasks.named("check") {
     dependsOn(tasks.named("javadoc"))
+}
+
+publishing {
+    publications.named<MavenPublication>("mavenJava") {
+        pom {
+            description.set(
+                "Dagný XSLT 3.0 & XPath 3.1 compiler (JEP 484 bytecode synthesizer, ANTLR 4 XPath 3.1 parser, and JAXP TransformerFactory/XPathFactory SPI) for Java 25 LTS"
+            )
+        }
+    }
 }

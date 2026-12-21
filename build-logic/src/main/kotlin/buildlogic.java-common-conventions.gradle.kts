@@ -10,7 +10,7 @@ plugins {
 }
 
 group = "de.lyca.dagny"
-version = "0.1.0-SNAPSHOT"
+version = providers.gradleProperty("version").getOrElse("0.1.0-SNAPSHOT")
 
 repositories {
     mavenCentral()
@@ -97,6 +97,8 @@ tasks.named("check") {
 }
 
 tasks.withType<Jar>().configureEach {
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
     manifest {
         attributes(
             "Implementation-Title" to "Dagný ${project.name}",
