@@ -8,6 +8,11 @@ plugins {
     antlr
 }
 
+java {
+    withSourcesJar()
+    withJavadocJar()
+}
+
 val generatedAntlr = sourceSets.create("generatedAntlr") {
     java.srcDir(tasks.generateGrammarSource)
 }
@@ -42,6 +47,9 @@ tasks.named<Checkstyle>("checkstyleGeneratedAntlr") {
 
 tasks.jar {
     from(generatedAntlr.output)
+    manifest {
+        attributes("Automatic-Module-Name" to "de.lyca.dagny.compiler")
+    }
 }
 
 configurations {

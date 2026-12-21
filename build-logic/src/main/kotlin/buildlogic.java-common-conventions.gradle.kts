@@ -16,12 +16,16 @@ repositories {
     mavenCentral()
 }
 
+val libs = extensions.getByType<VersionCatalogsExtension>().named("libs")
+val junitVersion = libs.findVersion("junit").get().requiredVersion
+val assertjCore = libs.findLibrary("assertj-core").get()
+
 testing {
     suites {
         named<JvmTestSuite>("test") {
-            useJUnitJupiter("5.11.4")
+            useJUnitJupiter(junitVersion)
             dependencies {
-                implementation("org.assertj:assertj-core:3.27.3")
+                implementation(assertjCore)
             }
         }
     }
@@ -93,6 +97,13 @@ tasks.named("check") {
 }
 
 tasks.withType<Jar>().configureEach {
+    manifest {
+        attributes(
+            "Implementation-Title" to "Dagný ${project.name}",
+            "Implementation-Version" to project.version.toString(),
+            "Implementation-Vendor" to "de.lyca.dagny"
+        )
+    }
     from(rootProject.layout.projectDirectory.file("LICENSE")) {
         into("META-INF")
     }
