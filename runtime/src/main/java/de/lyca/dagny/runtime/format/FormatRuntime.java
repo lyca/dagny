@@ -23,7 +23,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Runtime execution logic for number formatting (<xsl:number>).
+ * Runtime execution logic for number formatting ({@code <xsl:number>}).
  */
 public final class FormatRuntime {
 

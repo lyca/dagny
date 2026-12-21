@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // https://www.apache.org/licenses/LICENSE-2.0
 
+import org.gradle.external.javadoc.StandardJavadocDocletOptions
+
 plugins {
     java
     checkstyle
@@ -40,6 +42,14 @@ tasks.withType<JavaCompile>().configureEach {
             "-Werror"
         )
     )
+}
+
+tasks.withType<Javadoc>().configureEach {
+    options.encoding = "UTF-8"
+    (options as StandardJavadocDocletOptions).apply {
+        addStringOption("Xdoclint:all,-missing", "-quiet")
+        addBooleanOption("Werror", true)
+    }
 }
 
 checkstyle {

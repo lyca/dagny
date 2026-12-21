@@ -75,3 +75,7 @@ tasks.named<JacocoReport>("jacocoTestReport") {
         }
     )
 }
+
+tasks.named("check") {
+    dependsOn(tasks.named("javadoc"))
+}

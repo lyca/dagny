@@ -9,3 +9,7 @@ dependencies {
     api(libs.woodstox.core)
     api(libs.stax2.api)
 }
+
+tasks.named("check") {
+    dependsOn(tasks.named("javadoc"))
+}

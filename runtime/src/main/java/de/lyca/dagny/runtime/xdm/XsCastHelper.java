@@ -16,7 +16,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * Spec-compliant XPath 3.1 / F&O Section 19 type casting, lexical validation,
+ * Spec-compliant XPath 3.1 / F&amp;O Section 19 type casting, lexical validation,
  * and range checking for primitive and built-in derived XML Schema types.
  */
 public final class XsCastHelper {

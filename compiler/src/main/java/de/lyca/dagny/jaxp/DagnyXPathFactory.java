@@ -15,7 +15,7 @@ import javax.xml.xpath.XPathVariableResolver;
 import java.util.Objects;
 
 /**
- * Standard JAXP {@link XPathFactory} implementation for the Dagný XPath 3.1 bytecode compiler & engine.
+ * Standard JAXP {@link XPathFactory} implementation for the Dagný XPath 3.1 bytecode compiler &amp; engine.
  *
  * <p>Supports both the standard JAXP DOM object model ({@link XPathFactory#DEFAULT_OBJECT_MODEL_URI})
  * and the native Dagný zero-copy object model ({@link #DAGNY_OBJECT_MODEL_URI}).</p>

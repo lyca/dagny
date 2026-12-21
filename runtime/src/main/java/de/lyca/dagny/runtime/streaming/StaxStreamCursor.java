@@ -745,7 +745,7 @@ public class StaxStreamCursor implements AutoCloseable {
     }
 
     /**
-     * Skips events until the cursor has exited the element at targetDepth (i.e. depth < targetDepth).
+     * Skips events until the cursor has exited the element at targetDepth (i.e. {@code depth < targetDepth}).
      */
     public void skipSubtree(int targetDepth) throws XMLStreamException {
         while (reader.hasNext() && depth >= targetDepth) {

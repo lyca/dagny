@@ -42,7 +42,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * Standard JAXP {@link TransformerFactory} implementation for the Dagný XSLT 3.0 compiler & engine.
+ * Standard JAXP {@link TransformerFactory} implementation for the Dagný XSLT 3.0 compiler &amp; engine.
  */
 public final class DagnyTransformerFactory extends TransformerFactory {
 

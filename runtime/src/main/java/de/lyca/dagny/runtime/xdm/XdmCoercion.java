@@ -138,7 +138,7 @@ public final class XdmCoercion {
 
     /**
      * Casts an atomic item to the built-in union type {@code xs:numeric}.
-     * Per W3C XPath 3.1 F&O Section 19.2: values already belonging to a member type
+     * Per W3C XPath 3.1 F&amp;O Section 19.2: values already belonging to a member type
      * ({@code xs:decimal}/{@code xs:integer}, {@code xs:float}, {@code xs:double}) are
      * returned unchanged preserving their dynamic type; other castable values are converted
      * to the first member type ({@code xs:double}).
