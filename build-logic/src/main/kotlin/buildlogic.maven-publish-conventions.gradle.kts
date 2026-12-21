@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // https://www.apache.org/licenses/LICENSE-2.0
 
+import java.util.Base64
+
 plugins {
     `maven-publish`
     signing
@@ -52,15 +54,29 @@ publishing {
     }
 }
 
-val signingKey = providers.gradleProperty("signingKey")
+val rawSigningKey = providers.gradleProperty("signingKey")
     .orElse(providers.environmentVariable("SIGNING_KEY"))
+    .orNull
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
 val signingPassword = providers.gradleProperty("signingPassword")
     .orElse(providers.environmentVariable("SIGNING_PASSWORD"))
+    .orNull
+    ?: ""
+
+val normalizedSigningKey = rawSigningKey?.let { key ->
+    val unescaped = key.replace("\\n", "\n")
+    if (unescaped.contains("-----BEGIN PGP")) {
+        unescaped
+    } else {
+        String(Base64.getMimeDecoder().decode(unescaped), Charsets.UTF_8)
+    }
+}
 
 signing {
-    isRequired = signingKey.isPresent
-    if (signingKey.isPresent) {
-        useInMemoryPgpKeys(signingKey.get(), signingPassword.orNull)
+    isRequired = normalizedSigningKey != null
+    if (normalizedSigningKey != null) {
+        useInMemoryPgpKeys(normalizedSigningKey, signingPassword)
     }
     sign(publishing.publications["mavenJava"])
 }
