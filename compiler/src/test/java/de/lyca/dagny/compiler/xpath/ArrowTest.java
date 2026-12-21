@@ -14,6 +14,8 @@ import de.lyca.dagny.runtime.serializer.XmlSerializer;
 import de.lyca.dagny.runtime.transform.CompiledStylesheet;
 import java.io.StringReader;
 import java.io.StringWriter;
+import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
 import org.junit.jupiter.api.Test;
 
 public class ArrowTest {
@@ -106,7 +108,10 @@ public class ArrowTest {
                 """;
         Stylesheet stylesheet = new XsltLoader().load(new StringReader(xslt));
         String res = runTransform(stylesheet, "<root/>");
-        assertThat(res).contains("<dt1>2025-01-01T10:00:00Z</dt1>");
+        String expectedDt1 = DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(
+                OffsetDateTime.parse("2025-01-01T12:00:00+02:00")
+                        .withOffsetSameInstant(OffsetDateTime.now().getOffset()));
+        assertThat(res).contains("<dt1>" + expectedDt1 + "</dt1>");
         assertThat(res).contains("<dt2>2025-01-01T12:00:00</dt2>");
     }
 }
