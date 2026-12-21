@@ -8,7 +8,8 @@
 
 - **100.0%** executable **W3C XSLT 3.0** conformance (`10,915 / 10,915` tests)
 - **99.6%** executable **W3C QT3 XPath 3.1 & F&O** conformance (`20,173 / 20,247` tests; **99.8%** excluding XQuery-only `fn:load-xquery-module`)
-- **0 `ThreadLocal`s & 0 `synchronized` blocks** in `:runtime` and `:compiler` — thread-confined via `ScopedValue<Controller>` (Project Loom ready) and **0 LOC baseline violations** across all 747 Java files (≤ 850 LOC)
+- **0 `ThreadLocal`s & 0 `synchronized` blocks** in `:runtime` and `:compiler` — thread-confined via `ScopedValue<Controller>` (Project Loom ready) and **0 LOC baseline violations** across all **793** Java files (≤ 850 LOC, max `848` LOC)
+- **80.1% line / 61.0% branch** aggregated multi-module JaCoCo unit-test coverage (`jacocoAggregatedVerification` ratchet ≥ 80% / ≥ 60%) & strict **`javadoc` gate** (`-Xdoclint:all,-missing -Werror`) with JPMS `Automatic-Module-Name` metadata
 - **25 B/node** SoA tree topology footprint with $O(1)$ subtree skipping, automatic **Off-Heap FFM** tiering (≥ 10 MB), and zero-allocation steady-state hot paths
 - **Security-by-Design** — consistent XXE, SSRF, and entity-expansion hardening (`XmlSecurityPolicy`, `FEATURE_SECURE_PROCESSING`, `ACCESS_EXTERNAL_*`, `SafeHttpLoader`) across all resource loaders
 
@@ -56,7 +57,7 @@ Conformance is continuously verified via [`W3cConformanceTest`](test-harness/src
 | :--- | :--- | :---: | :--- | :--- |
 | **W3C XSLT 3.0** | `:test-harness:w3cTest` | **10,915 / 10,915 (100.0%)** | 233 test sets (~10,922 catalog entries incl. skipped spec-dependency/placeholder cases) | [`expected-pass.txt`](test-harness/src/test/resources/expected-pass.txt) |
 | **QT3 XPath 3.1 & F&O** | `:test-harness:qt3Test` | **20,173 / 20,247 (99.6%)** | 419 test sets (20,321 catalog entries incl. 74 skipped placeholders; `unicode-90` excluded by default) | [`expected-pass-qt3.txt`](test-harness/src/test/resources/expected-pass-qt3.txt) |
-| **Unit, Arch & Security Gates** | `:runtime:test`, `:compiler:test`, `:test-harness:test`, `checkstyleMain`, `verifyFileSizeLimits` | **100% passing** | Unit tests, `ArchitectureMetricsTest` (0 `ThreadLocal`, 0 `synchronized`), `JaxpSecurityHardeningTest`, Checkstyle `14.5.0` (0 warnings), 850 LOC limit (0 violations), `StreamingLargeFileMemoryIntegrationTest` (`-Xmx64m`), SoA/NamePool/dispatch allocation & throughput gates | Enforced in `check` |
+| **Unit, Arch, Coverage & Doc Gates** | `:runtime:test`, `:compiler:test`, `:test-harness:test`, `checkstyleMain`, `verifyFileSizeLimits`, `jacocoAggregatedVerification`, `:runtime:javadoc`, `:compiler:javadoc` | **100% passing** | Unit tests (**80.08%** line / **60.98%** branch aggregated), `ArchitectureMetricsTest` (0 `ThreadLocal`, 0 `synchronized`), `JaxpSecurityHardeningTest`, Checkstyle `14.5.0` (0 warnings), `javadoc` (`-Xdoclint:all,-missing -Werror`), 850 LOC limit (0 violations across 793 files), `StreamingLargeFileMemoryIntegrationTest` (`-Xmx64m`), SoA/NamePool/dispatch allocation & throughput gates | Enforced in `check` |
 
 Every passing test case is locked in `expected-pass.txt` / `expected-pass-qt3.txt` via [`ExpectedPassManager`](test-harness/src/main/java/de/lyca/dagny/harness/w3c/ExpectedPassManager.java). Any regression triggers an immediate build failure (`REGRESSIONS DETECTED`).
 
@@ -106,8 +107,8 @@ A comprehensive **arc42 architecture documentation** is available at **[`docs/ar
 | **7** | [Deployment View](docs/architecture_en/07_deployment_view.md) | JAR artifacts, 3 SPI registrations (XSLT/XPath/`CompilerServices`), JDK 25 / Off-Heap runtime, Loom model |
 | **8** | [Crosscutting Concepts](docs/architecture_en/08_crosscutting_concepts.md) | SoA & Off-Heap FFM, `NamePool`, XDM 3.1 tries, `sealed XPathException`, streamability, `XmlSecurityPolicy`, zero-alloc |
 | **9** | [Architecture Decisions](docs/architecture_en/09_architecture_decisions.md) | ADR-001 to ADR-011 (JEP 484, SoA, NamePool, ANTLR 4, Woodstox, JDK-native UCA, Loom, Basic Scope, FFM Off-Heap, Security, Iterative/Tries) |
-| **10** | [Quality Requirements](docs/architecture_en/10_quality_requirements.md) | Quality tree, W3C/QT3 conformance scenarios, architecture/security gates & 51 JMH benchmarks |
-| **11** | [Risks and Technical Debt](docs/architecture_en/11_risks_and_technical_debt.md) | JVM 64 KB method limit, remaining low-priority technical debts (TD-01/TD-02), system boundaries & hardening phases 36–73 |
+| **10** | [Quality Requirements](docs/architecture_en/10_quality_requirements.md) | Quality tree, W3C/QT3 conformance scenarios, JaCoCo/Javadoc/architecture/security gates & 14 JMH suites (106 benchmarks) |
+| **11** | [Risks and Technical Debt](docs/architecture_en/11_risks_and_technical_debt.md) | JVM 64 KB method limit, remaining optional technical debt (TD-02; TD-01 closed), system boundaries & completed phases 36–99 |
 | **12** | [Glossary](docs/architecture_en/12_glossary.md) | Domain and architecture glossary (XDM, SoA, FFM, `XmlSecurityPolicy`, `CharMapTable`, `PersistentSequenceVector`, JEP 484) |
 
 ---
@@ -120,8 +121,8 @@ The project is organized as a Gradle 9.7.1 multi-module build targeting Java 25 
 | :--- | :--- | :--- |
 | **`:runtime`** | [`runtime/`](runtime/) | Stateless & thread-confined runtime: `FlatNodeStore`, off-heap FFM `MemorySegmentNodeStore`, `NamePool`, `XmlTreeLoader`, `WoodstoxFactoryCache`, `XmlSecurityPolicy`, `SafeHttpLoader`, `AxisNavigator`, persistent XDM 3.1 maps/arrays/sequences, `sealed XPathException`, `Controller`/`Executable`/`CompiledStylesheet`, StAX streaming runtime, F&O library, JDK-native UCA collation, and zero-alloc `XmlSerializer`. |
 | **`:compiler`** | [`compiler/`](compiler/) | XSLT 3.0 & XPath 3.1 compiler: ANTLR 4 `XPath31.g4` parser, `XsltLoader` & `PackageLinker`, 3-pass static analyzer, `StreamabilityChecker`, JEP 484 `BytecodeCompiler`, `CompilerServices` SPI provider, and JAXP SPI providers (`de.lyca.dagny.jaxp` incl. `DOMSource`/`DOMResult` & `FEATURE_SECURE_PROCESSING`). |
-| **`:test-harness`** | [`test-harness/`](test-harness/) | W3C XSLT 3.0 & QT3 test runner (`W3cConformanceTest`), regression gate (`ExpectedPassManager`), 8 JMH benchmark suites (51 benchmarks in `de.lyca.dagny.benchmark`), and deterministic memory/allocation integration tests. |
-| **`build-logic`** | [`build-logic/`](build-logic/) | Gradle convention plugins configuring Java 25 toolchain (`JavaLanguageVersion.of(25)`), UTF-8/`-parameters`/`-Werror`, Checkstyle `14.5.0` (0 warnings), JaCoCo `0.8.16`, `verifyFileSizeLimits` (850 LOC ratchet), JUnit Jupiter, and AssertJ. |
+| **`:test-harness`** | [`test-harness/`](test-harness/) | W3C XSLT 3.0 & QT3 test runner (`W3cConformanceTest`), regression gate (`ExpectedPassManager`), 14 JMH benchmark classes (106 `@Benchmark` methods in `de.lyca.dagny.benchmark`), and deterministic memory/allocation integration tests. |
+| **`build-logic`** | [`build-logic/`](build-logic/) | Gradle convention plugins configuring Java 25 toolchain (`JavaLanguageVersion.of(25)`), UTF-8/`-parameters`/`-Werror`, `javadoc` (`-Xdoclint:all,-missing -Werror`), Checkstyle `14.5.0` (0 warnings), JaCoCo `0.8.16`, `verifyFileSizeLimits` (850 LOC ratchet), JUnit Jupiter `5.12.0`, and AssertJ `3.27.3`. |
 
 ---
 
@@ -243,6 +244,12 @@ compiled.transform(store, new XmlSerializer(out));
 
 # Run check without the full W3C XSLT 3.0 suite
 ./scripts/gradle_compact.py check -PskipW3c=true
+
+# Generate aggregated multi-module JaCoCo report (HTML/XML) and verify ≥ 80% line / ≥ 60% branch floor
+./scripts/gradle_compact.py jacocoAggregatedReport jacocoAggregatedVerification
+
+# Verify strict Javadoc gate (-Xdoclint:all,-missing -Werror) on library modules
+./scripts/gradle_compact.py :runtime:javadoc :compiler:javadoc
 ```
 
 ### W3C XSLT 3.0 & QT3 XPath 3.1 Conformance Suites
@@ -267,7 +274,27 @@ On first run, `:test-harness:w3cTest` and `:test-harness:qt3Test` automatically 
 
 ### JMH Microbenchmarks
 
-`:test-harness` includes 14 JMH (`1.37`) benchmark classes (101 `@Benchmark` methods) comparing Dagný against JDK Xalan and Saxon-HE 12.5 across transformations, XSLT 3.0 features, streaming, pattern/key dispatch, off-heap FFM storage, concurrency, virtual threads, ingestion, axis navigation, compiler loading, and memory/dispatch microbenchmarks:
+`:test-harness` includes **14 JMH (`1.37`) benchmark classes** (**106 `@Benchmark` methods** + `ReusableStringBuilderWriter`) comparing Dagný against JDK Xalan and Saxon-HE 12.5 across transformations, XSLT 3.0 features, streaming, pattern/key dispatch, off-heap FFM storage, concurrency, virtual threads, ingestion, axis navigation, compiler loading, and memory/dispatch microbenchmarks.
+
+#### Representative `jmhQuickCompare` Highlights (Dagný vs. Saxon-HE 12.5 & JDK Xalan/DOM)
+
+Measured on OpenJDK `25.0.4+7-LTS` (AMD Ryzen 7 3700U, 8 logical cores) via `./gradlew :test-harness:jmhQuickCompare` (`-f 1 -wi 4 -w 500ms -i 5 -r 500ms -prof gc`, 18 cross-engine scenarios / 47 benchmarks). In this run, Dagný allocates **less heap memory than Saxon-HE 12.5 in all 18 of 18 scenarios** (up to **4.9×–5.3×** less) and leads on median latency/throughput in **13 of 18** scenarios against Saxon-HE 12.5 (and all 5 runtime/ingestion scenarios against JDK Xalan/DOM):
+
+| Scenario | Dagný Median | Saxon-HE 12.5 Median | vs. Saxon (med) | vs. Xalan/DOM (med) | Dagný Alloc | Saxon Alloc |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **XSLT 3.0 · Regex & Text** | `2,240.7 µs/op` | `12,918.4 µs/op` | **5.77×** | — | `1,570.7 KiB/op` | `4,161.5 KiB/op` |
+| **VirtualThread Fan-Out · Regex** | `22.22 ms/op` | `102.34 ms/op` | **4.61×** | — | `15,750.2 KiB/op` | `48,647.0 KiB/op` |
+| **Transform · End-to-End (1,000 books)** | `2,461.6 µs/op` | `8,706.2 µs/op` | **3.54×** | **1.14×** | `1,075.4 KiB/op` | `1,315.8 KiB/op` |
+| **Concurrent (8T) · Dynamic QNames** | `33,787.6 ops/s` | `9,867.5 ops/s` | **3.42×** | **1.69×** | `15.7 KiB/op` | `46.5 KiB/op` |
+| **XML Ingestion (500 books)** | `709.9 µs/op` | `2,364.5 µs/op` | **3.33×** | **2.19×** | `219.5 KiB/op` | `286.4 KiB/op` |
+| **VirtualThread Fan-Out · Orders** | `28.94 ms/op` | `61.35 ms/op` | **2.12×** | **1.81×** | `11,613.1 KiB/op` | `18,595.7 KiB/op` |
+| **XSLT 3.0 · JSON Pipeline** | `2,185.5 µs/op` | `4,130.1 µs/op` | **1.89×** | — | `2,352.8 KiB/op` | `3,255.1 KiB/op` |
+| **Large Doc Off-Heap · Transform (> 10 MB)** | `86.33 ms/op` | `150.06 ms/op` | **1.74×** | — | `16,478.4 KiB/op` | `81,242.2 KiB/op` |
+| **Streaming (`streamable="yes"`, 100k)** | `272.94 ms/op` | `382.91 ms/op` | **1.40×** | — | `67,619.0 KiB/op` | `158,835.5 KiB/op` |
+| **Compiler Loading (100 templates, JEP 484)** | `73,554.5 µs/op` | `68,964.6 µs/op` | `0.94×` | `0.95×` | `5,610.7 KiB/op` | `5,661.9 KiB/op` |
+
+> *Note: `jmhQuickCompare` is a single-fork (`-f 1`) fast check; throughput/latency ratios vary with host CPU boost clocks. For publication-grade multi-fork confidence intervals, run `./gradlew :test-harness:jmhCompare`. Reproduce this summary with:*
+> `./gradlew :test-harness:jmhQuickCompare && python3 -u scripts/jmh_summary.py --show-median --median-ratios test-harness/build/reports/jmh/quick-compare.json`
 
 ```bash
 # Run the default TransformationBenchmark suite (2 forks, 5x1s warmup, 5x1s measurement)
@@ -291,9 +318,9 @@ On first run, `:test-harness:w3cTest` and `:test-harness:qt3Test` automatically 
 # Run the full benchmark suite with -prof gc and JSON report generation
 ./gradlew :test-harness:jmhReport
 
-# Render Markdown comparison tables (incl. median, Δ Baseline, Δ Alloc & optional CI alloc gate)
-python3 -u scripts/jmh_summary.py test-harness/build/reports/jmh/quick-compare.json
-python3 -u scripts/jmh_summary.py --show-median --fail-on-alloc-regression 5.0 current.json baseline.json
+# Render Markdown comparison tables (incl. symmetric medians, Δ Baseline, Δ Alloc & optional CI alloc gate)
+python3 -u scripts/jmh_summary.py --show-median --median-ratios test-harness/build/reports/jmh/quick-compare.json
+python3 -u scripts/jmh_summary.py --show-median --median-ratios --fail-on-alloc-regression 5.0 current.json baseline.json
 ```
 
 ---
