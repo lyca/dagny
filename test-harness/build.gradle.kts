@@ -284,6 +284,7 @@ tasks.register<Test>("w3cTest") {
     group = "verification"
     description = "Runs the official W3C XSLT 3.0 Conformance Test Suite from local Gradle cache."
     dependsOn(extractW3cTestSuite)
+    mustRunAfter(tasks.test)
     extensions.configure<JacocoTaskExtension> {
         isEnabled = false
     }
