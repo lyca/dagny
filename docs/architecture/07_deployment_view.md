@@ -9,9 +9,9 @@ Dagný wird als schlanke Java-Bibliothek ausgeliefert, die über den regulären 
 
 | Artefakt | Maven-Koordinate & JPMS `Automatic-Module-Name` | Transitivabhängigkeiten | Zielumgebung |
 | :--- | :--- | :--- | :--- |
-| **`runtime-0.1.0-SNAPSHOT.jar`** (+ `-sources.jar`, `-javadoc.jar`) | `de.lyca.dagny:runtime` (`de.lyca.dagny.runtime`) | `com.fasterxml.woodstox:woodstox-core:7.1.0`, `org.codehaus.woodstox:stax2-api:4.2.2` | Laufzeitbibliothek (kann prinzipiell auch separat für `FlatNodeStore`/`MemorySegmentNodeStore`/`XmlSerializer` genutzt werden; für XSLT-Transformationen wird `:compiler` benötigt). |
-| **`compiler-0.1.0-SNAPSHOT.jar`** (+ `-sources.jar`, `-javadoc.jar`) | `de.lyca.dagny:compiler` (`de.lyca.dagny.compiler`) | `:runtime`, `org.antlr:antlr4-runtime:4.13.2` | Vollständiger XSLT-3.0-/XPath-3.1-Compiler, JEP-484-Backend sowie JAXP-SPI-Provider (`TransformerFactory`, `XPathFactory`) und `CompilerServices`-Bridge. |
-| **`test-harness-0.1.0-SNAPSHOT.jar`** | `de.lyca.dagny:test-harness` | `:compiler`, `:runtime`, `jmh-core:1.37`, `Saxon-HE:12.5` | Nur für Konformitätsprüfungen (`w3cTest`, `qt3Test`) und JMH-Benchmarks; **nicht** für Produktions-Deployments. |
+| **`runtime-0.1.0.jar`** (+ `-sources.jar`, `-javadoc.jar`) | `de.lyca.dagny:runtime` (`de.lyca.dagny.runtime`) | `com.fasterxml.woodstox:woodstox-core:7.1.0`, `org.codehaus.woodstox:stax2-api:4.2.2` | Laufzeitbibliothek (kann prinzipiell auch separat für `FlatNodeStore`/`MemorySegmentNodeStore`/`XmlSerializer` genutzt werden; für XSLT-Transformationen wird `:compiler` benötigt). |
+| **`compiler-0.1.0.jar`** (+ `-sources.jar`, `-javadoc.jar`) | `de.lyca.dagny:compiler` (`de.lyca.dagny.compiler`) | `:runtime`, `org.antlr:antlr4-runtime:4.13.2` | Vollständiger XSLT-3.0-/XPath-3.1-Compiler, JEP-484-Backend sowie JAXP-SPI-Provider (`TransformerFactory`, `XPathFactory`) und `CompilerServices`-Bridge. |
+| **`test-harness-0.1.0.jar`** | `de.lyca.dagny:test-harness` | `:compiler`, `:runtime`, `jmh-core:1.37`, `Saxon-HE:12.5` | Nur für Konformitätsprüfungen (`w3cTest`, `qt3Test`) und JMH-Benchmarks; **nicht** für Produktions-Deployments. |
 
 ### SPI-Registrierungen (`META-INF/services`)
 Das Artefakt `:compiler` registriert drei `ServiceLoader`-Provider:
