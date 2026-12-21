@@ -1,0 +1,37 @@
+name: QT3 Conformance
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Weekly on Sundays at 03:00 UTC
+    - cron: '0 3 * * 0'
+
+jobs:
+  qt3:
+    name: QT3 XPath 3.1 & F&O Conformance (Java 25)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6
+        with:
+          java-version: '25'
+          distribution: 'oracle'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Run QT3 Conformance Suite
+        run: ./gradlew :test-harness:qt3Test
+
+      - name: Upload QT3 Test Results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: qt3-test-results
+          path: |
+            test-harness/build/reports/tests/qt3Test/
+            test-harness/build/test-results/qt3Test/
