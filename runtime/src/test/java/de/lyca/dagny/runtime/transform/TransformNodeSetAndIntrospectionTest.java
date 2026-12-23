@@ -152,6 +152,17 @@ class TransformNodeSetAndIntrospectionTest {
     void functionIntrospectionSystemPropertyFunctionsElementsAndTypes() {
         assertThat(FunctionIntrospectionHelper.availableSystemProperties().size()).isGreaterThanOrEqualTo(13);
 
+        // Default capabilities report supports-namespace-axis = "yes"
+        assertThat(FunctionIntrospectionHelper.systemProperty(StringValue.of("xsl:supports-namespace-axis"), null).head().stringValue()).isEqualTo("yes");
+        Controller capCtrl = new Controller();
+        assertThat(capCtrl.isNamespaceAxisEnabled()).isTrue();
+        assertThat(FunctionIntrospectionHelper.systemProperty(StringValue.of("xsl:supports-namespace-axis"), null, capCtrl).head().stringValue()).isEqualTo("yes");
+        capCtrl.setNamespaceAxisEnabled(false);
+        assertThat(capCtrl.isNamespaceAxisEnabled()).isFalse();
+        assertThat(FunctionIntrospectionHelper.systemProperty(StringValue.of("xsl:supports-namespace-axis"), null, capCtrl).head().stringValue()).isEqualTo("no");
+        capCtrl.reset();
+        assertThat(capCtrl.isNamespaceAxisEnabled()).isTrue();
+
         // system-property: all standard properties, QName, EQName, prefix, capabilities, errors
         FunctionIntrospectionHelper.ProcessorCapabilities customCaps =
                 new FunctionIntrospectionHelper.ProcessorCapabilities(false, false, false, false);
