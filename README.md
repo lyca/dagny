@@ -7,7 +7,7 @@
 > It synthesizes native JVM bytecode directly via the **Java 25 Class-File API (JEP 484)** into unloadable Hidden Classes and executes transformations over a zero-allocation, primitive Struct-of-Arrays (**SoA**) tree model (`FlatNodeStore` on heap with an automatic Java 25 FFM off-heap tier `MemorySegmentNodeStore`).
 
 - **100.0%** executable **W3C XSLT 3.0** conformance (`10,915 / 10,915` tests)
-- **99.6%** executable **W3C QT3 XPath 3.1 & F&O** conformance (`20,173 / 20,247` tests; **99.8%** excluding XQuery-only `fn:load-xquery-module`)
+- **99.6%** executable **W3C QT3 XPath 3.1 & F&O** conformance (`20,173 / 20,245` tests; **99.8%** excluding XQuery-only `fn:load-xquery-module`)
 - **0 `ThreadLocal`s & 0 `synchronized` blocks** in `:runtime` and `:compiler` — thread-confined via `ScopedValue<Controller>` (Project Loom ready) and **0 LOC baseline violations** across all **793** Java files (≤ 850 LOC, max `848` LOC)
 - **80.1% line / 61.0% branch** aggregated multi-module JaCoCo unit-test coverage (`jacocoAggregatedVerification` ratchet ≥ 80% / ≥ 60%) & strict **`javadoc` gate** (`-Xdoclint:all,-missing -Werror`) with JPMS `Automatic-Module-Name` metadata
 - **25 B/node** SoA tree topology footprint with $O(1)$ subtree skipping, automatic **Off-Heap FFM** tiering (≥ 10 MB), and zero-allocation steady-state hot paths
@@ -45,7 +45,7 @@ Dagný implements the **XSLT 3.0 Basic Processor** specification including optio
 | **Control Flow & Error Handling** | `xsl:iterate` (`xsl:next-iteration`, `xsl:break`, `xsl:on-completion`), `xsl:for-each-group`, `xsl:analyze-string`, `xsl:try` / `xsl:catch` (`rollback-output`, `$err:code`, `$err:description`, `$err:value`), `xsl:assert`, `xsl:on-empty` / `xsl:on-non-empty` |
 | **Dynamic Eval & Output** | `xsl:evaluate`, `fn:transform`, `xsl:result-document` (multi-output pipelines), Text Value Templates (`expand-text="yes"`), Attribute Value Templates (`{...}`) |
 | **XPath 3.1 & XDM 3.1** | First-class Maps (`map{...}`, `map:*`), Arrays (`[...]` / `array{...}`, `array:*`), lookup operator (`?key`), Higher-Order Functions (inline `function(...) { ... }`, named function refs `fn#arity`, partial application `?`, dynamic calls, `fn:for-each`, `fn:filter`, `fn:fold-left`, `fn:fold-right`, `fn:sort`), arrow operator (`=>`), string constructors (`` ``[...]`` ``), simple map (`!`), FLWOR (`for`, `let`, `some`, `every`), all 13 XPath axes (including configurable `namespace::` axis with `xsl:supports-namespace-axis="yes"` default and `XPST0010` when disabled) |
-| **JSON, Math & Formatting** | `fn:parse-json`, `fn:json-doc`, `fn:json-to-xml`, `fn:xml-to-json`, `xsl:map` / `xsl:map-entry`, `math:*` functions, output methods `xml`, `html`, `xhtml`, `text`, `json`, `adaptive`, `xsl:character-map`, `fn:serialize`, JDK-native UCA collation & CLDR formatting (`fn:format-number`, `fn:format-dateTime`, `fn:format-integer`, `xsl:number`) |
+| **JSON, Math & Formatting** | `fn:parse-json`, `fn:json-doc`, `fn:json-to-xml`, `fn:xml-to-json`, `xsl:map` / `xsl:map-entry`, `math:*` functions, output methods `xml`, `html`, `xhtml`, `text`, `json`, `adaptive`, `xsl:character-map`, `fn:serialize`, JDK-native Unicode normalization (`NFC`/`NFD`/`NFKC`/`NFKD`/`FULLY-NORMALIZED` incl. `SERE0012`), UCA collation & CLDR formatting (`fn:format-number`, `fn:format-dateTime`, `fn:format-integer`, `xsl:number`) |
 
 ---
 
@@ -56,7 +56,7 @@ Conformance is continuously verified via [`W3cConformanceTest`](test-harness/src
 | Suite | Gradle Task | Executable Result | Catalog Scope | Regression Baseline |
 | :--- | :--- | :---: | :--- | :--- |
 | **W3C XSLT 3.0** | `:test-harness:w3cTest` | **10,915 / 10,915 (100.0%)** | 233 test sets (~10,922 catalog entries incl. skipped spec-dependency/placeholder cases) | [`expected-pass.txt`](test-harness/src/test/resources/expected-pass.txt) |
-| **QT3 XPath 3.1 & F&O** | `:test-harness:qt3Test` | **20,173 / 20,247 (99.6%)** | 419 test sets (20,321 catalog entries incl. 74 skipped placeholders; `unicode-90` excluded by default) | [`expected-pass-qt3.txt`](test-harness/src/test/resources/expected-pass-qt3.txt) |
+| **QT3 XPath 3.1 & F&O** | `:test-harness:qt3Test` | **20,173 / 20,245 (99.6%)** | 419 test sets (20,321 catalog entries incl. 76 skipped dependency/placeholder cases; `unicode-90` excluded by default) | [`expected-pass-qt3.txt`](test-harness/src/test/resources/expected-pass-qt3.txt) |
 | **Unit, Arch, Coverage & Doc Gates** | `:runtime:test`, `:compiler:test`, `:test-harness:test`, `checkstyleMain`, `verifyFileSizeLimits`, `jacocoAggregatedVerification`, `:runtime:javadoc`, `:compiler:javadoc` | **100% passing** | Unit tests (**80.08%** line / **60.98%** branch aggregated), `ArchitectureMetricsTest` (0 `ThreadLocal`, 0 `synchronized`), `JaxpSecurityHardeningTest`, Checkstyle `14.5.0` (0 warnings), `javadoc` (`-Xdoclint:all,-missing -Werror`), 850 LOC limit (0 violations across 793 files), `StreamingLargeFileMemoryIntegrationTest` (`-Xmx64m`), SoA/NamePool/dispatch allocation & throughput gates | Enforced in `check` |
 
 Every passing test case is locked in `expected-pass.txt` / `expected-pass-qt3.txt` via [`ExpectedPassManager`](test-harness/src/main/java/de/lyca/dagny/harness/w3c/ExpectedPassManager.java). Any regression triggers an immediate build failure (`REGRESSIONS DETECTED`).
@@ -284,7 +284,7 @@ On first run, `:test-harness:w3cTest` and `:test-harness:qt3Test` automatically 
 # Run the full W3C XSLT 3.0 Conformance Suite (10,915 executable tests)
 ./scripts/gradle_compact.py :test-harness:w3cTest
 
-# Run the W3C QT3 XPath 3.1 & F&O Suite (20,247 executable tests)
+# Run the W3C QT3 XPath 3.1 & F&O Suite (20,245 executable tests)
 ./scripts/gradle_compact.py :test-harness:qt3Test
 
 # Run a targeted W3C or QT3 test set / individual test case

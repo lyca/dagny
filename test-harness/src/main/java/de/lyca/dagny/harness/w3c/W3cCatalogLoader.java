@@ -237,6 +237,20 @@ public final class W3cCatalogLoader {
             }
             if (!dhvSupported) continue;
 
+            NodeList anfNodes = tcElem.getElementsByTagName("additional_normalization_form");
+            boolean anfSupported = true;
+            for (int a = 0; a < anfNodes.getLength(); a++) {
+                Element ae = (Element) anfNodes.item(a);
+                String val = ae.getAttribute("value").trim();
+                boolean wantSat = !"false".equals(ae.getAttribute("satisfied"));
+                boolean supported = supportsAdditionalNormalizationForm(val);
+                if (wantSat != supported) {
+                    anfSupported = false;
+                    break;
+                }
+            }
+            if (!anfSupported) continue;
+
             String defaultLanguage = null;
             NodeList dlfnNodes = tcElem.getElementsByTagName("default_language_for_numbering");
             for (int d = 0; d < dlfnNodes.getLength(); d++) {
@@ -621,6 +635,24 @@ public final class W3cCatalogLoader {
             cur = cur.getParentNode();
         }
         return namespaces.isEmpty() ? Map.of() : Map.copyOf(namespaces);
+    }
+
+    private static boolean supportsAdditionalNormalizationForm(String value) {
+        if (value == null || value.isBlank()) {
+            return true;
+        }
+        for (String token : value.trim().split("\\s+")) {
+            if ("support".equalsIgnoreCase(token)) {
+                continue;
+            }
+            if (!"NFD".equalsIgnoreCase(token)
+                    && !"NFKC".equalsIgnoreCase(token)
+                    && !"NFKD".equalsIgnoreCase(token)
+                    && !"FULLY-NORMALIZED".equalsIgnoreCase(token)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private String getChildText(Element parent, String childName) {

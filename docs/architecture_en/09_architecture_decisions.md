@@ -70,15 +70,15 @@ This chapter documents the eleven foundational architecture decisions of Dagný 
 ## ADR-006: JDK 25 Native Unicode Normalization, UCA Collation & Localization (Omitting ICU4J)
 
 - **Status:** Accepted and implemented (`de.lyca.dagny.runtime.collation.*`, `de.lyca.dagny.runtime.fn.*`, `de.lyca.dagny.runtime.format.*`).
-- **Context:** XSLT 3.0 and F&O 3.1 require Unicode normalization (`NFC`/`NFD`/`NFKC`/`NFKD` in `fn:normalize-unicode` and during serialization), the Unicode Collation Algorithm (`http://www.w3.org/2013/collation/UCA`), and locale-aware date, number, and `xsl:number` formatting. However, adding **ICU4J** would pull in a ~14 MB third-party JAR as a runtime dependency.
+- **Context:** XSLT 3.0 and F&O 3.1 require Unicode normalization (`NFC`/`NFD`/`NFKC`/`NFKD` as well as optional `FULLY-NORMALIZED` in `fn:normalize-unicode` and during serialization including `SERE0012`), the Unicode Collation Algorithm (`http://www.w3.org/2013/collation/UCA`), and locale-aware date, number, and `xsl:number` formatting. However, adding **ICU4J** would pull in a ~14 MB third-party JAR as a runtime dependency.
 - **Decision:** Deliberately omit ICU4J in favor of a **purely JDK 25-based implementation**:
-  - `java.text.Normalizer` for Unicode normalization forms (`XmlTextEscaper`, `StringFunctions`),
+  - `java.text.Normalizer` combined with [`UnicodeNormalizer`](../../runtime/src/main/java/de/lyca/dagny/runtime/fn/UnicodeNormalizer.java) (an immutable static composing-character `BitSet` table across `0x0000..0x10FFFF` covering all `ccc != 0` code points, starter composition-second characters such as `U+09BE`, and Hangul V/T-Jamo) for all Unicode normalization forms including `FULLY-NORMALIZED` in `fn:normalize-unicode` (`UriCollectionAndMiscFunctions`) and serialization (`XmlTextEscaper`, `XmlSerializer`),
   - `java.text.RuleBasedCollator`, `CollationElementIterator`, and `java.util.Locale` (JDK CLDR) as the foundation for [`UcaCollation`](../../runtime/src/main/java/de/lyca/dagny/runtime/collation/UcaCollation.java) and [`UcaCollationKeyBuilder`](../../runtime/src/main/java/de/lyca/dagny/runtime/collation/UcaCollationKeyBuilder.java),
   - Custom specialized formatters for W3C specification rules (`DateTimePictureFormatter`, `IntegerFormatter`, `XsltDecimalFormatter`, `NumberFormatter`).
 - **Consequences:**
   - **(+)** Lean `:runtime` artifact without a heavyweight ICU4J dependency.
-  - **(+)** Full coverage of all W3C XSLT 3.0 tests and nearly all QT3 collation/format tests.
-  - **(-)** On a few exotic Unicode versioning or UCA corner cases in the QT3 suite (currently 2 remaining cases each in `fn-normalize-unicode` and `fn-collation-key`), JDK behavior diverges slightly from the reference UCA snapshot.
+  - **(+)** Full coverage of all W3C XSLT 3.0 tests (including `SERE0012` under `normalization-form="fully-normalized"`), all QT3 `fn-normalize-unicode` tests (**43 / 43 = 100%**), and all `misc-UCACollation` tests (**72 / 72 = 100%**).
+  - **(-)** Future JDK/Unicode major upgrades require refreshing the static composing-character range table in `UnicodeNormalizer` (automatically guarded by the exhaustive JDK `Normalizer` verification in [`UnicodeNormalizerTest`](../../runtime/src/test/java/de/lyca/dagny/runtime/fn/UnicodeNormalizerTest.java)).
 
 ---
 

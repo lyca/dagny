@@ -8532,12 +8532,12 @@ cbcl-fn-indexof-4
 cbcl-fn-indexof-5
 cbcl-fn-insert-before-001
 cbcl-fn-insert-before-002
-cbcl-fn-normalize-unicode-001a
+cbcl-fn-normalize-unicode-001
 cbcl-fn-normalize-unicode-002
 cbcl-fn-normalize-unicode-003
 cbcl-fn-normalize-unicode-004
 cbcl-fn-normalize-unicode-005
-cbcl-fn-normalize-unicode-006a
+cbcl-fn-normalize-unicode-006
 cbcl-fn-remove-001
 cbcl-fn-remove-002
 cbcl-fn-remove-003
