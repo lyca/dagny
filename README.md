@@ -32,7 +32,7 @@
 - **🛡️ Security-by-Design (`XmlSecurityPolicy` & `SafeHttpLoader`)**
   Unified immutable [`XmlSecurityPolicy`](runtime/src/main/java/de/lyca/dagny/runtime/loader/XmlSecurityPolicy.java) (`DEFAULT` and `STRICT_SECURE` entity-expansion limits, strict external DTD/XXE blocking, `FEATURE_SECURE_PROCESSING`, `ACCESS_EXTERNAL_DTD`, `ACCESS_EXTERNAL_STYLESHEET`, `access-external-resources`) paired with timeout-hardened [`SafeHttpLoader`](runtime/src/main/java/de/lyca/dagny/runtime/loader/SafeHttpLoader.java) (connect/read timeouts, max 5 redirects, per-hop protocol validation) across all XML, stylesheet, `fn:doc`, `fn:unparsed-text`, `fn:json-doc`, and streaming loaders.
 - **🔌 Standard JAXP Drop-In (`TransformerFactory` & `XPathFactory`) & Direct Low-Latency API**
-  Implements `javax.xml.transform.TransformerFactory` and `javax.xml.xpath.XPathFactory` (Java SPI `META-INF/services/javax.xml.transform.TransformerFactory` & `META-INF/services/javax.xml.xpath.XPathFactory`), supporting `StreamSource`, `StreamResult` (with `OutputProperties` encoding), `SAXSource`, `DOMSource`, `DOMResult`, `FEATURE_SECURE_PROCESSING`, and native zero-copy `NodeStore`/`Sequence` evaluation alongside the direct `XmlTreeLoader` → `XsltLoader` → `BytecodeCompiler` → `XmlSerializer` pipeline.
+  Implements `javax.xml.transform.TransformerFactory` and `javax.xml.xpath.XPathFactory` (Java SPI `META-INF/services/javax.xml.transform.TransformerFactory` & `META-INF/services/javax.xml.xpath.XPathFactory`), supporting all 8 JAXP `Source`/`Result` adapters (`StreamSource`/`StreamResult` with `OutputProperties` encoding, `SAXSource`/`SAXResult`, `DOMSource`/`DOMResult`, `StAXSource`/`StAXResult`), `getAssociatedStylesheet(...)`, `FEATURE_SECURE_PROCESSING`, and native zero-copy `NodeStore`/`Sequence` evaluation alongside the direct `XmlTreeLoader` → `XsltLoader` → `BytecodeCompiler` → `XmlSerializer` pipeline.
 
 ### XSLT 3.0 & XPath 3.1 Feature Matrix
 
@@ -108,7 +108,7 @@ A comprehensive **arc42 architecture documentation** is available at **[`docs/ar
 | **8** | [Crosscutting Concepts](docs/architecture_en/08_crosscutting_concepts.md) | SoA & Off-Heap FFM, `NamePool`, XDM 3.1 tries, `sealed XPathException`, streamability, `XmlSecurityPolicy`, zero-alloc |
 | **9** | [Architecture Decisions](docs/architecture_en/09_architecture_decisions.md) | ADR-001 to ADR-011 (JEP 484, SoA, NamePool, ANTLR 4, Woodstox, JDK-native UCA, Loom, Basic Scope, FFM Off-Heap, Security, Iterative/Tries) |
 | **10** | [Quality Requirements](docs/architecture_en/10_quality_requirements.md) | Quality tree, W3C/QT3 conformance scenarios, JaCoCo/Javadoc/architecture/security gates & 14 JMH suites (106 benchmarks) |
-| **11** | [Risks and Technical Debt](docs/architecture_en/11_risks_and_technical_debt.md) | JVM 64 KB method limit, remaining optional technical debt (TD-02; TD-01 closed), system boundaries & completed phases 36–99 |
+| **11** | [Risks and Technical Debt](docs/architecture_en/11_risks_and_technical_debt.md) | JVM 64 KB method limit, 0 open technical debts (TD-01 & TD-02 closed), system boundaries & completed phases 36–103 |
 | **12** | [Glossary](docs/architecture_en/12_glossary.md) | Domain and architecture glossary (XDM, SoA, FFM, `XmlSecurityPolicy`, `CharMapTable`, `PersistentSequenceVector`, JEP 484) |
 
 ---
@@ -120,7 +120,7 @@ The project is organized as a Gradle 9.7.1 multi-module build targeting Java 25 
 | Module | Path | Description |
 | :--- | :--- | :--- |
 | **`:runtime`** | [`runtime/`](runtime/) | Stateless & thread-confined runtime: `FlatNodeStore`, off-heap FFM `MemorySegmentNodeStore`, `NamePool`, `XmlTreeLoader`, `WoodstoxFactoryCache`, `XmlSecurityPolicy`, `SafeHttpLoader`, `AxisNavigator`, persistent XDM 3.1 maps/arrays/sequences, `sealed XPathException`, `Controller`/`Executable`/`CompiledStylesheet`, StAX streaming runtime, F&O library, JDK-native UCA collation, and zero-alloc `XmlSerializer`. |
-| **`:compiler`** | [`compiler/`](compiler/) | XSLT 3.0 & XPath 3.1 compiler: ANTLR 4 `XPath31.g4` parser, `XsltLoader` & `PackageLinker`, 3-pass static analyzer, `StreamabilityChecker`, JEP 484 `BytecodeCompiler`, `CompilerServices` SPI provider, and JAXP SPI providers (`de.lyca.dagny.jaxp` incl. `DOMSource`/`DOMResult` & `FEATURE_SECURE_PROCESSING`). |
+| **`:compiler`** | [`compiler/`](compiler/) | XSLT 3.0 & XPath 3.1 compiler: ANTLR 4 `XPath31.g4` parser, `XsltLoader` & `PackageLinker`, 3-pass static analyzer, `StreamabilityChecker`, JEP 484 `BytecodeCompiler`, `CompilerServices` SPI provider, and complete JAXP SPI providers (`de.lyca.dagny.jaxp` incl. `Stream`/`SAX`/`DOM`/`StAX` sources & results, `getAssociatedStylesheet(...)`, and `FEATURE_SECURE_PROCESSING`). |
 | **`:test-harness`** | [`test-harness/`](test-harness/) | W3C XSLT 3.0 & QT3 test runner (`W3cConformanceTest`), regression gate (`ExpectedPassManager`), 14 JMH benchmark classes (106 `@Benchmark` methods in `de.lyca.dagny.benchmark`), and deterministic memory/allocation integration tests. |
 | **`build-logic`** | [`build-logic/`](build-logic/) | Gradle convention plugins configuring Java 25 toolchain (`JavaLanguageVersion.of(25)`), UTF-8/`-parameters`/`-Werror`, `javadoc` (`-Xdoclint:all,-missing -Werror`), Checkstyle `14.5.0` (0 warnings), JaCoCo `0.8.16`, `verifyFileSizeLimits` (850 LOC ratchet), JUnit Jupiter `5.12.0`, and AssertJ `3.27.3`. |
 
