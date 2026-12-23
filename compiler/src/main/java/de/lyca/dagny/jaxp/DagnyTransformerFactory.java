@@ -31,6 +31,7 @@ import javax.xml.transform.URIResolver;
 import javax.xml.transform.dom.DOMResult;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.sax.SAXSource;
+import javax.xml.transform.stax.StAXSource;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
 import java.io.File;
@@ -204,12 +205,12 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     public Templates newTemplates(Source source) throws TransformerConfigurationException {
         try {
             NamePool compilePool = this.namePool.createChildPool();
-            InputSource inputSource = toInputSource(source, compilePool);
+            XmlSecurityPolicy activePolicy = this.securityState.get().policy();
+            InputSource inputSource = toInputSource(source, compilePool, activePolicy);
             String systemId = source != null ? source.getSystemId() : null;
             if (inputSource.getSystemId() == null && systemId != null) {
                 inputSource.setSystemId(systemId);
             }
-            XmlSecurityPolicy activePolicy = this.securityState.get().policy();
             CompileOptions compileOptions = CompileOptions.builder()
                     .staticParameters(this.staticParameters)
                     .uriResolver(this.uriResolver)
@@ -245,7 +246,7 @@ public final class DagnyTransformerFactory extends TransformerFactory {
         }
     }
 
-    private InputSource toInputSource(Source source, NamePool compilePool) throws Exception {
+    private InputSource toInputSource(Source source, NamePool compilePool, XmlSecurityPolicy securityPolicy) throws Exception {
         if (source instanceof StreamSource streamSource) {
             if (streamSource.getReader() != null) {
                 return new InputSource(stripBom(streamSource.getReader()));
@@ -260,10 +261,17 @@ public final class DagnyTransformerFactory extends TransformerFactory {
             if (streamSource.getSystemId() != null) {
                 return new InputSource(streamSource.getSystemId());
             }
-        } else if (source instanceof javax.xml.transform.sax.SAXSource saxSource) {
-            return saxSource.getInputSource();
+        } else if (source instanceof SAXSource saxSource) {
+            if (saxSource.getInputSource() != null) {
+                return saxSource.getInputSource();
+            }
+            if (saxSource.getSystemId() != null) {
+                return new InputSource(saxSource.getSystemId());
+            }
         } else if (source instanceof DOMSource domSource) {
             return DagnyDomBridge.toInputSource(domSource, compilePool);
+        } else if (source instanceof StAXSource staxSource) {
+            return StaxSourceLoader.toInputSource(staxSource, compilePool, securityPolicy);
         }
         throw new UnsupportedOperationException("Unsupported JAXP Source type: " + (source != null ? source.getClass().getName() : "null"));
     }

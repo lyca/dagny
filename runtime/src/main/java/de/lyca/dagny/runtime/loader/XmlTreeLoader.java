@@ -164,7 +164,9 @@ public final class XmlTreeLoader {
         XMLStreamReader2 sr = baseUri != null
                 ? (XMLStreamReader2) inputFactory.createXMLStreamReader(baseUri, reader)
                 : (XMLStreamReader2) inputFactory.createXMLStreamReader(reader);
-        return load(sr, filter, documentUri, baseUri);
+        return (FlatNodeStore) loadWithBuilder(
+                sr, filter, documentUri, baseUri, baseUri != null ? baseUri : documentUri,
+                new FlatNodeStoreBuilder(namePool), true);
     }
 
     public FlatNodeStore load(InputStream inputStream) throws XMLStreamException {
@@ -180,7 +182,7 @@ public final class XmlTreeLoader {
         XMLStreamReader2 sr = systemId != null
                 ? (XMLStreamReader2) inputFactory.createXMLStreamReader(systemId, inputStream)
                 : (XMLStreamReader2) inputFactory.createXMLStreamReader(inputStream);
-        return (FlatNodeStore) loadWithBuilder(sr, filter, systemId, systemId, systemId, newFlatBuilder(estimatedBytes));
+        return (FlatNodeStore) loadWithBuilder(sr, filter, systemId, systemId, systemId, newFlatBuilder(estimatedBytes), true);
     }
 
     public FlatNodeStore load(Path path) throws IOException, XMLStreamException {
@@ -197,7 +199,7 @@ public final class XmlTreeLoader {
             String fileUri = path.toUri().toASCIIString();
             XMLStreamReader2 sr = (XMLStreamReader2) inputFactory.createXMLStreamReader(fileUri, in);
             String effUri = (documentUri != null && !documentUri.isEmpty()) ? documentUri : fileUri;
-            return (FlatNodeStore) loadWithBuilder(sr, filter, effUri, effUri, fileUri, newFlatBuilder(size));
+            return (FlatNodeStore) loadWithBuilder(sr, filter, effUri, effUri, fileUri, newFlatBuilder(size), true);
         }
     }
 
@@ -221,14 +223,18 @@ public final class XmlTreeLoader {
         XMLStreamReader2 sr = systemId != null
                 ? (XMLStreamReader2) inputFactory.createXMLStreamReader(systemId, reader)
                 : (XMLStreamReader2) inputFactory.createXMLStreamReader(reader);
-        return loadWithBuilder(sr, filter, systemId, systemId, systemId, selectStreamBuilder());
+        return loadWithBuilder(sr, filter, systemId, systemId, systemId, selectStreamBuilder(), true);
     }
 
     public NodeStore loadNodeStore(InputStream inputStream, WhitespaceFilter filter, String systemId) throws XMLStreamException {
         XMLStreamReader2 sr = systemId != null
                 ? (XMLStreamReader2) inputFactory.createXMLStreamReader(systemId, inputStream)
                 : (XMLStreamReader2) inputFactory.createXMLStreamReader(inputStream);
-        return loadWithBuilder(sr, filter, systemId, systemId, systemId, selectStreamBuilder());
+        return loadWithBuilder(sr, filter, systemId, systemId, systemId, selectStreamBuilder(), true);
+    }
+
+    public NodeStore loadNodeStore(XMLStreamReader reader, WhitespaceFilter filter, String systemId) throws XMLStreamException {
+        return loadWithBuilder(reader, filter, systemId, systemId, systemId, selectStreamBuilder(), false);
     }
 
     public NodeStore loadNodeStore(Path path, WhitespaceFilter filter) throws IOException, XMLStreamException {
@@ -241,15 +247,22 @@ public final class XmlTreeLoader {
             String fileUri = path.toUri().toASCIIString();
             XMLStreamReader2 sr = (XMLStreamReader2) inputFactory.createXMLStreamReader(fileUri, in);
             String effUri = (documentUri != null && !documentUri.isEmpty()) ? documentUri : fileUri;
-            return loadWithBuilder(sr, filter, effUri, effUri, fileUri, selectBuilder(size));
+            return loadWithBuilder(sr, filter, effUri, effUri, fileUri, selectBuilder(size), true);
         }
     }
 
     public FlatNodeStore load(XMLStreamReader reader, WhitespaceFilter filter, String documentUri, String baseUri, String parserSystemId) throws XMLStreamException {
-        return (FlatNodeStore) loadWithBuilder(reader, filter, documentUri, baseUri, parserSystemId, new FlatNodeStoreBuilder(namePool));
+        return (FlatNodeStore) loadWithBuilder(reader, filter, documentUri, baseUri, parserSystemId, new FlatNodeStoreBuilder(namePool), false);
     }
 
-    private NodeStore loadWithBuilder(XMLStreamReader reader, WhitespaceFilter filter, String documentUri, String baseUri, String parserSystemId, NodeStoreBuilder builder) throws XMLStreamException {
+    private NodeStore loadWithBuilder(
+            XMLStreamReader reader,
+            WhitespaceFilter filter,
+            String documentUri,
+            String baseUri,
+            String parserSystemId,
+            NodeStoreBuilder builder,
+            boolean closeReader) throws XMLStreamException {
         try (builder) {
             if (trackSourceLocations) {
                 builder.trackSourceLocations(true);
@@ -276,9 +289,14 @@ public final class XmlTreeLoader {
             DtdMetadata dtdMetadata = null;
             boolean hasDtd = false;
 
+            boolean startedAtElement = reader.getEventType() == XMLStreamConstants.START_ELEMENT;
+            boolean useCurrentEvent = startedAtElement;
+            boolean documentEnded = false;
+            boolean done = false;
             try {
-                while (reader.hasNext()) {
-                    int eventType = reader.next();
+                while (!done && (useCurrentEvent || reader.hasNext())) {
+                    int eventType = useCurrentEvent ? reader.getEventType() : reader.next();
+                    useCurrentEvent = false;
                     switch (eventType) {
                         case XMLStreamConstants.START_ELEMENT -> {
                             flushText(builder, textBuffer, contextStack, contextDepth, textLine, textCol, hasCdata && !hasRegularText);
@@ -354,14 +372,27 @@ public final class XmlTreeLoader {
                                 }
                             }
                             int nsCount = reader.getNamespaceCount();
+                            boolean elemNsDeclared = false;
                             if (nsCount > 0) {
                                 for (int i = 0; i < nsCount; i++) {
                                     String p = reader.getNamespacePrefix(i);
                                     String u = reader.getNamespaceURI(i);
-                                    int pCode = namePool.allocatePrefixCode(p != null ? p : "");
-                                    int uCode = namePool.allocateUriCode(u != null ? u : "");
+                                    String normP = p != null ? p : "";
+                                    String normU = u != null ? u : "";
+                                    if (startedAtElement && contextDepth == 1
+                                            && normP.equals(prefix != null ? prefix : "")
+                                            && normU.equals(uri != null ? uri : "")) {
+                                        elemNsDeclared = true;
+                                    }
+                                    int pCode = namePool.allocatePrefixCode(normP);
+                                    int uCode = namePool.allocateUriCode(normU);
                                     builder.addNamespaceDeclaration(elemId, pCode, uCode);
                                 }
+                            }
+                            if (startedAtElement && contextDepth == 1 && uri != null && !uri.isEmpty() && !elemNsDeclared) {
+                                int pCode = namePool.allocatePrefixCode(prefix != null ? prefix : "");
+                                int uCode = namePool.allocateUriCode(uri);
+                                builder.addNamespaceDeclaration(elemId, pCode, uCode);
                             }
 
                             for (int i = 0; i < attrCount; i++) {
@@ -370,6 +401,10 @@ public final class XmlTreeLoader {
                                 String aLocalName = reader.getAttributeLocalName(i);
                                 String aValue = reader.getAttributeValue(i);
                                 int attrId = builder.addAttribute(aPrefix, aUri, aLocalName, aValue, elemLine, elemCol);
+                                if (startedAtElement && contextDepth == 1 && aUri != null && !aUri.isEmpty()
+                                        && aPrefix != null && !aPrefix.isEmpty() && !"xml".equals(aPrefix)) {
+                                    builder.addNamespaceDeclaration(elemId, aPrefix, aUri);
+                                }
                                 String aType = reader.getAttributeType(i);
                                 dtdMetadata = DtdMetadata.recordAttrType(dtdMetadata, attrId, aType);
                             }
@@ -385,6 +420,9 @@ public final class XmlTreeLoader {
                                 contextDepth--;
                             }
                             builder.endElement();
+                            if (startedAtElement && contextDepth == 0) {
+                                done = true;
+                            }
                         }
                         case XMLStreamConstants.CHARACTERS, XMLStreamConstants.SPACE -> {
                             char[] textChars = reader.getTextCharacters();
@@ -527,6 +565,8 @@ public final class XmlTreeLoader {
                             hasCdata = false;
                             inDirectText = false;
                             builder.endDocument();
+                            documentEnded = true;
+                            done = true;
                         }
                         case XMLStreamConstants.DTD -> {
                             hasDtd = true;
@@ -547,15 +587,21 @@ public final class XmlTreeLoader {
                         }
                     }
                 }
+                if (!documentEnded) {
+                    flushText(builder, textBuffer, contextStack, contextDepth, textLine, textCol, hasCdata && !hasRegularText);
+                    builder.endDocument();
+                }
             } catch (WstxLazyException e) {
                 if (e.getCause() instanceof XMLStreamException xse) {
                     throw xse;
                 }
                 throw new XMLStreamException(e.getMessage(), e);
             } finally {
-                try {
-                    reader.close();
-                } catch (XMLStreamException ignored) {
+                if (closeReader) {
+                    try {
+                        reader.close();
+                    } catch (XMLStreamException ignored) {
+                    }
                 }
             }
 

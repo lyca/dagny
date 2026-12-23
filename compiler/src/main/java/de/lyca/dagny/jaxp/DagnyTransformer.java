@@ -36,6 +36,7 @@ import javax.xml.transform.TransformerException;
 import javax.xml.transform.URIResolver;
 import javax.xml.transform.dom.DOMResult;
 import javax.xml.transform.dom.DOMSource;
+import javax.xml.transform.stax.StAXSource;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
 import java.io.IOException;
@@ -602,54 +603,52 @@ public final class DagnyTransformer extends Transformer {
         }
         de.lyca.dagny.runtime.loader.WhitespaceFilter filter = compiledStylesheet != null ? compiledStylesheet.getWhitespaceFilter() : null;
         XmlTreeLoader loader = new XmlTreeLoader(overlay, this.options.securityPolicy()).setSharedOffheapArena(true);
+        NodeStore loaded;
         if (source instanceof StreamSource streamSource) {
-            NodeStore loaded;
             if (streamSource.getReader() != null) {
                 loaded = loader.loadNodeStore(streamSource.getReader(), filter, streamSource.getSystemId());
             } else if (streamSource.getInputStream() != null) {
                 loaded = loader.loadNodeStore(streamSource.getInputStream(), filter, streamSource.getSystemId());
             } else if (streamSource.getSystemId() != null) {
                 String sysId = streamSource.getSystemId();
-                java.nio.file.Path path = sysId.startsWith("file:") ? java.nio.file.Path.of(java.net.URI.create(sysId)) : java.nio.file.Path.of(sysId);
+                Path path = sysId.startsWith("file:") ? Path.of(URI.create(sysId)) : Path.of(sysId);
                 loaded = initialDocumentUri != null
                         ? loader.loadNodeStore(path, filter, initialDocumentUri)
                         : loader.loadNodeStore(path, filter);
             } else {
                 return FlatNodeStore.builder(overlay).build();
             }
-            if (loaded instanceof AutoCloseable) {
-                controller.trackResource(loaded);
-            }
-            return loaded;
         } else if (source instanceof javax.xml.transform.sax.SAXSource saxSource && saxSource.getInputSource() != null) {
             org.xml.sax.InputSource is = saxSource.getInputSource();
-            NodeStore loaded;
             if (is.getCharacterStream() != null) {
                 loaded = loader.loadNodeStore(is.getCharacterStream(), filter, is.getSystemId());
             } else if (is.getByteStream() != null) {
                 loaded = loader.loadNodeStore(is.getByteStream(), filter, is.getSystemId());
             } else if (is.getSystemId() != null) {
                 String sysId = is.getSystemId();
-                java.nio.file.Path path = sysId.startsWith("file:") ? java.nio.file.Path.of(java.net.URI.create(sysId)) : java.nio.file.Path.of(sysId);
+                Path path = sysId.startsWith("file:") ? Path.of(URI.create(sysId)) : Path.of(sysId);
                 loaded = loader.loadNodeStore(path, filter);
             } else {
                 return FlatNodeStore.builder(overlay).build();
             }
-            if (loaded instanceof AutoCloseable) {
-                controller.trackResource(loaded);
-            }
-            return loaded;
         } else if (source instanceof DOMSource domSource) {
             String effectiveUri = (initialDocumentUri != null && !initialDocumentUri.isEmpty())
                     ? initialDocumentUri
                     : domSource.getSystemId();
-            NodeStore loaded = DagnyDomBridge.fromDomDocument(domSource.getNode(), overlay, filter, effectiveUri).store();
-            if (loaded instanceof AutoCloseable) {
-                controller.trackResource(loaded);
-            }
-            return loaded;
+            loaded = DagnyDomBridge.fromDomDocument(domSource.getNode(), overlay, filter, effectiveUri).store();
+        } else if (source instanceof StAXSource staxSource) {
+            String effectiveUri = (initialDocumentUri != null && !initialDocumentUri.isEmpty())
+                    ? initialDocumentUri
+                    : staxSource.getSystemId();
+            loaded = StaxSourceLoader.loadNodeStore(
+                    staxSource, overlay, filter, this.options.securityPolicy(), effectiveUri, true);
+        } else {
+            throw new UnsupportedOperationException("Unsupported JAXP Source type: " + source.getClass().getName());
         }
-        throw new UnsupportedOperationException("Unsupported JAXP Source type: " + (source != null ? source.getClass().getName() : "null"));
+        if (loaded instanceof AutoCloseable) {
+            controller.trackResource(loaded);
+        }
+        return loaded;
     }
 
     private record OpenedWriter(Writer writer, boolean ownsResource, boolean byteBacked, Charset charset) implements AutoCloseable {

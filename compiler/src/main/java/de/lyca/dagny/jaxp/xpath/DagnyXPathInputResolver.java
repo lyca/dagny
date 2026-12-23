@@ -3,6 +3,7 @@
 
 package de.lyca.dagny.jaxp.xpath;
 
+import de.lyca.dagny.jaxp.StaxSourceLoader;
 import de.lyca.dagny.runtime.loader.SafeHttpLoader;
 import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -18,6 +19,7 @@ import org.xml.sax.InputSource;
 import javax.xml.transform.Source;
 import javax.xml.transform.dom.DOMSource;
 import javax.xml.transform.sax.SAXSource;
+import javax.xml.transform.stax.StAXSource;
 import javax.xml.transform.stream.StreamSource;
 import javax.xml.xpath.XPathExpressionException;
 import java.io.InputStream;
@@ -139,6 +141,15 @@ public final class DagnyXPathInputResolver {
         }
         if (source instanceof SAXSource saxSource && saxSource.getInputSource() != null) {
             return resolveInputSource(saxSource.getInputSource(), namePool, policy);
+        }
+        if (source instanceof StAXSource staxSource) {
+            try {
+                FlatNodeStore store = StaxSourceLoader.loadFlatNodeStore(
+                        staxSource, namePool, null, policy, staxSource.getSystemId());
+                return new ResolvedInput(store, store.getDocumentNode(), null, Map.of());
+            } catch (Exception e) {
+                throw new XPathExpressionException(e);
+            }
         }
         if (source instanceof StreamSource ss) {
             try {
