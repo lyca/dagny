@@ -30,7 +30,9 @@ import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.URIResolver;
 import javax.xml.transform.dom.DOMResult;
 import javax.xml.transform.dom.DOMSource;
+import javax.xml.transform.sax.SAXResult;
 import javax.xml.transform.sax.SAXSource;
+import javax.xml.transform.stax.StAXResult;
 import javax.xml.transform.stax.StAXSource;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
@@ -319,8 +321,10 @@ public final class DagnyTransformerFactory extends TransformerFactory {
             throw new NullPointerException("Feature name must not be null");
         }
         return switch (name) {
-            case StreamSource.FEATURE, StreamResult.FEATURE, SAXSource.FEATURE,
-                 DOMSource.FEATURE, DOMResult.FEATURE -> true;
+            case StreamSource.FEATURE, StreamResult.FEATURE,
+                 SAXSource.FEATURE, SAXResult.FEATURE,
+                 DOMSource.FEATURE, DOMResult.FEATURE,
+                 StAXSource.FEATURE, StAXResult.FEATURE -> true;
             case XMLConstants.FEATURE_SECURE_PROCESSING -> securityState.get().secureProcessing();
             default -> false;
         };

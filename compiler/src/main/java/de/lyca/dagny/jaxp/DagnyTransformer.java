@@ -36,6 +36,8 @@ import javax.xml.transform.TransformerException;
 import javax.xml.transform.URIResolver;
 import javax.xml.transform.dom.DOMResult;
 import javax.xml.transform.dom.DOMSource;
+import javax.xml.transform.sax.SAXResult;
+import javax.xml.transform.stax.StAXResult;
 import javax.xml.transform.stax.StAXSource;
 import javax.xml.transform.stream.StreamResult;
 import javax.xml.transform.stream.StreamSource;
@@ -338,13 +340,13 @@ public final class DagnyTransformer extends Transformer {
                 ? cachedBaseOutputProperties
                 : resolveEffectiveOutputProperties(currentOptions);
         boolean rawDelivery = currentOptions.rawDeliveryFormat();
-        DOMResult domResult = (!rawDelivery && xmlResult instanceof DOMResult dr) ? dr : null;
+        boolean structuredResult = !rawDelivery && isStructuredResult(xmlResult);
         OpenedWriter openedWriter = null;
         if (!rawDelivery) {
             if (!useCachedBase || !cachedBaseOutputPropertiesValid) {
                 effectiveProps.validate();
             }
-            if (domResult == null) {
+            if (!structuredResult) {
                 Charset charset = resolveCharset(effectiveProps.encoding());
                 openedWriter = openResultWriter(xmlResult, charset);
             }
@@ -352,15 +354,15 @@ public final class DagnyTransformer extends Transformer {
         try (OpenedWriter managedWriter = openedWriter) {
             XmlSerializer serializer;
             CaptureSerializer rawCapture = null;
-            CaptureSerializer domCapture = null;
+            CaptureSerializer structuredCapture = null;
             if (rawDelivery) {
                 rawCapture = new CaptureSerializer(true);
                 rawCapture.setTemporaryOutputState(false);
                 serializer = rawCapture;
-            } else if (domResult != null) {
-                domCapture = new CaptureSerializer(null, false, effectiveProps, null);
-                domCapture.setTemporaryOutputState(false);
-                serializer = domCapture;
+            } else if (structuredResult) {
+                structuredCapture = new CaptureSerializer(null, false, effectiveProps, null);
+                structuredCapture.setTemporaryOutputState(false);
+                serializer = structuredCapture;
             } else {
                 if (effectiveProps.byteOrderMark() && managedWriter.byteBacked() && needsExplicitBom(managedWriter.charset())) {
                     managedWriter.writer().write('\uFEFF');
@@ -370,21 +372,14 @@ public final class DagnyTransformer extends Transformer {
                     serializer.setSuppressImplicitXhtmlDefault(true);
                 }
             }
-            executeWithSerializer(xmlSource, xmlResult, currentOptions, store, serializer, rawCapture, domCapture, domResult, managedWriter);
+            executeWithSerializer(xmlSource, xmlResult, currentOptions, store, serializer, rawCapture, structuredCapture, effectiveProps, managedWriter);
         }
     }
 
     private void executeWithSerializer(
-            Source xmlSource,
-            Result xmlResult,
-            TransformOptions currentOptions,
-            NodeStore store,
-            XmlSerializer serializer,
-            CaptureSerializer rawCapture,
-            CaptureSerializer domCapture,
-            DOMResult domResult,
-            OpenedWriter managedWriter
-    ) throws Exception {
+            Source xmlSource, Result xmlResult, TransformOptions currentOptions, NodeStore store,
+            XmlSerializer serializer, CaptureSerializer rawCapture, CaptureSerializer structuredCapture,
+            OutputProperties effectiveProps, OpenedWriter managedWriter) throws Exception {
         boolean rawDelivery = rawCapture != null;
         controller.setSerializer(serializer);
         if (stylesheet != null) {
@@ -467,8 +462,8 @@ public final class DagnyTransformer extends Transformer {
             controller.setRawResultSequence(result);
             if (!rawDelivery) {
                 TransformRuntime.emitSequence(result, serializer);
-                if (domCapture != null) {
-                    finishDomOutput(domCapture, domResult);
+                if (structuredCapture != null) {
+                    finishStructuredOutput(structuredCapture, xmlResult, effectiveProps);
                 } else {
                     serializer.ensureDocumentEnded();
                     managedWriter.flush();
@@ -513,7 +508,7 @@ public final class DagnyTransformer extends Transformer {
                     controller.removeSyntheticItem(synthId);
                 }
             }
-            finishTransformOutput(serializer, rawCapture, domCapture, domResult, managedWriter);
+            finishTransformOutput(serializer, rawCapture, structuredCapture, xmlResult, effectiveProps, managedWriter);
             return;
         }
 
@@ -521,7 +516,7 @@ public final class DagnyTransformer extends Transformer {
                 ? ExecutionEntry.NAMED_TEMPLATE
                 : ExecutionEntry.MATCH;
         compiledStylesheet.transform(controller, store, initialMode, entry, initialTemplate, serializer);
-        finishTransformOutput(serializer, rawCapture, domCapture, domResult, managedWriter);
+        finishTransformOutput(serializer, rawCapture, structuredCapture, xmlResult, effectiveProps, managedWriter);
     }
 
     private Object firstParam(String primaryKey, String fallbackKey) {
@@ -550,13 +545,13 @@ public final class DagnyTransformer extends Transformer {
         }
     }
 
+    private static boolean isStructuredResult(Result result) {
+        return result instanceof DOMResult || result instanceof SAXResult || result instanceof StAXResult;
+    }
+
     private void finishTransformOutput(
-            XmlSerializer serializer,
-            CaptureSerializer rawCapture,
-            CaptureSerializer domCapture,
-            DOMResult domResult,
-            OpenedWriter managedWriter
-    ) throws Exception {
+            XmlSerializer serializer, CaptureSerializer rawCapture, CaptureSerializer structuredCapture,
+            Result xmlResult, OutputProperties effectiveProps, OpenedWriter managedWriter) throws Exception {
         if (rawCapture != null) {
             Sequence captured = rawCapture.getCapturedSequence();
             if (captured == null || captured.isEmpty()) {
@@ -564,8 +559,8 @@ public final class DagnyTransformer extends Transformer {
             }
             this.lastRawResult = captured != null ? captured : Sequence.empty();
             this.primaryOutputWritten = !this.lastRawResult.isEmpty() || controller.primaryWrittenByResultDoc();
-        } else if (domCapture != null) {
-            finishDomOutput(domCapture, domResult);
+        } else if (structuredCapture != null) {
+            finishStructuredOutput(structuredCapture, xmlResult, effectiveProps);
         } else {
             serializer.ensureDocumentEnded();
             managedWriter.flush();
@@ -574,11 +569,17 @@ public final class DagnyTransformer extends Transformer {
         }
     }
 
-    private void finishDomOutput(CaptureSerializer domCapture, DOMResult domResult) throws Exception {
-        NodeItem docItem = domCapture.constructComplexContentDocument();
-        DomResultWriter.writeDocument(docItem.nodeStore(), docItem.nodeId(), domResult);
-        this.primaryOutputWritten = !domCapture.getCapturedItems().isEmpty()
-                || domCapture.contentMutationCount() > 0
+    private void finishStructuredOutput(CaptureSerializer capture, Result result, OutputProperties effectiveProps) throws Exception {
+        NodeItem docItem = capture.constructComplexContentDocument();
+        if (result instanceof DOMResult domResult) {
+            DomResultWriter.writeDocument(docItem.nodeStore(), docItem.nodeId(), domResult);
+        } else if (result instanceof SAXResult saxResult) {
+            SaxResultWriter.writeDocument(docItem.nodeStore(), docItem.nodeId(), saxResult);
+        } else if (result instanceof StAXResult staxResult) {
+            StaxResultWriter.writeDocument(docItem.nodeStore(), docItem.nodeId(), staxResult, effectiveProps);
+        }
+        this.primaryOutputWritten = !capture.getCapturedItems().isEmpty()
+                || capture.contentMutationCount() > 0
                 || controller.primaryWrittenByResultDoc();
         this.lastRawResult = controller.rawResultSequence();
     }
