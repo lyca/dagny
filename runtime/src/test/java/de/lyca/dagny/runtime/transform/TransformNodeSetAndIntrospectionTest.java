@@ -154,7 +154,7 @@ class TransformNodeSetAndIntrospectionTest {
 
         // system-property: all standard properties, QName, EQName, prefix, capabilities, errors
         FunctionIntrospectionHelper.ProcessorCapabilities customCaps =
-                new FunctionIntrospectionHelper.ProcessorCapabilities(false, false, false);
+                new FunctionIntrospectionHelper.ProcessorCapabilities(false, false, false, false);
         ScopedValue.where(FunctionIntrospectionHelper.CURRENT_CAPABILITIES, customCaps).run(() -> {
             assertThat(FunctionIntrospectionHelper.systemProperty(Sequence.empty(), null)).isEqualTo(StringValue.EMPTY);
             assertThat(FunctionIntrospectionHelper.systemProperty(StringValue.of("xsl:version"), null).head().stringValue()).isEqualTo("3.0");

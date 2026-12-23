@@ -118,6 +118,7 @@ public final class W3cCatalogLoader {
             boolean dynamicEvaluationEnabled = true;
             boolean streamingEnabled = true;
             boolean backwardsCompatibilityEnabled = true;
+            boolean namespaceAxisEnabled = true;
             boolean streamingFallbackEnabled = testSetStreamingFallback;
             for (int f = 0; f < featNodes.getLength(); f++) {
                 Element fe = (Element) featNodes.item(f);
@@ -140,6 +141,8 @@ public final class W3cCatalogLoader {
                         streamingEnabled = false;
                     } else if ("backwards_compatibility".equals(featVal)) {
                         backwardsCompatibilityEnabled = false;
+                    } else if ("namespace_axis".equals(featVal)) {
+                        namespaceAxisEnabled = false;
                     } else if ("XSD_1.1".equals(featVal) || "disabling_output_escaping".equals(featVal) || "XPath_3.1".equals(featVal)) {
                         featSupported = false;
                         break;
@@ -406,7 +409,7 @@ public final class W3cCatalogLoader {
                 Map<String, W3cEnvironmentResolver.ResourceRef> tcResources = W3cEnvironmentResolver.extractResources(tcElem, baseDir, environments);
                 cases.add(new W3cTestCase(id, desc, stylesheetXml, stylesheetFile, inputXml, inputFile,
                         assertion != null ? assertion.expectedDescription() : "", assertion,
-                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall, finalSourceSelect, dynamicEvaluationEnabled, initialTemplateParams, initialModeParams, tcCollections, sourceParams, tcResources, streamingEnabled, backwardsCompatibilityEnabled, rawDelivery, initialModeSelect, defaultLanguage, streamingFallbackEnabled));
+                        initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPkgs, assertionsEnabled, baseOutputUri, initialFunctionCall, finalSourceSelect, dynamicEvaluationEnabled, initialTemplateParams, initialModeParams, tcCollections, sourceParams, tcResources, streamingEnabled, backwardsCompatibilityEnabled, rawDelivery, initialModeSelect, defaultLanguage, streamingFallbackEnabled, namespaceAxisEnabled));
             }
         }
 

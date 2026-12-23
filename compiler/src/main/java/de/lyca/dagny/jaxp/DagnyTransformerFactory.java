@@ -119,6 +119,7 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     private volatile boolean supportsStreaming = true;
     private volatile boolean supportsDynamicEvaluation = true;
     private volatile boolean supportsBackwardsCompatibility = true;
+    private volatile boolean supportsNamespaceAxis = true;
 
     public DagnyTransformerFactory() {
         this(NamePool.getDefault().createChildPool(), null);
@@ -218,7 +219,8 @@ public final class DagnyTransformerFactory extends TransformerFactory {
             ProcessorCapabilities caps = new ProcessorCapabilities(
                     this.supportsStreaming,
                     this.supportsDynamicEvaluation,
-                    this.supportsBackwardsCompatibility
+                    this.supportsBackwardsCompatibility,
+                    this.supportsNamespaceAxis
             );
             PackageRegistry packageSnapshot = this.packageRegistry.snapshot();
             XsltLoader loader = new XsltLoader(this.packageRegistry, compileOptions.uriResolver(), compilePool);
@@ -360,6 +362,8 @@ public final class DagnyTransformerFactory extends TransformerFactory {
             this.supportsDynamicEvaluation = parseBooleanAttribute(value);
         } else if ("supports-backwards-compatibility".equals(name)) {
             this.supportsBackwardsCompatibility = parseBooleanAttribute(value);
+        } else if ("supports-namespace-axis".equals(name)) {
+            this.supportsNamespaceAxis = parseBooleanAttribute(value);
         }
     }
 
@@ -384,6 +388,8 @@ public final class DagnyTransformerFactory extends TransformerFactory {
             return supportsDynamicEvaluation;
         } else if ("supports-backwards-compatibility".equals(name)) {
             return supportsBackwardsCompatibility;
+        } else if ("supports-namespace-axis".equals(name)) {
+            return supportsNamespaceAxis;
         }
         return null;
     }

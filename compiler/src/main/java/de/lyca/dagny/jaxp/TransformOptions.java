@@ -24,6 +24,7 @@ public record TransformOptions(
         boolean dynamicEvaluationEnabled,
         boolean streamingEnabled,
         boolean backwardsCompatibilityEnabled,
+        boolean namespaceAxisEnabled,
         Integer initialContextNode,
         NodeStore initialSourceStore,
         int initialSourceNode,
@@ -39,6 +40,7 @@ public record TransformOptions(
             null,
             null,
             null,
+            true,
             true,
             true,
             true,
@@ -78,6 +80,7 @@ public record TransformOptions(
         private boolean dynamicEvaluationEnabled = true;
         private boolean streamingEnabled = true;
         private boolean backwardsCompatibilityEnabled = true;
+        private boolean namespaceAxisEnabled = true;
         private Integer initialContextNode;
         private NodeStore initialSourceStore;
         private int initialSourceNode = -1;
@@ -98,6 +101,7 @@ public record TransformOptions(
             this.dynamicEvaluationEnabled = source.dynamicEvaluationEnabled();
             this.streamingEnabled = source.streamingEnabled();
             this.backwardsCompatibilityEnabled = source.backwardsCompatibilityEnabled();
+            this.namespaceAxisEnabled = source.namespaceAxisEnabled();
             this.initialContextNode = source.initialContextNode();
             this.initialSourceStore = source.initialSourceStore();
             this.initialSourceNode = source.initialSourceNode();
@@ -148,6 +152,11 @@ public record TransformOptions(
             return this;
         }
 
+        public Builder namespaceAxisEnabled(boolean namespaceAxisEnabled) {
+            this.namespaceAxisEnabled = namespaceAxisEnabled;
+            return this;
+        }
+
         public Builder initialContextNode(Integer initialContextNode) {
             this.initialContextNode = initialContextNode;
             return this;
@@ -194,6 +203,7 @@ public record TransformOptions(
                     dynamicEvaluationEnabled,
                     streamingEnabled,
                     backwardsCompatibilityEnabled,
+                    namespaceAxisEnabled,
                     initialContextNode,
                     initialSourceStore,
                     initialSourceNode,

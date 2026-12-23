@@ -44,6 +44,7 @@ import de.lyca.dagny.compiler.xslt.model.FunctionDefinition;
 import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.error.StructuredQName;
+import de.lyca.dagny.runtime.fn.FunctionIntrospectionHelper;
 import de.lyca.dagny.runtime.fn.FunctionRegistry;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.transform.StaticContext;
@@ -311,6 +312,11 @@ public final class StaticNameResolver {
     }
 
     private StepExpr resolveStepExpr(StepExpr se, StaticVariableScope scope) {
+        if (se.axis() == Axis.NAMESPACE
+                && !(se.nodeTest() instanceof KindTest kt && kt.kind() == NodeKind.NAMESPACE)
+                && !FunctionIntrospectionHelper.currentCapabilities().namespaceAxisEnabled()) {
+            throw new StaticError(StaticError.XPST0010, se.location(), "The namespace axis is not supported");
+        }
         List<XPathNode> resolvedPreds = new ArrayList<>(se.predicates().size());
         for (XPathNode pred : se.predicates()) {
             resolvedPreds.add(resolve(pred, scope));

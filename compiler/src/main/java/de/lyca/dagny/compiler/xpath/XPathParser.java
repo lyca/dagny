@@ -47,6 +47,7 @@ import de.lyca.dagny.compiler.xpath.parser.XPath31Lexer;
 import de.lyca.dagny.compiler.xpath.parser.XPath31Parser;
 import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.error.StaticError;
+import de.lyca.dagny.runtime.fn.FunctionIntrospectionHelper;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.type.SequenceType;
 import de.lyca.dagny.runtime.type.SequenceTypeParser;
@@ -556,6 +557,9 @@ public final class XPathParser {
                 var fwd = ctx.forwardStep();
                 if (fwd.forwardAxis() != null) {
                     axis = parseAxis(fwd.forwardAxis().getText());
+                    if (axis == Axis.NAMESPACE && !FunctionIntrospectionHelper.currentCapabilities().namespaceAxisEnabled()) {
+                        throw new StaticError(StaticError.XPST0010, loc(ctx), "The namespace axis is not supported");
+                    }
                     nodeTest = parseNodeTest(fwd.nodeTest(), axis);
                 } else {
                     var abbrev = fwd.abbrevForwardStep();

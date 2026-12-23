@@ -66,6 +66,7 @@ public final class W3cTestSuiteRunner {
         boolean streamingEnabled,
         boolean dynamicEvaluationEnabled,
         boolean backwardsCompatibilityEnabled,
+        boolean namespaceAxisEnabled,
         boolean streamingFallbackEnabled
     ) {
         public static TemplatesCacheKey of(W3cTestCase tc) {
@@ -82,7 +83,8 @@ public final class W3cTestSuiteRunner {
             List<SecondaryPackageRef> pkgs = tc.secondaryPackages() != null && !tc.secondaryPackages().isEmpty() ? tc.secondaryPackages() : List.of();
             return new TemplatesCacheKey(key, sp, pkgs,
                     tc.streamingEnabled(), tc.dynamicEvaluationEnabled(),
-                    tc.backwardsCompatibilityEnabled(), tc.streamingFallbackEnabled());
+                    tc.backwardsCompatibilityEnabled(), tc.namespaceAxisEnabled(),
+                    tc.streamingFallbackEnabled());
         }
     }
 
@@ -137,6 +139,7 @@ public final class W3cTestSuiteRunner {
                 factory.setAttribute("supports-streaming", tc.streamingEnabled());
                 factory.setAttribute("supports-dynamic-evaluation", tc.dynamicEvaluationEnabled());
                 factory.setAttribute("supports-backwards-compatibility", tc.backwardsCompatibilityEnabled());
+                factory.setAttribute("supports-namespace-axis", tc.namespaceAxisEnabled());
                 factory.setStreamingFallbackPolicy(tc.streamingFallbackEnabled()
                         ? StreamingFallbackPolicy.FALLBACK_TO_NON_STREAMING
                         : StreamingFallbackPolicy.STRICT);
@@ -284,6 +287,7 @@ public final class W3cTestSuiteRunner {
                     .streamingEnabled(tc.streamingEnabled())
                     .dynamicEvaluationEnabled(tc.dynamicEvaluationEnabled())
                     .backwardsCompatibilityEnabled(tc.backwardsCompatibilityEnabled())
+                    .namespaceAxisEnabled(tc.namespaceAxisEnabled())
                     .rawDeliveryFormat(tc.rawDelivery());
             if (tc.defaultLanguage() != null) {
                 optionsBuilder.defaultLanguage(tc.defaultLanguage());

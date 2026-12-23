@@ -41,11 +41,16 @@ public record W3cTestCase(
         boolean rawDelivery,
         String initialModeSelect,
         String defaultLanguage,
-        boolean streamingFallbackEnabled
+        boolean streamingFallbackEnabled,
+        boolean namespaceAxisEnabled
 ) {
     public record InitialCallParam(String name, String select, boolean tunnel) {}
     public record InitialFunctionParam(String select, String as) {}
     public record InitialFunctionCall(String name, List<InitialFunctionParam> params) {}
+
+    public W3cTestCase(String id, String description, String stylesheetXml, File stylesheetFile, String inputXml, File inputFile, String expectedOutput, ResultAssertion assertion, String initialTemplate, String initialMode, Map<String, String> staticParams, Map<String, String> dynamicParams, String stylesheetSystemId, String inputSystemId, List<SecondaryPackageRef> secondaryPackages, boolean assertionsEnabled, String baseOutputUri, InitialFunctionCall initialFunctionCall, String sourceSelect, boolean dynamicEvaluationEnabled, List<InitialCallParam> initialTemplateParams, List<InitialCallParam> initialModeParams, Map<String, List<String>> collections, Map<String, W3cEnvironmentResolver.SourceRef> sourceParams, Map<String, W3cEnvironmentResolver.ResourceRef> resources, boolean streamingEnabled, boolean backwardsCompatibilityEnabled, boolean rawDelivery, String initialModeSelect, String defaultLanguage, boolean streamingFallbackEnabled) {
+        this(id, description, stylesheetXml, stylesheetFile, inputXml, inputFile, expectedOutput, assertion, initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPackages, assertionsEnabled, baseOutputUri, initialFunctionCall, sourceSelect, dynamicEvaluationEnabled, initialTemplateParams, initialModeParams, collections, sourceParams, resources, streamingEnabled, backwardsCompatibilityEnabled, rawDelivery, initialModeSelect, defaultLanguage, streamingFallbackEnabled, true);
+    }
 
     public W3cTestCase(String id, String description, String stylesheetXml, File stylesheetFile, String inputXml, File inputFile, String expectedOutput, ResultAssertion assertion, String initialTemplate, String initialMode, Map<String, String> staticParams, Map<String, String> dynamicParams, String stylesheetSystemId, String inputSystemId, List<SecondaryPackageRef> secondaryPackages, boolean assertionsEnabled, String baseOutputUri, InitialFunctionCall initialFunctionCall, String sourceSelect, boolean dynamicEvaluationEnabled, List<InitialCallParam> initialTemplateParams, List<InitialCallParam> initialModeParams, Map<String, List<String>> collections, Map<String, W3cEnvironmentResolver.SourceRef> sourceParams, Map<String, W3cEnvironmentResolver.ResourceRef> resources, boolean streamingEnabled, boolean backwardsCompatibilityEnabled, boolean rawDelivery, String initialModeSelect, String defaultLanguage) {
         this(id, description, stylesheetXml, stylesheetFile, inputXml, inputFile, expectedOutput, assertion, initialTemplate, initialMode, staticParams, dynamicParams, stylesheetSystemId, inputSystemId, secondaryPackages, assertionsEnabled, baseOutputUri, initialFunctionCall, sourceSelect, dynamicEvaluationEnabled, initialTemplateParams, initialModeParams, collections, sourceParams, resources, streamingEnabled, backwardsCompatibilityEnabled, rawDelivery, initialModeSelect, defaultLanguage, false);

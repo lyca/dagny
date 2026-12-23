@@ -29,12 +29,41 @@ public final class FunctionIntrospectionHelper {
     public record ProcessorCapabilities(
             boolean streamingEnabled,
             boolean dynamicEvaluationEnabled,
-            boolean backwardsCompatibilityEnabled
+            boolean backwardsCompatibilityEnabled,
+            boolean namespaceAxisEnabled
     ) {
-        public static final ProcessorCapabilities DEFAULT = new ProcessorCapabilities(true, true, true);
+        public static final ProcessorCapabilities DEFAULT = new ProcessorCapabilities(true, true, true, true);
+
+        public ProcessorCapabilities withStreamingEnabled(boolean enabled) {
+            return new ProcessorCapabilities(enabled, dynamicEvaluationEnabled, backwardsCompatibilityEnabled, namespaceAxisEnabled);
+        }
+
+        public ProcessorCapabilities withDynamicEvaluationEnabled(boolean enabled) {
+            return new ProcessorCapabilities(streamingEnabled, enabled, backwardsCompatibilityEnabled, namespaceAxisEnabled);
+        }
+
+        public ProcessorCapabilities withBackwardsCompatibilityEnabled(boolean enabled) {
+            return new ProcessorCapabilities(streamingEnabled, dynamicEvaluationEnabled, enabled, namespaceAxisEnabled);
+        }
+
+        public ProcessorCapabilities withNamespaceAxisEnabled(boolean enabled) {
+            return new ProcessorCapabilities(streamingEnabled, dynamicEvaluationEnabled, backwardsCompatibilityEnabled, enabled);
+        }
     }
 
     public static final ScopedValue<ProcessorCapabilities> CURRENT_CAPABILITIES = ScopedValue.newInstance();
+
+    public static ProcessorCapabilities currentCapabilities() {
+        return currentCapabilities(null);
+    }
+
+    public static ProcessorCapabilities currentCapabilities(Controller ctrl) {
+        Controller effCtrl = ctrl != null ? ctrl : Controller.current();
+        if (effCtrl != null) {
+            return effCtrl.capabilities();
+        }
+        return CURRENT_CAPABILITIES.isBound() ? CURRENT_CAPABILITIES.get() : ProcessorCapabilities.DEFAULT;
+    }
 
     private static final String XSLT_NS = "http://www.w3.org/1999/XSL/Transform";
     private static final String XML_NS = "http://www.w3.org/XML/1998/namespace";
@@ -145,10 +174,7 @@ public final class FunctionIntrospectionHelper {
             return StringValue.EMPTY;
         }
 
-        Controller effCtrl = ctrl != null ? ctrl : Controller.current();
-        ProcessorCapabilities caps = effCtrl != null
-                ? new ProcessorCapabilities(effCtrl.isStreamingEnabled(), effCtrl.isDynamicEvaluationEnabled(), effCtrl.isBackwardsCompatibilityEnabled())
-                : (CURRENT_CAPABILITIES.isBound() ? CURRENT_CAPABILITIES.get() : ProcessorCapabilities.DEFAULT);
+        ProcessorCapabilities caps = currentCapabilities(ctrl);
 
         return switch (local) {
             case "version" -> StringValue.of("3.0");
@@ -159,7 +185,7 @@ public final class FunctionIntrospectionHelper {
             case "is-schema-aware" -> StringValue.of("no");
             case "supports-streaming" -> StringValue.of(caps.streamingEnabled() ? "yes" : "no");
             case "supports-backwards-compatibility" -> StringValue.of(caps.backwardsCompatibilityEnabled() ? "yes" : "no");
-            case "supports-namespace-axis" -> StringValue.of("no");
+            case "supports-namespace-axis" -> StringValue.of(caps.namespaceAxisEnabled() ? "yes" : "no");
             case "supports-serialization" -> StringValue.of("yes");
             case "supports-dynamic-evaluation" -> StringValue.of(caps.dynamicEvaluationEnabled() ? "yes" : "no");
             case "supports-higher-order-functions" -> StringValue.of("yes");

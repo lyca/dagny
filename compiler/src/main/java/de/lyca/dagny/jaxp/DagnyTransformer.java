@@ -5,6 +5,7 @@ package de.lyca.dagny.jaxp;
 
 import de.lyca.dagny.compiler.codegen.CompilerRuntimeBridge;
 import de.lyca.dagny.jaxp.xpath.DagnyDomBridge;
+import de.lyca.dagny.runtime.fn.FunctionIntrospectionHelper.ProcessorCapabilities;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NamePool;
@@ -324,9 +325,11 @@ public final class DagnyTransformer extends Transformer {
             controller.setResultDocumentHandler(currentOptions.resultDocumentHandler());
         }
         controller.setAssertionsEnabled(currentOptions.assertionsEnabled());
-        controller.setDynamicEvaluationEnabled(currentOptions.dynamicEvaluationEnabled());
-        controller.setStreamingEnabled(currentOptions.streamingEnabled());
-        controller.setBackwardsCompatibilityEnabled(currentOptions.backwardsCompatibilityEnabled());
+        controller.setCapabilities(new ProcessorCapabilities(
+                currentOptions.streamingEnabled(),
+                currentOptions.dynamicEvaluationEnabled(),
+                currentOptions.backwardsCompatibilityEnabled(),
+                currentOptions.namespaceAxisEnabled()));
         controller.setStrictBytecodeOnly(currentOptions.strictBytecodeOnly());
         boolean useCachedBase = !outputPropertiesModified
                 && currentOptions.securityPolicy() == defaultOptions.securityPolicy();

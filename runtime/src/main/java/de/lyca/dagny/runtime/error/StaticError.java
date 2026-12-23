@@ -12,6 +12,7 @@ public final class StaticError extends XPathException {
 
     public static final StructuredQName XPST0003 = StructuredQName.of(StructuredQName.ERR_PREFIX, StructuredQName.ERR_NAMESPACE, "XPST0003");
     public static final StructuredQName XPST0008 = StructuredQName.of(StructuredQName.ERR_PREFIX, StructuredQName.ERR_NAMESPACE, "XPST0008");
+    public static final StructuredQName XPST0010 = StructuredQName.of(StructuredQName.ERR_PREFIX, StructuredQName.ERR_NAMESPACE, "XPST0010");
     public static final StructuredQName XPST0017 = StructuredQName.of(StructuredQName.ERR_PREFIX, StructuredQName.ERR_NAMESPACE, "XPST0017");
     public static final StructuredQName XPST0081 = StructuredQName.of(StructuredQName.ERR_PREFIX, StructuredQName.ERR_NAMESPACE, "XPST0081");
 

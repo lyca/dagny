@@ -83,6 +83,7 @@ public final class DagnyTemplates implements Templates {
                 .streamingEnabled(this.capabilities.streamingEnabled())
                 .dynamicEvaluationEnabled(this.capabilities.dynamicEvaluationEnabled())
                 .backwardsCompatibilityEnabled(this.capabilities.backwardsCompatibilityEnabled())
+                .namespaceAxisEnabled(this.capabilities.namespaceAxisEnabled())
                 .packageRegistry(this.packageRegistry)
                 .securityPolicy(this.securityPolicy)
                 .build();

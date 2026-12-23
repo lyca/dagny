@@ -6,6 +6,7 @@ package de.lyca.dagny.runtime.transform;
 import de.lyca.dagny.runtime.collation.CollationResolver;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.fn.DecimalFormatResolver;
+import de.lyca.dagny.runtime.fn.FunctionIntrospectionHelper.ProcessorCapabilities;
 import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.nodestore.NamePool;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -145,9 +146,7 @@ public final class Controller {
     private NodeStore stylesheetStore;
 
     private boolean dynamicEvaluation;
-    private boolean dynamicEvaluationEnabled = true;
-    private boolean streamingEnabled = true;
-    private boolean backwardsCompatibilityEnabled = true;
+    private ProcessorCapabilities capabilities = ProcessorCapabilities.DEFAULT;
     private boolean strictBytecodeOnly;
 
     private Sequence rawResultSequence;
@@ -473,15 +472,20 @@ public final class Controller {
     String currentlyEvaluatingVariable() { return frameManager.currentlyEvaluatingVariable(); }
     public boolean dynamicEvaluation() { return dynamicEvaluation; }
     public void setDynamicEvaluation(boolean dynamicEvaluation) { this.dynamicEvaluation = dynamicEvaluation; }
-    public boolean dynamicEvaluationEnabled() { return dynamicEvaluationEnabled; }
-    public boolean isDynamicEvaluationEnabled() { return dynamicEvaluationEnabled; }
-    public void setDynamicEvaluationEnabled(boolean enabled) { this.dynamicEvaluationEnabled = enabled; }
-    public boolean streamingEnabled() { return streamingEnabled; }
-    public boolean isStreamingEnabled() { return streamingEnabled; }
-    public void setStreamingEnabled(boolean enabled) { this.streamingEnabled = enabled; }
-    public boolean backwardsCompatibilityEnabled() { return backwardsCompatibilityEnabled; }
-    public boolean isBackwardsCompatibilityEnabled() { return backwardsCompatibilityEnabled; }
-    public void setBackwardsCompatibilityEnabled(boolean enabled) { this.backwardsCompatibilityEnabled = enabled; }
+    public ProcessorCapabilities capabilities() { return capabilities; }
+    public void setCapabilities(ProcessorCapabilities caps) { this.capabilities = Objects.requireNonNullElse(caps, ProcessorCapabilities.DEFAULT); }
+    public boolean dynamicEvaluationEnabled() { return capabilities.dynamicEvaluationEnabled(); }
+    public boolean isDynamicEvaluationEnabled() { return capabilities.dynamicEvaluationEnabled(); }
+    public void setDynamicEvaluationEnabled(boolean enabled) { this.capabilities = capabilities.withDynamicEvaluationEnabled(enabled); }
+    public boolean streamingEnabled() { return capabilities.streamingEnabled(); }
+    public boolean isStreamingEnabled() { return capabilities.streamingEnabled(); }
+    public void setStreamingEnabled(boolean enabled) { this.capabilities = capabilities.withStreamingEnabled(enabled); }
+    public boolean backwardsCompatibilityEnabled() { return capabilities.backwardsCompatibilityEnabled(); }
+    public boolean isBackwardsCompatibilityEnabled() { return capabilities.backwardsCompatibilityEnabled(); }
+    public void setBackwardsCompatibilityEnabled(boolean enabled) { this.capabilities = capabilities.withBackwardsCompatibilityEnabled(enabled); }
+    public boolean namespaceAxisEnabled() { return capabilities.namespaceAxisEnabled(); }
+    public boolean isNamespaceAxisEnabled() { return capabilities.namespaceAxisEnabled(); }
+    public void setNamespaceAxisEnabled(boolean enabled) { this.capabilities = capabilities.withNamespaceAxisEnabled(enabled); }
     public boolean strictBytecodeOnly() { return strictBytecodeOnly; }
     public boolean isStrictBytecodeOnly() { return strictBytecodeOnly; }
     public void setStrictBytecodeOnly(boolean strictBytecodeOnly) { this.strictBytecodeOnly = strictBytecodeOnly; }
@@ -809,9 +813,7 @@ public final class Controller {
         if (aux != null) aux.reset();
         baseOutputUri = null;
         dynamicEvaluation = false;
-        dynamicEvaluationEnabled = true;
-        streamingEnabled = true;
-        backwardsCompatibilityEnabled = true;
+        capabilities = ProcessorCapabilities.DEFAULT;
         strictBytecodeOnly = false;
         rawResultSequence = null;
         lastCapturedSequence = null;
