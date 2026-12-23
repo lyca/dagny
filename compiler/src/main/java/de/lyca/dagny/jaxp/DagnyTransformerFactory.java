@@ -290,7 +290,17 @@ public final class DagnyTransformerFactory extends TransformerFactory {
     @Override
     public Source getAssociatedStylesheet(Source source, String media, String title, String charset)
             throws TransformerConfigurationException {
-        throw new UnsupportedOperationException("getAssociatedStylesheet is not yet supported");
+        XmlSecurityPolicy activePolicy = this.securityState.get().policy();
+        try {
+            return AssociatedStylesheetResolver.resolve(source, media, title, charset, this.uriResolver, activePolicy);
+        } catch (TransformerConfigurationException e) {
+            if (errorListener != null) {
+                try {
+                    errorListener.fatalError(e);
+                } catch (TransformerException ignored) {}
+            }
+            throw e;
+        }
     }
 
     @Override
