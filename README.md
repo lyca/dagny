@@ -36,7 +36,7 @@
 
 ### XSLT 3.0 & XPath 3.1 Feature Matrix
 
-Dagný implements the **XSLT 3.0 Basic Processor** specification including optional **Streaming**, **Higher-Order Functions**, **Dynamic Evaluation**, and **Backwards Compatibility** profiles:
+Dagný implements the **XSLT 3.0 Basic Processor** specification including optional **Streaming**, **Higher-Order Functions**, **Dynamic Evaluation**, **Backwards Compatibility**, and **Namespace Axis** (`xsl:supports-namespace-axis`, default `"yes"`, configurable via `DagnyTransformerFactory` attribute `"supports-namespace-axis"` / `TransformOptions`) profiles:
 
 | Domain | Supported Language Constructs, Functions & APIs |
 | :--- | :--- |
@@ -44,7 +44,7 @@ Dagný implements the **XSLT 3.0 Basic Processor** specification including optio
 | **W3C Streaming** | `xsl:mode streamable="yes"`, `xsl:source-document streamable="yes"`, static posture & sweep analysis (`XTSE3430`), `xsl:fork`, `xsl:merge`, `xsl:accumulator` (`fn:accumulator-before`, `fn:accumulator-after`), `fn:stream-available`, `fn:snapshot`, `fn:copy-of` |
 | **Control Flow & Error Handling** | `xsl:iterate` (`xsl:next-iteration`, `xsl:break`, `xsl:on-completion`), `xsl:for-each-group`, `xsl:analyze-string`, `xsl:try` / `xsl:catch` (`rollback-output`, `$err:code`, `$err:description`, `$err:value`), `xsl:assert`, `xsl:on-empty` / `xsl:on-non-empty` |
 | **Dynamic Eval & Output** | `xsl:evaluate`, `fn:transform`, `xsl:result-document` (multi-output pipelines), Text Value Templates (`expand-text="yes"`), Attribute Value Templates (`{...}`) |
-| **XPath 3.1 & XDM 3.1** | First-class Maps (`map{...}`, `map:*`), Arrays (`[...]` / `array{...}`, `array:*`), lookup operator (`?key`), Higher-Order Functions (inline `function(...) { ... }`, named function refs `fn#arity`, partial application `?`, dynamic calls, `fn:for-each`, `fn:filter`, `fn:fold-left`, `fn:fold-right`, `fn:sort`), arrow operator (`=>`), string constructors (`` ``[...]`` ``), simple map (`!`), FLWOR (`for`, `let`, `some`, `every`), all 13 XPath axes |
+| **XPath 3.1 & XDM 3.1** | First-class Maps (`map{...}`, `map:*`), Arrays (`[...]` / `array{...}`, `array:*`), lookup operator (`?key`), Higher-Order Functions (inline `function(...) { ... }`, named function refs `fn#arity`, partial application `?`, dynamic calls, `fn:for-each`, `fn:filter`, `fn:fold-left`, `fn:fold-right`, `fn:sort`), arrow operator (`=>`), string constructors (`` ``[...]`` ``), simple map (`!`), FLWOR (`for`, `let`, `some`, `every`), all 13 XPath axes (including configurable `namespace::` axis with `xsl:supports-namespace-axis="yes"` default and `XPST0010` when disabled) |
 | **JSON, Math & Formatting** | `fn:parse-json`, `fn:json-doc`, `fn:json-to-xml`, `fn:xml-to-json`, `xsl:map` / `xsl:map-entry`, `math:*` functions, output methods `xml`, `html`, `xhtml`, `text`, `json`, `adaptive`, `xsl:character-map`, `fn:serialize`, JDK-native UCA collation & CLDR formatting (`fn:format-number`, `fn:format-dateTime`, `fn:format-integer`, `xsl:number`) |
 
 ---

@@ -7,7 +7,7 @@
 | :--- | :--- |
 | **Accumulator (`xsl:accumulator`)** | Stateful, forward-computed rule in XSLT 3.0 that collects values during document traversal (`pre`/`post`) (`fn:accumulator-before`, `fn:accumulator-after`). Implemented in `AccumulatorRuntime` and `AccumulatorStateManager`. |
 | **AVT (Attribute Value Template)** | XSLT attribute value containing embedded XPath expressions in curly braces (`class="item-{@id}"`). Compiled by `AvtBytecodeCompiler` in three modes (literal, single-expr, `StringBuilder`). |
-| **Basic XSLT 3.0 Processor** | Conformance level of the W3C XSLT 3.0 specification without schema-awareness (`xsl:import-schema`). Dagný fulfills this level plus the optional features *Streaming*, *Higher-Order Functions*, *Dynamic Evaluation*, and *Backwards Compatibility*. |
+| **Basic XSLT 3.0 Processor** | Conformance level of the W3C XSLT 3.0 specification without schema-awareness (`xsl:import-schema`). Dagný fulfills this level plus the optional features *Streaming*, *Higher-Order Functions*, *Dynamic Evaluation*, *Backwards Compatibility*, and *Namespace Axis* (`xsl:supports-namespace-axis`, default `"yes"`). |
 | **`CharMapTable`** | Allocation-free lookup table for `xsl:character-map` in the serializer with a 128-bit ASCII bitmask and open-addressing hash table (replaces `Map<Integer, String>`). |
 | **`ClassData` (`BSM_CLASS_DATA_AT`)** | JVM mechanism for embedding arbitrary Java objects (here `StylesheetConstantPool`) directly into the constant pool of a Hidden Class via `MethodHandles.Lookup.defineHiddenClassWithClassData`, loaded using `ldc` + `DynamicConstantDesc`. |
 | **`CompiledStylesheet`** | Immutable, thread-safe runtime representation of a compiled stylesheet (`GeneratedStylesheet_<N>`) produced by `BytecodeCompiler`. |
