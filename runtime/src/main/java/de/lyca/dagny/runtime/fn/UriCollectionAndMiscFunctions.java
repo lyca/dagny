@@ -437,8 +437,9 @@ public final class UriCollectionAndMiscFunctions {
             }
             form = requireStringOrUntyped(formSeq).trim().toUpperCase(Locale.ROOT);
         }
+        boolean fullyNormalized = "FULLY-NORMALIZED".equals(form);
         Normalizer.Form nForm = switch (form) {
-            case "" -> null;
+            case "", "FULLY-NORMALIZED" -> null;
             case "NFC" -> Normalizer.Form.NFC;
             case "NFD" -> Normalizer.Form.NFD;
             case "NFKC" -> Normalizer.Form.NFKC;
@@ -449,6 +450,9 @@ public final class UriCollectionAndMiscFunctions {
             return StringValue.EMPTY;
         }
         String str = requireStringOrUntyped(strSeq);
+        if (fullyNormalized) {
+            return StringValue.of(UnicodeNormalizer.normalizeFullyNormalized(str));
+        }
         if (nForm == null) {
             return StringValue.of(str);
         }
