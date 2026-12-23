@@ -8,8 +8,8 @@
 
 - **100.0%** executable **W3C XSLT 3.0** conformance (`10,915 / 10,915` tests)
 - **99.6%** executable **W3C QT3 XPath 3.1 & F&O** conformance (`20,173 / 20,245` tests; **99.8%** excluding XQuery-only `fn:load-xquery-module`)
-- **0 `ThreadLocal`s & 0 `synchronized` blocks** in `:runtime` and `:compiler` — thread-confined via `ScopedValue<Controller>` (Project Loom ready) and **0 LOC baseline violations** across all **793** Java files (≤ 850 LOC, max `848` LOC)
-- **80.1% line / 61.0% branch** aggregated multi-module JaCoCo unit-test coverage (`jacocoAggregatedVerification` ratchet ≥ 80% / ≥ 60%) & strict **`javadoc` gate** (`-Xdoclint:all,-missing -Werror`) with JPMS `Automatic-Module-Name` metadata
+- **0 `ThreadLocal`s & 0 `synchronized` blocks** in `:runtime` and `:compiler` — thread-confined via `ScopedValue<Controller>` (Project Loom ready) and **0 LOC baseline violations** across all **801** Java files (≤ 850 LOC, max `848` LOC)
+- **80.2% line / 61.1% branch** aggregated multi-module JaCoCo unit-test coverage (`jacocoAggregatedVerification` ratchet ≥ 80% / ≥ 60%) & strict **`javadoc` gate** (`-Xdoclint:all,-missing -Werror`) with JPMS `Automatic-Module-Name` metadata
 - **25 B/node** SoA tree topology footprint with $O(1)$ subtree skipping, automatic **Off-Heap FFM** tiering (≥ 10 MB), and zero-allocation steady-state hot paths
 - **Security-by-Design** — consistent XXE, SSRF, and entity-expansion hardening (`XmlSecurityPolicy`, `FEATURE_SECURE_PROCESSING`, `ACCESS_EXTERNAL_*`, `SafeHttpLoader`) across all resource loaders
 
@@ -57,7 +57,7 @@ Conformance is continuously verified via [`W3cConformanceTest`](test-harness/src
 | :--- | :--- | :---: | :--- | :--- |
 | **W3C XSLT 3.0** | `:test-harness:w3cTest` | **10,915 / 10,915 (100.0%)** | 233 test sets (~10,922 catalog entries incl. skipped spec-dependency/placeholder cases) | [`expected-pass.txt`](test-harness/src/test/resources/expected-pass.txt) |
 | **QT3 XPath 3.1 & F&O** | `:test-harness:qt3Test` | **20,173 / 20,245 (99.6%)** | 419 test sets (20,321 catalog entries incl. 76 skipped dependency/placeholder cases; `unicode-90` excluded by default) | [`expected-pass-qt3.txt`](test-harness/src/test/resources/expected-pass-qt3.txt) |
-| **Unit, Arch, Coverage & Doc Gates** | `:runtime:test`, `:compiler:test`, `:test-harness:test`, `checkstyleMain`, `verifyFileSizeLimits`, `jacocoAggregatedVerification`, `:runtime:javadoc`, `:compiler:javadoc` | **100% passing** | Unit tests (**80.08%** line / **60.98%** branch aggregated), `ArchitectureMetricsTest` (0 `ThreadLocal`, 0 `synchronized`), `JaxpSecurityHardeningTest`, Checkstyle `14.5.0` (0 warnings), `javadoc` (`-Xdoclint:all,-missing -Werror`), 850 LOC limit (0 violations across 793 files), `StreamingLargeFileMemoryIntegrationTest` (`-Xmx64m`), SoA/NamePool/dispatch allocation & throughput gates | Enforced in `check` |
+| **Unit, Arch, Coverage & Doc Gates** | `:runtime:test`, `:compiler:test`, `:test-harness:test`, `checkstyleMain`, `verifyFileSizeLimits`, `jacocoAggregatedVerification`, `:runtime:javadoc`, `:compiler:javadoc` | **100% passing** | Unit tests (**80.22%** line / **61.08%** branch aggregated), `ArchitectureMetricsTest` (0 `ThreadLocal`, 0 `synchronized`), `JaxpSecurityHardeningTest`, Checkstyle `14.5.0` (0 warnings), `javadoc` (`-Xdoclint:all,-missing -Werror`), 850 LOC limit (0 violations across 801 files), `StreamingLargeFileMemoryIntegrationTest` (`-Xmx64m`), SoA/NamePool/dispatch allocation & throughput gates | Enforced in `check` |
 
 Every passing test case is locked in `expected-pass.txt` / `expected-pass-qt3.txt` via [`ExpectedPassManager`](test-harness/src/main/java/de/lyca/dagny/harness/w3c/ExpectedPassManager.java). Any regression triggers an immediate build failure (`REGRESSIONS DETECTED`).
 
@@ -108,7 +108,7 @@ A comprehensive **arc42 architecture documentation** is available at **[`docs/ar
 | **8** | [Crosscutting Concepts](docs/architecture_en/08_crosscutting_concepts.md) | SoA & Off-Heap FFM, `NamePool`, XDM 3.1 tries, `sealed XPathException`, streamability, `XmlSecurityPolicy`, zero-alloc |
 | **9** | [Architecture Decisions](docs/architecture_en/09_architecture_decisions.md) | ADR-001 to ADR-011 (JEP 484, SoA, NamePool, ANTLR 4, Woodstox, JDK-native UCA, Loom, Basic Scope, FFM Off-Heap, Security, Iterative/Tries) |
 | **10** | [Quality Requirements](docs/architecture_en/10_quality_requirements.md) | Quality tree, W3C/QT3 conformance scenarios, JaCoCo/Javadoc/architecture/security gates & 14 JMH suites (106 benchmarks) |
-| **11** | [Risks and Technical Debt](docs/architecture_en/11_risks_and_technical_debt.md) | JVM 64 KB method limit, 0 open technical debts (TD-01 & TD-02 closed), system boundaries & completed phases 36–103 |
+| **11** | [Risks and Technical Debt](docs/architecture_en/11_risks_and_technical_debt.md) | JVM 64 KB method limit, 0 open technical debts (TD-01 & TD-02 closed), system boundaries & completed phases 36–104 |
 | **12** | [Glossary](docs/architecture_en/12_glossary.md) | Domain and architecture glossary (XDM, SoA, FFM, `XmlSecurityPolicy`, `CharMapTable`, `PersistentSequenceVector`, JEP 484) |
 
 ---
@@ -136,7 +136,7 @@ Dagný requires **Java 25 LTS**. Adding `de.lyca.dagny:compiler` automatically b
 
 ```kotlin
 dependencies {
-    implementation("de.lyca.dagny:compiler:0.1.0")
+    implementation("de.lyca.dagny:compiler:1.0.0")
 }
 ```
 
@@ -146,7 +146,7 @@ dependencies {
 <dependency>
     <groupId>de.lyca.dagny</groupId>
     <artifactId>compiler</artifactId>
-    <version>0.1.0</version>
+    <version>1.0.0</version>
 </dependency>
 ```
 

@@ -9,7 +9,8 @@ Security fixes are provided for the latest minor release line targeting **Java 2
 
 | Version | Java Requirement | Supported |
 | :--- | :--- | :---: |
-| `0.1.x` | Java 25 LTS | :white_check_mark: |
+| `1.0.x` | Java 25 LTS | :white_check_mark: |
+| `0.1.x` | Java 25 LTS | :x: |
 
 ## Reporting a Vulnerability
 
@@ -22,7 +23,7 @@ Instead, report vulnerabilities confidentially via **GitHub Private Vulnerabilit
 
 When submitting a report, please include:
 
-1. Affected module(s) and version (e.g., `de.lyca.dagny:compiler:0.1.0`, `de.lyca.dagny:runtime:0.1.0`).
+1. Affected module(s) and version (e.g., `de.lyca.dagny:compiler:1.0.0`, `de.lyca.dagny:runtime:1.0.0`).
 2. Minimal reproduction steps (XSLT stylesheet, XPath expression, XML input, and `TransformerFactory` / `XmlSecurityPolicy` configuration).
 3. Impact assessment (e.g., XXE, SSRF, DoS / resource exhaustion, sandbox escape) and any suggested mitigation.
 

@@ -25,7 +25,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
 
       - name: Build with Gradle
-        run: ./gradlew build check jacocoAggregatedReport
+        run: ./gradlew build check jacocoAggregatedReport --stacktrace
 
       - name: Upload Test Results
         if: always()

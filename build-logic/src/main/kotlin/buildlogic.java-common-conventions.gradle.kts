@@ -64,6 +64,7 @@ checkstyle {
 }
 
 tasks.withType<Checkstyle>().configureEach {
+    maxHeapSize = "2g"
     exclude("**/XPath31BaseVisitor.java", "**/XPath31Lexer.java", "**/XPath31Parser.java", "**/XPath31Visitor.java")
 }
 

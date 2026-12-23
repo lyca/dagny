@@ -66,7 +66,7 @@ jobs:
           echo "Validated version=${PROP_VERSION}, ref=${GITHUB_REF_NAME}, dry_run=${IS_DRY_RUN}"
 
       - name: Full verification gate
-        run: ./gradlew build check jacocoAggregatedReport
+        run: ./gradlew build check jacocoAggregatedReport --stacktrace
 
       - name: Publish to LocalStaging
         env:

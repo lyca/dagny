@@ -10,6 +10,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-23
+
+First stable major release of **Dagný** (`de.lyca.dagny`), closing all remaining technical debt (`TD-02`) and adding full `namespace::` axis capability, complete JAXP `Source`/`Result` & `getAssociatedStylesheet(...)` support, and JDK-native `FULLY-NORMALIZED` Unicode normalization.
+
+### Added
+
+- **Configurable XPath `namespace::` Axis (`xsl:supports-namespace-axis`):**
+  - Enabled `xsl:supports-namespace-axis` by default (`"yes"`) in `FunctionIntrospectionHelper` / `ProcessorCapabilities` and exposed `"supports-namespace-axis"` configuration via `DagnyTransformerFactory`, `TransformOptions`, and `Controller`.
+  - Enforces spec-compliant `XPST0010` when `supports-namespace-axis` is explicitly disabled, verified across heap, off-heap FFM, and streaming execution (`NamespaceAxisSupportTest`).
+- **Complete JAXP Adapters & `getAssociatedStylesheet(...)` (closes `TD-02`):**
+  - Added `StAXSource` (`XMLStreamReader` & `XMLEventReader`) support across `XmlTreeLoader.loadNodeStore(XMLStreamReader, ...)`, `StaxSourceLoader`, `DagnyTransformerFactory`, `DagnyTransformer`, and `DagnyXPathInputResolver`.
+  - Added 100% iterative, stack-safe `SaxResultWriter` (`SAXResult` with `ContentHandler` & `LexicalHandler`) and `StaxResultWriter` (`StAXResult` with `XMLStreamWriter` & `XMLEventWriter`), verified at ≥ 5,000 nesting levels without `StackOverflowError`.
+  - Implemented `DagnyTransformerFactory.getAssociatedStylesheet(...)` via `AssociatedStylesheetResolver` per W3C *Associating Style Sheets with XML documents 1.0*, fully hardened with `XmlSecurityPolicy` and `URIResolver` support.
+  - Updated `DagnyTransformerFactory.getFeature(...)` to return `true` for all 8 JAXP `Source`/`Result` features (`Stream`, `SAX`, `DOM`, `StAX`).
+- **JDK-Native `FULLY-NORMALIZED` Unicode Support (Zero Extra Dependencies):**
+  - Added `UnicodeNormalizer` with full W3C CharMod-Norm composing-character detection (including `Canonical_Combining_Class != 0` and canonical composition second-characters such as `U+09BE` and Hangul V/T-Jamo) without adding ICU4J.
+  - Enabled `fn:normalize-unicode($arg, 'FULLY-NORMALIZED')` (F&O 3.1 §7.4.6) and XSLT 3.0 serialization `normalization-form="fully-normalized"` with `SERE0012` validation (`output-0193`, `fn-normalize-unicode` **43 / 43 = 100%** in QT3).
+
+### Changed
+
+- **Conformance & Quality Metrics:**
+  - **W3C XSLT 3.0:** **10,915 / 10,915 (100.0%)** executable tests passing.
+  - **QT3 XPath 3.1 & F&O:** **20,173 / 20,245 (99.6%; 99.8% excluding XQuery-only `fn:load-xquery-module`)** executable tests passing with `<additional_normalization_form>` dependency filtering in `W3cCatalogLoader`.
+  - **Coverage & Architecture Gates:** **80.22% line / 61.08% branch** aggregated JaCoCo coverage across **801** Java files (0 LOC baseline violations, max `848` LOC), 0 `ThreadLocal`s, 0 `synchronized` blocks, and **0 open technical debts**.
+
 ## [0.1.0] - 2026-12-21
 
 Initial public release of **Dagný**, a high-performance XSLT 3.0 and XPath 3.1 compiler and runtime engine for **Java 25 LTS**.
@@ -38,5 +63,6 @@ Initial public release of **Dagný**, a high-performance XSLT 3.0 and XPath 3.1 
   - Aggregated multi-module JaCoCo coverage gate (≥ 80% line / ≥ 60% branch), Checkstyle `14.5.0` (0 warnings), strict Javadoc gate (`-Xdoclint:all,-missing -Werror`), and 850 LOC file-size architecture gate.
 - **Distribution & Packaging:** Reproducible JAR builds (`-jar`, `-sources.jar`, `-javadoc.jar`) with JPMS `Automatic-Module-Name` (`de.lyca.dagny.runtime`, `de.lyca.dagny.compiler`), Apache-2.0 `LICENSE`/`NOTICE` bundling, Maven publishing, and conditional in-memory PGP signing.
 
-[Unreleased]: https://github.com/lyca/dagny/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/lyca/dagny/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/lyca/dagny/compare/v0.1.0...v1.0.0
 [0.1.0]: https://github.com/lyca/dagny/releases/tag/v0.1.0
