@@ -6,6 +6,7 @@ package de.lyca.dagny.runtime.serializer;
 import de.lyca.dagny.runtime.error.DynamicError;
 import de.lyca.dagny.runtime.error.StaticError;
 import de.lyca.dagny.runtime.error.XPathException;
+import de.lyca.dagny.runtime.fn.UnicodeNormalizer;
 import de.lyca.dagny.runtime.loader.SafeHttpLoader;
 import de.lyca.dagny.runtime.loader.XmlSecurityPolicy;
 import de.lyca.dagny.runtime.loader.XmlTreeLoader;
@@ -325,9 +326,7 @@ public final class SerializationParameterParser {
         }
         if (normalizationForm != null) {
             normalizationForm = normalizationForm.trim();
-            if (!"NFC".equalsIgnoreCase(normalizationForm) && !"NFD".equalsIgnoreCase(normalizationForm)
-                    && !"NFKC".equalsIgnoreCase(normalizationForm) && !"NFKD".equalsIgnoreCase(normalizationForm)
-                    && !"none".equalsIgnoreCase(normalizationForm)) {
+            if (!UnicodeNormalizer.isSupportedSerializationForm(normalizationForm)) {
                 throw new DynamicError("SESU0011", "Unsupported normalization-form: " + normalizationForm);
             }
         } else {

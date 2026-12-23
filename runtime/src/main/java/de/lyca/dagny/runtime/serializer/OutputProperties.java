@@ -4,6 +4,7 @@
 package de.lyca.dagny.runtime.serializer;
 
 import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.fn.UnicodeNormalizer;
 
 import java.math.BigDecimal;
 import java.nio.charset.Charset;
@@ -298,8 +299,7 @@ public record OutputProperties(
         }
         if (normalizationForm != null && !normalizationForm.isEmpty()) {
             String nf = normalizationForm.trim();
-            if (!"NFC".equalsIgnoreCase(nf) && !"NFD".equalsIgnoreCase(nf)
-                    && !"NFKC".equalsIgnoreCase(nf) && !"NFKD".equalsIgnoreCase(nf) && !"none".equalsIgnoreCase(nf)) {
+            if (!UnicodeNormalizer.isSupportedSerializationForm(nf)) {
                 throw new DynamicError("SESU0011", "Unsupported normalization-form: " + nf);
             }
         }

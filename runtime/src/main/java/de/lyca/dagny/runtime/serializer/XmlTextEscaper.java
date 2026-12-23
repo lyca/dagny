@@ -4,6 +4,7 @@
 package de.lyca.dagny.runtime.serializer;
 
 import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.fn.UnicodeNormalizer;
 import de.lyca.dagny.runtime.nodestore.CharSequenceSlice;
 import de.lyca.dagny.runtime.nodestore.OffHeapCharSequenceSlice;
 
@@ -12,7 +13,6 @@ import java.io.Writer;
 import java.nio.CharBuffer;
 import java.nio.charset.Charset;
 import java.nio.charset.CharsetEncoder;
-import java.text.Normalizer;
 import java.util.Map;
 
 /**
@@ -206,20 +206,29 @@ final class XmlTextEscaper {
     }
 
     void writeTextMethod(Appendable out, OutputProperties properties, CharSequence text) throws IOException {
-        writeWithCharMaps(out, properties, text, Mode.TEXT);
+        writeTextMethod(out, properties, text, true);
+    }
+
+    void writeTextMethod(Appendable out, OutputProperties properties, CharSequence text, boolean checkLeading) throws IOException {
+        writeWithCharMaps(out, properties, text, Mode.TEXT, checkLeading);
     }
 
     void writeEscapedText(Appendable out, OutputProperties properties, CharSequence text) throws IOException {
-        writeWithCharMaps(out, properties, text, Mode.XML_TEXT);
+        writeEscapedText(out, properties, text, true);
+    }
+
+    void writeEscapedText(Appendable out, OutputProperties properties, CharSequence text, boolean checkLeading) throws IOException {
+        writeWithCharMaps(out, properties, text, Mode.XML_TEXT, checkLeading);
     }
 
     void writeEscapedAttribute(Appendable out, OutputProperties properties, CharSequence text) throws IOException {
-        writeWithCharMaps(out, properties, text, Mode.ATTRIBUTE);
+        writeWithCharMaps(out, properties, text, Mode.ATTRIBUTE, true);
     }
 
     private enum Mode { TEXT, XML_TEXT, ATTRIBUTE }
 
-    private void writeWithCharMaps(Appendable out, OutputProperties properties, CharSequence text, Mode mode) throws IOException {
+    private void writeWithCharMaps(Appendable out, OutputProperties properties, CharSequence text, Mode mode,
+                                   boolean checkLeading) throws IOException {
         if (text == null) {
             return;
         }
@@ -228,13 +237,14 @@ final class XmlTextEscaper {
             return;
         }
         CharMapTable charMapTable = getCharMapTable(properties);
-        Normalizer.Form nForm = getNormalizerForm(properties);
+        String normForm = properties.normalizationForm();
+        boolean hasNorm = normForm != null && !normForm.isEmpty() && !"none".equalsIgnoreCase(normForm);
 
         if (charMapTable == null) {
-            if (nForm == null) {
+            if (!hasNorm) {
                 flushMode(out, properties, text, 0, len, mode);
             } else {
-                flushUnmapped(out, properties, text, 0, len, nForm, mode);
+                flushUnmapped(out, properties, text, 0, len, normForm, checkLeading, mode);
             }
             return;
         }
@@ -255,7 +265,7 @@ final class XmlTextEscaper {
             String repl = charMapTable.get(cp);
             if (repl != null) {
                 if (i > spanStart) {
-                    flushUnmapped(out, properties, text, spanStart, i, nForm, mode);
+                    flushUnmapped(out, properties, text, spanStart, i, normForm, checkLeading && spanStart == 0, mode);
                 }
                 writeCharMapReplacement(out, repl, mode == Mode.TEXT);
                 i += charCount;
@@ -265,7 +275,7 @@ final class XmlTextEscaper {
             }
         }
         if (spanStart < len) {
-            flushUnmapped(out, properties, text, spanStart, len, nForm, mode);
+            flushUnmapped(out, properties, text, spanStart, len, normForm, checkLeading && spanStart == 0, mode);
         }
     }
 
@@ -309,11 +319,10 @@ final class XmlTextEscaper {
     }
 
     private void flushUnmapped(Appendable out, OutputProperties properties, CharSequence text, int start, int end,
-                               Normalizer.Form form, Mode mode) throws IOException {
-        if (form != null && !isPureAscii(text, start, end)) {
-            CharSequence slice = (start == 0 && end == text.length()) ? text : text.subSequence(start, end);
-            if (!Normalizer.isNormalized(slice, form)) {
-                String normalized = Normalizer.normalize(slice, form);
+                               String normForm, boolean checkLeading, Mode mode) throws IOException {
+        if (normForm != null && !normForm.isEmpty() && !"none".equalsIgnoreCase(normForm) && !isPureAscii(text, start, end)) {
+            CharSequence normalized = UnicodeNormalizer.normalizeForSerialization(text, start, end, normForm, checkLeading);
+            if (normalized != null) {
                 flushMode(out, properties, normalized, 0, normalized.length(), mode);
                 return;
             }
@@ -817,19 +826,5 @@ final class XmlTextEscaper {
             }
         }
         out.append(';');
-    }
-
-    private static Normalizer.Form getNormalizerForm(OutputProperties properties) {
-        String nf = properties.normalizationForm();
-        if (nf == null || nf.isEmpty() || "none".equalsIgnoreCase(nf)) {
-            return null;
-        }
-        return switch (nf.toUpperCase()) {
-            case "NFC" -> Normalizer.Form.NFC;
-            case "NFD" -> Normalizer.Form.NFD;
-            case "NFKC" -> Normalizer.Form.NFKC;
-            case "NFKD" -> Normalizer.Form.NFKD;
-            default -> null;
-        };
     }
 }

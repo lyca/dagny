@@ -22,6 +22,7 @@ import de.lyca.dagny.compiler.xslt.model.WhitespaceRule;
 import de.lyca.dagny.compiler.xslt.model.XsltInstruction;
 import de.lyca.dagny.runtime.error.SourceLocation;
 import de.lyca.dagny.runtime.error.StaticError;
+import de.lyca.dagny.runtime.fn.UnicodeNormalizer;
 import de.lyca.dagny.runtime.nodestore.FlatNodeStore;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.nodestore.NodeStore;
@@ -612,7 +613,7 @@ public class ModelBuilder {
         String nf = null;
         if (context.hasAttribute(store, elemId, "normalization-form")) {
             nf = context.getAttribute(store, elemId, "normalization-form").trim();
-            if (!"NFC".equalsIgnoreCase(nf) && !"NFD".equalsIgnoreCase(nf) && !"NFKC".equalsIgnoreCase(nf) && !"NFKD".equalsIgnoreCase(nf) && !"none".equalsIgnoreCase(nf)) {
+            if (!UnicodeNormalizer.isSupportedSerializationForm(nf)) {
                 throw new de.lyca.dagny.runtime.error.DynamicError("SESU0011", "Unsupported normalization-form: " + nf);
             }
         }

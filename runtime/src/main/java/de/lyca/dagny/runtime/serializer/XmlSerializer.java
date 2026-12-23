@@ -4,6 +4,7 @@
 package de.lyca.dagny.runtime.serializer;
 
 import de.lyca.dagny.runtime.error.DynamicError;
+import de.lyca.dagny.runtime.fn.UnicodeNormalizer;
 import de.lyca.dagny.runtime.nodestore.CharSequenceSlice;
 import de.lyca.dagny.runtime.nodestore.NodeKind;
 import de.lyca.dagny.runtime.streaming.StreamedNodeItem;
@@ -57,6 +58,7 @@ public class XmlSerializer {
     private boolean isXmlOrXhtmlMethod;
     private boolean isHtmlOrXhtml;
     private boolean isHtml5;
+    private boolean isFullyNormalized;
 
     private boolean startTagEmitted = false;
     private int indentLevel = 0;
@@ -89,6 +91,7 @@ public class XmlSerializer {
         this.isXmlOrXhtmlMethod = m == null || m.isEmpty() || "xml".equalsIgnoreCase(m) || this.isXhtmlMethod;
         this.isHtmlOrXhtml = this.isHtmlMethod || this.isXhtmlMethod;
         this.isHtml5 = this.isHtmlOrXhtml && HtmlSerializationSupport.isHtml5(this.properties);
+        this.isFullyNormalized = UnicodeNormalizer.isFullyNormalizedForm(this.properties.normalizationForm());
     }
 
     public boolean isClosed() { return isClosed; }
@@ -248,6 +251,12 @@ public class XmlSerializer {
             if (normalizeHtml5 && HtmlSerializationSupport.isNormalizedHtml5Uri(u)) {
                 p = "";
             }
+            if (isFullyNormalized && !isTextMethod) {
+                if (!p.isEmpty()) {
+                    p = UnicodeNormalizer.serializeFullyNormalized(p);
+                }
+                localName = UnicodeNormalizer.serializeFullyNormalized(localName);
+            }
 
             ensureDocumentStarted(p, localName);
             if (nsTracker.isEmpty()) {
@@ -399,9 +408,10 @@ public class XmlSerializer {
             }
             ensureDocumentStarted(null, null);
             closeStartTagIfNeeded();
+            boolean isConstructStart = !lastWasText;
 
             if (isTextMethod) {
-                textEscaper.writeTextMethod(out, properties, text);
+                textEscaper.writeTextMethod(out, properties, text, isConstructStart);
                 lastWasText = true;
                 return;
             }
@@ -409,15 +419,15 @@ public class XmlSerializer {
             String currentElem = nsTracker.currentQName();
             boolean isCdata = nsTracker.isCdataSectionElement(properties);
             if (isCdata && (!disableOutputEscaping || temporaryOutputState)) {
-                textEscaper.writeCdataText(out, text);
+                textEscaper.writeCdataText(out, normalizeIfFullyNormalized(text, isConstructStart));
             } else {
                 textEscaper.closeCdataIfNeeded(out);
                 if (disableOutputEscaping && !temporaryOutputState) {
                     textEscaper.writeRawUnescaped(out, text);
                 } else if (isHtmlMethod && HtmlSerializationSupport.isRawHtmlElement(currentElem)) {
-                    textEscaper.writeRawUnescaped(out, text);
+                    textEscaper.writeRawUnescaped(out, normalizeIfFullyNormalized(text, isConstructStart));
                 } else {
-                    textEscaper.writeEscapedText(out, properties, text);
+                    textEscaper.writeEscapedText(out, properties, text, isConstructStart);
                 }
             }
             lastWasStartTag = false;
@@ -496,6 +506,9 @@ public class XmlSerializer {
         if ("html".equalsIgnoreCase(properties.method())) {
             HtmlSerializationSupport.validateComment(text);
         }
+        if (isFullyNormalized && text != null && text.length() > 0) {
+            text = UnicodeNormalizer.serializeFullyNormalized(text.toString());
+        }
         try {
             prepareNodeWrite();
             out.append("<!--").append(text != null ? text : "").append("-->");
@@ -515,6 +528,12 @@ public class XmlSerializer {
         }
         if ("html".equalsIgnoreCase(properties.method())) {
             HtmlSerializationSupport.validateProcessingInstruction(target, data);
+        }
+        if (isFullyNormalized) {
+            target = UnicodeNormalizer.serializeFullyNormalized(target);
+            if (data != null && data.length() > 0) {
+                data = UnicodeNormalizer.serializeFullyNormalized(data.toString());
+            }
         }
         try {
             prepareNodeWrite();
@@ -674,11 +693,11 @@ public class XmlSerializer {
         String itemSep = effectiveItemSeparator();
         if (topLevelItemCount > 0 && itemSep != null) {
             if (isTextMethod) {
-                textEscaper.writeTextMethod(out, properties, itemSep);
+                textEscaper.writeTextMethod(out, properties, itemSep, false);
             } else if (isJsonMethod || isAdaptiveMethod) {
                 out.append(itemSep);
             } else {
-                textEscaper.writeEscapedText(out, properties, itemSep);
+                textEscaper.writeEscapedText(out, properties, itemSep, !lastWasText);
             }
         }
     }
@@ -773,6 +792,9 @@ public class XmlSerializer {
             for (int i = 0; i < attrCount; i++) {
                 String attrName = pendingAttributes.name(i);
                 CharSequence attrVal = pendingAttributes.value(i);
+                if (isFullyNormalized) {
+                    attrName = UnicodeNormalizer.serializeFullyNormalizedQName(attrName);
+                }
                 if (isHtmlMethod && elemIsHtml && !attrName.contains(":")
                         && HtmlSerializationSupport.isBooleanHtmlAttribute(attrName)
                         && attrName.equalsIgnoreCase(attrVal.toString())) {
@@ -781,7 +803,8 @@ public class XmlSerializer {
                 }
                 out.append(' ').append(attrName).append("=\"");
                 if (escapeUris && HtmlSerializationSupport.isUriAttribute(attrName)) {
-                    HtmlSerializationSupport.writeEscapedUriAttribute(out, properties, textEscaper.getCharMapTable(properties), attrVal);
+                    HtmlSerializationSupport.writeEscapedUriAttribute(out, properties, textEscaper.getCharMapTable(properties),
+                            normalizeIfFullyNormalized(attrVal, true));
                 } else {
                     textEscaper.writeEscapedAttribute(out, properties, attrVal);
                 }
@@ -805,6 +828,12 @@ public class XmlSerializer {
             out = headBuffer;
             headHasMetaContentType = false;
         }
+    }
+
+    private CharSequence normalizeIfFullyNormalized(CharSequence text, boolean checkLeading) {
+        if (!isFullyNormalized) return text;
+        CharSequence norm = UnicodeNormalizer.normalizeForSerialization(text, 0, text.length(), properties.normalizationForm(), checkLeading);
+        return norm != null ? norm : text;
     }
 
     @Override
